@@ -1149,6 +1149,37 @@ fn adbc_unnamed_parameters_are_bound_by_ordinal_and_copied() {
 }
 
 #[test]
+fn dropping_unbound_imports_releases_only_transferred_buffers() {
+    for retained in [false, true] {
+        let producer = MemoryBudget::new(1 << 20);
+        let memory = MemoryBudget::new(1 << 20);
+        let batch = RecordBatch::try_from_iter([
+            ("n", Arc::new(Int64Array::from(vec![1])) as arrow_array::ArrayRef),
+        ]).unwrap();
+        let funded = FundedBatch::admit_raw(batch, &producer).unwrap();
+        let (mut array, mut schema) = arrow::export_batch(funded, &producer).unwrap();
+        // SAFETY: the matching headers own this export until released or transferred.
+        let input = unsafe {
+            if retained {
+                boundary::Rows::retained(&mut array, &mut schema)
+            } else {
+                boundary::Rows::borrowed(&array, &schema)
+            }
+        };
+        let rows = input.import(&memory).unwrap();
+        drop(schema);
+        assert!(memory.used_bytes() > 0);
+        assert!(producer.used_bytes() > 0);
+        drop(rows);
+        assert_eq!(memory.used_bytes(), 0);
+        assert_eq!(array.release().is_none(), retained);
+        assert_eq!(producer.used_bytes() == 0, retained);
+        drop(array);
+        assert_eq!(producer.used_bytes(), 0);
+    }
+}
+
+#[test]
 fn c_data_bind_rejects_either_released_header_before_reserving_or_taking_the_other() {
     let batch = RecordBatch::try_from_iter([
         ("n", Arc::new(Int64Array::from(vec![1])) as arrow_array::ArrayRef),

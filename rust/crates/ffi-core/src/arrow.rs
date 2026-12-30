@@ -678,11 +678,16 @@ mod foreign {
         }
     }
 
+    #[cfg(all(test, feature = "ephemeral"))]
+    pub(crate) use views::ImportedRows;
+
     mod views {
         use super::{ForeignSchema, Result, invalid};
         #[cfg(feature = "ephemeral")]
-        use crate::arrow::{FFI_ArrowArray, FFI_ArrowSchema};
-        use crate::arrow::{Arc, DataType, ExportHeader, ExportLease, ImportedRows, MemoryBudget, Producer};
+        use crate::arrow::{BoundArguments, FFI_ArrowSchema, FundedBatch, copy_foreign_data_funded, declared_foreign_buffer_bytes};
+        #[cfg(feature = "ephemeral")]
+        use crate::arrow::{Array, FundedColumn, ReadableSqlArgumentSchema, RecordBatch, RecordBatchOptions, make_array};
+        use crate::arrow::{Arc, DataType, ExportHeader, ExportLease, FFI_ArrowArray, MemoryBudget, MemoryReservation, Schema, StructArray};
         use crate::arrow::{array_header, arrow_error, charge_schema, checked_rows, from_ffi_and_data_type};
         use crate::arrow::{header, import_foreign_schema, release_export};
         use crate::boundary::{Headers, Rows};
@@ -746,27 +751,80 @@ mod foreign {
             assert_eq!(memory.used_bytes(), 0);
         }
 
+        enum Producer<'a> {
+            Borrowed { _array: &'a FFI_ArrowArray },
+            #[cfg(feature = "ephemeral")]
+            Retained,
+        }
+
+        /// Arrow's StructArray carries no lifetime for the buffers behind a borrowed header.
+        /// Keep its views private and record how they may leave the call.
+        pub(crate) struct ImportedRows<'a> {
+            schema: Arc<Schema>,
+            rows: StructArray,
+            charge: Arc<MemoryReservation>,
+            producer: Producer<'a>,
+        }
+
+        #[forbid(unsafe_code)]
+        impl ImportedRows<'_> {
+            pub(crate) fn write_to(self, write: &crate::durable::Write, table: &str) -> crate::fault::Answer<()> {
+                let Self { schema, rows, charge: _charge, producer: _producer } = self;
+                write.rows(table, &schema, rows)
+            }
+
+            #[cfg(feature = "ephemeral")]
+            pub(crate) fn into_arguments(self) -> Result<BoundArguments> {
+                let Self { schema, rows, charge, producer } = self;
+                let memory = charge.budget();
+                let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&schema), rows.columns(), memory)?;
+                let batch = match producer {
+                    Producer::Borrowed { .. } => {
+                        let columns = rows.columns().iter().map(|column| {
+                            let mut owners = Vec::new();
+                            let data = copy_foreign_data_funded(column.to_data(), memory, &mut owners)?;
+                            Ok(FundedColumn::from_funded_copies(make_array(data), owners))
+                        }).collect::<Result<Vec<_>>>()?;
+                        FundedBatch::from_columns(schema, columns, rows.len())?
+                    }
+                    Producer::Retained => {
+                        let options = RecordBatchOptions::new().with_row_count(Some(rows.len()));
+                        let reservation = memory.reserve(declared_foreign_buffer_bytes(rows.columns())?)?;
+                        let batch = RecordBatch::try_new_with_options(schema, rows.columns().to_vec(), &options).map_err(arrow_error)?;
+                        FundedBatch::admit_transport(batch, reservation, None)?
+                    }
+                };
+                drop(rows);
+                Ok(BoundArguments { arguments: arguments.bind(batch)?, _reservation: charge })
+            }
+        }
+
         impl<'a> Rows<'a, '_> {
             pub(crate) fn import(self, memory: &Arc<MemoryBudget>) -> Result<ImportedRows<'a>> {
-                let headers = self.into_headers()?;
-                let (array, schema) = match &headers {
-                    Headers::Borrowed(array, schema) => (*array, *schema),
-                    #[cfg(feature = "ephemeral")]
-                    Headers::Retained(array, schema) => (&**array, &**schema),
+                #[forbid(unsafe_code)]
+                let (headers, charge, converted) = {
+                    let headers = self.into_headers()?;
+                    let (array, schema) = match &headers {
+                        Headers::Borrowed(array, schema) => (*array, *schema),
+                        #[cfg(feature = "ephemeral")]
+                        Headers::Retained(array, schema) => (&**array, &**schema),
+                    };
+                    if array.release().is_none() || schema.release().is_none() {
+                        return Err(invalid("Arrow bind inputs have already been released"));
+                    }
+                    // Only Rows can enter import. Its intact call signature guarantees
+                    // a matching immutable producer tree while both headers are live.
+                    let view = ForeignSchema(schema);
+                    let charge = charge_schema(view, memory)?;
+                    // Admission commits a retained pair even if conversion fails or unwinds.
+                    // End the borrow and take both headers before propagating either outcome.
+                    let converted = std::panic::catch_unwind(|| import_foreign_schema(view));
+                    (headers, charge, converted)
                 };
-                if array.release().is_none() || schema.release().is_none() {
-                    return Err(invalid("Arrow bind inputs have already been released"));
-                }
-                // Only Rows can enter import. Its intact call signature guarantees
-                // a matching immutable producer tree while both headers are live.
-                let view = ForeignSchema(schema);
-                let charge = charge_schema(view, memory)?;
-                // Admission commits a retained pair even if conversion fails or unwinds.
-                // End the borrow and take both headers before propagating either outcome.
-                let converted = std::panic::catch_unwind(|| import_foreign_schema(view));
 
                 #[cfg(feature = "ephemeral")]
                 let _owned_schema;
+                #[forbid(unsafe_code)]
                 let (array, producer) = match headers {
                     Headers::Borrowed(array, _) => {
                         let view = View(array_header(array).borrowed());
@@ -906,6 +964,8 @@ mod foreign {
 }
 
 use foreign::ForeignSchema;
+#[cfg(all(test, feature = "ephemeral"))]
+pub(crate) use foreign::ImportedRows;
 pub(crate) use foreign::SchemaPrefix;
 #[cfg(feature = "ephemeral")]
 pub(crate) use foreign::ParameterInput;
@@ -986,21 +1046,6 @@ impl ParameterInput<'_> {
     }
 }
 
-enum Producer<'a> {
-    Borrowed { _array: &'a FFI_ArrowArray },
-    #[cfg(feature = "ephemeral")]
-    Retained,
-}
-
-/// Arrow's StructArray carries no lifetime for the buffers behind a borrowed header.
-/// Keep its views private and record how they may leave the call.
-pub(crate) struct ImportedRows<'a> {
-    schema: Arc<Schema>,
-    rows: StructArray,
-    charge: Arc<MemoryReservation>,
-    producer: Producer<'a>,
-}
-
 #[forbid(unsafe_code)]
 fn checked_rows(imported: ArrayData) -> Result<StructArray> {
     let imported = normalize_foreign_rows(imported)?;
@@ -1008,39 +1053,6 @@ fn checked_rows(imported: ArrayData) -> Result<StructArray> {
     let rows = StructArray::from(imported);
     if rows.null_count() > 0 { return Err(super::invalid("The bound record batch may not contain null rows")); }
     Ok(rows)
-}
-
-#[forbid(unsafe_code)]
-impl ImportedRows<'_> {
-    pub(crate) fn write_to(self, write: &crate::durable::Write, table: &str) -> crate::fault::Answer<()> {
-        let Self { schema, rows, charge: _charge, producer: _producer } = self;
-        write.rows(table, &schema, rows)
-    }
-
-    #[cfg(feature = "ephemeral")]
-    pub(crate) fn into_arguments(self) -> Result<BoundArguments> {
-        let Self { schema, rows, charge, producer } = self;
-        let memory = charge.budget();
-        let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&schema), rows.columns(), memory)?;
-        let batch = match producer {
-            Producer::Borrowed { .. } => {
-                let columns = rows.columns().iter().map(|column| {
-                    let mut owners = Vec::new();
-                    let data = copy_foreign_data_funded(column.to_data(), memory, &mut owners)?;
-                    Ok(FundedColumn::from_funded_copies(make_array(data), owners))
-                }).collect::<Result<Vec<_>>>()?;
-                FundedBatch::from_columns(schema, columns, rows.len())?
-            }
-            Producer::Retained => {
-                let options = RecordBatchOptions::new().with_row_count(Some(rows.len()));
-                let reservation = memory.reserve(declared_foreign_buffer_bytes(rows.columns())?)?;
-                let batch = RecordBatch::try_new_with_options(schema, rows.columns().to_vec(), &options).map_err(arrow_error)?;
-                FundedBatch::admit_transport(batch, reservation, None)?
-            }
-        };
-        drop(rows);
-        Ok(BoundArguments { arguments: arguments.bind(batch)?, _reservation: charge })
-    }
 }
 
 fn normalize_foreign_rows(data: ArrayData) -> Result<ArrayData> {
