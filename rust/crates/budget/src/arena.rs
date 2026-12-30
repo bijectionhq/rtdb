@@ -193,19 +193,24 @@ mod values {
     pub(super) struct DropEntry(NonNull<dyn Any>);
 
     impl FundedArena {
-        #[allow(unsafe_code)]
         fn initialize<'a, T: 'a, U: ?Sized>(
             &'a self,
             count: usize,
             init: impl FnOnce(&'a mut [MaybeUninit<T>]) -> Result<&'a U>,
         ) -> Result<&'a U> {
-            let layout = Layout::array::<T>(count).map_err(|_| arena_overflow())?;
-            let ptr = self.alloc_layout(layout)?.cast::<MaybeUninit<T>>();
+            #[forbid(unsafe_code)]
+            let mut range = {
+                let layout = Layout::array::<T>(count).map_err(|_| arena_overflow())?;
+                let ptr = self.alloc_layout(layout)?.cast::<MaybeUninit<T>>();
+                NonNull::slice_from_raw_parts(ptr, count)
+            };
             // SAFETY: alloc_layout reserves this entire aligned range in one chunk,
             // disjoint from all earlier and later bumps until exclusive reset.
             // Empty layouts still supply a non-null aligned address. MaybeUninit
             // accepts unwritten storage and has T's size and alignment.
-            init(unsafe { std::slice::from_raw_parts_mut(ptr.as_ptr(), count) })
+            #[allow(unsafe_code)]
+            let slots = unsafe { range.as_mut() };
+            init(slots)
         }
 
         /// Allocates `value` in the arena and returns a reference valid for the arena's lifetime.
@@ -376,6 +381,23 @@ mod tests {
         let err = arena.alloc_slice_copy(&[0u8; 256]).unwrap_err();
         assert_eq!(err.code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(arena.allocated_bytes(), 0);
+    }
+
+    #[test]
+    fn aligned_slice_and_neighboring_values_keep_disjoint_storage() {
+        #[repr(align(64))]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        struct Aligned(u8);
+
+        let budget = MemoryBudget::new(8192);
+        let arena = FundedArena::with_chunk_size(Credit::with_chunk(&budget, 0), 512);
+        let first = arena.alloc(1_u8).unwrap();
+        let copies = arena.alloc_slice_copy(&[Aligned(2), Aligned(3)]).unwrap();
+        let last = arena.alloc(4_u8).unwrap();
+        assert!(copies.as_ptr().is_aligned());
+        assert_eq!(copies, &[Aligned(2), Aligned(3)]);
+        assert_eq!((*first, *last), (1, 4));
+        assert_eq!(arena.allocated_bytes(), 2 + 2 * size_of::<Aligned>());
     }
 
     #[test]
