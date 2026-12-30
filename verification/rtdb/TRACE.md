@@ -1443,7 +1443,7 @@ The table says what is registered. A run record says what passed.
 | [`read_premises`](../verus/read_premises/area.json) | 8 | 11 | `rust/crates/read/src/query/premise.rs` |
 | [`read_restarts`](../verus/read_restarts/area.json) | 10 | 15 | `rust/crates/session/src/restart/step.rs` |
 | [`read_rules`](../verus/read_rules/area.json) | 6 | 5 | `rust/crates/columnar/src/read_rules.rs` |
-| [`read_selection`](../verus/read_selection/area.json) | 27 | 22 | `rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs`, `rust/crates/database/src/attached/open_limit.rs`, `rust/crates/database/src/head_source.rs`, `rust/crates/history/src/attachment/placement.rs`, `rust/crates/history/src/attachment/read_bound.rs`, `rust/crates/history/src/attachment/read_selector.rs` |
+| [`read_selection`](../verus/read_selection/area.json) | 27 | 27 | `rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs`, `rust/crates/database/src/attached/open_limit.rs`, `rust/crates/database/src/head_source.rs`, `rust/crates/history/src/attachment/placement.rs`, `rust/crates/history/src/attachment/read_bound.rs`, `rust/crates/history/src/attachment/read_selector.rs` |
 | [`readable_window`](../verus/readable_window/area.json) | 4 | 2 | `rust/crates/fold-persisted/src/history/retention/readable_window.rs` |
 | [`reader_lease`](../verus/reader_lease/area.json) | 5 | 6 | `rust/crates/erasure/src/progress/reader_lease.rs` |
 | [`reader_reach`](../verus/reader_reach/area.json) | 3 | 4 | `rust/crates/query/src/sections/read/read_w42_step.rs` |

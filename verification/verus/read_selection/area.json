@@ -40,6 +40,91 @@
     "proof::laws::a_history_goes_on_by_itself": "verification/verus/read_selection/laws.rs"
   },
   "controls": {
+    "selector_drops_reader_floor": {
+      "defect": "Forget the reader floor before computing the required basis.",
+      "mutate": [
+        {
+          "file": "verification/verus/read_selection/laws.rs",
+          "find": "selector.with_floor(Some(floor))",
+          "replace": "selector.with_floor(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_selection/laws.rs",
+          "function": "a_required_basis_covers_the_floor_and_the_cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "seat_mistaken_for_follower": {
+      "defect": "Use seat membership to decide whether the source follows another handle.",
+      "mutate": [
+        {
+          "file": "verification/verus/read_selection/laws.rs",
+          "find": "let follows = source.follows();",
+          "replace": "let follows = source.is_seat();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_selection/laws.rs",
+          "function": "a_seat_follows_nobody",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "placement_compares_only_to_itself": {
+      "defect": "Compare the current placement with itself when deciding continuity.",
+      "mutate": [
+        {
+          "file": "verification/verus/read_selection/laws.rs",
+          "find": "now.continues(&earlier)",
+          "replace": "now.continues(&now)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_selection/laws.rs",
+          "function": "a_new_tenure_continues_no_other",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "read_forgets_writer_epoch": {
+      "defect": "Discard the requested writer epoch before routing a read.",
+      "mutate": [
+        {
+          "file": "verification/verus/read_selection/laws.rs",
+          "find": "ReadConsistency::of(writer_epoch, at, min_cut)",
+          "replace": "ReadConsistency::of(None, at, min_cut)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_selection/laws.rs",
+          "function": "a_read_of_the_writer_goes_to_no_replica",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "history_moves_fork_to_later_position": {
+      "defect": "Move the fork boundary to the later position when deciding who records it.",
+      "mutate": [
+        {
+          "file": "verification/verus/read_selection/laws.rs",
+          "find": "EraseLine::of_position(later, forked_at)",
+          "replace": "EraseLine::of_position(later, Some(later))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_selection/laws.rs",
+          "function": "a_history_goes_on_by_itself",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "history_default_point_confirms": {
       "defect": "The default read point requires writer confirmation.",
       "mutate": [{"file": "rust/crates/history/src/attachment/read_selector.rs", "find": "fn default() -> Self { Self::Head }", "replace": "fn default() -> Self { Self::Linearizable }"}],
