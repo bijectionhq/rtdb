@@ -78,6 +78,186 @@
     "proof::valid_coverage::join_connected": "rust/crates/storage-encoding/src/valid_coverage.rs"
   },
   "controls": {
+    "reject_uncapped_write": {
+      "defect": "Skip ordinary writes when the system window has no upper bound.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "Some(upper) => system_from < upper,\n        None => true,", "replace": "Some(upper) => system_from < upper,\n        None => false,"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "applies", "category": "postcondition not satisfied"}]
+    },
+    "reapply_masked_event": {
+      "defect": "Reapply masked events when they meet the time or erase condition.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "!already_erased && (erase || match system_upper {\n        Some(upper) => system_from < upper,\n        None => true,\n    })", "replace": "erase || match system_upper {\n        Some(upper) => system_from < upper,\n        None => true,\n    }"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "applies", "category": "postcondition not satisfied"}]
+    },
+    "use_later_end": {
+      "defect": "Bound recency by the later of the two interval ends.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "let bound = if valid_to < system_to", "replace": "let bound = if valid_to > system_to"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "recency_step", "category": "postcondition not satisfied"}]
+    },
+    "forget_previous_best": {
+      "defect": "Discard a better coordinate from a previous cell.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "let best = if previous > bound { previous } else { bound };", "replace": "let best = bound;"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "recency_step", "category": "postcondition not satisfied"}]
+    },
+    "stop_on_current_cell_only": {
+      "defect": "Ignore the previous best when deciding to stop.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "(best, best >= valid_from)", "replace": "(best, bound >= valid_from)"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "recency_step", "category": "postcondition not satisfied"}]
+    },
+    "invent_missing_position": {
+      "defect": "Report a missing original position as visible.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "Some(event) => Some(event <= through),\n        None => None,", "replace": "Some(event) => Some(event <= through),\n        None => Some(true),"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "position_visible", "category": "postcondition not satisfied"}]
+    },
+    "reject_seen_head": {
+      "defect": "Exclude the event at the captured head.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "if time > seen || already_erased", "replace": "if time >= seen || already_erased"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "admit", "category": "postcondition not satisfied"}]
+    },
+    "reject_write_at_cut": {
+      "defect": "Drop the write exactly at the inclusive read cut.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "else if time > cut || time >= cap", "replace": "else if time >= cut || time >= cap"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "admit", "category": "postcondition not satisfied"}]
+    },
+    "include_write_at_cap": {
+      "defect": "Apply the write at the exclusive cap.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "else if time > cut || time >= cap", "replace": "else if time > cut || time > cap"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "admit", "category": "postcondition not satisfied"}]
+    },
+    "genesis_ignores_head_time": {
+      "defect": "Apply every genesis erase when a head exists, even beyond it.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "matches!(seen, Some(head) if time <= head)", "replace": "matches!(seen, Some(_))"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "admit_genesis", "category": "postcondition not satisfied"}]
+    },
+    "forget_genesis_head": {
+      "defect": "Discard the captured head of a valid genesis horizon.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "_ => Some(Horizon::Genesis { seen }),", "replace": "_ => Some(Horizon::Genesis { seen: None }),"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "genesis", "category": "postcondition not satisfied"}]
+    },
+    "forget_genesis_coordinate": {
+      "defect": "Lose the observed erasure horizon when projecting genesis.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "Horizon::Genesis { seen: head } => (None, head),", "replace": "Horizon::Genesis { seen: head } => (None, None),"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "coordinates", "category": "postcondition not satisfied"}]
+    },
+    "collapse_applied_head": {
+      "defect": "Report the data cut as the last observed event.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "Horizon::Applied { cut, seen } => (Some(cut), Some(seen)),\n    }\n}", "replace": "Horizon::Applied { cut, seen } => (Some(cut), Some(cut)),\n    }\n}"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "coordinates", "category": "postcondition not satisfied"}]
+    },
+    "mask_genesis_erase": {
+      "defect": "Carry the ordinary history mask into genesis admission.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "=> admit_genesis(time, erase, seen),", "replace": "=> admit_genesis(time, erase && !already_erased, seen),"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "admit_at", "category": "postcondition not satisfied"}]
+    },
+    "read_through_seen": {
+      "defect": "Use the observed head as the ordinary read cut.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "=> admit(time, erase, cut, seen, cap, already_erased),", "replace": "=> admit(time, erase, seen, seen, cap, already_erased),"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "function": "admit_at", "category": "postcondition not satisfied"}]
+    },
+    "ordinal_overrides_time": {
+      "defect": "Allow a smaller ordinal to override a newer time.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/order_step.rs", "find": "    time < previous_time || (time == previous_time && ordinal < previous_ordinal)", "replace": "    time < previous_time || ordinal < previous_ordinal"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/order_step.rs", "function": "precedes", "category": "postcondition not satisfied"}]
+    },
+    "bucket_overrides_time": {
+      "defect": "Compare distinct buckets even across different timestamps.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/order_step.rs", "find": "if event.0 == previous.0 && event.1 != previous.1", "replace": "if event.1 != previous.1"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/order_step.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "ignore_ordinal_in_bucket": {
+      "defect": "Treat all events in one transaction bucket as tied.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/order_step.rs", "find": "precedes(event.0, event.2, previous.0, previous.2)", "replace": "precedes(event.0, event.2, previous.0, event.2)"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/order_step.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "reject_cut_at_head": {
+      "defect": "Reject a read at the latest observed batch.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "find": "{ cut <= seen && seen < i64::MAX && cap <= cut + 1 }", "replace": "{ cut < seen && seen < i64::MAX && cap <= cut + 1 }"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "function": "addresses", "category": "postcondition not satisfied"}]
+    },
+    "allow_open_head": {
+      "defect": "Treat the open endpoint as a captured batch time.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "find": "{ cut <= seen && seen < i64::MAX && cap <= cut + 1 }", "replace": "{ cut <= seen && cut < i64::MAX && cap <= cut + 1 }"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "function": "addresses", "category": "postcondition not satisfied"}]
+    },
+    "ignore_cap_successor": {
+      "defect": "Allow caps beyond the successor of the cut.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "find": "{ cut <= seen && seen < i64::MAX && cap <= cut + 1 }", "replace": "{ cut <= seen && seen < i64::MAX }"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "function": "addresses", "category": "postcondition not satisfied"}]
+    },
+    "ignore_lower_cap": {
+      "defect": "Read through the cut even when the cap comes earlier.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "find": "Some(cap) => if cap < cut { cap } else { cut },", "replace": "Some(cap) => cut,"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "function": "limit", "category": "postcondition not satisfied"}]
+    },
+    "uncapped_limit_is_open": {
+      "defect": "Return the open endpoint for an uncapped read.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "find": "None => cut,", "replace": "None => i64::MAX,"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "function": "limit", "category": "postcondition not satisfied"}]
+    },
+    "lose_forward_interval": {
+      "defect": "Collapse a forward range to its starting instant.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "find": "(from, if to < from { from } else { to })", "replace": "(from, from)"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "function": "from_to", "category": "postcondition not satisfied"}]
+    },
+    "empty_closed_singleton": {
+      "defect": "Drop the sole instant of a finite closed singleton.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "find": "if to < from { (from, from) }", "replace": "if to <= from { (from, from) }"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "function": "between", "category": "postcondition not satisfied"}]
+    },
+    "truncate_open_range": {
+      "defect": "Lose the last representable instant below the open end.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "find": "(from, to + 1) } else { (from, to) }", "replace": "(from, to + 1) } else { (from, i64::MAX - 1) }"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "function": "between", "category": "postcondition not satisfied"}]
+    },
+    "fill_empty_future_window": {
+      "defect": "Project an empty future interval onto a full chronon.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "find": "if lo < hi && cut < lo {", "replace": "if cut < lo {"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "function": "cap_system", "category": "postcondition not satisfied"}]
+    },
+    "extend_short_query": {
+      "defect": "Extend a window ending before the cutoff to the cutoff.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "find": "let upper = if cutoff < hi { cutoff } else { hi };", "replace": "let upper = cutoff;"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "function": "cap_system", "category": "postcondition not satisfied"}]
+    },
+    "reject_empty_below_floor": {
+      "defect": "Reject empty windows below the history floor.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "find": "if lo == hi || floor <= lo {", "replace": "if floor <= lo {"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "function": "from_floor", "category": "postcondition not satisfied"}]
+    },
+    "discard_floor_overlap": {
+      "defect": "Reject windows that straddle the floor.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "find": "else if hi <= floor {", "replace": "else if lo <= floor {"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/basis_step.rs", "function": "from_floor", "category": "postcondition not satisfied"}]
+    },
+    "lose_uncovered_prefix": {
+      "defect": "Keep the entire cell when a later span covers its suffix.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/repr/steps.rs", "find": "(cell.0, cell.1.min(span.0))", "replace": "(cell.0, cell.1)"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/repr/steps.rs", "function": "retain_uncovered", "category": "postcondition not satisfied"}]
+    },
+    "span_end_owns_point": {
+      "defect": "Choose the prefix when the point equals the exclusive span end.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/repr/steps.rs", "find": "    if span.1 <= point {", "replace": "    if span.1 < point {"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/repr/steps.rs", "function": "retain_uncovered", "category": "postcondition not satisfied"}]
+    },
+    "extend_to_last_cell": {
+      "defect": "Extend every nonempty query through the last cell.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "    (first, last)\n}", "replace": "    (first, last_cell)\n}"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "function": "cell_window", "category": "postcondition not satisfied"}]
+    },
+    "ignore_query_end": {
+      "defect": "Clip the lower bound but extend through the cell end.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "let upper = if cell_upper.0 < query_upper.0 {\n        cell_upper\n    } else {\n        query_upper\n    };", "replace": "let upper = cell_upper;"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "function": "clip_cell", "category": "postcondition not satisfied"}]
+    },
+    "lose_clipped_start": {
+      "defect": "Report the original cell start when the query starts inside it.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "(lower, upper, ceilings[cell])", "replace": "(bounds[cell], upper, ceilings[cell])"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "function": "cell_in", "category": "postcondition not satisfied"}]
+    },
+    "lose_clipped_end": {
+      "defect": "Report the original cell end when the query ends inside it.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "(lower, upper, ceilings[cell])", "replace": "(lower, bounds[cell + 1], ceilings[cell])"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "function": "cell_in", "category": "postcondition not satisfied"}]
+    },
     "genesis_uses_cap_as_head": {
       "defect": "Use the validity cap as the last observed genesis event.",
       "mutate": [{"file": "verification/verus/temporal/link_projection.rs", "find": "events::Horizon::Genesis { seen: Some(head) }", "replace": "events::Horizon::Genesis { seen: Some(cap) }"}],
