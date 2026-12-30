@@ -83819,6 +83819,20 @@
           "replace": "floor <= valid <= valid_to,",
           "defect": "Count the exclusive valid-time end as a live instant at the file floor."
         },
+        "artefact_repeats_kind_as_encoding": {
+          "function": "rtdb_format_keys::table_name::artefact_assembled",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "text == artefact_text(owned, text.subrange(end + 1, kind_end), ordinal, text.subrange(digits + 1, stop), version),",
+          "replace": "text == artefact_text(owned, text.subrange(end + 1, kind_end), ordinal, text.subrange(end + 1, kind_end), version),",
+          "defect": "Write the kind twice and omit the artefact encoding."
+        },
+        "member_parse_consumes_the_remainder": {
+          "function": "rtdb_format_keys::table_name::read_members_done",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "==> held == named && text.skip(end) == rest,",
+          "replace": "==> held == named && rest.len() == 0,",
+          "defect": "Require the end of the member list to exhaust the input."
+        },
         "table_date_wrong_absence_marker": {
           "function": "rtdb_format_keys::table_name::push_date",
           "file": "rust/crates/format-keys/src/table_name.rs",
@@ -91224,6 +91238,13 @@
           "find": "root, child.0, lost.0, point.cut.basis.database_id(),",
           "replace": "root, child.0, lost.0, lost.0,",
           "defect": "Validates the lost database against itself and admits a cut from another database."
+        },
+        "fork_parse_starts_after_child": {
+          "function": "rtdb_history::lineage::birth_image::forked_decode_ok",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "ForkedRecord::parse(bytes) == Some(out.fields()),",
+          "replace": "ForkedRecord::parse(r1) == Some(out.fields()),",
+          "defect": "Start decoding the fork after its child identifier."
         },
         "history_image_created_tag": {
           "function": "rtdb_history::lineage::birth_image::BirthRecord::encode",
@@ -98715,6 +98736,20 @@
           "find": "ordinal: word(bytes, 32)",
           "replace": "ordinal: word(bytes, 24)",
           "defect": "A decoded ordinal comes from the bytes of the version."
+        },
+        "prefix_omits_completed_run": {
+          "function": "rtdb_index_section::section::blocks::prefixes_step_push",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
+          "find": "prefixes_inv(deltas, prev.push((at, taken)), taken),",
+          "replace": "prefixes_inv(deltas, prev, taken),",
+          "defect": "Omit the cut when a run ends."
+        },
+        "prefix_skip_discards_previous_cuts": {
+          "function": "rtdb_index_section::section::blocks::prefixes_step_skip",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
+          "find": "prefixes_inv(deltas, prev, taken),",
+          "replace": "prefixes_inv(deltas, Seq::empty(), taken),",
+          "defect": "Discard all completed runs when a stamp repeats."
         },
         "prefix_scan_starts_after_first": {
           "function": "rtdb_index_section::section::blocks::prefixes_init",
@@ -196056,6 +196091,13 @@
           "file": "rust/crates/value/src/error/code.rs",
           "find": "Self { name, kind, detail: None }",
           "replace": "Self { name: \"\", kind, detail: None }"
+        },
+        "detail_wire_rejects_zero": {
+          "function": "rtdb_value::error::public::Detail::of_wire_injective",
+          "file": "rust/crates/value/src/error/public.rs",
+          "find": "#[trigger] Detail::of_wire(b) ==> a == b,",
+          "replace": "#[trigger] Detail::of_wire(b) ==> a == b && a != 0,",
+          "defect": "Exclude byte zero from the injectivity claim even when compared with itself."
         },
         "public_detail_writes_zero": {
           "function": "rtdb_value::error::public::Detail::number",
