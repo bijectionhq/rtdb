@@ -5,6 +5,18 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A lost comparison followed by an empty read distinguishes a vanished winner from an uncertain write.
+fn the_winner_vanished_before_readback<W, T, R, F>() -> (out: Turn<W, T, R, F>)
+    ensures out == ended::<W, T, R, F>(Err(Unfinished::Vanished)),
+{
+    let run = CreateRowRun { stage: Stage::Creating };
+    let asked: Turn<W, T, R, F> = run.on(Told::Occupied);
+    match asked {
+        Next::Ask(Act::Read, run) => run.on(Told::Missing),
+        other => other,
+    }
+}
+
 /// **A create without an answer is never told as nothing nor as another caller's row**, unless the reading after it shows so.
 fn an_unknown_create_stays_unknown<W, T, R, F>(write: W) -> (out: Turn<W, T, R, F>)
     ensures out == ended::<W, T, R, F>(Err(Unfinished::Unsettled)),

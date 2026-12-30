@@ -906,6 +906,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Confirm evidence for the five claim functions, both composition laws and all 28 new controls.
   The laws take the placement result, clock readings and supplied order as inputs.
 
+- [ ] **test(bindings) Bind row readback, deletion accounting and lease retries (2026-12-30, unverified).**
+  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` centrally for `create_row_run`, `drop_row_run` and `lease_edit_run`.
+  Confirm evidence for the four new laws and the expected failures of all 34 controls added to these areas.
+  The laws take the store and readback answers as inputs.
+
 - [ ] **test(bindings) Bind page coverage to cursor coordinates and challenge cursor decisions (2026-12-30, unverified).**
   Run the bindings gate and full controls for `cursor_acknowledgement`, `cursor_binding` and `feed_cursor` centrally.
   Confirm evidence for `page_covers_reader` and the 22 new controls, each targeting one function.

@@ -5,6 +5,22 @@ use vstd::prelude::*;
 
 verus! {
 
+/// An absent row counts toward deletions only on readback of an uncertain delete.
+fn absence_counts_only_at_settlement<R, D, F>(tally: Tally, settling: bool) -> (out: Option<Tally>)
+    ensures out matches Some(page) && page.incomplete == tally.incomplete && page.live == tally.live
+        && page.deleted == (if settling && tally.deleted < usize::MAX {
+            (tally.deleted + 1) as usize
+        } else { tally.deleted }),
+{
+    let stage = if settling { Stage::Settling } else { Stage::Deleting };
+    let run = DropRowRun { stage };
+    let end: Turn<R, D, F> = run.on(Told::Absent);
+    match end {
+        Next::Done(Ok(how)) => Some(tally.with(how)),
+        _ => None,
+    }
+}
+
 /// **Nothing is deleted before the last look at the caller's right.** A sweeper that lost its turn after it judged the row
 /// deletes nothing.
 fn a_sweeper_without_its_turn_deletes_nothing<R, D, F>(row: R) -> (out: Turn<R, D, F>)

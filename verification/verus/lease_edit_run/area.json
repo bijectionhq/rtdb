@@ -11,6 +11,8 @@
     "rust/crates/reclaim-ledger/src/collection.rs"
   ],
   "required_functions": {
+    "proof::laws::only_a_lost_change_retries": "verification/verus/lease_edit_run/laws.rs",
+    "proof::laws::a_failed_store_stops_the_attempt": "verification/verus/lease_edit_run/laws.rs",
     "proof::lease_edit_run::begin": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
     "proof::lease_edit_run::LeaseEditRun::on": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
     "proof::lease_edit_run::LeaseEditRun::step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
@@ -20,6 +22,66 @@
     "proof::lease_edit_run::retry_step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs"
   },
   "controls": {
+    "reverse_edit_comparison": {
+      "defect": "Ask for a store only when the lease edit left the row unchanged.",
+      "mutate": [{"file": "verification/verus/lease_edit_run/laws.rs", "find": "run.on(edit_step(same, row))", "replace": "run.on(edit_step(!same, row))"}],
+      "expect": [{"file": "verification/verus/lease_edit_run/laws.rs", "function": "only_a_lost_change_retries", "category": "postcondition not satisfied"}]
+    },
+    "reverse_store_comparison": {
+      "defect": "Retry a successful store and accept a lost comparison.",
+      "mutate": [{"file": "verification/verus/lease_edit_run/laws.rs", "find": "writing.on(store_step::<H, F>(stored))", "replace": "writing.on(store_step::<H, F>(!stored))"}],
+      "expect": [{"file": "verification/verus/lease_edit_run/laws.rs", "function": "only_a_lost_change_retries", "category": "postcondition not satisfied"}]
+    },
+    "failed_store_loses_cause": {
+      "defect": "Report a lost comparison after an ambiguous store error.",
+      "mutate": [{"file": "verification/verus/lease_edit_run/laws.rs", "find": "run.on(Told::Failed(error))", "replace": "run.on(Told::Moved)"}],
+      "expect": [{"file": "verification/verus/lease_edit_run/laws.rs", "function": "a_failed_store_stops_the_attempt", "category": "postcondition not satisfied"}]
+    },
+    "retry_unchanged_row": {
+      "defect": "Retry a lease edit that already holds.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "find": "(Stage::Reading, Told::Same) => Next::Done(Ok(()))", "replace": "(Stage::Reading, Told::Same) => Next::Done(Err(Unfinished::Moved))"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "function": "on", "category": "postcondition not satisfied"}]
+    },
+    "skip_lease_store": {
+      "defect": "Acknowledge the changed row without a store.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "find": "(Stage::Reading, Told::Changed(row)) => Next::Ask(Act::Store(row), LeaseEditRun { stage: Stage::Storing })", "replace": "(Stage::Reading, Told::Changed(_)) => Next::Done(Ok(()))"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "function": "on", "category": "postcondition not satisfied"}]
+    },
+    "lose_confirmed_store": {
+      "defect": "Report a lost comparison for a successful store.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "find": "(Stage::Storing, Told::Stored) => Next::Done(Ok(()))", "replace": "(Stage::Storing, Told::Stored) => Next::Done(Err(Unfinished::Moved))"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "function": "on", "category": "postcondition not satisfied"}]
+    },
+    "act_failure_becomes_contention": {
+      "defect": "Classify an act failure as a retryable comparison loss.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "find": "(_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why)))", "replace": "(_, Told::Failed(_)) => Next::Done(Err(Unfinished::Moved))"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "function": "on", "category": "postcondition not satisfied"}]
+    },
+    "stray_answer_grants_lease": {
+      "defect": "Treat an unrelated answer as a successful lease edit.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "find": "(_, _) => Next::Done(Err(Unfinished::Mismatch))", "replace": "(_, _) => Next::Done(Ok(()))"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "function": "on", "category": "postcondition not satisfied"}]
+    },
+    "retry_after_success": {
+      "defect": "Repeat a completed lease edit.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "find": "Ok(()) => Some(Ok(())),", "replace": "Ok(()) => None,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "function": "retry_step", "category": "postcondition not satisfied"}]
+    },
+    "credit_lost_comparison": {
+      "defect": "Return success after losing the row comparison.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "find": "Err(Unfinished::Moved) => None,", "replace": "Err(Unfinished::Moved) => Some(Ok(())),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "function": "retry_step", "category": "postcondition not satisfied"}]
+    },
+    "retry_sealed_row": {
+      "defect": "Retry a row closed to further leases.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "find": "Err(Unfinished::Sealed) => Some(Err(Stop::Sealed)),", "replace": "Err(Unfinished::Sealed) => None,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "function": "retry_step", "category": "postcondition not satisfied"}]
+    },
+    "retry_mismatched_answer": {
+      "defect": "Retry a protocol mismatch as if another writer won.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "find": "Err(Unfinished::Mismatch) => Some(Err(Stop::Mismatch)),", "replace": "Err(Unfinished::Mismatch) => None,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs", "function": "retry_step", "category": "postcondition not satisfied"}]
+    },
     "lease_retry_loses_failure": {
       "defect": "Retries a failed act whose write may already have landed.",
       "mutate": [

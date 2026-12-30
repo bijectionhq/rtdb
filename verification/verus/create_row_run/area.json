@@ -12,6 +12,7 @@
     "rust/crates/cell-registers/src/records/drop.rs"
   ],
   "required_functions": {
+    "proof::laws::the_winner_vanished_before_readback": "verification/verus/create_row_run/laws.rs",
     "proof::create_row_run::begin": "rust/crates/cell-registers/src/records/create_row_run.rs",
     "proof::create_row_run::CreateRowRun::on": "rust/crates/cell-registers/src/records/create_row_run.rs",
     "proof::create_row_run::CreateRowRun::step": "rust/crates/cell-registers/src/records/create_row_run.rs",
@@ -21,6 +22,41 @@
     "proof::laws::another_row_means_that_none_was_written": "verification/verus/create_row_run/laws.rs"
   },
   "controls": {
+    "readback_repeats_occupation": {
+      "defect": "Report another conflict in place of the empty read.",
+      "mutate": [{"file": "verification/verus/create_row_run/laws.rs", "find": "run.on(Told::Missing)", "replace": "run.on(Told::Occupied)"}],
+      "expect": [{"file": "verification/verus/create_row_run/laws.rs", "function": "the_winner_vanished_before_readback", "category": "postcondition not satisfied"}]
+    },
+    "creation_loses_its_tag": {
+      "defect": "Treat an acknowledged create as unresolved.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/create_row_run.rs", "find": "(Stage::Creating, Told::Created(place)) => Next::Done(Ok(Created::Mine(place)))", "replace": "(Stage::Creating, Told::Created(_)) => Next::Done(Err(Unfinished::Unsettled))"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/create_row_run.rs", "function": "on", "category": "postcondition not satisfied"}]
+    },
+    "settled_write_disappears": {
+      "defect": "Report a vanished winner after confirming our own write.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/create_row_run.rs", "find": "(Stage::Settling, Told::Created(place)) => Next::Done(Ok(Created::Mine(place)))", "replace": "(Stage::Settling, Told::Created(_)) => Next::Done(Err(Unfinished::Vanished))"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/create_row_run.rs", "function": "on", "category": "postcondition not satisfied"}]
+    },
+    "occupied_key_retries_create": {
+      "defect": "Repeat the create without reading the winning row.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/create_row_run.rs", "find": "(Stage::Creating, Told::Occupied) => Next::Ask(Act::Read, CreateRowRun { stage: Stage::Reading })", "replace": "(Stage::Creating, Told::Occupied) => Next::Ask(Act::Create, CreateRowRun { stage: Stage::Creating })"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/create_row_run.rs", "function": "on", "category": "postcondition not satisfied"}]
+    },
+    "read_loses_winner": {
+      "defect": "Discard the row found after a conflict.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/create_row_run.rs", "find": "(Stage::Reading, Told::Found(row)) => Next::Done(Ok(Created::Theirs(row)))", "replace": "(Stage::Reading, Told::Found(_)) => Next::Done(Err(Unfinished::Vanished))"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/create_row_run.rs", "function": "on", "category": "postcondition not satisfied"}]
+    },
+    "failure_implies_absence": {
+      "defect": "Infer that the winner disappeared from an act failure.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/create_row_run.rs", "find": "(_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why)))", "replace": "(_, Told::Failed(_)) => Next::Done(Err(Unfinished::Vanished))"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/create_row_run.rs", "function": "on", "category": "postcondition not satisfied"}]
+    },
+    "stray_answer_implies_uncertainty": {
+      "defect": "Treat an unrelated answer as evidence of an unresolved create.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/create_row_run.rs", "find": "(_, _) => Next::Done(Err(Unfinished::Mismatch))", "replace": "(_, _) => Next::Done(Err(Unfinished::Unsettled))"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/create_row_run.rs", "function": "on", "category": "postcondition not satisfied"}]
+    },
     "another_row_hides_a_write": {
       "defect": "Report another row although the own write was not refused.",
       "mutate": [{"file": "verification/verus/create_row_run/laws.rs", "find": "ensures refused(),", "replace": "ensures !refused(),"}],
