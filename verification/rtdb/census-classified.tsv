@@ -9770,15 +9770,15 @@ rust/crates/domain/src/rendezvous.rs	cmp	shell	Converts the proved worker prefer
 rust/crates/domain/src/rendezvous.rs	partial_cmp	shell	Forwards the total order of cached worker preferences.
 rust/crates/domain/src/rendezvous.rs	rank	shell	Caches each score and identity for the proved rendezvous order.
 rust/crates/domain/src/rendezvous.rs	score	shell	domain-rendezvous checks all six digest updates against the original byte strings and their length_prefix results.
-rust/crates/domain/src/retry_identity.rs	bounded	shell	hands the horizon and the nonce to BoundedIdentity::new
+rust/crates/domain/src/retry_identity.rs	bounded	shell	hands the horizon and borrowed nonce to RetryIdentity::checked_bounded
 rust/crates/domain/src/retry_identity.rs	cmp	shell	compares the canonical bytes
 rust/crates/domain/src/retry_identity.rs	deserialize	shell	reads each class through its checked constructor
 rust/crates/domain/src/retry_identity.rs	new	shell	Forwards the borrowed bytes to checked_payload or the horizon and borrowed bytes to checked_nonce.
 rust/crates/domain/src/retry_identity.rs	partial_cmp	shell	hands on cmp
-rust/crates/domain/src/retry_identity.rs	perpetual	shell	hands the payload to PerpetualIdentity::new
+rust/crates/domain/src/retry_identity.rs	perpetual	shell	hands the borrowed payload to RetryIdentity::checked_perpetual
 rust/crates/domain/src/retry_identity.rs	serialize	shell	writes the fields of each class
 rust/crates/domain/src/retry_identity/idempotency.rs	keyed	shell	hands the key to the class that its horizon names
-rust/crates/domain/src/retry_identity/idempotency.rs	new	shell	idempotency_step::is_key decides
+rust/crates/domain/src/retry_identity/idempotency.rs	new	shell	hands the converted bytes to IdempotencyKey::checked
 rust/crates/domain/src/retry_identity/idempotency.rs	parts	shell	lends the bytes of each class and its horizon
 rust/crates/domain/src/retry_key.rs	admit_binding	shell	checks the binding horizon against the wall clock and configured skew
 rust/crates/domain/src/retry_key.rs	validate_key	shell	hands the bytes to decode_ledger_bytes and words its refusal; decoded of retry_key_step decides

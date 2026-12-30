@@ -50091,7 +50091,8 @@
         "rust/crates/domain/src/names.rs",
         "rust/crates/domain/src/plaintext_hold.rs",
         "rust/crates/domain/src/principal_revocation.rs",
-        "rust/crates/domain/src/retry_identity.rs"
+        "rust/crates/domain/src/retry_identity.rs",
+        "rust/crates/domain/src/retry_identity/idempotency.rs"
       ],
       "left_out": {
         "rust/crates/domain/src/lib.rs": 1
@@ -50414,6 +50415,8 @@
         "rtdb_domain::rendezvous::rendezvous_step::length_order": "rust/crates/domain/src/rendezvous_step.rs",
         "rtdb_domain::rendezvous::rendezvous_step::preference": "rust/crates/domain/src/rendezvous_step.rs",
         "rtdb_domain::rendezvous::rendezvous_step::score_order": "rust/crates/domain/src/rendezvous_step.rs",
+        "rtdb_domain::retry_identity::idempotency::IdempotencyKey::as_bytes": "rust/crates/domain/src/retry_identity/idempotency.rs",
+        "rtdb_domain::retry_identity::idempotency::IdempotencyKey::checked": "rust/crates/domain/src/retry_identity/idempotency.rs",
         "rtdb_domain::retry_identity::idempotency::idempotency_step::has_content": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
         "rtdb_domain::retry_identity::idempotency::idempotency_step::has_length": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
         "rtdb_domain::retry_identity::idempotency::idempotency_step::is_key": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
@@ -50435,6 +50438,8 @@
         "rtdb_domain::retry_identity::ledger::ReceiptKey::horizon": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::as_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::check_window": "rust/crates/domain/src/retry_identity/ledger.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::checked_bounded": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::checked_perpetual": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::clone": "rust/crates/domain/src/retry_identity/ledger.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::decode_ledger_bytes": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::derive_key": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -50448,7 +50453,9 @@
         "rtdb_domain::retry_identity::ledger::RetryIdentity::into_bounded": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::into_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::into_perpetual": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::keyed": "rust/crates/domain/src/retry_identity/idempotency.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::lifetime": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::parts": "rust/crates/domain/src/retry_identity/idempotency.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::perpetual_digest": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::receipt_with": "rust/crates/domain/src/retry_identity/checked.rs",
         "rtdb_domain::retry_identity::ledger::bounded": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -52567,6 +52574,62 @@
           "file": "rust/crates/domain/src/cell_bound_step.rs",
           "find": "    place + 1\n",
           "replace": "    place\n"
+        },
+        "idempotency_accepts_a_short_key": {
+          "function": "rtdb_domain::retry_identity::idempotency::IdempotencyKey::checked",
+          "file": "rust/crates/domain/src/retry_identity/idempotency.rs",
+          "find": "if !idempotency_step::is_key(&bytes, MIN_NONCE_BYTES, MAX_NONCE_BYTES)",
+          "replace": "if !idempotency_step::is_key(&bytes, 15, MAX_NONCE_BYTES)",
+          "defect": "Admits a 15-byte key that neither lifetime can encode."
+        },
+        "idempotency_hides_the_key_bytes": {
+          "function": "rtdb_domain::retry_identity::idempotency::IdempotencyKey::as_bytes",
+          "file": "rust/crates/domain/src/retry_identity/idempotency.rs",
+          "find": "self.0.as_slice()",
+          "replace": "&[]",
+          "defect": "Returns an empty slice for every key."
+        },
+        "perpetual_retry_checks_a_fixed_payload": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::checked_perpetual",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match PerpetualIdentity::checked_payload(payload) {",
+          "replace": "match PerpetualIdentity::checked_payload(&[1u8; 16]) {",
+          "defect": "All perpetual requests use the same payload."
+        },
+        "bounded_retry_uses_the_epoch": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::checked_bounded",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match BoundedIdentity::checked_nonce(horizon, nonce) {",
+          "replace": "match BoundedIdentity::checked_nonce(Timestamp(0), nonce) {",
+          "defect": "Discards the supplied horizon and admits negative timestamps."
+        },
+        "keyed_retry_discards_its_horizon": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::keyed",
+          "file": "rust/crates/domain/src/retry_identity/idempotency.rs",
+          "find": "Some(horizon) => Self::checked_bounded(horizon, key.as_bytes()),",
+          "replace": "Some(_) => Self::checked_perpetual(key.as_bytes()),",
+          "defect": "Makes a bounded request perpetual."
+        },
+        "keyed_retry_forgets_the_perpetual_payload": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::keyed",
+          "file": "rust/crates/domain/src/retry_identity/idempotency.rs",
+          "find": "None => Self::checked_perpetual(key.as_bytes()),",
+          "replace": "None => Self::checked_perpetual(&[]),",
+          "defect": "Rejects valid requests without a horizon."
+        },
+        "retry_parts_include_the_perpetual_tag": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::parts",
+          "file": "rust/crates/domain/src/retry_identity/idempotency.rs",
+          "find": "(perpetual.payload(), None)",
+          "replace": "(perpetual.as_bytes(), None)",
+          "defect": "Returns the ledger tag as part of the caller's payload."
+        },
+        "retry_parts_omit_the_bounded_horizon": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::parts",
+          "file": "rust/crates/domain/src/retry_identity/idempotency.rs",
+          "find": "(bounded.nonce(), Some(bounded.horizon()))",
+          "replace": "(bounded.nonce(), None)",
+          "defect": "Reports a bounded nonce without its deadline."
         },
         "w37_c07_idempotency_has_content": {
           "function": "rtdb_domain::retry_identity::idempotency::idempotency_step::has_content",

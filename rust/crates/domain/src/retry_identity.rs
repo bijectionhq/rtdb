@@ -202,17 +202,42 @@ impl From<BoundedIdentity> for RetryIdentity {
 impl RetryIdentity {
     /// Constructs a perpetual retry identity from 16..=63 payload bytes with at least one nonzero byte.
     pub fn perpetual(payload: impl AsRef<[u8]>) -> Result<Self> {
-        PerpetualIdentity::new(payload).map(Self::from_perpetual)
+        Self::checked_perpetual(payload.as_ref())
     }
 
     /// Constructs a bounded retry identity from a nonnegative `horizon` and 16..=56 nonce bytes with at least one nonzero byte.
     pub fn bounded(horizon: Timestamp, nonce: impl AsRef<[u8]>) -> Result<Self> {
-        BoundedIdentity::new(horizon, nonce).map(Self::from_bounded)
+        Self::checked_bounded(horizon, nonce.as_ref())
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RetryIdentity {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> ledger::payload_ok(payload@),
+        out matches Ok(key) ==> (key is Perpetual) && key.valid() && key.wire() == seq![0u8] + payload@,
+        out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY),
+    ))]
+    fn checked_perpetual(payload: &[u8]) -> Result<Self> {
+        match PerpetualIdentity::checked_payload(payload) {
+            Ok(key) => Ok(Self::from_perpetual(key)),
+            Err(error) => Err(error),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> ledger::nonce_ok(horizon.0, nonce@),
+        out matches Ok(key) ==> (key is Bounded) && key.valid() && ledger::deadline(key.wire()) == Some(horizon)
+            && key.wire() == ledger::prefix(horizon.0) + nonce@,
+        out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY),
+    ))]
+    fn checked_bounded(horizon: Timestamp, nonce: &[u8]) -> Result<Self> {
+        match BoundedIdentity::checked_nonce(horizon, nonce) {
+            Ok(key) => Ok(Self::from_bounded(key)),
+            Err(error) => Err(error),
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == Self::Perpetual(value), out.wire() == value.wire(),
         out.valid() <==> ledger::is_perpetual(value.wire()),
