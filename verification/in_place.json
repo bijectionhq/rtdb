@@ -48712,6 +48712,20 @@
           "find": "x.cmp_spec(&y) == name_order(x, y),",
           "replace": "x.cmp_spec(&y) == name_order(y, x),",
           "defect": "Compare two table names in the opposite order."
+        },
+        "relay_ceiling_falls_to_its_floor": {
+          "function": "rtdb_domain::relay::relay_witness::RelayWitness::capped",
+          "file": "rust/crates/domain/src/relay_witness.rs",
+          "find": "Some(RelayWitness { floor_us, ceiling_us, deadline_us })",
+          "replace": "Some(RelayWitness { floor_us, ceiling_us: floor_us, deadline_us })",
+          "defect": "Put the floor in place of the ceiling that the origin witnessed."
+        },
+        "relay_judges_without_its_floor": {
+          "function": "rtdb_domain::relay::relay_witness::RelayWitness::judge",
+          "file": "rust/crates/domain/src/relay_witness.rs",
+          "find": "DeadlineVerdict::at(Some(self.floor_us), self",
+          "replace": "DeadlineVerdict::at(None, self",
+          "defect": "Never find a deadline past, because the floor is left out."
         }
       },
       "areas_only": [
@@ -88005,6 +88019,153 @@
           "find": "!placed || !shaped { return false; }",
           "replace": "!placed || !shaped { return true; }",
           "defect": "A seal of another segment or position is accepted unverified."
+        },
+        "certified_writer_is_not_committed": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::CommitEvidence::is_committed",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "Self::CertifiedWriter | Self::KeeperQuorum => true,",
+          "replace": "Self::CertifiedWriter => false,\n            Self::KeeperQuorum => true,",
+          "defect": "Read the evidence of a certified writer as signed only."
+        },
+        "unbound_segment_is_certified": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::certifies",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "if !shaped { return false; }\n    bound()",
+          "replace": "if !shaped { return false; }\n    let _ = bound();\n    true",
+          "defect": "Certify a segment whose certificate is bound to another."
+        },
+        "uncertified_single_keeper_is_selected": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::select_replication",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "if single() { Some(Replication::LocalSingleKeeper) } else { None }",
+          "replace": "if single() { Some(Replication::LocalSingleKeeper) } else { Some(Replication::LocalSingleKeeper) }",
+          "defect": "Select a single keeper where the check for one failed."
+        },
+        "tag_count_must_fill_its_limit": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::tag_count_fits",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "    count <= limit\n}",
+          "replace": "    count == limit\n}",
+          "defect": "Refuse every count of tags below the limit."
+        },
+        "continuation_opens_without_a_commit": {
+          "function": "rtdb_frame_evidence::writer_evidence::commit::shown",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+          "find": " || next.seal.seal().commit.0 < next.base.0 {",
+          "replace": " {",
+          "defect": "Show a decision by a continuation whose seal commits nothing in its segment."
+        },
+        "path_ends_in_another_segment": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::BatchEnd::reaches",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "at.segment.0 == target.segment.0 && at.last.0",
+          "replace": "at.last.0",
+          "defect": "Reach a target that lies in another segment."
+        },
+        "misplaced_seal_reads_as_forged": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::checked",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "return Err(SealVerificationError::BadSpan);",
+          "replace": "return Err(SealVerificationError::BadSignature);",
+          "defect": "Report a bad signature for a signed seal outside its segment."
+        },
+        "signed_seal_opens_any_checkpoint": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::checked_for_checkpoint",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "        verified.opens_checkpoint(at, through, chain, committed)\n",
+          "replace": "        let _ = verified;\n        true\n",
+          "defect": "Open a checkpoint with a seal at another cut."
+        },
+        "seal_commits_at_its_predecessor": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::committed",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "        self.seal.commit.0 >= self.seal.last.0\n",
+          "replace": "        self.seal.commit.0 >= self.seal.previous_last.0\n",
+          "defect": "Call a batch committed once the batch before it is."
+        },
+        "every_seal_of_a_segment_equivocates": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::equivocates_with",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "self.segment.0 == other.segment.0 && self.seal.equivocates(&other.seal)",
+          "replace": "self.segment.0 == other.segment.0 || self.seal.equivocates(&other.seal)",
+          "defect": "Accuse a writer of equivocation for any two seals of one segment."
+        },
+        "seal_holds_every_earlier_position": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::holds",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "        self.seal.holds(at)",
+          "replace": "        at.0 <= self.seal.last.0",
+          "defect": "Hold the positions of all earlier batches too."
+        },
+        "batch_holds_every_earlier_position": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::holds",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "self.seal.holds(Lsn(position))",
+          "replace": "position <= self.end()",
+          "defect": "Hold the positions of all earlier batches too."
+        },
+        "chain_without_a_floor_ends_at_zero": {
+          "function": "rtdb_frame_evidence::chain_page::ClaimedEnd::terminal",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "            Some(at) => Self::Floor(at),\n            None => Self::Birth,",
+          "replace": "            Some(at) => Self::Floor(at),\n            None => Self::Floor(0),",
+          "defect": "End a chain without a floor at floor 0 in place of the birth."
+        },
+        "replay_end_forgets_its_floor": {
+          "function": "rtdb_frame_evidence::chain_page::ClaimedEnd::replay_end",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "Some(Self::terminal(floor))",
+          "replace": "Some(Self::terminal(None))",
+          "defect": "End every replay at the birth, whatever its floor."
+        },
+        "head_at_birth_names_a_predecessor": {
+          "function": "rtdb_frame_evidence::chain_page::ClaimedEnd::after_head",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "Some(marker) => Self::More(marker.0),\n            None => Self::Birth,",
+          "replace": "Some(marker) => Self::More(marker.0),\n            None => Self::More(0),",
+          "defect": "Ask for a page behind a head that has no predecessor."
+        },
+        "marker_at_the_floor_is_dropped": {
+          "function": "rtdb_frame_evidence::retained_step::Anchor::retained",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "fields.marker_version.0 >= self.floor.0",
+          "replace": "fields.marker_version.0 > self.floor.0",
+          "defect": "Drop a marker that stands exactly at the floor."
+        },
+        "live_incarnation_covers_from_itself": {
+          "function": "rtdb_frame_evidence::retained_step::Incarnation::coverage",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "if self.expired() { self.own } else { self.floor }",
+          "replace": "if self.expired() { self.own } else { self.own }",
+          "defect": "Start the coverage of a live incarnation at its own marker."
+        },
+        "restored_time_is_the_epoch": {
+          "function": "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::timestamp",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "Some(time) => Some(Timestamp(time)), None => None",
+          "replace": "Some(_) => Some(Timestamp(0)), None => None",
+          "defect": "Read every recorded time as the epoch."
+        },
+        "cap_takes_the_time_of_its_marker": {
+          "function": "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::link",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "cap_time: Self::timestamp(self.cap_time_micros)",
+          "replace": "cap_time: Self::timestamp(self.restore_time_micros)",
+          "defect": "Give the cap the time of the restore."
+        },
+        "restore_forgets_its_predecessor": {
+          "function": "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::predecessor",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "match self.previous_marker { Some(p) => Some(p.0), None => None }",
+          "replace": "match self.previous_marker { Some(_) => None, None => None }",
+          "defect": "Name no predecessor for a restore that has one."
+        },
+        "unordered_restore_is_valid": {
+          "function": "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::valid",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "self.marker_position.0 > 0\n            && self.link().checked_time(self.predecessor()).is_some()",
+          "replace": "self.marker_position.0 > 0",
+          "defect": "Accept a restore whose cap, marker and times are not in order."
         }
       },
       "left_out": {
@@ -141376,6 +141537,34 @@
           "find": "== (items.take(at).contains(x) || x == items[at]),",
           "replace": "== (items.take(at).contains(x) && x == items[at]),",
           "defect": "Keep an item only where it stood in the shorter prefix already."
+        },
+        "coverage_seen_from_its_publication": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::coverage_visible_at",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "Coverage::Log { covered, .. } if covered > through)",
+          "replace": "Coverage::Log { publication, .. } if publication > through)",
+          "defect": "Show coverage from the publication on, before it was covered."
+        },
+        "coverage_confuses_two_roots_at_a_position": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::contains",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "    entries[i].root.1 == root.1\n",
+          "replace": "    let _ = i;\n    true\n",
+          "defect": "Take another catalog at the same position for the root."
+        },
+        "covered_root_is_staged_again": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::uncovered_root",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "if contains(&self.covered, root) { None } else { Some(root) }",
+          "replace": "Some(root)",
+          "defect": "Name a root that is covered already."
+        },
+        "root_at_the_head_is_not_staged": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::stage_root",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "if root.0 > head { None } else { Some(root) }",
+          "replace": "if root.0 >= head { None } else { Some(root) }",
+          "defect": "Leave out a root that stands exactly at the head."
         }
       },
       "areas_only": [
@@ -153041,6 +153230,41 @@
           "find": "Settlement::Retell(error) => Err(retell(error)),",
           "replace": "Settlement::Retell(error) => Err(error),",
           "defect": "Bypass the protocol translator after deadline cancellation."
+        },
+        "session_read_only_scope_may_write": {
+          "function": "rtdb_session::session::state::transaction_step::write_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "if takes_writes(access) { Ok(()) } else { Err(()) }",
+          "replace": "if takes_writes(access) { Ok(()) } else { Ok(()) }",
+          "defect": "Let a read-only scope write."
+        },
+        "session_unkeyed_write_names_a_key": {
+          "function": "rtdb_session::session::state::transaction_step::refusal_key",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "matches!(declaration, Declares::ReadWrite { keyed: true })",
+          "replace": "matches!(declaration, Declares::ReadWrite { .. })",
+          "defect": "Report a key at risk for a write that named none."
+        },
+        "session_unresolved_failure_is_told": {
+          "function": "rtdb_session::session::state::transaction_step::told_failure",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ends_as_rollback(matches!(failure, Some(FailedBy::Statement)), unresolved)",
+          "replace": "ends_as_rollback(matches!(failure, Some(FailedBy::Statement)), false)",
+          "defect": "Tell a rollback while the outcome of a key is unresolved."
+        },
+        "session_resolved_key_reports_an_old_id": {
+          "function": "rtdb_session::session::state::transaction_step::reported_id",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "if attach_recorded_tx_id(recorded.is_some(), unresolved) { recorded } else { None }",
+          "replace": "if attach_recorded_tx_id(recorded.is_some(), unresolved) { recorded } else { recorded }",
+          "defect": "Report the recorded transaction when no key is unresolved."
+        },
+        "session_sampled_instant_is_refused": {
+          "function": "rtdb_session::session::state::transaction_step::fresh_instant",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(Ok(now)) => Ok((None, now)),",
+          "replace": "Some(Ok(_)) => Err(None),",
+          "defect": "Refuse an instant that was sampled."
         }
       }
     },
@@ -178282,6 +178506,202 @@
           "find": "{ stored_pair(self) }",
           "replace": "{ (self.0, stored_key(&stored_key(self.1))) }",
           "defect": "An insertion stores the clone of a clone of the suffix."
+        },
+        "id_rank_gives_negatives_no_offset": {
+          "function": "rtdb_storage_encoding::id::oracle::integer_rank",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(number as i128 - i64::MIN as i128) as u64",
+          "replace": "number as u64",
+          "defect": "Rank a negative integer above every positive one."
+        },
+        "id_octet_loses_its_top_bit": {
+          "function": "rtdb_storage_encoding::id::oracle::network_octet",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(word >> ((7 - index) * 8)) as u8",
+          "replace": "((word >> ((7 - index) * 8)) & 0x7f) as u8",
+          "defect": "Lose the top bit of every octet."
+        },
+        "id_integer_tag_needs_utf8": {
+          "function": "rtdb_storage_encoding::id::oracle::text_decodable",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "tag > 1 || utf8",
+          "replace": "tag > 2 || utf8",
+          "defect": "Ask for UTF-8 in the payload of an integer."
+        },
+        "id_every_handle_needs_utf8": {
+          "function": "rtdb_storage_encoding::id::oracle::handle_decodable",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "payload_width(tag, width) && text_decodable(tag, utf8)",
+          "replace": "payload_width(tag, width) && utf8",
+          "defect": "Ask for UTF-8 in every handle, binary ones too."
+        },
+        "id_short_slice_needs_no_refusal": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_slice_result",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "else { !decoded && invalid_iid }",
+          "replace": "else { !decoded }",
+          "defect": "Accept a slice of the wrong length that is not reported as an invalid IID."
+        },
+        "id_found_row_may_be_past_the_end": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_row_result",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "{ found && !past_end }",
+          "replace": "{ found }",
+          "defect": "Accept a row that is both found and past the end."
+        },
+        "id_cell_matches_another_octet": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_cell_matches",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "network_octet(cell, index) == bytes[index]",
+          "replace": "network_octet(cell, index) != bytes[index]",
+          "defect": "Match a cell where its octet differs."
+        },
+        "id_binary_tagged_as_uuid": {
+          "function": "rtdb_storage_encoding::id::oracle::entity_tag",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "super::EntityId::Binary(_) => 4,",
+          "replace": "super::EntityId::Binary(_) => 3,",
+          "defect": "Give a binary identity the tag of a UUID."
+        },
+        "id_width_accepts_an_unknown_tag": {
+          "function": "rtdb_storage_encoding::id::oracle::payload_width",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "_ => tag <= 4,",
+          "replace": "_ => tag <= 5,",
+          "defect": "Accept the first tag that names no type."
+        },
+        "id_sign_read_from_a_longer_payload": {
+          "function": "rtdb_storage_encoding::id::oracle::biased_sign",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "payload.len() == 8 && (payload[0] >= 128)",
+          "replace": "payload.len() >= 8 && (payload[0] >= 128)",
+          "defect": "Accept an integer payload of more than 8 bytes."
+        },
+        "id_tag_range_starts_at_zero": {
+          "function": "rtdb_storage_encoding::id::oracle::tag_bounds",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(tag, tag + 1)",
+          "replace": "(0, tag + 1)",
+          "defect": "Start the range of a tag at the first tag."
+        },
+        "id_unknown_tag_is_a_member": {
+          "function": "rtdb_storage_encoding::id::oracle::tag_member",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "requested < 5 && requested == actual",
+          "replace": "requested == actual",
+          "defect": "Accept a member of a tag that names no type."
+        },
+        "id_open_range_ends_at_the_bound": {
+          "function": "rtdb_storage_encoding::id::oracle::range_membership",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "open == in_range(above, None)",
+          "replace": "open == in_range(above, Some(below))",
+          "defect": "End an open range where the bounded one ends."
+        },
+        "id_empty_keyword_is_included": {
+          "function": "rtdb_storage_encoding::id::oracle::include_keyword",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "    width != 0",
+          "replace": "    width != 1",
+          "defect": "Include an empty keyword and leave out a keyword of one byte."
+        },
+        "id_uuid_repeats_its_high_word": {
+          "function": "rtdb_storage_encoding::id::oracle::uuid_word",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(high as u128) * 18446744073709551616 + low as u128",
+          "replace": "(high as u128) * 18446744073709551616 + high as u128",
+          "defect": "Use the high word of a UUID for both halves."
+        },
+        "id_longer_column_is_reserved": {
+          "function": "rtdb_storage_encoding::id::oracle::reserved_partition",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "column.len() == 3 && column[0]",
+          "replace": "column.len() >= 3 && column[0]",
+          "defect": "Reserve every column whose name starts with `_id`."
+        },
+        "id_key_placement_needs_the_id": {
+          "function": "rtdb_storage_encoding::id::oracle::key_placement",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "    by_key && !by_id",
+          "replace": "    by_key && by_id",
+          "defect": "Place by key only where the placement goes by identity."
+        },
+        "id_derived_base_is_reversed": {
+          "function": "rtdb_storage_encoding::id::oracle::derived_byte",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if index < 8 { base[index] }",
+          "replace": "if index < 8 { base[7 - index] }",
+          "defect": "Take the bytes of the base in reverse."
+        },
+        "id_place_is_reversed": {
+          "function": "rtdb_storage_encoding::id::oracle::placed_byte",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if index < 4 { place[index] }",
+          "replace": "if index < 4 { place[3 - index] }",
+          "defect": "Take the bytes of the place in reverse."
+        },
+        "id_draw_shifts_right_by_eight": {
+          "function": "rtdb_storage_encoding::id::oracle::next_word",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "left ^ (left >> 7)",
+          "replace": "left ^ (left >> 8)",
+          "defect": "Shift right by 8 in the second step of the generator."
+        },
+        "id_text_is_drawn_as_a_keyword": {
+          "function": "rtdb_storage_encoding::id::oracle::draw_kind",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "        0 => Kind::Text,",
+          "replace": "        0 => Kind::Keyword,",
+          "defect": "Draw a keyword in place of a text, so the corpus holds no text."
+        },
+        "id_short_length_is_halved": {
+          "function": "rtdb_storage_encoding::id::oracle::short_length",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "    word % 5\n}",
+          "replace": "    word % 5 / 2\n}",
+          "defect": "Never draw a length above 2."
+        },
+        "id_short_byte_ignores_its_index": {
+          "function": "rtdb_storage_encoding::id::oracle::short_byte",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(word >> (8 * index)) as u8",
+          "replace": "word as u8",
+          "defect": "Repeat the lowest byte of the word at every index."
+        },
+        "id_ascii_byte_is_halved": {
+          "function": "rtdb_storage_encoding::id::oracle::ascii_byte",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "byte % 0x80",
+          "replace": "byte / 2",
+          "defect": "Halve the byte: the result is ASCII, but it is another character."
+        },
+        "id_keyword_suffix_is_halved": {
+          "function": "rtdb_storage_encoding::id::oracle::keyword_suffix",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "    word % 1000\n}",
+          "replace": "    word % 1000 / 2\n}",
+          "defect": "Never draw a suffix above 499."
+        },
+        "id_integer_shift_stops_at_32": {
+          "function": "rtdb_storage_encoding::id::oracle::draw_integer",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(word as i64) >> (distance % 64)",
+          "replace": "(word as i64) >> (distance % 32)",
+          "defect": "Never shift by 32 or more, so small integers are not drawn."
+        },
+        "id_two_broken_bounds_are_valid": {
+          "function": "rtdb_storage_encoding::id::oracle::valid_bounds",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "ascending && same_type",
+          "replace": "ascending == same_type",
+          "defect": "Accept bounds that descend and have different types."
+        },
+        "id_range_ignores_its_start": {
+          "function": "rtdb_storage_encoding::id::oracle::in_range",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "Some(below) => at_or_above && below,",
+          "replace": "Some(below) => below,",
+          "defect": "Accept a value below the start of a bounded range."
         }
       }
     },

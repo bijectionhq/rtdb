@@ -14604,3 +14604,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover 6 crates: `budget`, `erasure`, `history`, `maintenance`, `recovery-proof` and `session`.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 6 crates.
+- **test(in-place): 60 planted errors in `in_place.json`, one in each of 60 executable functions whose contract one control had challenged (2026-12-30, by reading).** A text search over `in_place.json` and the area registers under `verification/verus/` and `verification/rtdb/dependencies/` found no required function without a control.
+  So each edit goes to a function that had one planted error, and breaks its contract in another way.
+  They cover 5 crates: `domain`, `frame-evidence`, `reclaim-ledger`, `session` and `storage-encoding`.
+  A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 5 crates.
