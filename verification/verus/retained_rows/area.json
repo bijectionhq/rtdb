@@ -15,6 +15,23 @@
     "proof::laws::retained_entries_after_trim": "verification/verus/retained_rows/laws.rs"
   },
   "controls": {
+    "a_floor_that_stays_is_taken_as_risen": {
+      "defect": "A floor that stays is judged as one that rose from zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_rows/laws.rs",
+          "find": "rows_below(floor, floor, rows)",
+          "replace": "rows_below(0, floor, rows)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_rows/laws.rs",
+          "function": "a_floor_that_stays_removes_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "lookup_keeps_old_floor": {
       "defect": "After draining the prefix the lookup still computes offsets from the old floor.",
       "mutate": [{"file": "verification/verus/retained_rows/laws.rs", "find": "resident(base, first, last, rows - gone)", "replace": "resident(floor, first, last, rows - gone)"}],

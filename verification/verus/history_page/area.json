@@ -27,6 +27,23 @@
     "proof::page_step::marker_can_undo": "rust/crates/cell/src/seal_history/page_step.rs"
   },
   "controls": {
+    "the_page_ends_where_it_begins": {
+      "defect": "The page is asked to end where it begins.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_page/laws.rs",
+          "find": "let asked = ends(at, through);",
+          "replace": "let asked = ends(at, at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_page/laws.rs",
+          "function": "the_end_is_always_asked",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "history_retires_from_end": {
       "defect": "A page straddling the retained floor escapes retirement.",
       "mutate": [

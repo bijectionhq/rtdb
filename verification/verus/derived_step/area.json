@@ -18,6 +18,40 @@
     "proof::laws::a_judgement_of_another_head_is_made_again": "verification/verus/derived_step/laws.rs"
   },
   "controls": {
+    "a_refused_record_is_taken_as_applied": {
+      "defect": "A record that the catalog refused is taken as applied.",
+      "mutate": [
+        {
+          "file": "verification/verus/derived_step/laws.rs",
+          "find": "derived_step(false, lacks_sketches, root)",
+          "replace": "derived_step(true, lacks_sketches, root)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/derived_step/laws.rs",
+          "function": "a_refusal_is_answered",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "another_head_is_taken_as_the_same": {
+      "defect": "A judgement made at another head is taken as one made at this head.",
+      "mutate": [
+        {
+          "file": "verification/verus/derived_step/laws.rs",
+          "find": "keeps_judgement(false, prepared_horizon, horizon)",
+          "replace": "keeps_judgement(true, prepared_horizon, horizon)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/derived_step/laws.rs",
+          "function": "a_judgement_of_another_head_is_made_again",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_changed_horizon_keeps_the_judgement": {
       "defect": "Reuse the preparation whenever the head matches, even after compaction advances.",
       "mutate": [{

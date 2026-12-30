@@ -20,6 +20,23 @@
     "proof::laws::a_receipt_keeps_the_mutation_ordinal": "verification/verus/submit_order/laws.rs"
   },
   "controls": {
+    "every_receipt_takes_the_first_slot": {
+      "defect": "The receipt of every mutation takes the first slot.",
+      "mutate": [
+        {
+          "file": "verification/verus/submit_order/laws.rs",
+          "find": "bounded_slot(ordinal, count)",
+          "replace": "bounded_slot(0, count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/submit_order/laws.rs",
+          "function": "a_receipt_keeps_the_mutation_ordinal",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "mandatory_refusal_is_a_duplicate": {
       "defect": "The first mandatory refusal becomes a duplicate.",
       "mutate": [

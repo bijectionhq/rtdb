@@ -24,6 +24,23 @@
     "proof::production::history_verdict": "rust/crates/reclaim/src/history.rs"
   },
   "controls": {
+    "the_time_cap_is_dropped": {
+      "defect": "The time cap is dropped, so only the cut is compared with the floor.",
+      "mutate": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "find": "let refused = below_history_floor(floor, floor, Some(cap), floor_time);",
+          "replace": "let refused = below_history_floor(floor, floor, None, floor_time);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "a_cap_below_the_floor_refuses_at_the_floor_cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "replacement_ignores_placement": {
       "defect": "Authorize a placed history from one local root.",
       "mutate": [

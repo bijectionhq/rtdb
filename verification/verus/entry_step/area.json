@@ -12,6 +12,40 @@
     "proof::laws::an_erasure_enters_a_serving_erase_seat": "verification/verus/entry_step/laws.rs"
   },
   "controls": {
+    "an_erase_seat_is_judged_as_a_full_seat": {
+      "defect": "A seat held only to erase is judged as one that serves every use.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry_step/laws.rs",
+          "find": "judge_entry(true, false, handed_off, serving)",
+          "replace": "judge_entry(false, false, handed_off, serving)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry_step/laws.rs",
+          "function": "a_held_erase_seat_never_answers_not_held",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_erasure_enters_as_another_use": {
+      "defect": "The erasure that an erase seat is held for is judged as another use.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry_step/laws.rs",
+          "find": "judge_entry(true, true, false, true)",
+          "replace": "judge_entry(true, false, false, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry_step/laws.rs",
+          "function": "an_erasure_enters_a_serving_erase_seat",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_write_enters_an_erase_seat": {
       "defect": "A write enters a seat held only to erase.",
       "mutate": [

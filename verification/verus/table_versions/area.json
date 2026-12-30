@@ -43,6 +43,23 @@
     "proof::laws::a_table_is_something": "verification/verus/table_versions/laws.rs"
   },
   "controls": {
+    "every_cut_is_written_as_genesis": {
+      "defect": "The time of every cut is written as that of the empty database.",
+      "mutate": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "find": "let encoded = write_cut_time(position, time);\n        assert(encoded == wire);",
+          "replace": "let encoded = write_cut_time(0, time);\n        assert(encoded == wire);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "function": "accepted_cut_time_reencodes",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "epoch_forgets_history": {
       "defect": "Omits a false truncation bit on the refusal.",
       "mutate": [

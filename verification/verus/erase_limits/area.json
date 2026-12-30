@@ -23,6 +23,23 @@
     "proof::limits::same_continuation": "rust/crates/erase-ledger/src/erase_ledger/limits.rs"
   },
   "controls": {
+    "a_punctual_erase_is_taken_as_backdated": {
+      "defect": "An erase whose deadline runs from its commit is judged as one that runs from before.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_limits/laws.rs",
+          "find": "removal_due(erase_by, false, window)",
+          "replace": "removal_due(erase_by, true, window)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_limits/laws.rs",
+          "function": "a_punctual_erase_keeps_its_deadline",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "erase_resolution_agreement": {
       "defect": "Publish the entry keys although family resolutions disagree.",
       "mutate": [

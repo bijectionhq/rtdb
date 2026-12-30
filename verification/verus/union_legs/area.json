@@ -40,6 +40,40 @@
     "proof::laws::a_leg_is_found_again": "verification/verus/union_legs/laws.rs"
   },
   "controls": {
+    "a_nullable_value_leg_is_taken_as_the_null_leg": {
+      "defect": "A nullable value leg is recorded as the separate null leg.",
+      "mutate": [
+        {
+          "file": "verification/verus/union_legs/laws.rs",
+          "find": "record_leg(first, None, false, true)",
+          "replace": "record_leg(first, None, true, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/union_legs/laws.rs",
+          "function": "null_leg_and_nullable_leg",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_nullable_leg_is_taken_as_whole": {
+      "defect": "A nullable value leg is recorded as one without nulls.",
+      "mutate": [
+        {
+          "file": "verification/verus/union_legs/laws.rs",
+          "find": "let nullable = record_leg(LegPlan::KeepPositions, None, false, true);",
+          "replace": "let nullable = record_leg(LegPlan::KeepPositions, None, false, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/union_legs/laws.rs",
+          "function": "a_nullable_value_leg_forces_repacking",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "lend_changed_children": {
       "defect": "The original children are lent after normalization replaced one of them.",
       "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "if changed { UnionAction::ReplaceChildren } else { UnionAction::LendOriginal }", "replace": "if changed { UnionAction::LendOriginal } else { UnionAction::LendOriginal }"}],

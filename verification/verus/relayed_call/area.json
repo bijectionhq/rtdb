@@ -16,6 +16,23 @@
     "proof::laws::a_second_call_is_refused": "verification/verus/relayed_call/laws.rs"
   },
   "controls": {
+    "the_first_call_is_forgotten": {
+      "defect": "The first call never takes the session, so the second is let in.",
+      "mutate": [
+        {
+          "file": "verification/verus/relayed_call/laws.rs",
+          "find": "    let _ = session.takes();\n    let second = session.takes();",
+          "replace": "    let second = session.takes();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/relayed_call/laws.rs",
+          "function": "a_second_call_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_session_carries_any_number_of_calls": {
       "defect": "A second call on a relayed session is let through.",
       "mutate": [

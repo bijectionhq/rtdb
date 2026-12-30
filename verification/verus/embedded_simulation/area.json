@@ -25,6 +25,23 @@
     "proof::laws::the_ends_of_a_rate": "verification/verus/embedded_simulation/laws.rs"
   },
   "controls": {
+    "the_greatest_rate_misses_a_draw": {
+      "defect": "The greatest rate leaves one draw in a thousand that does not strike.",
+      "mutate": [
+        {
+          "file": "verification/verus/embedded_simulation/laws.rs",
+          "find": "strikes(draw, 1_000)",
+          "replace": "strikes(draw, 999)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/embedded_simulation/laws.rs",
+          "function": "the_ends_of_a_rate",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "embedded_simulation_holder_hides_an_unfinished_owner": {
       "defect": "An interrupted creation has no owner, so any kind can take it.",
       "mutate": [

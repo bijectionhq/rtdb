@@ -20,6 +20,23 @@
     "proof::follow_step::writer_may_remain": "rust/crates/database/src/replica/follow_step.rs"
   },
   "controls": {
+    "the_last_pause_is_forgotten": {
+      "defect": "The last pause is forgotten, so the next one starts over from the first.",
+      "mutate": [
+        {
+          "file": "verification/verus/replica_turn/laws.rs",
+          "find": "next_pause(Some(before), first, most)",
+          "replace": "next_pause(None, first, most)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replica_turn/laws.rs",
+          "function": "the_next_pause_is_no_shorter",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_notice_of_another_database_is_followed": {
       "defect": "A notice of another database makes the replica read.",
       "mutate": [

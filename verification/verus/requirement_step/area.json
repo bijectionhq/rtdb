@@ -15,6 +15,40 @@
     "proof::laws::listener_grants_exact_manifest_members": "verification/verus/requirement_step/laws.rs"
   },
   "controls": {
+    "an_unknown_feature_is_taken_as_known": {
+      "defect": "A feature that the release does not have is judged as one that it has.",
+      "mutate": [
+        {
+          "file": "verification/verus/requirement_step/laws.rs",
+          "find": "judge(callee, known, offered)",
+          "replace": "judge(callee, true, offered)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/requirement_step/laws.rs",
+          "function": "an_absent_feature_is_never_met",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_silent_listener_is_taken_to_offer": {
+      "defect": "A Data listener that says nothing is taken to offer the feature.",
+      "mutate": [
+        {
+          "file": "verification/verus/requirement_step/laws.rs",
+          "find": "judge(Callee::Data, known, None)",
+          "replace": "judge(Callee::Data, known, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/requirement_step/laws.rs",
+          "function": "a_data_listener_has_to_say_what_it_offers",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_known_feature_is_enough": {
       "defect": "A listener that does not serve a feature passes it because the release knows it.",
       "mutate": [

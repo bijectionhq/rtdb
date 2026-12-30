@@ -20,6 +20,40 @@
     "proof::laws::a_higher_watermark_is_work": "verification/verus/sweep_tenure/laws.rs"
   },
   "controls": {
+    "the_old_watermark_is_asked_again": {
+      "defect": "The finished sweep is compared with its own watermark in place of the higher one.",
+      "mutate": [
+        {
+          "file": "verification/verus/sweep_tenure/laws.rs",
+          "find": "is_swept(false, true, Some(swept), through)",
+          "replace": "is_swept(false, true, Some(swept), swept)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sweep_tenure/laws.rs",
+          "function": "a_higher_watermark_is_work",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_sweep_of_another_authority_counts": {
+      "defect": "What another authority swept is taken as swept by this one.",
+      "mutate": [
+        {
+          "file": "verification/verus/sweep_tenure/laws.rs",
+          "find": "is_swept(passing, false, swept, through)",
+          "replace": "is_swept(passing, true, swept, through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sweep_tenure/laws.rs",
+          "function": "another_authority_spares_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_claim_keeps_the_number": {
       "defect": "A new sweeper has the number of the one before, and both delete.",
       "mutate": [

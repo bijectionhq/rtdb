@@ -184,6 +184,23 @@
     "proof::laws::a_skipped_decision_is_not_shown": "verification/verus/fold/laws.rs"
   },
   "controls": {
+    "an_unapplied_record_is_taken_as_applied": {
+      "defect": "The position of the record stands in for the one that was applied.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/laws.rs",
+          "find": "let ack = may_acknowledge(at, durable, applied, true);",
+          "replace": "let ack = may_acknowledge(at, durable, at, true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/laws.rs",
+          "function": "unapplied_record_cannot_be_acknowledged",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "empty_replay_advances_cut": {
       "defect": "Require the cut to advance even when replay takes no records.",
       "mutate": [{"file": "verification/verus/fold/laws.rs", "find": "image_cut <= reached(image_cut, taken),", "replace": "image_cut < reached(image_cut, taken),"}],

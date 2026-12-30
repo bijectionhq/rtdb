@@ -24,6 +24,23 @@
     "proof::laws::a_handle_is_registered_or_renewed": "verification/verus/feed_admission/laws.rs"
   },
   "controls": {
+    "a_live_interest_is_not_told": {
+      "defect": "A registration is judged as if no interest had its id.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_admission/laws.rs",
+          "find": "registers(form, kind, true)",
+          "replace": "registers(form, kind, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_admission/laws.rs",
+          "function": "a_live_interest_keeps_its_id",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "feed_omits_retained_copies": {
       "defect": "The feed reserves only one copy of each entry.",
       "mutate": [

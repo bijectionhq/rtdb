@@ -23,6 +23,23 @@
     "proof::named_rows::asks_live_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs"
   },
   "controls": {
+    "unknown_expiry_evidence_is_taken_as_live": {
+      "defect": "An expiry of which nothing is known is taken as one that was not taken.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_rows/laws.rs",
+          "find": "named_end(at, left, None)",
+          "replace": "named_end(at, left, Some(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_rows/laws.rs",
+          "function": "unknown_expiry_evidence_needs_the_exact_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_missing_expiry_key_is_excluded": {
       "defect": "A live entry with an unreadable key escapes review.",
       "mutate": [

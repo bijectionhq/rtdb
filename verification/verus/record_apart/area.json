@@ -24,6 +24,23 @@
     "proof::laws::a_damaged_route_is_not_elsewhere": "verification/verus/record_apart/laws.rs"
   },
   "controls": {
+    "a_damaged_receipt_is_taken_as_absent": {
+      "defect": "A damaged receipt is taken as an absent one, and nobody is told.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_apart/laws.rs",
+          "find": "start_over::<u8>(Apart::Damaged(error))",
+          "replace": "start_over::<u8>(Apart::Absent)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_apart/laws.rs",
+          "function": "a_damaged_receipt_starts_the_node",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_store_failure_defers_one_row": {
       "defect": "A store failure with no evidence of a bad key or damaged bytes lets the sweep continue.",
       "mutate": [

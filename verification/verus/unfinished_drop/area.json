@@ -11,6 +11,23 @@
     "proof::laws::a_judged_drop_keeps_its_due": "verification/verus/unfinished_drop/laws.rs"
   },
   "controls": {
+    "a_judged_drop_is_taken_as_unjudged": {
+      "defect": "The mark of a judged Drop is overlooked.",
+      "mutate": [
+        {
+          "file": "verification/verus/unfinished_drop/laws.rs",
+          "find": "drop_due(overdue, quarantined, true)",
+          "replace": "drop_due(overdue, quarantined, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unfinished_drop/laws.rs",
+          "function": "a_judged_drop_keeps_its_due",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_judged_drop_loses_its_due": {
       "defect": "A judged Drop that stopped is taken for a refused one. Its database stays stopped, and nobody hears of it.",
       "mutate": [

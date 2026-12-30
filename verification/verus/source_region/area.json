@@ -22,6 +22,57 @@
     "proof::laws::a_family_no_region_holds_is_purged_by_its_receipt": "verification/verus/source_region/laws.rs"
   },
   "controls": {
+    "an_outstanding_region_is_forgotten": {
+      "defect": "The lost region without a statement is forgotten.",
+      "mutate": [
+        {
+          "file": "verification/verus/source_region/laws.rs",
+          "find": "purge_standing(settled_here, true)",
+          "replace": "purge_standing(settled_here, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/source_region/laws.rs",
+          "function": "an_imported_family_waits_for_a_statement",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_family_waits_for_no_region": {
+      "defect": "A family that no lost region holds waits for the statement of one.",
+      "mutate": [
+        {
+          "file": "verification/verus/source_region/laws.rs",
+          "find": "purge_standing(true, false)",
+          "replace": "purge_standing(true, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/source_region/laws.rs",
+          "function": "a_family_no_region_holds_is_purged_by_its_receipt",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unsettled_receipt_is_taken_as_settled": {
+      "defect": "A receipt with lines still owed here is taken as settled.",
+      "mutate": [
+        {
+          "file": "verification/verus/source_region/laws.rs",
+          "find": "purge_standing(false, region_outstanding)",
+          "replace": "purge_standing(true, region_outstanding)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/source_region/laws.rs",
+          "function": "a_region_is_named_only_after_everything_here_settled",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_undated_carried_receipt_gets_epoch_zero": {
       "defect": "Complete regional statements manufacture a time for an undated receipt.",
       "mutate": [{"file": "rust/crates/erasure/src/settlement/source_region.rs", "find": "PurgeStanding::Purged => recorded,", "replace": "PurgeStanding::Purged => match recorded { Some(at) => Some(at), None => Some(0) },"}],

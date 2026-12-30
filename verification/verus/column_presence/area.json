@@ -28,6 +28,23 @@
     "proof::laws::there_is_a_column_of_each_kind": "verification/verus/column_presence/laws.rs"
   },
   "controls": {
+    "a_null_target_is_taken_as_another_type": {
+      "defect": "A replacement by Null is judged as one by a type that holds values.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_presence/laws.rs",
+          "find": "field_action(true, true, false, declared)",
+          "replace": "field_action(true, false, false, declared)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_presence/laws.rs",
+          "function": "null_replacement_forgets_extensions",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "encoded_presence_is_overwritten": {
       "defect": "A run or union loses the type carried by its children.",
       "mutate": [{"file": "rust/crates/columnar/src/column_presence.rs", "find": "!(absent || encoded)", "replace": "!absent"}],

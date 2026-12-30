@@ -18,6 +18,23 @@
     "proof::visit_step::crowded_pause": "rust/crates/cell/src/residency/visit_step.rs"
   },
   "controls": {
+    "a_seat_in_use_is_taken_as_idle": {
+      "defect": "A seat with a running request is judged as idle.",
+      "mutate": [
+        {
+          "file": "verification/verus/visit_step/laws.rs",
+          "find": "park_at(SeatUse::Busy, erase_only, idle_for)",
+          "replace": "park_at(SeatUse::Idle { since: None }, erase_only, idle_for)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visit_step/laws.rs",
+          "function": "a_seat_in_use_is_never_due_to_park",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_seat_in_use_parks": {
       "defect": "A seat on which a request runs is due to park.",
       "mutate": [

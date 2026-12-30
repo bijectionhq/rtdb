@@ -20,6 +20,23 @@
     "proof::laws::no_count_is_redeemed_unrecorded": "verification/verus/order_form/laws.rs"
   },
   "controls": {
+    "an_unrecorded_read_is_taken_as_recorded": {
+      "defect": "A read that does not record its answers is taken as one that does.",
+      "mutate": [
+        {
+          "file": "verification/verus/order_form/laws.rs",
+          "find": "redemption_fault(true, queries, exact, false)",
+          "replace": "redemption_fault(true, queries, exact, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/order_form/laws.rs",
+          "function": "no_count_is_redeemed_unrecorded",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "violate_archive_digest": {
       "defect": "Allow a registry digest alongside an owner selection.",
       "mutate": [

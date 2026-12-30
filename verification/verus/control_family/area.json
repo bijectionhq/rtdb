@@ -36,6 +36,40 @@
     "proof::laws::an_owner_keeps_its_segment": "verification/verus/control_family/laws.rs"
   },
   "controls": {
+    "two_classes_share_one_segment": {
+      "defect": "The segment of one grant class is given to the other.",
+      "mutate": [
+        {
+          "file": "verification/verus/control_family/laws.rs",
+          "find": "fn two_classes_have_two_segments(one: GrantClass, other: GrantClass)\n    requires one != other,\n{\n    let (one, other) = (one.as_str(), other.as_str());",
+          "replace": "fn two_classes_have_two_segments(one: GrantClass, other: GrantClass)\n    requires one != other,\n{\n    let (one, other) = (one.as_str(), one.as_str());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/control_family/laws.rs",
+          "function": "two_classes_have_two_segments",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_scopes_share_one_segment": {
+      "defect": "The segment of one scope is given to the other.",
+      "mutate": [
+        {
+          "file": "verification/verus/control_family/laws.rs",
+          "find": "fn two_scopes_have_two_segments(one: ScopeKind, other: ScopeKind)\n    requires one != other,\n{\n    let (one, other) = (one.as_str(), other.as_str());",
+          "replace": "fn two_scopes_have_two_segments(one: ScopeKind, other: ScopeKind)\n    requires one != other,\n{\n    let (one, other) = (one.as_str(), one.as_str());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/control_family/laws.rs",
+          "function": "two_scopes_have_two_segments",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_cell_family_is_declared_for_a_pool": {
       "defect": "A family of the cell is declared under a pool.",
       "mutate": [

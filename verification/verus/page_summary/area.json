@@ -7,6 +7,23 @@
     "proof::laws::unknown_position_stays_unknown": "verification/verus/page_summary/laws.rs"
   },
   "controls": {
+    "the_page_of_unknown_position_is_left_out": {
+      "defect": "The page whose positions are unknown is left out of the summary.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_summary/laws.rs",
+          "find": "let result = join_summary(left, right);",
+          "replace": "let result = join_summary(right, right);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_summary/laws.rs",
+          "function": "unknown_position_stays_unknown",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_summary_covers_only_one_input": {
       "defect": "the summary of two pages is the one of the first",
       "mutate": [
