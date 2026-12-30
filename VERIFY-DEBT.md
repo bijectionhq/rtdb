@@ -14559,3 +14559,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover 16 crates: `adapter-api`, `blob`, `bounds`, `cell`, `format`, `grpc-transport`, `history`, `index-section`, `log`, `plan`, `reclaim-ledger`, `scalar`, `served`, `tx-derive`, `value` and `writer`.
   A text search found each edit once, inside the function that must fail, and equal to no edit registered before in `in_place.json`. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 16 crates.
+- **tidy(bindings): five mutation matches leave the comments, and three repeated controls go (2026-12-30, by reading).** The matches in `label_slots`, `leaf_walk`, `requirement_step`, `unbound_run` and `w27_c07_steps` now quote only code of the function that must fail.
+  Two controls of `retained_watch_ack` and one of `whole_walk` planted the same edit as another control of their area, with the same expected failure; the one that states its defect stays.
+  A text search found each new match once. Nothing was compiled, tested or proved, and no gate ran.
+  Left open: ten matches in this repository still quote a comment (five in `domain/src/retry_identity/ledger.rs`, three in `fold-persisted/src/live/coverage.rs`, two in `tx-contract/src/reservation/ticket.rs`), because two functions with the same text are told apart only by it. Others match Datum sources and were not reviewed.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py <area>` for the seven areas.

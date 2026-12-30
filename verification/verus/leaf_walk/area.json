@@ -322,7 +322,7 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
-          "find": "    // A walk without a run has ended.\n    if heads.is_empty() { heads.push(None); }",
+          "find": "    if heads.is_empty() { heads.push(None); }",
           "replace": "    heads.clear();\n    heads.push(None);"
         }
       ],

@@ -1841,30 +1841,6 @@
         }
       ]
     },
-    "admit_missing_request": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "let Some(recorded) = staged.body else { return false; };",
-        "replace": "let Some(recorded) = staged.body else { return true; };"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "function": "matches",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "admit_encoding_failure": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "let Some(submitted) = (waiter.body)() else { return false; };",
-        "replace": "let Some(submitted) = (waiter.body)() else { return true; };"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "function": "matches",
-        "category": "postcondition not satisfied"
-      }]
-    },
     "equal_length_bodies": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",

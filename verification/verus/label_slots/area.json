@@ -331,8 +331,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/label_slots.rs",
-          "find": "        stems\n    }\n\n    /// Whether both sides have a tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires self.well(), other.well(),",
-          "replace": "        Self::new()\n    }\n\n    /// Whether both sides have a tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires self.well(), other.well(),"
+          "find": "                    == (holds(self.list(), other) && holds(tags@.take(at + 1), other)) by {\n                    one_more_tag(tags@, at as int, other);\n                }\n            }\n            at += 1;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(tags@.take(at as int) =~= tags@); }\n        stems\n",
+          "replace": "                    == (holds(self.list(), other) && holds(tags@.take(at + 1), other)) by {\n                    one_more_tag(tags@, at as int, other);\n                }\n            }\n            at += 1;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(tags@.take(at as int) =~= tags@); }\n        Self::new()\n"
         }
       ],
       "expect": [

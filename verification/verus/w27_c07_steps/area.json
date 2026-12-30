@@ -278,8 +278,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/order/matching.rs",
-          "find": "    let many = left.count();\n    if many != right.count() { return false; }\n    // The places",
-          "replace": "    let many = left.count();\n    if many != right.count() { return true; }\n    // The places"
+          "find": "where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {\n    let many = left.count();\n    if many != right.count() { return false; }",
+          "replace": "where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {\n    let many = left.count();\n    if many != right.count() { return true; }"
         }
       ],
       "expect": [

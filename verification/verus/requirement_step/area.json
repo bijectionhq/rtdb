@@ -54,8 +54,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/requirement_step.rs",
-          "find": "Some(offered) => offered,\n        //",
-          "replace": "Some(_) => true,\n        //"
+          "find": "        Some(offered) => offered,",
+          "replace": "        Some(_) => true,"
         }
       ],
       "expect": [

@@ -218,8 +218,8 @@
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
-          "find": "                    None => if pending {\n                        // A retry under the same key still births this id.\n                        Next::Done(Err(Unfinished::LossPending))\n                    } else if recorded {",
-          "replace": "                    None => if recorded {"
+          "find": "                    None => if pending {\n",
+          "replace": "                    None => if false {\n"
         }
       ],
       "expect": [
