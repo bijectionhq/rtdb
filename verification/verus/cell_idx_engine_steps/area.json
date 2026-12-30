@@ -103,6 +103,11 @@
     "proof::service_step::stream_witness": "rust/crates/adapter-services/src/data/service/service_step.rs"
   },
   "controls": {
+    "routed_peer_counts_as_direct": {
+      "defect": "Treat a relayed read with installed routing as a direct call.",
+      "mutate": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "find": "!relayed,", "replace": "!relayed || has_routing,"}],
+      "expect": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "function": "certify_read_index_denies_direct", "category": "postcondition not satisfied"}]
+    },
     "reader_keeps_witness": {
       "defect": "Forward the witness across the final reader boundary.",
       "mutate": [

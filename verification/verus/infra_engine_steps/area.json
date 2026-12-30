@@ -117,6 +117,26 @@
     "proof::laws::commit_failed_states_partition": "verification/verus/infra_engine_steps/laws.rs"
   },
   "controls": {
+    "sealed_family_trips_precheck": {
+      "defect": "Treat an already sealed family as a reason to refuse a valid sealer.",
+      "mutate": [{"file": "verification/verus/infra_engine_steps/laws.rs", "find": "!lineage_matches || !family_sealed,", "replace": "!lineage_matches || family_sealed,"}],
+      "expect": [{"file": "verification/verus/infra_engine_steps/laws.rs", "function": "sealer_precheck_fails_closed", "category": "postcondition not satisfied"}]
+    },
+    "matching_length_fails_verification": {
+      "defect": "Count an exact length match as a failed read.",
+      "mutate": [{"file": "verification/verus/infra_engine_steps/laws.rs", "find": "kind is ExactLength && observed_len != expected_len", "replace": "kind is ExactLength && observed_len <= expected_len"}],
+      "expect": [{"file": "verification/verus/infra_engine_steps/laws.rs", "function": "verify_read_outcome_fails_closed", "category": "postcondition not satisfied"}]
+    },
+    "empty_family_page": {
+      "defect": "Allow a zero request to yield an empty family page.",
+      "mutate": [{"file": "verification/verus/infra_engine_steps/laws.rs", "find": "requested >= 1,", "replace": "requested >= 0,"}],
+      "expect": [{"file": "verification/verus/infra_engine_steps/laws.rs", "function": "family_edges_limit_bounded", "category": "postcondition not satisfied"}]
+    },
+    "exact_fork_count_refused": {
+      "defect": "Refuse a closed parent even when its live child count matches.",
+      "mutate": [{"file": "verification/verus/infra_engine_steps/laws.rs", "find": "born_count != live_children,", "replace": "born_count <= live_children,"}],
+      "expect": [{"file": "verification/verus/infra_engine_steps/laws.rs", "function": "closed_forks_requires_exact_count", "category": "postcondition not satisfied"}]
+    },
     "infra_engine_undo_candidate": {
       "defect": "Skip placement lookup after a failed read with a held floor.",
       "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "(Err(refusal), Some(floor)) => Some((refusal, floor)),", "replace": "(Err(_), Some(_)) => None,"}],

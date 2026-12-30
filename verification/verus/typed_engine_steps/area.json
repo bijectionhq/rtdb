@@ -39,6 +39,21 @@
     "proof::laws::a_guard_only_submission_counts_every_guard": "verification/verus/typed_engine_steps/laws.rs"
   },
   "controls": {
+    "waiting_failure_is_final": {
+      "defect": "Prevent a final failure from replacing a waiting failure.",
+      "mutate": [{"file": "verification/verus/typed_engine_steps/laws.rs", "find": "requires held is Final,", "replace": "requires held is Final || held is Waits,"}],
+      "expect": [{"file": "verification/verus/typed_engine_steps/laws.rs", "function": "final_stage_failure_is_sticky", "category": "postcondition not satisfied"}]
+    },
+    "dense_probe_continues": {
+      "defect": "Allow a dense probe to continue while candidates remain.",
+      "mutate": [{"file": "verification/verus/typed_engine_steps/laws.rs", "find": "has_dense ==> step is StopDense,", "replace": "has_dense && remaining == 0 ==> step is StopDense,"}],
+      "expect": [{"file": "verification/verus/typed_engine_steps/laws.rs", "function": "dense_join_probe_stops_before_exhaustion", "category": "postcondition not satisfied"}]
+    },
+    "expiry_only_checked_with_valid_time": {
+      "defect": "Skip expiry checks on membership tables without valid time.",
+      "mutate": [{"file": "verification/verus/typed_engine_steps/laws.rs", "find": "expires ==> check is HasExpiry,", "replace": "expires && valid_time ==> check is HasExpiry,"}],
+      "expect": [{"file": "verification/verus/typed_engine_steps/laws.rs", "function": "valid_membership_table_has_no_expiry", "category": "postcondition not satisfied"}]
+    },
     "stage_blocker_rejects_healthy": {
       "defect": "Reports a permanent failure for a build without a failure.",
       "mutate": [

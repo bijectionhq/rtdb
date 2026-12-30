@@ -99,6 +99,21 @@
     "proof::erasure_step::history_behind": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs"
   },
   "controls": {
+    "placement_before_assignment": {
+      "defect": "Apply the placement lock before the first assignment.",
+      "mutate": [{"file": "verification/verus/coord_engine_steps/laws.rs", "find": "!same_as_held,\n        already_placed,", "replace": "!same_as_held,"}],
+      "expect": [{"file": "verification/verus/coord_engine_steps/laws.rs", "function": "placement_immutability_law", "category": "postcondition not satisfied"}]
+    },
+    "zero_compaction_interval": {
+      "defect": "Allow a zero interval to trigger compaction at the current checkpoint.",
+      "mutate": [{"file": "verification/verus/coord_engine_steps/laws.rs", "find": "compact_every > 0,", "replace": "compact_every >= 0,"}],
+      "expect": [{"file": "verification/verus/coord_engine_steps/laws.rs", "function": "compaction_preserves_monotonic_floor", "category": "postcondition not satisfied"}]
+    },
+    "floor_pending_without_lag": {
+      "defect": "Assume a raised floor always leaves history behind even when collection caught up.",
+      "mutate": [{"file": "verification/verus/coord_engine_steps/laws.rs", "find": "history_time_behind,", "replace": "history_time_behind || has_raised,"}],
+      "expect": [{"file": "verification/verus/coord_engine_steps/laws.rs", "function": "floor_collection_fails_closed", "category": "postcondition not satisfied"}]
+    },
     "erase_birth_forgets_root": {
       "defect": "Uses the inherited version when the birth root starts the ledger later.",
       "mutate": [

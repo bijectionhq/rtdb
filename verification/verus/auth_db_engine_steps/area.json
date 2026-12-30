@@ -130,6 +130,31 @@
     "proof::auth_step::sole_actor": "rust/crates/auth/src/auth_step.rs"
   },
   "controls": {
+    "ipv4_accepts_ipv6_ceiling": {
+      "defect": "Admit the IPv6 ceiling into the IPv4 prefix range.",
+      "mutate": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "find": "v <= 32u8,", "replace": "v <= 128u8,"}],
+      "expect": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "function": "cidr_prefix_v4_fits_v6", "category": "postcondition not satisfied"}]
+    },
+    "passwordless_includes_single_root": {
+      "defect": "Count single-root authentication as passwordless.",
+      "mutate": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "find": "mode is Disabled || mode is InsecureLocalRoot,", "replace": "mode is Disabled || mode is InsecureLocalRoot || mode is SingleRoot,"}],
+      "expect": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "function": "disabled_modes_refuse_password_route", "category": "postcondition not satisfied"}]
+    },
+    "parked_revision_can_regress": {
+      "defect": "Allow a newer epoch to hide a revision rollback.",
+      "mutate": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "find": "|| held_revision > new_revision\n            || (held_epoch", "replace": "|| (held_epoch"}],
+      "expect": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "function": "parked_advance_is_strict_and_monotone", "category": "postcondition not satisfied"}]
+    },
+    "give_up_accepts_local_scope": {
+      "defect": "Apply the foreign exposure refusal to a matching scope.",
+      "mutate": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "find": "has_named && !scope_matches,", "replace": "has_named,"}],
+      "expect": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "function": "give_up_blocks_foreign_scope", "category": "postcondition not satisfied"}]
+    },
+    "moved_leaf_overlooked": {
+      "defect": "Rule out a moved successor even when a failed conflict recorded a moved leaf.",
+      "mutate": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "find": "is_ok || !is_conflict || !has_moved,", "replace": "is_ok || !is_conflict || has_moved,"}],
+      "expect": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "function": "update_finish_moved_requires_failed_conflict", "category": "postcondition not satisfied"}]
+    },
     "cache_request_waits_for_backstop": {
       "defect": "Delay a requested refresh until the next backstop.",
       "mutate": [

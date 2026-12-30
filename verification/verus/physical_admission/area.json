@@ -75,6 +75,36 @@
     "proof::transitions::revisit": "verification/verus/physical_admission/transitions.rs"
   },
   "controls": {
+    "resume_missing_is_present": {
+      "defect": "Classify a present admission record as missing on resume.",
+      "mutate": [{"file": "verification/verus/physical_admission/transitions.rs", "find": "assert((choice is Missing) == sample.is_none());", "replace": "assert((choice is Missing) == sample.is_some());"}],
+      "expect": [{"file": "verification/verus/physical_admission/transitions.rs", "function": "revisit", "category": "assertion failed"}]
+    },
+    "probe_ignores_changed_tag": {
+      "defect": "Treat two present tags as equal despite intervening writes.",
+      "mutate": [{"file": "verification/verus/physical_admission/transitions.rs", "find": "tag(rows[sample]) == tag(rows[now]),", "replace": "tag(rows[sample]).is_some() == tag(rows[now]).is_some(),"}],
+      "expect": [{"file": "verification/verus/physical_admission/transitions.rs", "function": "stale_probe", "category": "assertion failed"}]
+    },
+    "advance_past_settlement": {
+      "defect": "Permit a successor proposal from the terminal settled record.",
+      "mutate": [{"file": "verification/verus/physical_admission/transitions.rs", "find": "requires 0 <= i < bound(),", "replace": "requires 0 <= i <= bound(),"}],
+      "expect": [{"file": "verification/verus/physical_admission/transitions.rs", "function": "adjacent", "category": "postcondition not satisfied"}]
+    },
+    "local_admission_reuses_revision": {
+      "defect": "Expect a successful local admission to reproduce the previous revision.",
+      "mutate": [{"file": "verification/verus/physical_admission/transitions.rs", "find": "assert(raw@ == at_rank(i + 1).wire());", "replace": "assert(raw@ == at_rank(i).wire());"}],
+      "expect": [{"file": "verification/verus/physical_admission/transitions.rs", "function": "local_path", "category": "assertion failed"}]
+    },
+    "charge_uninstalled_attempt": {
+      "defect": "Charge the first attempt even if it installed nothing.",
+      "mutate": [{"file": "verification/verus/physical_admission/transitions.rs", "find": "0 <= i < end ==> #[trigger] writes[i] == Some(i),", "replace": "0 < i < end ==> #[trigger] writes[i] == Some(i),"}],
+      "expect": [{"file": "verification/verus/physical_admission/transitions.rs", "function": "consecutive", "category": "postcondition not satisfied"}]
+    },
+    "stale_close_gets_fresh_tag": {
+      "defect": "Give the active record a fresh tag while still accepting the stale close.",
+      "mutate": [{"file": "verification/verus/physical_admission/transitions.rs", "find": "Some((active.wire(), 0int)), Some((closed.wire(), 1int))", "replace": "Some((active.wire(), 2int)), Some((closed.wire(), 1int))"}],
+      "expect": [{"file": "verification/verus/physical_admission/transitions.rs", "function": "distinct_contents", "category": "assertion failed"}]
+    },
     "send_reserves_only_request": {
       "defect": "Reserve one revision for a send and leave none for its answer.",
       "mutate": [{"file": "verification/verus/physical_admission/proof.rs", "find": "assert(next.is_some() == (state is Open && consumed(state) + 2 <= u64::MAX));", "replace": "assert(next.is_some() == (state is Open && consumed(state) + 1 <= u64::MAX));"}],

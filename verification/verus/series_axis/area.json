@@ -43,6 +43,26 @@
     "proof::series_axis::listed_grid": "rust/crates/series/src/series_axis.rs"
   },
   "controls": {
+    "grid_reaches_exclusive_end": {
+      "defect": "Put the final planned reading on the excluded endpoint.",
+      "mutate": [{"file": "verification/verus/series_axis/laws.rs", "find": "assert(times@[count - 1] < to);", "replace": "assert(times@[count - 1] == to);"}],
+      "expect": [{"file": "verification/verus/series_axis/laws.rs", "function": "planned_is_listed", "category": "assertion failed"}]
+    },
+    "column_includes_end": {
+      "defect": "Count the exclusive end index as an available column slot.",
+      "mutate": [{"file": "verification/verus/series_axis/laws.rs", "find": "assert(start <= i < end ==> i < entries);", "replace": "assert(start <= i <= end ==> i < entries);"}],
+      "expect": [{"file": "verification/verus/series_axis/laws.rs", "function": "clipped_column", "category": "assertion failed"}]
+    },
+    "singleton_needs_strict_endpoints": {
+      "defect": "Demand distinct first and last times for a singleton grid.",
+      "mutate": [{"file": "verification/verus/series_axis/laws.rs", "find": "if times.len() > 1 {", "replace": "if times.len() >= 1 {"}],
+      "expect": [{"file": "verification/verus/series_axis/laws.rs", "function": "listed_endpoints", "category": "assertion failed"}]
+    },
+    "support_drops_successor": {
+      "defect": "Discard the next sample even when it is an exact observation.",
+      "mutate": [{"file": "verification/verus/series_axis/laws.rs", "find": "basis(method, gap, at, below, next);", "replace": "basis(method, gap, at, below, None);"}],
+      "expect": [{"file": "verification/verus/series_axis/laws.rs", "function": "the_support_is_enough", "category": "assertion failed"}]
+    },
     "first_reading_repeated": {
       "defect": "The grid duplicates its first instant in every slot.",
       "mutate": [

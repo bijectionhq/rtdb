@@ -30,6 +30,16 @@
     "proof::laws::a_grant_stands": "verification/verus/reservation_grants/laws.rs"
   },
   "controls": {
+    "replay_ignores_snapshot": {
+      "defect": "Compare the reopened snapshot to the book before replaying its covered records.",
+      "mutate": [{"file": "verification/verus/reservation_grants/laws.rs", "find": "every_step(read, after(book, earlier), later);", "replace": "every_step(read, book, later);"}],
+      "expect": [{"file": "verification/verus/reservation_grants/laws.rs", "function": "every_grant_is_read_back", "category": "precondition not satisfied"}]
+    },
+    "closed_receipt_still_redeemable": {
+      "defect": "Protect a receipt one position below the closure boundary even after its turn ends.",
+      "mutate": [{"file": "verification/verus/reservation_grants/laws.rs", "find": "conflict.position() >= step.closed ||", "replace": "conflict.position() + 1 >= step.closed ||"}],
+      "expect": [{"file": "verification/verus/reservation_grants/laws.rs", "function": "a_grant_stands", "category": "postcondition not satisfied"}]
+    },
     "every_sequence_is_redeemed": {
       "defect": "A receipt redeems every sequence, also one that nobody redeemed.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "find": "ensures redeems(a, sequence) ==> redeems(b, sequence),", "replace": "ensures redeems(a, sequence) ==> redeems(b, sequence), redeems(b, sequence),"}],

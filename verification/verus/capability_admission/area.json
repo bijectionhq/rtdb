@@ -53,6 +53,11 @@
     "proof::laws::a_new_revision_is_current_only_for_its_own_digest": "verification/verus/capability_admission/laws.rs"
   },
   "controls": {
+    "unchanged_cell_is_rollback": {
+      "defect": "Classify an unchanged cell version as rollback even when the signer advances.",
+      "mutate": [{"file": "verification/verus/capability_admission/laws.rs", "find": "current.cell < admitted.cell || current.signer < admitted.signer,", "replace": "current.cell <= admitted.cell || current.signer < admitted.signer,"}],
+      "expect": [{"file": "verification/verus/capability_admission/laws.rs", "function": "deny_rollback_even_during_an_unrelated_advance", "category": "postcondition not satisfied"}]
+    },
     "restricted_export_unscoped": {
       "defect": "Present restricted access as unrestricted for copy export.",
       "mutate": [
