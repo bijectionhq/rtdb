@@ -14931,3 +14931,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run `python3 -B verification/preflight.py --all`.
 - **fix(preflight): follow the exact replica refusal in `authz-deny-by-default` (2026-12-30, by reading).** The law still quoted the `map_err` that `150aa575f74` replaced with `release_step::replica_grant`. It now also holds that the admission carries the granted authority. Two planted errors disclose the refusal or answer it with another one. No gate, compiler, prover or test ran.
   - [ ] Run `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- **test(controls): 46 more planted errors in decisions with several arms (2026-12-30, by reading).** A text search over the contracts under `rust/crates` found no required function with a body and no control in any register.
+  These edits therefore challenge another arm or bound of functions that had at most two controls: 7 in `changes`, 6 each in `auth` and `gc`, 4 each in `erase-ledger`, `history`, `identity-records` and `maintenance`, 3 each in `cell` and `index-witness`, and 1 each in `crypto`, `deploy`, `domain`, `identity-issuer` and `index-section`.
+  All edit a body, and none gives the same source as a single edit of a register or a Verus area.
+  A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the 14 crates named above.
