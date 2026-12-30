@@ -21,6 +21,57 @@
     "proof::laws::the_step_is_asked_once_for_each_entry": "verification/verus/each_entry/laws.rs"
   },
   "controls": {
+    "a_step_that_was_not_taken_leads_on": {
+      "defect": "A walk is extended by an item that the step never took.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "find": "requires led(step, start, mid, items), call_ensures(step, (mid, item), Ok::<A, E>(end)),",
+          "replace": "requires led(step, start, mid, items),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "function": "one_more_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_step_that_serves_nobody_serves_all": {
+      "defect": "Every item is claimed to be served, whatever the step does.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "find": "requires led(step, start, end, items), serves_each(step, served),",
+          "replace": "requires led(step, start, end, items),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "function": "each_is_served",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_step_may_count_twice": {
+      "defect": "A step may raise the count by more than one for an item.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "find": "==> count(next) == count(state) + 1,",
+          "replace": "==> count(next) >= count(state) + 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "function": "each_counts_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_walk_ends_after_the_first_entry": {
       "defect": "The answer is given once the first entry was asked about.",
       "mutate": [

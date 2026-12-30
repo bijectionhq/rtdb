@@ -20,6 +20,40 @@
     "proof::held_windows::a_joined_range_opens_no_more": "rust/crates/query/src/sections/read/held_windows.rs"
   },
   "controls": {
+    "the_middle_bound_may_come_first": {
+      "defect": "The order is claimed over a middle key that lies before the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/held_windows.rs",
+          "find": "requires !before(b, a), !before(c, b),",
+          "replace": "requires !before(c, b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/held_windows.rs",
+          "function": "no_earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_joined_window_reaches_past_its_range": {
+      "defect": "A joined window is claimed to open a key past the end of its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/held_windows.rs",
+          "find": "!before(key, window.0@), !ends_above(window.1@, key), ends_above(ranges[next].0.1@, key),",
+          "replace": "!before(key, window.0@), !ends_above(window.1@, key),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/held_windows.rs",
+          "function": "a_joined_range_opens_no_more",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "held_windows_place_reach": {
       "defect": "A scalar probe opens the hidden places between its selected places.",
       "mutate": [

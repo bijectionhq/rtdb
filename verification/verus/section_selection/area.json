@@ -29,6 +29,57 @@
     "proof::laws::the_parts_add_up_to_the_net": "verification/verus/section_selection/laws.rs"
   },
   "controls": {
+    "a_sum_of_twice_the_parts_has_room": {
+      "defect": "The sum is claimed to have room after twice as many parts as its bounds allow.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-section/src/section/selection.rs",
+          "find": "        folds(net, parts),\n        parts.len() <= 0x4000_0000_0000_0000,",
+          "replace": "        folds(net, parts),\n        parts.len() <= 0x8000_0000_0000_0000,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-section/src/section/selection.rs",
+          "function": "a_sum_has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sum_never_falls_below_zero": {
+      "defect": "A sum is claimed never to be negative, although a retraction subtracts.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-section/src/section/selection.rs",
+          "find": "ensures -(parts.len() * 0x1_0000_0000_0000_0000) <= total(parts)",
+          "replace": "ensures 0 <= total(parts)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-section/src/section/selection.rs",
+          "function": "a_sum_is_small",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_retraction_still_subtracts": {
+      "defect": "The sum of retractions is claimed to be negative, also when there is none.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-section/src/section/selection.rs",
+          "find": "ensures total(parts) <= 0,",
+          "replace": "ensures total(parts) < 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-section/src/section/selection.rs",
+          "function": "retractions_add_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_valid_read_ignores_the_slice": {
       "defect": "A read by valid time says that it does not need the slice of an entry, so each entry weighs nothing and no row is found.",
       "mutate": [

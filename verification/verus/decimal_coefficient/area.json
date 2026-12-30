@@ -25,6 +25,57 @@
     "proof::coefficient::zero_is_all_zeros": "rust/crates/storage-encoding/src/order/coefficient.rs"
   },
   "controls": {
+    "a_narrow_front_is_wide": {
+      "defect": "A coefficient is claimed to be wide although its front still fits an i128.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "find": "requires 0 <= at <= bytes.len(), !narrow(followed_by(start, bytes.take(at))),",
+          "replace": "requires 0 <= at <= bytes.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "function": "stays_wide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "minus_one_is_below_itself": {
+      "defect": "A negative coefficient is claimed to be below minus one, also with no further byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "find": "ensures followed_by(-1, bytes) < 0,",
+          "replace": "ensures followed_by(-1, bytes) < -1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "function": "stays_negative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_is_positive": {
+      "defect": "A coefficient without a sign bit is claimed to be positive, also when it is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "find": "        followed_by(0, bytes) >= 0,",
+          "replace": "        followed_by(0, bytes) > 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "function": "zero_is_all_zeros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "owned_bytes_discarded": {
       "defect": "An owned coefficient supplies an empty byte slice.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/order/key.rs", "find": "Cow::Owned(own) => own.as_slice(),", "replace": "Cow::Owned(_) => &[],"}],

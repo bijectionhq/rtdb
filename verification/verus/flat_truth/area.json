@@ -32,6 +32,57 @@
     "proof::laws::a_negated_comparison_is_the_negation": "verification/verus/flat_truth/laws.rs"
   },
   "controls": {
+    "any_relation_is_the_mirror": {
+      "defect": "The law takes any relation as the mirror of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "find": "        forall|order: Order| holds(mirror, reverse_order(order)) == #[trigger] holds(relation, order),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "function": "a_swapped_comparison_is_mirrored",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "any_relation_is_the_negation": {
+      "defect": "The law takes any relation as the negation of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "find": "    requires is_negation(relation, other),\n    ensures compares(other, left, right)",
+          "replace": "    ensures compares(other, left, right)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "function": "a_failed_comparison_is_the_negated_one",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "no_cell_is_greater": {
+      "defect": "Two cells are claimed to be less or equal, so the greater one is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "find": "is_true(Relation::Lt, left, right) || is_true(Relation::Eq, left, right) || is_true(Relation::Gt, left, right),",
+          "replace": "is_true(Relation::Lt, left, right) || is_true(Relation::Eq, left, right),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "function": "one_of_three_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_negated_comparison_stays_as_it_was": {
       "defect": "The comparison of the law is not negated.",
       "mutate": [

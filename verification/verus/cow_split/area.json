@@ -22,6 +22,74 @@
     "proof::production::join_keeps_full": "rust/crates/cow-tree/src/split_step.rs"
   },
   "controls": {
+    "a_short_run_fills_half_a_page": {
+      "defect": "Every page is claimed to be half full, also when the whole run is shorter than half a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "            max / 2 <= count ==> max / 2 <= balanced_size(count, max, page),",
+          "replace": "            max / 2 <= balanced_size(count, max, page),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "function": "balanced_fill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rounded_up_pages_always_have_room": {
+      "defect": "The rounded-up size is claimed to leave room, also when the items divide evenly.",
+      "mutate": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "ensures count <= rounded_up(count, pages) * pages,",
+          "replace": "ensures count < rounded_up(count, pages) * pages,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "function": "rounded_up_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lift_removes_two_pages": {
+      "defect": "A lift is claimed to shrink the level by two, also when two edges become one page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "ensures page_total(count, max) < count,",
+          "replace": "ensures page_total(count, max) + 1 < count,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "function": "lift_shrinks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_joined_run_may_lose_its_edge": {
+      "defect": "The edge that a join replaces may give no page back.",
+      "mutate": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "requires side >= max / 2, inner_pages >= 1, side >= 1,",
+          "replace": "requires side >= max / 2, inner_pages >= 0, side >= 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "function": "join_keeps_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "width_without_the_page_floor": {
       "mutate": [
         {

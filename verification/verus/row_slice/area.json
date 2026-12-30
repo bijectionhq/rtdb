@@ -23,6 +23,57 @@
     "proof::row_slice::RowSlice::take": "rust/crates/query-operators/src/row_slice.rs"
   },
   "controls": {
+    "a_page_leaves_the_rows_to_pass": {
+      "defect": "A page is claimed to leave the count of rows to pass over as it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "self.after(len).passes() == less(self.passes(), len),",
+          "replace": "self.after(len).passes() == self.passes(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "function": "a_page_moves_the_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rest_starts_a_new_slice": {
+      "defect": "The rows after a page are sliced by the bounds from before the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "ensures self.of(page + rest) == self.of(page) + self.after(page.len()).of(rest),",
+          "replace": "ensures self.of(page + rest) == self.of(page) + self.of(rest),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "function": "a_page_and_the_rest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unfinished_slice_keeps_nothing": {
+      "defect": "A slice that is not finished is claimed to keep none of the rest.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "        requires self.done(),\n        ensures self.of(rest) == Seq::<T>::empty(),",
+          "replace": "        ensures self.of(rest) == Seq::<T>::empty(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "function": "a_finished_slice_keeps_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "skip_requires_leftover_offset": {
       "defect": "A page ending exactly at the offset is rejected.",
       "mutate": [{"file":"rust/crates/query-operators/src/row_slice.rs","find":"    rows <= offset\n}","replace":"    rows < offset\n}"}],

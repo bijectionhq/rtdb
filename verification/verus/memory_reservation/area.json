@@ -40,6 +40,74 @@
     "proof::laws::a_claim_goes_back_once": "verification/verus/memory_reservation/laws.rs"
   },
   "controls": {
+    "a_table_always_doubles": {
+      "defect": "A table is claimed to grow, also when its slots already hold the entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "find": "ensures slots_from(slots, entries) >= slots,",
+          "replace": "ensures slots_from(slots, entries) > slots,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "function": "slots_never_fall",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "more_entries_need_no_more_slots": {
+      "defect": "The bound on slots is claimed for any two counts of entries, in either order.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "find": "    requires fewer <= entries,\n    ensures slots_from(slots, fewer)",
+          "replace": "    ensures slots_from(slots, fewer)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "function": "fewer_entries_need_no_more_slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equal_table_costs_less": {
+      "defect": "A hash table is claimed to cost strictly less, also at the same count of entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "find": "ensures hash_table_bound(fewer, entry) <= hash_table_bound(entries, entry),",
+          "replace": "ensures hash_table_bound(fewer, entry) < hash_table_bound(entries, entry),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "function": "a_table_pays_for_fewer_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equal_tree_costs_less": {
+      "defect": "An ordered tree is claimed to cost strictly less, also at the same count of entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "find": "ensures ordered_tree_bound(fewer, entry) <= ordered_tree_bound(entries, entry),",
+          "replace": "ensures ordered_tree_bound(fewer, entry) < ordered_tree_bound(entries, entry),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "function": "a_tree_pays_for_fewer_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "extension_reports_previous_size": {
       "defect": "Report the prior balance instead of the requested increment on overflow.",
       "mutate": [
