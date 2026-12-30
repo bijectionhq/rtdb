@@ -208,7 +208,10 @@ No proofs or negative controls ran.
 - [ ] `python3 -B verification/rtdb/shell_gate.py` (every rule), `python3 -B verification/rtdb/shell_gate.py --selftest` (mutation controls), and `python3 -m unittest shell_gate` from `verification/rtdb` (210 named `ShellTests` cited by the archive still exist).
   Evidence at `55ada49984` (2026-12-14): all 408 shell rules pass, and `--selftest` ran 878 tests OK with 9 skipped.
 - [ ] `dev/lint-vocabulary.sh` with fresh Cargo metadata, `python3 tools/crate-graph/persisted.py --check`, and `python3 -I -B tools/crate-graph/ideal.py --self-test` and `--check`.
-  Evidence: `ideal.py --self-test` passed at `55ada49984` (2026-12-14); the Cargo-backed checks were not run.
+  `ideal.py --self-test` passed at `55ada49984` (2026-12-14).
+  At `30c65e002101` (2026-12-30), `python3 -I -B tools/crate-graph/meta_from_manifests.py | python3 -I -B tools/crate-graph/ideal.py --meta -` exited 0.
+  The 133 workspace members agreed with the lockfile on direct dependencies and exact pins, and every dependency reference among the 611 locked packages identified one package.
+  Cargo feature resolution and the resolved graph remain unverified until `cargo metadata --locked --format-version 1` and `python3 -I -B tools/crate-graph/ideal.py --check` run.
 - [ ] `lake build` in `verification/rtdb`, with `RTDB.Trust.ReceiptScope`, and the `lean-authz-receipt-scope-*` cases in `verification/cases/lean-AuthzReceiptScope.json`.
   Needs a machine: the cases run through `verification/run.py`, with its artifacts. The queue builds the module.
   Already passed on these inputs: `lean/RTDB`, `lean/RTDB.Trust.ReceiptScope`.
