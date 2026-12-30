@@ -13,9 +13,8 @@
 use vstd::prelude::*;
 
 /// Which base `BlockWriter::write` encodes a payload against.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeltaBase {
     Literal,
     Anchor,
@@ -23,9 +22,8 @@ pub enum DeltaBase {
 }
 
 /// Classification of the leading tag byte read by `BlockReader::read`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PayloadTag {
     Literal,
     DeltaAnchor(u8),

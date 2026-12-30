@@ -19,9 +19,8 @@ use vstd::prelude::*;
 pub(super) const ALL_TIME: (i64, i64) = (i64::MIN, i64::MAX);
 
 /// How an index keeps a version.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Holding {
     /// One entry, for as long as anything is left of the version.
     Whole,
@@ -32,9 +31,8 @@ pub(super) enum Holding {
 }
 
 /// An entry that is put in, or taken back.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Change {
     pub asserts: bool,
     pub slice: (i64, i64),

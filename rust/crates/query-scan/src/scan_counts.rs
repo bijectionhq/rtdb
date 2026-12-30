@@ -22,9 +22,8 @@ pub proof fn parts_add_in_any_order(first: u64, second: u64, third: u64)
 }
 
 /// Delta counters reported by a scan to its plan node's [`crate::ScanObservation`].
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScanCounts {
     pub files_pruned: u64,
     pub files_used: u64,
@@ -83,9 +82,8 @@ impl ScanCounts {
 }
 
 /// Build-side join-filter evidence reported once per scan open outside [`ScanCounts`].
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JoinFilterBuild {
     pub distinct_keys: u64,
     pub complete: bool,
@@ -108,9 +106,8 @@ impl JoinFilterBuild {
 }
 
 /// Header probe counters reported through [`crate::JoinFilterObservation`] when a join filter admitted IIDs.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JoinFilterHeaders {
     pub checked: u64,
     pub rejected: u64,

@@ -37,9 +37,8 @@ pub fn decoded_router_valid(count: u64, flat_population: u64, is_leaf: bool) -> 
 }
 
 /// Classification of a calibration sample vector count before running neighbour probes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SampleStatus {
     TooLarge,
     Trivial,

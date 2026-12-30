@@ -20,9 +20,8 @@ pub const LOCATED_IID_FRACTION: usize = 8;
 pub const MIN_PARALLEL_HEADROOM: usize = 8 * 1024 * 1024;
 
 /// Precheck outcome for `PartitionScan::leaf_matches`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LeafMatchVerdict {
     NeedsResolution,
     PrunedByZoneMap,
