@@ -43249,12 +43249,26 @@
           "replace": "        Some(SignatureAlgorithm::Ed25519)\n",
           "defect": "Labels a canonical P-256 key as Ed25519."
         },
+        "an_ed25519_key_is_not_identified": {
+          "function": "rtdb_crypto::der_step::key_algorithm",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "        Some(SignatureAlgorithm::Ed25519)\n",
+          "replace": "        None\n",
+          "defect": "Refuse a key in the Ed25519 form."
+        },
         "spki_repeats_prefix": {
           "function": "rtdb_crypto::der_step::encode_spki",
           "file": "rust/crates/crypto/src/der_step.rs",
           "find": "    spki.extend_from_slice(raw);",
           "replace": "    spki.extend_from_slice(prefix);",
           "defect": "Writes the algorithm prefix twice and omits the raw key."
+        },
+        "an_encoded_key_lacks_its_prefix": {
+          "function": "rtdb_crypto::der_step::encode_spki",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "    spki.extend_from_slice(prefix);",
+          "replace": "    spki.extend_from_slice(raw);",
+          "defect": "Write the raw key where the prefix of its algorithm belongs."
         },
         "raw_key_includes_prefix": {
           "function": "rtdb_crypto::der_step::raw_key",
@@ -43269,6 +43283,13 @@
           "find": "KeyForm { prefix: P256_SPKI, mark: Some(4), width: 64 }",
           "replace": "KeyForm { prefix: P256_SPKI, mark: Some(2), width: 64 }",
           "defect": "Requires a compressed point marker on an uncompressed P-256 point."
+        },
+        "an_ed25519_key_is_one_byte_wider": {
+          "function": "rtdb_crypto::der_step::SignatureAlgorithm::key_form",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "mark: None, width: 32 }",
+          "replace": "mark: None, width: 33 }",
+          "defect": "Expect 33 bytes of an Ed25519 key."
         },
         "der_is_key_ignores_mark": {
           "function": "rtdb_crypto::der_step::is_key",
@@ -98719,6 +98740,13 @@
           "find": "matches!(holder, Holder::Process | Holder::Operator)",
           "replace": "matches!(holder, Holder::Process)"
         },
+        "a_process_is_no_client": {
+          "function": "rtdb_identity::local::local_step::authenticates_client",
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "find": "matches!(holder, Holder::Process | Holder::Operator)",
+          "replace": "matches!(holder, Holder::Operator)",
+          "defect": "Refuse client use to the certificate of a process."
+        },
         "w21_c06_local_authenticates_server": {
           "function": "rtdb_identity::local::local_step::authenticates_server",
           "file": "rust/crates/identity/src/local/local_step.rs",
@@ -98730,6 +98758,13 @@
           "file": "rust/crates/identity/src/local/local_step.rs",
           "find": "Holder::Process | Holder::Operator => 2,",
           "replace": "Holder::Process | Holder::Operator => 1,"
+        },
+        "the_root_shares_the_serial_of_a_leaf": {
+          "function": "rtdb_identity::local::local_step::first_serial",
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "find": "Holder::Authority => 1,",
+          "replace": "Holder::Authority => 2,",
+          "defect": "Give the root the first serial of the leaves."
         },
         "w21_c06_local_leaf_holder": {
           "function": "rtdb_identity::local::local_step::leaf_holder",
@@ -98743,6 +98778,13 @@
           "find": "    (0, 0x10_0000_0000)\n",
           "replace": "    (0, 0)\n"
         },
+        "the_root_opens_late": {
+          "function": "rtdb_identity::local::local_step::root_window",
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "find": "    (0, 0x10_0000_0000)\n",
+          "replace": "    (1, 0x10_0000_0000)\n",
+          "defect": "Open the root one second after the epoch."
+        },
         "w21_c06_local_signs_certificates": {
           "function": "rtdb_identity::local::local_step::signs_certificates",
           "file": "rust/crates/identity/src/local/local_step.rs",
@@ -98754,6 +98796,13 @@
           "file": "rust/crates/identity/src/local/local_step.rs",
           "find": "    !matches!(holder, Holder::Authority)\n",
           "replace": "    matches!(holder, Holder::Authority)\n"
+        },
+        "an_operator_signs_no_handshake": {
+          "function": "rtdb_identity::local::local_step::signs_handshakes",
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "find": "    !matches!(holder, Holder::Authority)\n",
+          "replace": "    matches!(holder, Holder::Process)\n",
+          "defect": "Refuse the handshake signature of an operator."
         },
         "w21_c06_local_signs_revocations": {
           "function": "rtdb_identity::local::local_step::signs_revocations",
@@ -98778,6 +98827,13 @@
           "file": "rust/crates/identity/src/trust/trust_step.rs",
           "find": "else { Some(count - 1) }",
           "replace": "else { Some(count) }"
+        },
+        "a_chain_of_one_has_no_last_place": {
+          "function": "rtdb_identity::trust_step::last_place",
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "find": "if count == 0 { None } else { Some(count - 1) }",
+          "replace": "if count <= 1 { None } else { Some(count - 1) }",
+          "defect": "Find no last certificate in a chain of one."
         },
         "w21_c07_trust_starts_later": {
           "function": "rtdb_identity::trust_step::starts_later",
@@ -103952,12 +104008,26 @@
           "replace": "    } else {\n        rem\n    }",
           "defect": "Returns remainder instead of 64 - remainder."
         },
+        "an_aligned_buffer_is_padded": {
+          "function": "rtdb_ipc::write_step::alignment_padding_64",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "if rem == 0 {\n        0\n    }",
+          "replace": "if rem == 0 {\n        64\n    }",
+          "defect": "Pad an aligned buffer by a whole block."
+        },
         "w9_write_block_bound_wrong_mul": {
           "function": "rtdb_ipc::write_step::block_bound_bytes",
           "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    entries.checked_mul(512)\n}",
           "replace": "    entries.checked_mul(256)\n}",
           "defect": "Multiplies block metadata bound by 256 instead of 512."
+        },
+        "a_block_bound_counts_one_more_entry": {
+          "function": "rtdb_ipc::write_step::block_bound_bytes",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "dict_count.checked_add(1)",
+          "replace": "dict_count.checked_add(2)",
+          "defect": "Charge the footer for one entry too many."
         },
         "w9_write_byte_limit_lt": {
           "function": "rtdb_ipc::write_step::byte_limit_admits_position",
@@ -103980,12 +104050,26 @@
           "replace": "    Some(blocks)\n}",
           "defect": "Omits schema bytes from footer reservation."
         },
+        "a_footer_adds_the_block_bound": {
+          "function": "rtdb_ipc::write_step::footer_reserve_bytes",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "block_count.checked_mul(block_bound)",
+          "replace": "block_count.checked_add(block_bound)",
+          "defect": "Add the bound of a block to the count of blocks."
+        },
         "w9_write_limited_fits_lt": {
           "function": "rtdb_ipc::write_step::limited_write_fits",
           "file": "rust/crates/ipc/src/write_step.rs",
           "find": "        Some(next) => next <= limit,",
           "replace": "        Some(next) => next < limit,",
           "defect": "Rejects write landing exactly on byte limit."
+        },
+        "an_overflowing_write_fits": {
+          "function": "rtdb_ipc::write_step::limited_write_fits",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "Some(next) => next <= limit,\n        None => false,",
+          "replace": "Some(next) => next <= limit,\n        None => true,",
+          "defect": "Admit a write whose end no count holds."
         },
         "w9_write_page_scratch_wrong_mul": {
           "function": "rtdb_ipc::write_step::page_scratch_bytes",
@@ -103994,12 +104078,26 @@
           "replace": "    let scaled = match array_bytes.checked_mul(2) {",
           "defect": "Multiplies array bytes by 2 instead of 4."
         },
+        "the_schema_is_left_out_of_the_scratch": {
+          "function": "rtdb_ipc::write_step::page_scratch_bytes",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    schema_bytes.checked_add(scaled)\n",
+          "replace": "    Some(scaled)\n",
+          "defect": "Reserve no scratch for the schema."
+        },
         "w9_write_schema_progress_ready_without_expected": {
           "function": "rtdb_ipc::write_step::schema_frame_progress",
           "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    } else if expected.is_none() {\n        SchemaFrameProgress::ParseHeader",
           "replace": "    } else if expected.is_none() {\n        SchemaFrameProgress::Ready",
           "defect": "Reports Ready when expected length is still None."
+        },
+        "an_overfull_prefix_is_parsed": {
+          "function": "rtdb_ipc::write_step::schema_frame_progress",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "if pending_len != target {",
+          "replace": "if pending_len < target {",
+          "defect": "Parse a schema prefix that holds more bytes than its target."
         },
         "w9_write_schema_take_takes_input": {
           "function": "rtdb_ipc::write_step::schema_frame_take",
@@ -104008,6 +104106,13 @@
           "replace": "    if need < input_len {\n        input_len",
           "defect": "Returns full input_len even when exceeding need."
         },
+        "a_short_input_is_not_taken": {
+          "function": "rtdb_ipc::write_step::schema_frame_take",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    } else {\n        input_len\n    }",
+          "replace": "    } else {\n        0\n    }",
+          "defect": "Take nothing of an input that the prefix has room for."
+        },
         "w9_write_schema_target_wrong_default": {
           "function": "rtdb_ipc::write_step::schema_frame_target",
           "file": "rust/crates/ipc/src/write_step.rs",
@@ -104015,12 +104120,26 @@
           "replace": "        None => 4,\n    }\n}",
           "defect": "Uses 4-byte initial target instead of 8."
         },
+        "a_known_length_is_ignored": {
+          "function": "rtdb_ipc::write_step::schema_frame_target",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "Some(n) => n,\n        None => 8,",
+          "replace": "Some(_) => 8,\n        None => 8,",
+          "defect": "Stop at the header although the length of the metadata is known."
+        },
         "w9_write_sink_cap_nonzero_none": {
           "function": "rtdb_ipc::write_step::sink_buffer_capacity",
           "file": "rust/crates/ipc/src/write_step.rs",
           "find": "        None => 0,\n    }\n}",
           "replace": "        None => 1,\n    }\n}",
           "defect": "Returns non-zero capacity when unbuffered."
+        },
+        "a_reserved_buffer_is_not_used": {
+          "function": "rtdb_ipc::write_step::sink_buffer_capacity",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "Some(n) => n,\n        None => 0,",
+          "replace": "Some(_) => 0,\n        None => 0,",
+          "defect": "Write unbuffered although a buffer was reserved."
         },
         "w9_write_span_remaining_adds": {
           "function": "rtdb_ipc::write_step::uncompressed_span_remaining",
@@ -104043,12 +104162,26 @@
           "replace": "    stream_pos == 0 || end_pos == 0\n}",
           "defect": "Accepts non-empty file if positioned at zero."
         },
+        "a_rewound_stream_is_empty": {
+          "function": "rtdb_ipc::write_step::stream_is_empty",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    stream_pos == 0 && end_pos == 0\n",
+          "replace": "    stream_pos == 0\n",
+          "defect": "Take a stream with bytes for empty once it is rewound."
+        },
         "w9_write_stream_mode_inverted": {
           "function": "rtdb_ipc::write_step::stream_writer_mode",
           "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    if canonical_supported {\n        StreamWriterMode::Canonical",
           "replace": "    if canonical_supported {\n        StreamWriterMode::Standard",
           "defect": "Routes canonical schema to standard writer."
+        },
+        "an_unsupported_schema_is_canonical": {
+          "function": "rtdb_ipc::write_step::stream_writer_mode",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    } else {\n        StreamWriterMode::Standard\n    }",
+          "replace": "    } else {\n        StreamWriterMode::Canonical\n    }",
+          "defect": "Send a schema to the canonical writer that does not support it."
         },
         "a_short_block_slice_is_kept": {
           "function": "rtdb_ipc::read_step::block_slice_accepted",
@@ -117067,6 +117200,20 @@
           "find": "Some(Layout::F32) | Some(Layout::F64) => Storage::Float",
           "replace": "Some(Layout::F32) | Some(Layout::F64) => Storage::Integer"
         },
+        "a_layout_without_numbers_is_an_integer": {
+          "function": "rtdb_plan::physical::projection_step::numeric_storage_step",
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
+          "find": "| None => Storage::Other,",
+          "replace": "| None => Storage::Integer,",
+          "defect": "Reuse the integer layout for a type that is not numeric."
+        },
+        "an_integer_layout_is_stored_as_a_float": {
+          "function": "rtdb_plan::physical::projection_step::numeric_storage_step",
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
+          "find": "Some(Layout::I64) => Storage::Integer,",
+          "replace": "Some(Layout::I64) => Storage::Float,",
+          "defect": "Reuse the float layout for signed integers."
+        },
         "physical_projection_accepts_mismatched_strategy": {
           "function": "rtdb_plan::physical::projection_step::operator_step",
           "file": "rust/crates/plan/src/physical/projection_step.rs",
@@ -117109,11 +117256,32 @@
           "find": "if !same_database { return ClaimScope::ForeignDatabase; }",
           "replace": "if !same_database && rows.is_some() { return ClaimScope::ForeignDatabase; }"
         },
+        "a_table_without_rows_is_foreign": {
+          "function": "rtdb_plan::access_step::claim_scope",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "None => ClaimScope::Table,",
+          "replace": "None => ClaimScope::ForeignDatabase,",
+          "defect": "Call a table of the same database foreign when no rows are known."
+        },
+        "a_claim_over_ended_rows_is_standing": {
+          "function": "rtdb_plan::access_step::claim_scope",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "standing: standing_claim(at_cut, ended)",
+          "replace": "standing: standing_claim(at_cut, false)",
+          "defect": "Call a claim standing although it reads ended versions."
+        },
         "plan_access_coverage": {
           "function": "rtdb_plan::access_step::coverage",
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "return Coverage::Unbounded;",
           "replace": "return Coverage::Places;"
+        },
+        "places_count_against_the_rows": {
+          "function": "rtdb_plan::access_step::coverage",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if selection_fits(0, count) { Coverage::Rows(keys) }",
+          "replace": "if selection_fits(places, count) { Coverage::Rows(keys) }",
+          "defect": "Charge the places to the limit of the row keys."
         },
         "plan_access_disjunction_fits": {
           "function": "rtdb_plan::access_step::disjunction_fits",
@@ -117132,6 +117300,13 @@
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "if expansion_fits(size, count)",
           "replace": "if selection_fits(0, size)"
+        },
+        "too_many_places_bound_known_rows": {
+          "function": "rtdb_plan::access_step::locality_product",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if !selection_fits(0, count) { return",
+          "replace": "if !selection_fits(0, count) && ids.is_none() { return",
+          "defect": "Restrict by more places than the limit when row keys are known."
         },
         "plan_access_point_list": {
           "function": "rtdb_plan::access_step::point_list",
@@ -117163,6 +117338,13 @@
           "find": "Some(name) => ScanRoute::ByColumn(name),",
           "replace": "Some(_) => ScanRoute::ById,"
         },
+        "a_read_with_a_locality_goes_home": {
+          "function": "rtdb_plan::access_step::scan_route",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "home: locality.is_none() }",
+          "replace": "home: locality.is_some() }",
+          "defect": "Send the points of a named locality to the home partition."
+        },
         "plan_access_selection_fits": {
           "function": "rtdb_plan::access_step::selection_fits",
           "file": "rust/crates/plan/src/access_step.rs",
@@ -117181,12 +117363,26 @@
           "find": "=> Rows { iids: (a, b), places: (p, q) }",
           "replace": "=> Places((p, q))"
         },
+        "a_union_exchanges_its_places": {
+          "function": "rtdb_plan::access_step::union_inputs",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "=> Places((p, q)),",
+          "replace": "=> Places((q, p)),",
+          "defect": "Hand each side the places of the other where one has no row keys."
+        },
         "plan_array_cell_step": {
           "function": "rtdb_plan::access_step::array_cell_step",
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "if null { return Some(None); }",
           "replace": "if null { return None; }",
           "defect": "A null array member invalidates all point keys."
+        },
+        "a_decoded_element_adds_no_key": {
+          "function": "rtdb_plan::access_step::array_cell_step",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "Some(id) => Some(Some(id)),",
+          "replace": "Some(_) => Some(None),",
+          "defect": "Drop the key of an element that decodes."
         },
         "plan_bounded_sort_step": {
           "function": "rtdb_plan::bound_reach::bounded_sort_step",
@@ -117207,6 +117403,27 @@
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "if !matches!(kind, Ordering::Equal) { return kind; }",
           "replace": "if !matches!(kind, Ordering::Equal) { return name; }"
+        },
+        "a_dearer_claim_comes_first": {
+          "function": "rtdb_plan::access_step::claim_order",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if left > right { return Ordering::Greater; }",
+          "replace": "if left > right { return Ordering::Less; }",
+          "defect": "Order a claim of higher cost before a cheaper one."
+        },
+        "a_later_generation_comes_first": {
+          "function": "rtdb_plan::access_step::claim_order",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if a < b { Ordering::Less } else if a > b { Ordering::Greater }",
+          "replace": "if a < b { Ordering::Greater } else if a > b { Ordering::Less }",
+          "defect": "Order the generations backwards."
+        },
+        "claims_of_two_names_tie": {
+          "function": "rtdb_plan::access_step::claim_order",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if !matches!(name, Ordering::Equal) { return name; }",
+          "replace": "if !matches!(name, Ordering::Equal) { return kind; }",
+          "defect": "Report a tie between claims whose names differ."
         },
         "plan_computed_step": {
           "function": "rtdb_plan::filter_carry::computed_step",
@@ -117390,11 +117607,25 @@
           "find": "Some(PlaceDemand::EveryPlace) => PlaceDemand::EveryPlace,",
           "replace": "Some(PlaceDemand::EveryPlace) => next,"
         },
+        "a_first_demand_for_every_place_is_dropped": {
+          "function": "rtdb_plan::access_step::system_demand",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "Some(PlaceDemand::Home) | None => next,",
+          "replace": "Some(PlaceDemand::Home) | None => PlaceDemand::Home,",
+          "defect": "Read the home partition alone for a storage inventory."
+        },
         "plan_identity_read": {
           "function": "rtdb_plan::access_step::identity_read",
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "IdentityTag::Uuid if matches!(width, Some(16))",
           "replace": "IdentityTag::Uuid"
+        },
+        "a_keyword_cell_outside_utf8_is_a_keyword": {
+          "function": "rtdb_plan::access_step::identity_read",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "IdentityTag::Keyword if utf8 =>",
+          "replace": "IdentityTag::Keyword =>",
+          "defect": "Read a keyword cell as such although its column is not UTF-8."
         },
         "plan_inherits_equalities_from_unmatched_rows": {
           "function": "rtdb_plan::join_push::inherits_equalities",
@@ -117590,11 +117821,25 @@
           "find": "utf8 && outer_metadata == 0 && child_metadata == 0\n}",
           "replace": "utf8 && outer_metadata == 0\n}"
         },
+        "a_run_with_outer_metadata_is_plain": {
+          "function": "rtdb_plan::access_step::plain_run",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "    utf8 && outer_metadata == 0 && child_metadata == 0\n",
+          "replace": "    utf8 && child_metadata == 0\n",
+          "defect": "Read an annotated run as plain cells."
+        },
         "plan_points_override_claim": {
           "function": "rtdb_plan::access_step::scan_path",
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "if claimed { ScanPath::Claimed }",
           "replace": "if claimed && !points { ScanPath::Claimed }"
+        },
+        "a_scan_without_points_reads_points": {
+          "function": "rtdb_plan::access_step::scan_path",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "else if points { ScanPath::Points } else { ScanPath::Full }",
+          "replace": "else if points { ScanPath::Full } else { ScanPath::Points }",
+          "defect": "Exchange the point read and the full scan."
         },
         "plan_probe_loses_scan": {
           "function": "rtdb_plan::relation::relation_node::probe_scan",
@@ -117786,6 +118031,13 @@
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "same_name && declared == claimed\n}",
           "replace": "same_name && declared >= claimed\n}"
+        },
+        "a_claim_on_another_table_is_declared": {
+          "function": "rtdb_plan::access_step::declared_claim",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "    own_claim && same_table && provider_kind && same_name && declared == claimed\n",
+          "replace": "    own_claim && provider_kind && same_name && declared == claimed\n",
+          "defect": "Accept the declaration of another table."
         },
         "plan_substitution_step": {
           "function": "rtdb_plan::bound_reach::substitution_step",
@@ -151413,6 +151665,13 @@
           "replace": "{ same_cursor }",
           "defect": "Accept a matching receipt for the served journal itself."
         },
+        "a_receipt_of_another_cursor_is_accepted": {
+          "function": "rtdb_served::served::served_step::accepts_receipt",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ !journal && same_cursor }",
+          "replace": "{ !journal }",
+          "defect": "Accept a receipt that names another cursor."
+        },
         "served_above_frontier_boundary": {
           "function": "rtdb_served::served::ledger::rows::rows_step::above_frontier",
           "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
@@ -151426,6 +151685,13 @@
           "find": "Lease::Asked(deadline) => deadline.is_none(),",
           "replace": "Lease::Asked(deadline) => deadline.is_some(),",
           "defect": "Reverse the lease verdict for a requested deadline."
+        },
+        "a_permanent_lease_lapses": {
+          "function": "rtdb_served::served::served_step::lapsed",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "Lease::Permanent => false,",
+          "replace": "Lease::Permanent => true,",
+          "defect": "Let a permanent lease lapse."
         },
         "served_requires_keeper_boundary": {
           "function": "rtdb_served::served::served_step::requires_keeper",
@@ -151762,6 +152028,13 @@
           "replace": "{ born || through == 0 }",
           "defect": "Serve from a journal whose root is not its birth root."
         },
+        "a_later_root_stands_on_the_birth": {
+          "function": "rtdb_served::served::served_step::stands_on_birth",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ born && through == 0 }",
+          "replace": "{ born }",
+          "defect": "Take a root past the first row for the root of the birth."
+        },
         "served_replay_skips_a_row": {
           "function": "rtdb_served::served::served_step::follows",
           "file": "rust/crates/served/src/served/served_step.rs",
@@ -151781,6 +152054,13 @@
           "file": "rust/crates/served/src/served/served_step.rs",
           "find": "        History::LostAbove(end) => if position <= end { Needs::Nothing } else { Needs::Revoked },",
           "replace": "        History::LostAbove(end) => if position <= end { Needs::Nothing } else { Needs::Claim },"
+        },
+        "an_unclaimed_position_is_revoked": {
+          "function": "rtdb_served::served::served_step::needs",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "if position <= end { Needs::Nothing } else { Needs::Claim }",
+          "replace": "if position <= end { Needs::Nothing } else { Needs::Revoked }",
+          "defect": "Call a position past the safe history revoked."
         },
         "a_revoked_position_has_no_message": {
           "function": "rtdb_served::served::revoked",
@@ -190305,6 +190585,20 @@
           "find": "Reach::Cell => !is_act(verb) && admits(bits, verb),",
           "replace": "Reach::Cell => admits(bits, verb),"
         },
+        "a_range_role_admits_a_lifecycle_act": {
+          "function": "rtdb_trust::access_step::lifecycle_admits",
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "        },\n        Reach::Range => false,",
+          "replace": "        },\n        Reach::Range => is_act(verb) && admits(bits, verb),",
+          "defect": "Let a role over a range order the lifecycle of a database."
+        },
+        "a_database_role_admits_a_verb_that_is_no_act": {
+          "function": "rtdb_trust::access_step::lifecycle_admits",
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "_ => is_act(verb) && admits(bits, verb),",
+          "replace": "_ => admits(bits, verb),",
+          "defect": "Let a role over one database admit a verb that is no lifecycle act."
+        },
         "auth_step_principal_alloc_drops_self": {
           "function": "rtdb_trust::principal::principal_step::principal_allocation_bytes",
           "file": "rust/crates/trust/src/principal/principal_step.rs",
@@ -191073,6 +191367,13 @@
           "find": " | AccessVerb::RaiseFloor => true,\n        AccessVerb::Read |",
           "replace": " => true,\n        AccessVerb::RaiseFloor | AccessVerb::Read |",
           "defect": "Lets a role over the whole cell raise the floor of a database."
+        },
+        "a_fork_acts_on_one_database": {
+          "function": "rtdb_trust::access_step::is_act",
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed | AccessVerb::Create | AccessVerb::Fork => false,",
+          "replace": "AccessVerb::Fork => true,\n        AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed | AccessVerb::Create => false,",
+          "defect": "Count a fork among the acts on one existing database."
         },
         "retiring_pools_beside_a_right_still_orders": {
           "function": "rtdb_trust::access_step::orders_databases",
