@@ -75,6 +75,21 @@
     "proof::asked_dues_step::pool_holds": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs"
   },
   "controls": {
+    "a_child_below_the_deepest_leaf": {
+      "defect": "Descend past the deepest legal leaf.",
+      "mutate": [{"file": "rust/crates/ipc/src/decimal_step.rs", "find": "if depth_allowed(child) { Some(child) } else { None }", "replace": "Some(child)"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal_step.rs", "function": "child_depth", "category": "postcondition not satisfied"}]
+    },
+    "the_widest_decimal_is_refused": {
+      "defect": "Refuse a decimal of 256 bits.",
+      "mutate": [{"file": "rust/crates/ipc/src/decimal_step.rs", "find": "matches!(width, 32 | 64 | 128 | 256)", "replace": "matches!(width, 32 | 64 | 128)"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal_step.rs", "function": "supported_width", "category": "postcondition not satisfied"}]
+    },
+    "the_scale_key_is_free": {
+      "defect": "Reserve the precision key but not the scale key.",
+      "mutate": [{"file": "rust/crates/ipc/src/decimal_step.rs", "find": "    key == precision || key == scale\n", "replace": "    key == precision\n"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal_step.rs", "function": "reserved_key", "category": "postcondition not satisfied"}]
+    },
     "w21_c15_omit_wide_decimal": {
       "defect": "Exclude 32-byte decimal coefficients from supported wire widths.",
       "mutate": [{"file": "verification/verus/w21_c15_steps/laws.rs", "find": "bits / 8 == 16 || bits / 8 == 32", "replace": "bits / 8 == 16"}],

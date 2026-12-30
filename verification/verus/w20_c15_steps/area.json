@@ -93,6 +93,36 @@
     "proof::count_contributors_step::selected_commit": "rust/crates/read/src/count_contributors_step.rs"
   },
   "controls": {
+    "the_widest_precision_is_replaced": {
+      "defect": "Replace a precision of 255 although it fits.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/decimal_storage.rs", "find": "if 0 <= precision && precision <= 255 {", "replace": "if 0 <= precision && precision < 255 {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/decimal_storage.rs", "function": "decimal_storage_precision", "category": "postcondition not satisfied"}]
+    },
+    "the_least_scale_is_replaced": {
+      "defect": "Replace a scale of -128 although it fits.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/decimal_storage.rs", "find": "if -128 <= scale && scale <= 127 {", "replace": "if -128 < scale && scale <= 127 {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/decimal_storage.rs", "function": "decimal_storage_scale", "category": "postcondition not satisfied"}]
+    },
+    "the_longest_pattern_is_refused": {
+      "defect": "Refuse a pattern of exactly the maximum length.",
+      "mutate": [{"file": "rust/crates/lang/src/regex_work.rs", "find": "if bytes > PATTERN_BYTES { None } else { Some(bytes * 64) }", "replace": "if bytes >= PATTERN_BYTES { None } else { Some(bytes * 64) }"}],
+      "expect": [{"file": "rust/crates/lang/src/regex_work.rs", "function": "compile_scratch", "category": "postcondition not satisfied"}]
+    },
+    "a_capture_past_the_last_is_named": {
+      "defect": "Admit a capture index equal to the number of slots.",
+      "mutate": [{"file": "rust/crates/lang/src/regex_work.rs", "find": "if next < count as u128 { Some(next as usize) }", "replace": "if next <= count as u128 { Some(next as usize) }"}],
+      "expect": [{"file": "rust/crates/lang/src/regex_work.rs", "function": "extend_capture", "category": "postcondition not satisfied"}]
+    },
+    "a_stopped_capture_forgets_its_number": {
+      "defect": "Return capture zero when a digit would name a missing capture.",
+      "mutate": [{"file": "rust/crates/lang/src/regex_work.rs", "find": "None => return (group, used),", "replace": "None => return (0, used),"}],
+      "expect": [{"file": "rust/crates/lang/src/regex_work.rs", "function": "capture_prefix", "category": "postcondition not satisfied"}]
+    },
+    "a_replacement_never_doubles": {
+      "defect": "Grow to the needed size alone when doubling gives more.",
+      "mutate": [{"file": "rust/crates/lang/src/regex_work.rs", "find": "if doubled > needed { doubled } else { needed }", "replace": "needed"}],
+      "expect": [{"file": "rust/crates/lang/src/regex_work.rs", "function": "replacement_capacity", "category": "postcondition not satisfied"}]
+    },
     "empty_partition_resets_evidence": {
       "defect": "Forget previously acquired evidence when processing an empty partition.",
       "mutate": [{"file": "verification/verus/w20_c15_steps/laws.rs", "find": "join::evidence(join::evidence(known, flushed, live), None, 0)", "replace": "join::evidence(false, None, 0)"}],

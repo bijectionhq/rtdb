@@ -53,6 +53,21 @@
     "proof::laws::an_ended_database_applies_nothing": "verification/verus/w25_c05_steps/laws.rs"
   },
   "controls": {
+    "an_added_charge_is_free": {
+      "defect": "Add a charge to a root without counting it.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    held.saturating_add(added)\n", "replace": "    held\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "root_add", "category": "postcondition not satisfied"}]
+    },
+    "a_manifest_has_no_header": {
+      "defect": "Charge the edit times of a manifest without its header.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "64usize.saturating_add(times.saturating_mul(64))", "replace": "times.saturating_mul(64)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "root_charge", "category": "postcondition not satisfied"}]
+    },
+    "a_root_at_its_limit_is_refused": {
+      "defect": "Refuse a root whose measured size is exactly the limit.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "Some(bytes) if bytes > limit =>", "replace": "Some(bytes) if bytes >= limit =>"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "root_excess", "category": "postcondition not satisfied"}]
+    },
     "omit_one_waiter": {
       "defect": "Combine the other line twice and omit the first line.",
       "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "== last_word_step::either(last_word_step::either(open, other), one)", "replace": "== last_word_step::either(last_word_step::either(open, other), other)"}],

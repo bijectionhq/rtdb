@@ -73,6 +73,26 @@
     "proof::laws::an_index_boundary_is_due_exactly_when_reached": "verification/verus/w21_c19_steps/laws.rs"
   },
   "controls": {
+    "a_shared_cut_has_three_items": {
+      "defect": "Frame a shared cut with one item too many.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "fn shared_cut_items() -> u64 {\n    2\n", "replace": "fn shared_cut_items() -> u64 {\n    3\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "shared_cut_items", "category": "postcondition not satisfied"}]
+    },
+    "a_longer_array_is_a_statement": {
+      "defect": "Admit a statement with items after its last one.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "    count == statement_items()\n", "replace": "    count >= statement_items()\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "is_statement", "category": "postcondition not satisfied"}]
+    },
+    "a_longer_array_is_a_shared_cut": {
+      "defect": "Admit a shared cut with items after its last one.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "    count == shared_cut_items()\n", "replace": "    count >= shared_cut_items()\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "is_shared_cut", "category": "postcondition not satisfied"}]
+    },
+    "a_true_marker_states_no_order": {
+      "defect": "Read the meaningless true marker as no order.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "        Some(true) => None,\n        None => Some(OrderItem::ReadDigest)", "replace": "        Some(true) => Some(OrderItem::ByNobody),\n        None => Some(OrderItem::ReadDigest)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "order_item", "category": "postcondition not satisfied"}]
+    },
     "true_sorts_first": {
       "defect": "Order true before false in the boolean sort key.",
       "mutate": [{"file": "verification/verus/w21_c19_steps/laws.rs", "find": "== -1) <==> (!a && b)", "replace": "== -1) <==> (a && !b)"}],

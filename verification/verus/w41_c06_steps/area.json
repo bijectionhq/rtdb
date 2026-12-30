@@ -28,6 +28,26 @@
     "proof::summary_witness_w41_step::outcome": "rust/crates/read/src/summary_witness/summary_witness_w41_step.rs"
   },
   "controls": {
+    "the_first_position_needs_birth": {
+      "defect": "Ask for the birth of a head that already has its first position.",
+      "mutate": [{"file": "rust/crates/cell/src/head_access/head_access_step.rs", "find": "-> bool {\n    position == 0\n}", "replace": "-> bool {\n    position <= 1\n}"}],
+      "expect": [{"file": "rust/crates/cell/src/head_access/head_access_step.rs", "function": "needs_birth", "category": "postcondition not satisfied"}]
+    },
+    "a_cold_cap_is_ignored": {
+      "defect": "Start at zero although a cold cap is recorded and the birth is missing.",
+      "mutate": [{"file": "rust/crates/cell/src/head_access/head_access_step.rs", "find": "FloorCut { position: cap, time: original_time }", "replace": "FloorCut { position: 0, time: original_time }"}],
+      "expect": [{"file": "rust/crates/cell/src/head_access/head_access_step.rs", "function": "starting_floor", "category": "postcondition not satisfied"}]
+    },
+    "the_higher_cut_binds": {
+      "defect": "Take the higher of the floor and its bound.",
+      "mutate": [{"file": "rust/crates/cell/src/head_access/head_access_step.rs", "find": "if current.position > cut.position => cut", "replace": "if current.position < cut.position => cut"}],
+      "expect": [{"file": "rust/crates/cell/src/head_access/head_access_step.rs", "function": "floor_bound", "category": "postcondition not satisfied"}]
+    },
+    "a_lower_birth_is_ignored": {
+      "defect": "Apply the restore cap without the lower fork birth.",
+      "mutate": [{"file": "rust/crates/cell/src/head_access/head_access_step.rs", "find": "    floor_bound(shared, birth)\n", "replace": "    shared\n"}],
+      "expect": [{"file": "rust/crates/cell/src/head_access/head_access_step.rs", "function": "incarnation_floor", "category": "postcondition not satisfied"}]
+    },
     "reopen_a_raised_floor": {
       "defect": "A birth replaces the recorded floor after it has advanced.",
       "mutate": [{"file": "verification/verus/w41_c06_steps/laws.rs", "find": "if needs_birth(recorded.position)", "replace": "if needs_birth(0)"}],

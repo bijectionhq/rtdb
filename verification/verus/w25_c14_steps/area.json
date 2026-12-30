@@ -67,6 +67,36 @@
     "proof::laws::uncharged_requests_have_neither_limit_nor_reservation": "verification/verus/w25_c14_steps/laws.rs"
   },
   "controls": {
+    "the_lower_parameter_binds": {
+      "defect": "Keep the lower of two parameter bounds.",
+      "mutate": [{"file": "rust/crates/plan/src/control_step.rs", "find": "if bound < next { next } else { bound }", "replace": "if bound < next { bound } else { next }"}],
+      "expect": [{"file": "rust/crates/plan/src/control_step.rs", "function": "parameter_bound", "category": "postcondition not satisfied"}]
+    },
+    "a_total_at_the_maximum_overflows": {
+      "defect": "Refuse a sum that is exactly the greatest size.",
+      "mutate": [{"file": "rust/crates/plan/src/catalog_step.rs", "find": "if acc > usize::MAX - add {", "replace": "if acc >= usize::MAX - add {"}],
+      "expect": [{"file": "rust/crates/plan/src/catalog_step.rs", "function": "checked_bytes_add", "category": "postcondition not satisfied"}]
+    },
+    "negative_zero_contributes": {
+      "defect": "Carry a weight of negative zero.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "if bits == 0 || bits == 1u64 << 63 { None }", "replace": "if bits == 0 { None }"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "nonzero_weight", "category": "postcondition not satisfied"}]
+    },
+    "an_infinite_average_is_not_positive": {
+      "defect": "Reject an average of positive infinity.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "    0 < bits && bits <= 9218868437227405312\n", "replace": "    0 < bits && bits < 9218868437227405312\n"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "positive_average", "category": "postcondition not satisfied"}]
+    },
+    "a_nonpositive_average_normalizes": {
+      "defect": "Normalize by an average that is not positive.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "if positive_average(bits) { Some(bits) } else { None }", "replace": "Some(bits)"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "normalizer", "category": "postcondition not satisfied"}]
+    },
+    "an_absent_term_is_looked_up": {
+      "defect": "Look up a term that the document does not hold.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "-> Option<usize> {\n    if frequency == 0 { None } else { Some(term) }", "replace": "-> Option<usize> {\n    Some(term)"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "term_index", "category": "postcondition not satisfied"}]
+    },
     "exclude_maximum_page": {
       "defect": "Exclude an accepted page of exactly 256 entries.",
       "mutate": [{"file": "verification/verus/w25_c14_steps/laws.rs", "find": "accounts_step::size(limit) <= 256", "replace": "accounts_step::size(limit) < 256"}],

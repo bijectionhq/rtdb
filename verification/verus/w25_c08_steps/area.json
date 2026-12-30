@@ -104,6 +104,41 @@
     "proof::laws::a_plain_zero_stays_plain": "verification/verus/w25_c08_steps/laws.rs"
   },
   "controls": {
+    "an_empty_range_is_contiguous": {
+      "defect": "Accept an empty range of selected rows.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "    start < end && end <= len\n}", "replace": "    start <= end && end <= len\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_step.rs", "function": "selected_rows_contiguous_precheck", "category": "postcondition not satisfied"}]
+    },
+    "a_front_of_a_page_is_the_whole": {
+      "defect": "Pass a page through although its span ends before the page does.",
+      "mutate": [{"file": "rust/crates/columnar/src/picks.rs", "find": " && spans[0].start == 0 && spans[0].end == first_len\n}", "replace": " && spans[0].start == 0\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/picks.rs", "function": "whole_source", "category": "postcondition not satisfied"}]
+    },
+    "positions_take_no_scratch": {
+      "defect": "Fund the picks twice and the positions never.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "    plus(picks, positions)\n", "replace": "    plus(picks, picks)\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_step.rs", "function": "gather_scratch", "category": "postcondition not satisfied"}]
+    },
+    "a_missing_column_fits": {
+      "defect": "Accept a requested position past the width of the page.",
+      "mutate": [{"file": "rust/crates/columnar/src/picks.rs", "find": "if positions[at] >= width { return false; }", "replace": "if positions[at] >= width { return true; }"}],
+      "expect": [{"file": "rust/crates/columnar/src/picks.rs", "function": "columns_fit", "category": "postcondition not satisfied"}]
+    },
+    "an_overflowing_header_is_free": {
+      "defect": "Ask the budget for nothing when the header estimate overflows.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "        Some(header) => header,\n        None => usize::MAX,", "replace": "        Some(header) => header,\n        None => 0,"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_step.rs", "function": "gather_header", "category": "postcondition not satisfied"}]
+    },
+    "a_count_is_added_to_its_width": {
+      "defect": "Add the width to the count instead of multiplying.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "{ count.checked_mul(width) }", "replace": "{ count.checked_add(width) }"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "all_of", "category": "postcondition not satisfied"}]
+    },
+    "an_extra_charge_is_free": {
+      "defect": "Return the held charge without the extra one.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "{ held.checked_add(extra) }", "replace": "{ Some(held) }"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "plus", "category": "postcondition not satisfied"}]
+    },
     "w25_c08_a_plain_zero_moves_again": {
       "defect": "Change a plain coordinate when it is made plain again.",
       "mutate": [{"file": "verification/verus/w25_c08_steps/laws.rs", "find": "ensures once == twice,", "replace": "ensures once != twice,"}],

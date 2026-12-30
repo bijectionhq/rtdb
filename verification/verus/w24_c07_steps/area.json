@@ -47,6 +47,21 @@
     "proof::laws::a_draining_follower_does_not_serve": "verification/verus/w24_c07_steps/laws.rs"
   },
   "controls": {
+    "history_goes_on_past_its_end": {
+      "defect": "Say that more batches follow a page that ends at the last batch.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs", "find": "    last < through\n}", "replace": "    last <= through\n}"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs", "function": "history_goes_on", "category": "postcondition not satisfied"}]
+    },
+    "the_marker_loses_the_cap_instant": {
+      "defect": "Drop the cap instant from the restored marker.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs", "find": "((marker, cap_time), (cap, cap_time))\n}", "replace": "((marker, None), (cap, cap_time))\n}"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs", "function": "restored_cuts", "category": "postcondition not satisfied"}]
+    },
+    "a_restore_refusal_names_no_cut": {
+      "defect": "Refuse a restore question without naming the marker it supplied.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs", "find": "Some(position) } => Some(position_only(position)),", "replace": "Some(_) } => None,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs", "function": "unsealable_anchor", "category": "postcondition not satisfied"}]
+    },
     "w24_c07_probes_add_up": {
       "defect": "The combined probe omits the first addition.",
       "mutate": [{"file": "verification/verus/w24_c07_steps/laws.rs", "find": "grown(false, pairs, one + other, limit)", "replace": "grown(false, pairs, other, limit)"}],

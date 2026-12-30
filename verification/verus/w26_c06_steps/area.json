@@ -61,6 +61,26 @@
     "proof::laws::no_answer_loses_a_point": "verification/verus/w26_c06_steps/laws.rs"
   },
   "controls": {
+    "a_history_read_starts_at_the_cut": {
+      "defect": "Discard older runs exactly for a read of any history.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "find": "-> i64 {\n    if history { i64::MIN } else { cut }", "replace": "-> i64 {\n    if history { cut } else { i64::MIN }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "function": "history_from", "category": "postcondition not satisfied"}]
+    },
+    "a_count_shortens_the_history": {
+      "defect": "Keep the later of two starts.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "find": "if asked < held { asked } else { held }", "replace": "if asked < held { held } else { asked }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "function": "earlier", "category": "postcondition not satisfied"}]
+    },
+    "coverage_is_held_once": {
+      "defect": "Charge the section identity and coverage only once.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "find": "entry.saturating_mul(2).saturating_add(schema)", "replace": "entry.saturating_add(schema)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "function": "coverage_bytes", "category": "postcondition not satisfied"}]
+    },
+    "a_request_passes_the_basis": {
+      "defect": "Ask for batches beyond the read basis.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "find": "    requested.min(through)\n", "replace": "    requested\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "function": "within_cut", "category": "postcondition not satisfied"}]
+    },
     "single_row_loses_arguments": {
       "defect": "Bind zero instead of the supplied arguments for a single row.",
       "mutate": [{"file": "verification/verus/w26_c06_steps/laws.rs", "find": "crate::input_step::bind_one(rows, arguments)", "replace": "crate::input_step::bind_one(rows, 0u64)"}],

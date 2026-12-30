@@ -59,6 +59,31 @@
     "proof::laws::a_hint_for_an_absent_table_requires_a_definition": "verification/verus/w22_c10_steps/laws.rs"
   },
   "controls": {
+    "an_allocation_adds_its_factors": {
+      "defect": "Add the two factors of an allocation.",
+      "mutate": [{"file": "rust/crates/ipc/src/admission_step.rs", "find": "    left.checked_mul(right)\n", "replace": "    left.checked_add(right)\n"}],
+      "expect": [{"file": "rust/crates/ipc/src/admission_step.rs", "function": "checked_allocation_mul", "category": "postcondition not satisfied"}]
+    },
+    "the_second_allocation_is_free": {
+      "defect": "Count only the first of two allocations.",
+      "mutate": [{"file": "rust/crates/ipc/src/admission_step.rs", "find": "    left.checked_add(right)\n", "replace": "    Some(left)\n"}],
+      "expect": [{"file": "rust/crates/ipc/src/admission_step.rs", "function": "checked_allocation_add", "category": "postcondition not satisfied"}]
+    },
+    "the_base_of_a_copy_is_free": {
+      "defect": "Charge COPY metadata without the base of its reservation.",
+      "mutate": [{"file": "rust/crates/ipc/src/allocation.rs", "find": "    addressed(64 * length as u128 + base as u128)\n", "replace": "    addressed(64 * length as u128)\n"}],
+      "expect": [{"file": "rust/crates/ipc/src/allocation.rs", "function": "copy_metadata", "category": "postcondition not satisfied"}]
+    },
+    "a_body_may_not_reach_the_end": {
+      "defect": "Refuse a body that ends exactly at the input boundary.",
+      "mutate": [{"file": "rust/crates/ipc/src/allocation.rs", "find": "    let next = body.checked_add(length)?;\n    if next <= end {", "replace": "    let next = body.checked_add(length)?;\n    if next < end {"}],
+      "expect": [{"file": "rust/crates/ipc/src/allocation.rs", "function": "copy_body_end", "category": "postcondition not satisfied"}]
+    },
+    "a_whole_file_is_no_tail": {
+      "defect": "Refuse a tail that is the whole file.",
+      "mutate": [{"file": "rust/crates/ipc/src/arrow_tail.rs", "find": "if length < tail { None } else { Some(length - tail) }", "replace": "if length <= tail { None } else { Some(length - tail) }"}],
+      "expect": [{"file": "rust/crates/ipc/src/arrow_tail.rs", "function": "tail_start", "category": "postcondition not satisfied"}]
+    },
     "hint_requires_both_sources": {
       "defect": "Require a local definition even when the parent supplies the table.",
       "mutate": [{"file": "verification/verus/w22_c10_steps/laws.rs", "find": "assert(known <==> (parent || defined));", "replace": "assert(known <==> (parent && defined));"}],

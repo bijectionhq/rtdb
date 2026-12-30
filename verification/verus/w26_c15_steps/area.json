@@ -52,6 +52,21 @@
     "proof::laws::short_digest_frame": "verification/verus/w26_c15_steps/laws.rs"
   },
   "controls": {
+    "an_ended_credential_lives": {
+      "defect": "Admit a credential that ends at the moment it is read.",
+      "mutate": [{"file": "rust/crates/outbound/src/refresh/life_step.rs", "find": "if end <= now as i128 ||", "replace": "if end < now as i128 ||"}],
+      "expect": [{"file": "rust/crates/outbound/src/refresh/life_step.rs", "function": "of_file", "category": "postcondition not satisfied"}]
+    },
+    "the_refresh_margin_is_ignored": {
+      "defect": "Serve an expiring credential inside its refresh margin.",
+      "mutate": [{"file": "rust/crates/outbound/src/refresh/life_step.rs", "find": "=> now as i128 + (margin as i128) < end as i128,", "replace": "=> now < end,"}],
+      "expect": [{"file": "rust/crates/outbound/src/refresh/life_step.rs", "function": "reuses", "category": "postcondition not satisfied"}]
+    },
+    "a_refused_credential_stands_in": {
+      "defect": "Serve the cached credential after the source answered with a refusal.",
+      "mutate": [{"file": "rust/crates/outbound/src/refresh/life_step.rs", "find": "=> out_of_reach && now < end,", "replace": "=> now < end,"}],
+      "expect": [{"file": "rust/crates/outbound/src/refresh/life_step.rs", "function": "stands_in", "category": "postcondition not satisfied"}]
+    },
     "route_without_ingress": {
       "defect": "Route a supplied header without an ingress connection.",
       "mutate": [{"file": "verification/verus/w26_c15_steps/laws.rs", "find": "ensures connection is Some, !duplicate", "replace": "ensures connection is None, !duplicate"}],

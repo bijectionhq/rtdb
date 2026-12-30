@@ -63,6 +63,31 @@
     "proof::laws::leaving_after_a_join_restores_the_cursor": "verification/verus/w24_c06_steps/laws.rs"
   },
   "controls": {
+    "no_documents_have_a_center": {
+      "defect": "Center the counts of a list without documents.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "    documents > 0 && length > 0 && valid_counts(", "replace": "    documents >= 0 && length > 0 && valid_counts("}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "can_center", "category": "postcondition not satisfied"}]
+    },
+    "a_frequency_above_the_documents_is_valid": {
+      "defect": "Accept a term that more documents hold than there are.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "if frequency < 0 || frequency > documents { return false; }", "replace": "if frequency < 0 || frequency > documents { return true; }"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "valid_counts", "category": "postcondition not satisfied"}]
+    },
+    "an_average_divides_by_no_documents": {
+      "defect": "Take the least document count without its floor of one.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "(self.length.max, self.least_documents())", "replace": "(self.length.max, self.documents.min)"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "average_corners", "category": "postcondition not satisfied"}]
+    },
+    "the_highest_idf_takes_the_commonest_term": {
+      "defect": "Bound the highest inverse frequency by the greatest document count of the band.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "(self.documents.max, band.min)\n", "replace": "(self.documents.max, band.max)\n"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "highest_idf_counts", "category": "postcondition not satisfied"}]
+    },
+    "a_strict_win_ties": {
+      "defect": "Keep the next bound after a strict win.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "return Climb::Tied; }\n    match score {\n        Some((true, upper)) => Climb::Above(upper),", "replace": "return Climb::Tied; }\n    match score {\n        Some((true, _)) => Climb::Tied,"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "climb", "category": "postcondition not satisfied"}]
+    },
     "highest_weight_uses_smallest_corpus": {
       "defect": "Compute the upper weight with the lower document count.",
       "mutate": [{"file": "verification/verus/w24_c06_steps/laws.rs", "find": "stability::highest(documents.1, frequencies) ==", "replace": "stability::highest(documents.0, frequencies) =="}],
