@@ -164,6 +164,66 @@
       "mutate": [{"file": "verification/verus/w20_c10_steps/laws.rs", "find": "== control_step::parameter_bound_rule(control_step::parameter_bound_rule(bound, b), a),", "replace": "== control_step::parameter_bound_rule(bound, a),"}],
       "expect": [{"file": "verification/verus/w20_c10_steps/laws.rs", "function": "parameter_order_does_not_affect_the_bound", "category": "postcondition not satisfied"}]
     },
+    "w20_c10_small_alignment_promoted": {
+      "defect": "Decode an eight-byte alignment as sixty-four bytes.",
+      "mutate": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "find": "8 => Some(Alignment::Eight),", "replace": "8 => Some(Alignment::SixtyFour),"}],
+      "expect": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "function": "valid_alignment", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_bit_width_used_as_byte_width": {
+      "defect": "Treat the eight-byte alignment as a single byte.",
+      "mutate": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "find": "Alignment::Eight => 8,", "replace": "Alignment::Eight => 1,"}],
+      "expect": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "function": "width", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_larger_stream_alignment_accepted": {
+      "defect": "Accept a stream alignment larger than the planned width.",
+      "mutate": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "find": "width(alignment) == stream", "replace": "width(alignment) <= stream"}],
+      "expect": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "function": "stream_alignment", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_second_column_loses_descriptor": {
+      "defect": "Reserve only one descriptor for a two-column page.",
+      "mutate": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "find": "if columns == 0 { 1 } else { columns }", "replace": "if columns <= 2 { 1 } else { columns }"}],
+      "expect": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "function": "descriptor_columns", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_full_bitmap_gets_extra_byte": {
+      "defect": "Round a nonempty bitmap up even when its final byte is full.",
+      "mutate": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "find": "(rows - 1) / 8 + 1", "replace": "rows / 8 + 1"}],
+      "expect": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "function": "bitmap_bytes", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_boolean_scratch_charged_per_row": {
+      "defect": "Charge one byte per Boolean instead of packing eight values per byte.",
+      "mutate": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "find": "if boolean { bitmap_bytes(rows) } else { 0 }", "replace": "if boolean { rows } else { 0 }"}],
+      "expect": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "function": "value_scratch", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_multiple_nulls_lose_validity": {
+      "defect": "Emit a validity bitmap only for a single null.",
+      "mutate": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "find": "{ nulls != 0 }", "replace": "{ nulls == 1 }"}],
+      "expect": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "function": "needs_validity", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_empty_slice_shares_offsets": {
+      "defect": "Lend offsets for an empty slice when its first offset is zero.",
+      "mutate": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "find": "rows != 0 && matches!(first, Some(0))", "replace": "matches!(first, Some(0))"}],
+      "expect": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "function": "share_offsets", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_inspect_all_valid_tail": {
+      "defect": "Inspect every nonempty tail even when the source has no nulls.",
+      "mutate": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "find": "needs_validity(nulls) && rows != 0", "replace": "rows != 0"}],
+      "expect": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "function": "inspect_tail", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_tail_advances_one_row": {
+      "defect": "Advance the terminal offset by one regardless of the slice length.",
+      "mutate": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "find": "start.checked_add(rows)", "replace": "start.checked_add(1)"}],
+      "expect": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "function": "tail_index", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_any_set_bit_allows_reuse": {
+      "defect": "Treat any nonzero population count as an all-valid bitmap.",
+      "mutate": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "find": "{ set == rows }", "replace": "{ set != 0 }"}],
+      "expect": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "function": "all_valid", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_padding_returns_remainder": {
+      "defect": "Use the occupied bytes of the last alignment block as the padding length.",
+      "mutate": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "find": "if used == 0 { 0 } else { width - used }", "replace": "used"}],
+      "expect": [{"file": "rust/crates/ipc/src/record_spans_step.rs", "function": "padding", "category": "postcondition not satisfied"}]
+    },
     "w20_c10_tail_set_count_as_extent": {
       "defect": "A mismatched tail compares its set-bit count with itself.",
       "mutate": [{"file":"rust/crates/ipc/src/record_spans_step.rs","find":"Some(ones) => all_valid(ones, rows),","replace":"Some(ones) => all_valid(ones, ones),"}],
