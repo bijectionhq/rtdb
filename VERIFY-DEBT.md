@@ -14975,7 +14975,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover 16 crates: `adapter-api`, `blob`, `bounds`, `cell`, `format`, `grpc-transport`, `history`, `index-section`, `log`, `plan`, `reclaim-ledger`, `scalar`, `served`, `tx-derive`, `value` and `writer`.
   A text search found each edit once, inside the function that must fail, and equal to no edit registered before in `in_place.json`. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   At `6c0bb7a6834` on 2026-12-30, Verus rejected all 3 `value` controls in this group.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 15 crates.
+  At `1416e2eb49d` on 2026-12-30, `python3 -B verification/in_place.py rust/crates/grpc-transport --controls --batch-controls --batch-size 24 --num-threads 1` verified all 23 required functions and rejected all 26 planted errors.
+  These include `only_a_closed_stream_is_kept` in `initial_stream` and `a_taken_stream_stays` in `take_stream`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 14 crates.
 - **tidy(bindings): five mutation matches leave the comments, and three repeated controls go (2026-12-30, by reading).** The matches in `label_slots`, `leaf_walk`, `requirement_step`, `unbound_run` and `w27_c07_steps` now quote only code of the function that must fail.
   Two controls of `retained_watch_ack` and one of `whole_walk` planted the same edit as another control of their area, with the same expected failure; the one that states its defect stays.
   A text search found each new match once. Nothing was compiled, tested or proved, and no gate ran.
@@ -15097,7 +15099,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **test(in-place): 60 planted errors in `in_place.json`, over 60 decision and codec functions of 60 crates that had two planted errors in the registers (2026-12-30, by reading).** A text search over `in_place.json`, every `area.json` under `verification` and the `verus_spec` contracts under `rust/crates` found no contracted function with a body in a shipped build that lacks a control.
   So each edit goes to a function that has a control already, and breaks another arm, bound or clause of its contract. No register holds an edit with the same result.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 60 crates.
+  At `1416e2eb49d` on 2026-12-30, Verus rejected `a_whole_quantum_is_no_progress` in `grpc-transport` at `reset_timer`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 59 crates.
 - **test(session): 39 planted errors in `in_place.json`, over 37 decision functions of `transaction_step`, `admission_step` and `settlement` (2026-12-30, by reading).** A text search over `in_place.json`, the `area.json` files under `verification/verus` and the `verus_spec` contracts under `rust/crates` found no contracted function with a body in a shipped build that lacks a control.
   So each edit goes to a function that has a control already, and breaks an arm, argument or clause that no register breaks in the same way.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
