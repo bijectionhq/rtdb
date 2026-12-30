@@ -13,8 +13,8 @@ and refuses
 - a site without its invariant: a `SAFETY:` comment on it, or a `# Safety`
   section on a function or a trait. Foreign functions may share one
   `//! # Safety` section at the head of their file. Their blocks still need
-  local justification. Each block needs its own marker, even when several
-  share a line. A comment above each export must justify the symbol
+  local justification. Each site needs its own marker, even when sites
+  nest or share a line. A comment above each export must justify the symbol
   or section independently of the caller's obligations,
 - a crate root that does not refuse unsafe code. It says `forbid`, or `deny`
   when a file of its package has a row. A root that is itself a foreign table
@@ -138,31 +138,46 @@ def shipped(blanked):
     return blanked
 
 
-def stated(lines, blanked, comments, line, kind, column, previous, following):
+def stated(lines, blanked, comments, claimed, line, kind, column, previous, following):
     """Whether the invariant stands on the site's statement or first in its block."""
     marker = STATED if kind in ("fn", "trait") else SAFETY
+
+    def claim(at, first=0, stop=None):
+        for start, part in comments[at]:
+            if start < first or (stop is not None and start >= stop):
+                continue
+            if (at, start) not in claimed and marker.search(part):
+                claimed.add((at, start))
+                return True
+        return False
+
     if kind != "export":
         # A leading comment belongs to the first site. A trailing comment
         # belongs to the last site before it, even on a line with several.
-        if any(marker.search(part) for start, part in comments[line]
-               if (not previous or start >= column) and (following is None or start < following)):
+        if claim(line, column if previous else 0, following):
             return True
+
+    # Prefer the enclosing site's own contract over a comment inside it
+    # that could be the only justification for a nested operation.
+    if not previous:
+        for above in range(line - 1, -1, -1):
+            rest = blanked[above].strip()
+            if not rest:
+                if not lines[above].lstrip().startswith(("//", "*", "/*")):
+                    break
+                if claim(above):
+                    return True
+            elif rest[-1] in ";{}," and not rest.startswith("#["):
+                break
+
+    if kind != "export":
         _, opening, tail = blanked[line][column:].partition("{")
         if following is None and opening and not tail.strip():
             for below in range(line + 1, len(lines)):
                 if not lines[below].lstrip().startswith("//"):
                     break
-                if any(marker.search(part) for _, part in comments[below]):
+                if claim(below):
                     return True
-    if previous:
-        return False
-    for above in range(line - 1, -1, -1):
-        text, rest = lines[above].strip(), blanked[above].strip()
-        if text.startswith(("//", "*", "/*")):
-            if any(marker.search(part) for _, part in comments[above]):
-                return True
-        elif not rest or (rest[-1] in ";{}," and not rest.startswith("#[")):
-            return False
     return False
 
 
@@ -171,7 +186,7 @@ def sites(text):
     spans = []
     source = code(text, comments=spans)
     blanked = shipped(source)
-    lines, blanks = text.split("\n"), blanked.split("\n")
+    lines, blanks = text.split("\n"), source.split("\n")
     starts = [0] + [found.end() for found in re.finditer("\n", text)]
     comments = [[] for _ in lines]
     shared = False
@@ -193,14 +208,14 @@ def sites(text):
             foreign.append((found.start(), closing(blanked, found.end() - 1)))
         line = bisect.bisect_right(starts, found.start()) - 1
         located.append((line, found.start() - starts[line], kind))
-    out = []
+    out, claimed = [], set()
     for index, (line, column, kind) in enumerate(located):
         previous = index > 0 and located[index - 1][0] == line
         following = None
         if index + 1 < len(located) and located[index + 1][0] == line:
             following = located[index + 1][1]
-        said = (stated(lines, blanks, comments, line, kind, column, previous, following)
-                or kind == "fn" and shared and FOREIGN_FN.match(blanked, starts[line] + column) is not None)
+        said = (kind == "fn" and shared and FOREIGN_FN.match(blanked, starts[line] + column) is not None
+                or stated(lines, blanks, comments, claimed, line, kind, column, previous, following))
         out.append((line + 1, kind, said))
     return out
 
@@ -331,11 +346,14 @@ def self_test():
     pair = f"{allow}fn read(p: *const u8) {{\n    unsafe {{ *p }};\n{said}    unsafe {{ *p }};\n}}\n"
     pair_row = {"a/src/os.rs": ["block=2", "unsafe-os", "two reads"]}
     same_line = pair.replace(";\n" + said + "    ", "; ")
+    nested = f"{allow}fn read(p: *const u8) {{\n    unsafe {{\n{said}        unsafe {{ *p }};\n    }}\n}}\n"
     foreign = (f"//! # Safety\n//! The caller keeps p live.\n{allow}"
                f'unsafe extern "C" fn read(p: *const u8) -> u8 {{\n\n{said}    unsafe {{ *p }}\n}}\n')
     foreign_row = {"a/src/os.rs": ["block=1 fn=1", "unsafe-caller", "a table"]}
     foreign_without_contract = foreign[foreign.index(allow):]
     symbol = "// SAFETY: this crate alone defines the C entry point f.\n"
+    exported_fn = f'{symbol}#[unsafe(no_mangle)]\n{allow}pub unsafe extern "C" fn f() {{}}\n'
+    exported_row = {"a/src/os.rs": ["fn=1 export=1", "unsafe-host-abi", "the exported function"]}
     export = f'#![allow(unsafe_code)]\n{symbol}#[unsafe(no_mangle)]\nextern "C" fn f() {{}}\n'
     export_row = {"a/src/lib.rs": ["export=1", "unsafe-host-abi", "the sole definition of f"]}
 
@@ -354,6 +372,10 @@ def self_test():
             body.replace(said, "").replace("unsafe { *p }", "unsafe {\n" + said + "        *p\n    }")}, row),
         "separate invariants on one line": ({"a/src/lib.rs": deny, "a/src/os.rs":
             same_line.replace("unsafe {", "unsafe { /* SAFETY: p is live. */")}, pair_row),
+        "separate invariants on nested blocks": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            nested.replace("    unsafe {", "    // SAFETY: the caller lends p.\n    unsafe {", 1)}, pair_row),
+        "separate export and caller contracts": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            "/// # Safety\n/// Only the host may call f.\n" + exported_fn}, exported_row),
         "an inline block comment": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "").replace(
             "unsafe {", "unsafe { /* SAFETY: the pointer is live. */")}, row),
         "a comment after a string": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "").replace(
@@ -383,6 +405,13 @@ def self_test():
         "a row without a site": ({"a/src/lib.rs": deny, "a/src/os.rs": allow}, row),
         "a site without its invariant": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "")}, row),
         "the next block's invariant": ({"a/src/lib.rs": deny, "a/src/os.rs": pair}, pair_row),
+        "one invariant for nested blocks": ({"a/src/lib.rs": deny, "a/src/os.rs": nested}, pair_row),
+        "an export invariant alone on an unsafe function": (
+            {"a/src/lib.rs": deny, "a/src/os.rs": exported_fn}, exported_row),
+        "a comment on a completed statement": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            body.replace(said, "    /* SAFETY: a different operation. */ one();\n")}, row),
+        "a dereference with a trailing invariant": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            body.replace(said, "    *other = 1; // SAFETY: other is writable.\n")}, row),
         "one leading invariant for two blocks": ({"a/src/lib.rs": deny, "a/src/os.rs":
             same_line.replace("    unsafe", said + "    unsafe", 1)}, pair_row),
         "one trailing invariant for two blocks": ({"a/src/lib.rs": deny, "a/src/os.rs":
