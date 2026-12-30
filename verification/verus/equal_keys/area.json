@@ -24,6 +24,26 @@
     "proof::laws::an_instant_decides_alone_in_its_unit": "verification/verus/equal_keys/laws.rs"
   },
   "controls": {
+    "zero_stays_floating": {
+      "defect": "A zero double fails to join the integer zero class.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "        return Some(0);\n", "replace": "        return None;\n"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "integral", "category": "postcondition not satisfied"}]
+    },
+    "numeric_ties_preserve_typed_keys": {
+      "defect": "A numeric tie must preserve the typed order keys even for opposite signs of zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "            (key_of(numeric_of(a)) == key_of(numeric_of(b))) == (numeric_of(a) == numeric_of(b)),\n", "replace": "            (key_of(numeric_of(a)) == key_of(numeric_of(b))) == (numeric_of(a) == numeric_of(b)),\n            numeric_of(a) == numeric_of(b) ==> key_of(a) == key_of(b),\n"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "numeric_classes", "category": "postcondition not satisfied"}]
+    },
+    "shared_numeral_requires_same_bits": {
+      "defect": "A common numeral requires identical source bits even for distinct NaN payloads.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "        a == b,\n{\n    float_bits::numeric_classes(left, right);\n", "replace": "        a == b,\n        left == right,\n{\n    float_bits::numeric_classes(left, right);\n"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "one_numeral", "category": "postcondition not satisfied"}]
+    },
+    "integer_match_requires_positive_zero": {
+      "defect": "A double equal to integer zero must have the positive zero encoding.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "        out == Numeral::Integer(n),\n", "replace": "        out == Numeral::Integer(n),\n        n == 0 ==> bits == 0,\n"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "numeral_of_integer", "category": "postcondition not satisfied"}]
+    },
     "equal_keys_numeric_float_bits": {
       "defect": "Keeps negative zero apart from zero.",
       "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "else if bits == SIGN { 0 } else { bits }", "replace": "else if bits == SIGN { SIGN } else { bits }"}],
