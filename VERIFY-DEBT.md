@@ -890,6 +890,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require feed expiry evidence and challenge 38 feed decisions (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `adapter_feed_policy`.
+  Confirm solver evidence for `proof::liveness::expiry_live_at` and that each new control fails only its named postcondition.
+
 - [ ] **test(bindings): challenge the pin register steps with 28 more controls (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w11_awmhc_steps`, `w15_c01_steps`, `w17_c01_steps` and `w18_c01_steps`.
   Confirm that each new control compiles and fails only the postcondition of the function that it names.
   Least certain are the two window controls that drop `most`, because the solver must connect `sat_add_i64` to the unsaturated sum.

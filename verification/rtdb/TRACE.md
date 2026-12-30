@@ -756,7 +756,7 @@ The table says what is registered. A run record says what passed.
 | [`abandon_run`](../verus/abandon_run/area.json) | 4 | 8 | `rust/crates/writer/src/pipeline/writer/abandon_run.rs` |
 | [`absorbed_sketches`](../verus/absorbed_sketches/area.json) | 3 | 6 | `rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs` |
 | [`actor_passes`](../verus/actor_passes/area.json) | 6 | 15 | `rust/crates/effects/src/actor/contract.rs`, `rust/crates/effects/src/actor/passes.rs` |
-| [`adapter_feed_policy`](../verus/adapter_feed_policy/area.json) | 31 | 32 | `rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs`, `rust/crates/adapter-feeds/src/feeds/change_policy.rs`, `rust/crates/query/src/sections/batch/batch_step.rs` |
+| [`adapter_feed_policy`](../verus/adapter_feed_policy/area.json) | 32 | 70 | `rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs`, `rust/crates/adapter-feeds/src/feeds/change_policy.rs`, `rust/crates/domain/src/liveness.rs`, `rust/crates/query/src/sections/batch/batch_step.rs` |
 | [`adapter_pin_counts`](../verus/adapter_pin_counts/area.json) | 11 | 19 | `rust/crates/adapter-api/src/typed/retention/pin_step.rs` |
 | [`adapter_pool_evidence`](../verus/adapter_pool_evidence/area.json) | 24 | 25 | `rust/crates/adapter-api/src/evidence/pool_step.rs` |
 | [`adapter_reply_room`](../verus/adapter_reply_room/area.json) | 5 | 6 | `rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs` |

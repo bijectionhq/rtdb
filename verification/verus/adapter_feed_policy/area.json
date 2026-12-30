@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::liveness::expiry_live_at": "rust/crates/domain/src/liveness.rs",
     "proof::batch_step::independent_query": "rust/crates/query/src/sections/batch/batch_step.rs",
     "proof::change_policy::displaced_samples": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::named_sample": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
@@ -42,6 +43,196 @@
     "proof::batch_step::record_direct": "rust/crates/query/src/sections/batch/batch_step.rs"
   },
   "controls": {
+    "expiry_is_inclusive": {
+      "defect": "A put remains live at the instant it expires.",
+      "mutate": [{"file": "rust/crates/domain/src/liveness.rs", "find": "Some(end) => end > at,", "replace": "Some(end) => end >= at,"}],
+      "expect": [{"file": "rust/crates/domain/src/liveness.rs", "function": "expiry_live_at", "category": "postcondition not satisfied"}]
+    },
+    "missing_expiry_is_dead": {
+      "defect": "A clock excludes a put with no expiry.",
+      "mutate": [{"file": "rust/crates/domain/src/liveness.rs", "find": "Some(end) => end > at,\n        None => true,", "replace": "Some(end) => end > at,\n        None => false,"}],
+      "expect": [{"file": "rust/crates/domain/src/liveness.rs", "function": "expiry_live_at", "category": "postcondition not satisfied"}]
+    },
+    "clock_ignores_expiry": {
+      "defect": "The read drops the stored expiry before consulting the clock.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "rtdb_domain::liveness::expiry_live_at(expires, at)", "replace": "rtdb_domain::liveness::expiry_live_at(None, at)"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "live_put", "category": "postcondition not satisfied"}]
+    },
+    "series_ignores_cells": {
+      "defect": "A cell filter still admits series samples.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "!cells && match columns", "replace": "match columns"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "series_interest", "category": "postcondition not satisfied"}]
+    },
+    "series_requires_columns": {
+      "defect": "A request without a column filter loses series samples.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "Some(n) => n == 0, None => true", "replace": "Some(n) => n == 0, None => false"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "series_interest", "category": "postcondition not satisfied"}]
+    },
+    "missing_mark_covers_version": {
+      "defect": "A missing mark covers every sample version.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "Some(at) => at >= version, None => false", "replace": "Some(at) => at >= version, None => true"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "series_marked", "category": "postcondition not satisfied"}]
+    },
+    "typed_history_lost": {
+      "defect": "A typed request alone names no history.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "signed || typed", "replace": "signed"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "named_histories", "category": "postcondition not satisfied"}]
+    },
+    "zero_window_wraps": {
+      "defect": "The first window starts after the maximum position.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "if first == 0 { 0 } else { first - 1 }", "replace": "if first == 0 { u64::MAX } else { first - 1 }"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "window_since", "category": "postcondition not satisfied"}]
+    },
+    "known_outsider_passes": {
+      "defect": "A known nonmember passes the cell filter.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "Some(inside) => !inside", "replace": "Some(inside) => false"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "outside_cells", "category": "postcondition not satisfied"}]
+    },
+    "put_charges_end": {
+      "defect": "A put pays for a second key.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "if !erase { 0 } else if key", "replace": "if !erase { key } else if key"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "erase_end_bytes", "category": "postcondition not satisfied"}]
+    },
+    "max_erase_wraps": {
+      "defect": "The terminated length of a maximal key wraps to zero.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "else if key == usize::MAX { key }", "replace": "else if key == usize::MAX { 0 }"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "erase_end_bytes", "category": "postcondition not satisfied"}]
+    },
+    "applied_ignores_cut": {
+      "defect": "The applied position falls behind a later cut.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "if ordering > cut { ordering } else { cut }", "replace": "ordering"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "applied", "category": "postcondition not satisfied"}]
+    },
+    "first_cap_lost": {
+      "defect": "A restore cap of one is treated as absent.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "if cap > 0 { Some(cap) }", "replace": "if cap > 1 { Some(cap) }"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "restore_time_position", "category": "postcondition not satisfied"}]
+    },
+    "touch_overflow_wraps": {
+      "defect": "An overflowing touch charge is recorded as zero.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "overhead > usize::MAX - key - end {\n        usize::MAX", "replace": "overhead > usize::MAX - key - end {\n        0"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "touch_bytes", "category": "postcondition not satisfied"}]
+    },
+    "visible_tombstone_inspected": {
+      "defect": "The scan inspects a visible entry as a hidden tombstone.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "hidden && !covered", "replace": "!covered"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "inspect_tombstone", "category": "postcondition not satisfied"}]
+    },
+    "cursor_receipt_lost": {
+      "defect": "The scan restarts the cursor commit from the beginning.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "    if at == after { receipt } else { None }", "replace": "    None"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "scan_receipt", "category": "postcondition not satisfied"}]
+    },
+    "scan_loses_lookahead": {
+      "defect": "A positive page size below the maximum gets no lookahead.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "{ requested } else { requested + 1 }", "replace": "{ requested } else { requested }"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "scan_count", "category": "postcondition not satisfied"}]
+    },
+    "max_scan_wraps": {
+      "defect": "The largest scan requests zero entries.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "else if requested == usize::MAX { requested }", "replace": "else if requested == usize::MAX { 0 }"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "scan_count", "category": "postcondition not satisfied"}]
+    },
+    "receipt_ignores_retention": {
+      "defect": "Reaching the frontier grants a receipt the request does not retain.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "due && reached", "replace": "reached"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "page_receipt", "category": "postcondition not satisfied"}]
+    },
+    "sample_bypasses_admission": {
+      "defect": "Selection alone admits a sample.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "admitted && selected", "replace": "selected"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "named_sample", "category": "postcondition not satisfied"}]
+    },
+    "lost_prior_mark": {
+      "defect": "Displacement forgets the series mark.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "marked || was_erased || staged_erased", "replace": "was_erased || staged_erased"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "displaced_samples", "category": "postcondition not satisfied"}]
+    },
+    "lost_prior_erasure": {
+      "defect": "Displacement ignores an earlier erasure.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "marked || was_erased || staged_erased", "replace": "marked || staged_erased"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "displaced_samples", "category": "postcondition not satisfied"}]
+    },
+    "lost_prior_survivor": {
+      "defect": "Displacement ignores a sample standing before this commit.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "find": "stood || staged_stands", "replace": "staged_stands"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs", "function": "displaced_samples", "category": "postcondition not satisfied"}]
+    },
+    "disabled_io_observed": {
+      "defect": "An unrestricted read records I/O with observation disabled.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "enabled && unrestricted", "replace": "unrestricted"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "observe_io", "category": "postcondition not satisfied"}]
+    },
+    "unrequested_batch_recorded": {
+      "defect": "Every fresh batch gets recorded.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "requested && !redemption", "replace": "!redemption"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "record_batch", "category": "postcondition not satisfied"}]
+    },
+    "system_from_without_recording": {
+      "defect": "Including the system time suffices to record it.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "recording && included", "replace": "included"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "record_system_from", "category": "postcondition not satisfied"}]
+    },
+    "small_page_reserves_maximum": {
+      "defect": "A small page reserves the full capacity limit.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "if wanted > 1024 { 1024 } else { wanted }", "replace": "1024"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "initial_capacity", "category": "postcondition not satisfied"}]
+    },
+    "lookahead_loses_resume_key": {
+      "defect": "A page with lookahead loses its last returned key.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "    if lookahead { last } else { None }", "replace": "    None"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "resume_key", "category": "postcondition not satisfied"}]
+    },
+    "cap_loses_examined_key": {
+      "defect": "A capped read forgets the last examined key.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "    if capped { examined } else { None }", "replace": "    None"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "work_boundary", "category": "postcondition not satisfied"}]
+    },
+    "ordered_non_rows_materialized": {
+      "defect": "Ordering alone triggers row materialization.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "rows && ordered", "replace": "ordered"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "materializes_rows", "category": "postcondition not satisfied"}]
+    },
+    "fresh_batch_reserves_nothing": {
+      "defect": "A fresh batch reserves no plan slots.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "if redemption { 0 } else { queries }", "replace": "0"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "plan_slots", "category": "postcondition not satisfied"}]
+    },
+    "non_series_columns": {
+      "defect": "Column preference selects even a non-series answer.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "preferred && series", "replace": "preferred"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "series_columns", "category": "postcondition not satisfied"}]
+    },
+    "unselected_slice_returned": {
+      "defect": "A slice outside the selection enters the page.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "if !selected { SliceAction::Skip }", "replace": "if !selected { SliceAction::Return }"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "slice_action", "category": "postcondition not satisfied"}]
+    },
+    "selected_slice_skipped": {
+      "defect": "A selected slice is skipped while the page has room.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "else { SliceAction::Return }", "replace": "else { SliceAction::Skip }"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "slice_action", "category": "postcondition not satisfied"}]
+    },
+    "invalid_index_admitted": {
+      "defect": "A visible but invalid index passes admission.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "visible && valid", "replace": "visible"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "index_admitted", "category": "postcondition not satisfied"}]
+    },
+    "decided_terms_probed": {
+      "defect": "A read probes terms after the decision is known.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "find": "!decided && !recording", "replace": "!recording"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs", "function": "probe_terms", "category": "postcondition not satisfied"}]
+    },
+    "family_query_runs_alone": {
+      "defect": "A query spanning families runs apart from its batch.",
+      "mutate": [{"file": "rust/crates/query/src/sections/batch/batch_step.rs", "find": "families == 0 && !membership", "replace": "!membership"}],
+      "expect": [{"file": "rust/crates/query/src/sections/batch/batch_step.rs", "function": "independent_query", "category": "postcondition not satisfied"}]
+    },
+    "missing_eligibility_records": {
+      "defect": "A direct answer with no eligibility evidence is recorded.",
+      "mutate": [{"file": "rust/crates/query/src/sections/batch/batch_step.rs", "find": "matches!(eligibility, Some(true))", "replace": "!matches!(eligibility, Some(false))"}],
+      "expect": [{"file": "rust/crates/query/src/sections/batch/batch_step.rs", "function": "record_direct", "category": "postcondition not satisfied"}]
+    },
     "missed_staged_survivor": {
       "defect": "Ignore a standing sample displaced within this commit.",
       "mutate": [
