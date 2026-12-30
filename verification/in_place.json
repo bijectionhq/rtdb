@@ -156071,6 +156071,13 @@
           "replace": "let floor = match current {\n            Some(floor) => floor,\n            None => return (empty, 0),",
           "defect": "Skip the first position reservation when the session has no read floor."
         },
+        "session_overcharges_submission_floor": {
+          "function": "rtdb_session::session::state::install_step::submission_floor",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "(floor, 1)",
+          "replace": "(floor, 2)",
+          "defect": "Reserve two positions for one submission, refusing a write when the budget has room for exactly one."
+        },
         "session_resets_submission_floor": {
           "function": "rtdb_session::session::state::install_step::submission_floor",
           "file": "rust/crates/session/src/session/state.rs",
