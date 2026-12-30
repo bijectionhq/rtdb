@@ -71,6 +71,26 @@
     "proof::served::restore_walk::RestoreWalk::take": "rust/crates/cell/src/seal_history/restore_walk.rs"
   },
   "controls": {
+    "resume_in_another_database": {
+      "defect": "Accept a continuation issued to a different database.",
+      "mutate": [{"file": "verification/rtdb/dependencies/restore_pages/walk.rs", "find": "assert(page is None);", "replace": "assert(page is Some);"}],
+      "expect": [{"file": "verification/rtdb/dependencies/restore_pages/walk.rs", "function": "foreign", "category": "assertion failed"}]
+    },
+    "every_prefix_is_shorter": {
+      "defect": "Require even the full page prefix to contain fewer entries.",
+      "mutate": [{"file": "verification/rtdb/dependencies/restore_pages/walk.rs", "find": "flat(pages.take(count)).len() <= flat(pages).len(),", "replace": "flat(pages.take(count)).len() < flat(pages).len(),"}],
+      "expect": [{"file": "verification/rtdb/dependencies/restore_pages/walk.rs", "function": "grows", "category": "postcondition not satisfied"}]
+    },
+    "marker_points_to_itself": {
+      "defect": "Link a restore entry to its own marker instead of the next one.",
+      "mutate": [{"file": "verification/rtdb/dependencies/restore_pages/served.rs", "find": "h[i].previous_marker == Some(h[i + 1].marker_version),", "replace": "h[i].previous_marker == Some(h[i].marker_version),"}],
+      "expect": [{"file": "verification/rtdb/dependencies/restore_pages/served.rs", "function": "step", "category": "postcondition not satisfied"}]
+    },
+    "marker_decreases_at_same_index": {
+      "defect": "Demand a strict marker decrease even at equal indices.",
+      "mutate": [{"file": "verification/rtdb/dependencies/restore_pages/served.rs", "find": "ensures h[j].marker_version.0 <= h[i].marker_version.0, i < j ==>", "replace": "ensures h[j].marker_version.0 < h[i].marker_version.0, i < j ==>"}],
+      "expect": [{"file": "verification/rtdb/dependencies/restore_pages/served.rs", "function": "descending", "category": "postcondition not satisfied"}]
+    },
     "continuation_names_current_marker": {
       "defect": "A continuation repeats the last marker instead of naming its predecessor.",
       "mutate": [

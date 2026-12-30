@@ -321,6 +321,71 @@
     "proof::witnessed::lapsed": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
+    "equal_deadline_has_not_lapsed": {
+      "defect": "Delay lapse until the witness strictly exceeds the deadline.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "assert(candidate.0 > end.0 ==> !later);", "replace": "assert(candidate.0 >= end.0 ==> !later);"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "function": "tight_deadline", "category": "assertion failed"}]
+    },
+    "both_deadlines_distinguish_clocks": {
+      "defect": "Require unequal clocks to disagree at both deadlines, including the later one.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "answers(a, da, x) != answers(b, db, x) || answers(a, da, y) != answers(b, db, y)", "replace": "answers(a, da, x) != answers(b, db, x) && answers(a, da, y) != answers(b, db, y)"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "function": "exact_clock_state", "category": "assertion failed"}]
+    },
+    "reopen_forgets_initial_witness": {
+      "defect": "Decide expiration from the new witness alone after reopening.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "assert(after == if before is Some { before } else { added });", "replace": "assert(after == added);"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "function": "reopen_deadline", "category": "assertion failed"}]
+    },
+    "destroyed_lineage_keeps_hold": {
+      "defect": "Keep the retention hold after destruction until lapse or a tombstone.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "assert(hold == if tombstone || destroyed || lease { None } else { Some(end.0) });", "replace": "assert(hold == if tombstone || lease { None } else { Some(end.0) });"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "function": "one_lapse", "category": "assertion failed"}]
+    },
+    "compaction_revives_expired_key": {
+      "defect": "Allow a fresh decision for an expired key after compaction.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "assert(first == last && last == Ok(ReceiptStep::KeyExpired));", "replace": "assert(first == last && last == Ok(ReceiptStep::Proceed));"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "function": "compacted_retry", "category": "assertion failed"}]
+    },
+    "replacement_ignores_floor_debt": {
+      "defect": "Assume the replacement's original floor already covers the old head.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "assert(witness::covering(next.0, held));", "replace": "assert(witness::covering(built, held));"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "function": "replaced_head_refuses", "category": "assertion failed"}]
+    },
+    "reclamation_needs_a_later_floor": {
+      "defect": "Exclude a restored floor exactly at the reclaimed horizon.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "assert(actual == expected <==> (restored matches Some(lo) && lo.0 >= h.0));", "replace": "assert(actual == expected <==> (restored matches Some(lo) && lo.0 > h.0));"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "function": "reclaimed_floor", "category": "assertion failed"}]
+    },
+    "stamp_uses_requested_identity": {
+      "defect": "Attribute the recorded stamp to the requested retry key.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "assert(origin.stamp().key == recorded.wire());", "replace": "assert(origin.stamp().key == key.wire());"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "function": "one_decision", "category": "assertion failed"}]
+    },
+    "require_one_extra_opening_byte": {
+      "defect": "Require an extra byte between equal admitted opening images.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/opening.rs", "find": "ensures a == b, extra.len() == 0,", "replace": "ensures a == b, extra.len() == 1,"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/opening.rs", "function": "prefix", "category": "postcondition not satisfied"}]
+    },
+    "opening_needs_an_extra_byte": {
+      "defect": "Claim every reversible encoding needs a record longer than the fixed width.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/opening.rs", "find": "&& #[trigger] encode(f).len() >= size(timed),", "replace": "&& #[trigger] encode(f).len() > size(timed),"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/opening.rs", "function": "minimum", "category": "postcondition not satisfied"}]
+    },
+    "restore_undo_includes_cap": {
+      "defect": "Undo the position at the restore cap itself.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "after.undone(p) == (before.undone(p) || edge.1.cap.0 < p < edge.1.marker.0),", "replace": "after.undone(p) == (before.undone(p) || edge.1.cap.0 <= p < edge.1.marker.0),"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "function": "imposed", "category": "postcondition not satisfied"}]
+    },
+    "repair_requests_the_same_slot_again": {
+      "defect": "Require another read after installing the requested history.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "assert(!(last matches Ok(Lookup::NeedReads(_))));", "replace": "assert(last matches Ok(Lookup::NeedReads(_)));"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "function": "repaired_read", "category": "assertion failed"}]
+    },
+    "expired_key_needs_slot_information": {
+      "defect": "Distinguish redaction from absence even when the admitted key has expired.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "assert(prior != absent <==> restores.admitted() && !ledger::reached(ledger::deadline(key.wire()), floor));", "replace": "assert(prior != absent <==> restores.admitted());"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "function": "need_for_information", "category": "assertion failed"}]
+    },
     "answer_header_drops_its_tag": {
       "defect": "Write the length of an answer field without its tag.",
       "mutate": [

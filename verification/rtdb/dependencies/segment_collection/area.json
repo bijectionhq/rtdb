@@ -302,6 +302,21 @@
     "proof::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs"
   },
   "controls": {
+    "compare_writer_with_itself": {
+      "defect": "Use only the left writer's observations when comparing two catalogs.",
+      "mutate": [{"file": "verification/rtdb/dependencies/segment_collection/proof.rs", "find": "ensures catalog_queries(left, right) == same_observations(left, right),", "replace": "ensures catalog_queries(left, right) == same_observations(left, left),"}],
+      "expect": [{"file": "verification/rtdb/dependencies/segment_collection/proof.rs", "function": "writer_residual", "category": "postcondition not satisfied"}]
+    },
+    "forget_every_publication": {
+      "defect": "Discard publication evidence for every covered root after the edit.",
+      "mutate": [{"file": "verification/rtdb/dependencies/segment_collection/proof.rs", "find": "ensures put_first(after, put),", "replace": "ensures put_first(after, Set::empty()),"}],
+      "expect": [{"file": "verification/rtdb/dependencies/segment_collection/proof.rs", "function": "still_put_first", "category": "postcondition not satisfied"}]
+    },
+    "imported_birth_requires_publication": {
+      "defect": "Require publication evidence even for an imported birth at cut zero.",
+      "mutate": [{"file": "verification/rtdb/dependencies/segment_collection/proof.rs", "find": "entry.evidence is Seal || entry.root.0 == 0 || exists|at: u64| put.contains((at, entry.root)),", "replace": "entry.evidence is Seal || exists|at: u64| put.contains((at, entry.root)),"}],
+      "expect": [{"file": "verification/rtdb/dependencies/segment_collection/proof.rs", "function": "brought_object", "category": "postcondition not satisfied"}]
+    },
     "any_two_selections_meet": {
       "defect": "Two selections always have an image in common.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs", "find": "intersection(a, a) == Some(a),", "replace": "intersection(a, a) == Some(a), intersection(a, b) is Some,"}],

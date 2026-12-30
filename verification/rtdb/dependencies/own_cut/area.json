@@ -135,6 +135,46 @@
     "proof::basis::bits": "verification/rtdb/dependencies/own_cut/basis.rs"
   },
   "controls": {
+    "strict_prefix_is_the_whole_cut": {
+      "defect": "Treat a decodable version prefix as the entire boundary cut.",
+      "mutate": [{"file": "verification/rtdb/dependencies/own_cut/proof.rs", "find": "assert(bytes@.take(n as int) =~= part.wire());", "replace": "assert(bytes@ =~= part.wire());"}],
+      "expect": [{"file": "verification/rtdb/dependencies/own_cut/proof.rs", "function": "interrupted", "category": "assertion failed"}]
+    },
+    "accept_retagged_transaction": {
+      "defect": "Accept a transaction with the wrong tag and trailing bytes.",
+      "mutate": [{"file": "verification/rtdb/dependencies/own_cut/proof.rs", "find": "ensures !cut_wire::complete(seq![tag] + varint::bytes(through.0) + tip),", "replace": "ensures cut_wire::complete(seq![tag] + varint::bytes(through.0) + tip),"}],
+      "expect": [{"file": "verification/rtdb/dependencies/own_cut/proof.rs", "function": "wrong_through", "category": "postcondition not satisfied"}]
+    },
+    "ignore_malformed_pending_body": {
+      "defect": "Allow a head with an incomplete pending cut.",
+      "mutate": [{"file": "verification/rtdb/dependencies/own_cut/proof.rs", "find": "submessage::bytes(18, body)) == None,", "replace": "submessage::bytes(18, body)) is Some,"}],
+      "expect": [{"file": "verification/rtdb/dependencies/own_cut/proof.rs", "function": "bad_pending", "category": "postcondition not satisfied"}]
+    },
+    "allow_two_pending_cuts": {
+      "defect": "Accept a second pending cut in one head.",
+      "mutate": [{"file": "verification/rtdb/dependencies/own_cut/proof.rs", "find": "submessage::bytes(18, second.wire())) == None,", "replace": "submessage::bytes(18, second.wire())) is Some,"}],
+      "expect": [{"file": "verification/rtdb/dependencies/own_cut/proof.rs", "function": "duplicate_pending", "category": "postcondition not satisfied"}]
+    },
+    "accept_partial_pending_field": {
+      "defect": "Accept a pending field truncated after its tag.",
+      "mutate": [{"file": "verification/rtdb/dependencies/own_cut/proof.rs", "find": "submessage::bytes(18, pending.wire()).take(end)) == None,", "replace": "submessage::bytes(18, pending.wire()).take(end)) is Some,"}],
+      "expect": [{"file": "verification/rtdb/dependencies/own_cut/proof.rs", "function": "torn_pending", "category": "postcondition not satisfied"}]
+    },
+    "omit_pending_length_byte": {
+      "defect": "Count the pending tag and body but omit the length byte.",
+      "mutate": [{"file": "verification/rtdb/dependencies/own_cut/proof.rs", "find": "assert(with@.len() == without@.len() + 2 + pending.wire().len());", "replace": "assert(with@.len() == without@.len() + 1 + pending.wire().len());"}],
+      "expect": [{"file": "verification/rtdb/dependencies/own_cut/proof.rs", "function": "omitted_pending", "category": "assertion failed"}]
+    },
+    "version_alone_identifies_the_basis": {
+      "defect": "Identify bases at the same version even when their recorded times differ.",
+      "mutate": [{"file": "verification/rtdb/dependencies/own_cut/basis.rs", "find": "same(v, a, w, b) == (v == w && a == b),", "replace": "same(v, a, w, b) == (v == w),"}],
+      "expect": [{"file": "verification/rtdb/dependencies/own_cut/basis.rs", "function": "quotient", "category": "postcondition not satisfied"}]
+    },
+    "exact_capacity_does_not_fit": {
+      "defect": "Require a spare code beyond the full basis range.",
+      "mutate": [{"file": "verification/rtdb/dependencies/own_cut/basis.rs", "find": "fits(first, stop, capacity) == ((stop - first) * width() <= capacity),", "replace": "fits(first, stop, capacity) == ((stop - first) * width() < capacity),"}],
+      "expect": [{"file": "verification/rtdb/dependencies/own_cut/basis.rs", "function": "capacity_iff", "category": "postcondition not satisfied"}]
+    },
     "adjacent_cut_refused": {
       "defect": "Reject a boundary at the exact successor of its recorded end.",
       "mutate": [
