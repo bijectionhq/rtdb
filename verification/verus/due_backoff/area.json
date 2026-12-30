@@ -1,5 +1,10 @@
 {
   "summary": "A failing due item waits the initial backoff before its first retry, twice as long after each further failure up to 2^16 times, never less after more failures, and refires at the escalation ceiling once it has failed max_attempts times, which is final (T34). Each attempt keeps an item's consecutive failures, restarts them after a success or adds one for a failure (stopping at 255), and a failure counts as capped from the tenth in a row until a success, and as overdue when an operator is told.",
+  "caller_sources": [
+    "rust/crates/cell/src/dues/attempt_step.rs",
+    "rust/crates/cell/src/dues/due_runner.rs",
+    "rust/crates/cell/src/dues/due_runner/firing.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",

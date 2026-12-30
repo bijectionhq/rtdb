@@ -1,5 +1,14 @@
 {
   "summary": "Every due timer is armed at the millisecond its microsecond deadline is paced at: the earliest millisecond at or after the deadline, and zero at or before the epoch, so no timer fires before the deadline it stands for (RTDB System.Units ceilMillis, ceilMillis_spec; control floor_pacing_fires_early). A shard summary is due once its next due time or its earliest published invitation is at or before now.",
+  "caller_sources": [
+    "rust/crates/cell/src/agent/mover.rs",
+    "rust/crates/cell/src/agent/residency.rs",
+    "rust/crates/cell/src/dues/asked_dues.rs",
+    "rust/crates/cell/src/dues/due_commit_step.rs",
+    "rust/crates/cell/src/dues/due_queue.rs",
+    "rust/crates/cell/src/dues/due_runner.rs",
+    "rust/crates/cell/src/maintenance/executor.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",

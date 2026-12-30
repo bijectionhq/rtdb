@@ -1,5 +1,17 @@
 {
   "summary": "A cut view admits a cut exactly inside the retained interval [floor, head]: retired below the floor in force, ahead past the replayed head. Freshness is the same view whose coordinate is the epoch: an expectation admits exactly the expected epoch. A read below the floor that its caller must see is refused as ahead only while the head is below that floor.",
+  "caller_sources": [
+    "rust/crates/adapter-feeds/src/read.rs",
+    "rust/crates/database/src/read.rs",
+    "rust/crates/domain/src/table_versions/compare_step.rs",
+    "rust/crates/domain/src/table_versions/expected.rs",
+    "rust/crates/dr-recovery/src/family_head/recovery/opened.rs",
+    "rust/crates/fold-core/src/ancestry.rs",
+    "rust/crates/fold-persisted/src/history/restore.rs",
+    "rust/crates/fold-persisted/src/history/retention.rs",
+    "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs",
+    "rust/crates/history/src/basis/selection.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--verify-module",

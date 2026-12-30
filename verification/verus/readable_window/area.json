@@ -1,5 +1,8 @@
 {
   "summary": "The history floor trails each published root by the folded history window, or by the default one while none is folded, never by a zero window that would refuse every exact cut below the root (RTDB Core.FoldMetaLaws readableWindow).",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/retention.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",

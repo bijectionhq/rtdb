@@ -1,5 +1,9 @@
 {
   "summary": "A sorted run stops early only when its limit-th ordered row strictly precedes the remaining input's order bound.",
+  "caller_sources": [
+    "rust/crates/query/src/operators/sort/batches.rs",
+    "rust/crates/query/src/operators/sort/flat_order.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--verify-module",

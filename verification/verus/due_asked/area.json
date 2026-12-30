@@ -1,5 +1,9 @@
 {
   "summary": "Who may ask another pool to arm dues, and how many. A pool may ask for a database that left it or that ended without a route, and for the family of a database whose head it holds. The close of a hold is armed only while the issuer's instance stands. A window counts a request whole or refuses it, and never counts more than its share.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/asked_dues.rs",
+    "rust/crates/cell/src/peer/pool_dues.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",

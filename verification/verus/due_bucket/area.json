@@ -1,5 +1,8 @@
 {
   "summary": "A timer's due bucket is its hash's own prefix: it starts at the root its first four digits name and descends by its next digit, so every bucket a route reaches is the hash's first digits of that depth, a split parts timers by their next digit, and bucket depths run from a root (no parent) to the deepest (no children).",
+  "caller_sources": [
+    "rust/crates/cell/src/dues/due_queue.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",

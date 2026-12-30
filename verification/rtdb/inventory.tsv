@@ -264,6 +264,7 @@ rust/crates/adapter-feeds/src/ordered_reads.rs	w15_c04_steps	verus	keep	r-w1-cor
 rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
 rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs	read_selection	verus	keep	r-w1-core	Whose log recorded an erase that a history reflects.	design	active
 rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs	w15_c04_steps	verus	keep	r-w1-core	W15-C04: Pure decisions for read footprints, ordered reads, SQL index claims, receipt births, timer histograms and class balancing. (w15_c04_steps)	design	active
+rust/crates/adapter-feeds/src/read.rs	cut_view	verus	keep	r-w4-query	Reject feed positions below the floor	inferred	active
 rust/crates/adapter-feeds/src/read_capture.rs	read_selection	verus	keep	r-w1-core	The basis that a statement requires of its head, where a handle takes its head from, and how many databases open at once.	inferred	active
 rust/crates/adapter-feeds/src/read_capture.rs	w10_admr_steps	verus	keep	r-w1-core	Pure state-machine steps carved from read-tiers/disk_cache, database/read_capture, adapter-services/{cell/heads/route,protocol/decode/cell,cell/heads/route/owner_feed}, and maintenance/jobs/domain (w10_admr_steps)	inferred	active
 rust/crates/adapter-feeds/src/read_capture_step.rs	w10_admr_steps	verus	keep	r-w1-core	Pure state-machine steps carved from read-tiers/disk_cache, database/read_capture, adapter-services/{cell/heads/route,protocol/decode/cell,cell/heads/route/owner_feed}, and maintenance/jobs/domain (w10_admr_steps)	design	active
@@ -1166,6 +1167,7 @@ rust/crates/cell/src/agent/key_watch.rs	key_waits	verus	keep	r-w2-fold	The waits
 rust/crates/cell/src/agent/key_watch.rs	w23_c14_steps	verus	keep	r-w1-core	W23-C14: Cache replay, numeric sum admission, key-watch retention, grouped counts, Arrow inputs and list pages. (w23_c14_steps)	inferred	active
 rust/crates/cell/src/agent/key_watch_step.rs	w23_c14_steps	verus	keep	r-w1-core	W23-C14: Cache replay, numeric sum admission, key-watch retention, grouped counts, Arrow inputs and list pages. (w23_c14_steps)	design	active
 rust/crates/cell/src/agent/mover.rs	asked_pass	verus	keep	r-w2-fold	What the end of a maintenance pass means for the due that asked for it (no Lean rule)	inferred	active
+rust/crates/cell/src/agent/mover.rs	due_pacing	verus	keep	math-core-rtdb-coverage	Pace deferred moves	inferred	active
 rust/crates/cell/src/agent/mover.rs	w14_c01_steps	verus	keep	r-w1-core	W14-C01: Pure decisions for pin bounds, program lowering, census rows, erased images, drains and typed answers. (w14_c01_steps)	inferred	active
 rust/crates/cell/src/agent/mover_step.rs	w14_c01_steps	verus	keep	r-w1-core	W14-C01: Pure decisions for pin bounds, program lowering, census rows, erased images, drains and typed answers. (w14_c01_steps)	design	active
 rust/crates/cell/src/agent/pass_step.rs	asked_pass	verus	keep	r-w2-fold	What the end of a maintenance pass means for the due that asked for it (no Lean rule)	inferred	active
@@ -1174,6 +1176,7 @@ rust/crates/cell/src/agent/pool_acts_step.rs	w21_c10_steps	verus	keep	r-w1-core	
 rust/crates/cell/src/agent/queue_step.rs	admission_queue	verus	keep	r-w2-fold	The order in which a node admits the activations that wait (no Lean rule)	inferred	active
 rust/crates/cell/src/agent/residency.rs	asked_pass	verus	keep	r-w2-fold	What the end of a maintenance pass means for the due that asked for it (no Lean rule)	inferred	active
 rust/crates/cell/src/agent/residency.rs	cell_head_checks	verus	keep	r-w1-core	Writer attachment and seal evidence, recovery birth, retained fork cuts and disposal eligibility.	inferred	active
+rust/crates/cell/src/agent/residency.rs	due_pacing	verus	keep	math-core-rtdb-coverage	Pace row expiry markers	inferred	active
 rust/crates/cell/src/agent/residency.rs	held_seat	verus	keep	r-w1-core	What a node does about a request for a database whose writer it holds [rtdb-cell]	inferred	active
 rust/crates/cell/src/agent/residency.rs	visit_step	verus	keep	r-w1-core	A seat in use is never due to park, and only a park brings a visit without a pause (visit_step)	inferred	active
 rust/crates/cell/src/agent/residency.rs	w34_c09_steps	verus	keep	r-w1-core	W34-C09: Pure decisions for seat timing, witness reads and owed erases. (w34_c09_steps)	inferred	active
@@ -1288,7 +1291,16 @@ rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs	seat_ownership	ver
 rust/crates/cell/src/lifecycle/seats/fork.rs	cell_head_checks	verus	keep	r-w1-core	Writer attachment and seal evidence, recovery birth, retained fork cuts and disposal eligibility.	inferred	active
 rust/crates/cell/src/lifecycle/seats/fork/retention_step.rs	cell_head_checks	verus	keep	r-w1-core	Writer attachment and seal evidence, recovery birth, retained fork cuts and disposal eligibility.	design	active
 rust/crates/cell/src/decide/succession.rs	cell_head_checks	verus	keep	r-w1-core	Collection decisions preserve follow-up deadlines and release only settled work.	design	active
+rust/crates/cell/src/dues/asked_dues.rs	due_pacing	verus	keep	math-core-rtdb-coverage	Pace scope job invitations	inferred	active
+rust/crates/cell/src/dues/attempt_step.rs	due_backoff	verus	keep	math-core-rtdb-coverage	Update consecutive failures after each attempt	inferred	active
+rust/crates/cell/src/dues/due_commit_step.rs	due_pacing	verus	keep	math-core-rtdb-coverage	Convert a commit deadline to queue milliseconds	inferred	active
+rust/crates/cell/src/dues/due_queue.rs	due_bucket	verus	keep	math-core-rtdb-coverage	Choose a marker's root and child buckets and validate bucket depth	inferred	active
+rust/crates/cell/src/dues/due_queue.rs	due_marker	verus	keep	math-core-rtdb-coverage	Split marker IDs and recognize erase, scope and expiry tokens	inferred	active
+rust/crates/cell/src/dues/due_queue.rs	due_pacing	verus	keep	math-core-rtdb-coverage	Pace queue entries and decide when a shard summary is due	inferred	active
+rust/crates/cell/src/dues/due_runner.rs	due_backoff	verus	keep	math-core-rtdb-coverage	Classify overdue and capped attempts	inferred	active
+rust/crates/cell/src/dues/due_runner.rs	due_pacing	verus	keep	math-core-rtdb-coverage	Pace row expiry during a due run	inferred	active
 rust/crates/cell/src/dues/due_runner/claim_step.rs	cell_head_checks	verus	keep	r-w1-core	Collection decisions preserve follow-up deadlines and release only settled work.	design	active
+rust/crates/cell/src/dues/due_runner/firing.rs	due_backoff	verus	keep	math-core-rtdb-coverage	Schedule retries and escalate at the attempt limit	inferred	active
 rust/crates/cell/src/maintenance/executor.rs	cell_head_checks	verus	keep	r-w1-core	Collection decisions preserve follow-up deadlines and release only settled work.	inferred	active
 rust/crates/cell/src/maintenance/executor/collection_step.rs	cell_head_checks	verus	keep	r-w1-core	Collection decisions preserve follow-up deadlines and release only settled work.	design	active
 rust/crates/cell/src/observed.rs	seat_ownership	verus	keep	r-w1-core	Standing and log determine the observed head and which suspension cuts require a receipt	inferred	active
@@ -2206,6 +2218,8 @@ rust/crates/acceptance/tests/family_conformance/adapter/read_limits.rs	conforman
 rust/crates/acceptance/tests/family_conformance/adapter/rules.rs	conformance_checks	verus	keep	r-w11-adapter	Conformance observations preserve refusal evidence, row shapes, stage progress and transition counts. [rtdb-conformance]	design	active
 rust/crates/acceptance/tests/family_conformance/adapter/submit.rs	conformance_checks	verus	keep	r-w11-adapter	Conformance observations preserve refusal evidence, row shapes, stage progress and transition counts. [rtdb-conformance]	design	active
 rust/crates/acceptance/tests/family_conformance/adapter/work.rs	conformance_checks	verus	keep	r-w11-adapter	Conformance observations preserve refusal evidence, row shapes, stage progress and transition counts. [rtdb-conformance]	design	active
+rust/crates/cell/src/lifecycle/seats/asked_dues.rs	due_asked	verus	keep	math-core-rtdb-coverage	Check the asking pool and whether the issuer still holds the instance	inferred	active
+rust/crates/cell/src/maintenance/executor.rs	due_pacing	verus	keep	math-core-rtdb-coverage	Pace follow-up work after maintenance	inferred	active
 rust/crates/conformance/src/checks.rs	conformance_checks	verus	keep	r-w11-adapter	Conformance observations preserve refusal evidence, row shapes, stage progress and transition counts. [rtdb-conformance]	design	active
 rust/crates/conformance/src/client.rs	conformance_checks	verus	keep	r-w11-adapter	Conformance observations preserve refusal evidence, row shapes, stage progress and transition counts. [rtdb-conformance]	design	active
 rust/crates/conformance/src/hosted.rs	hosted_case	verus	keep	r-w11-adapter	All eight hosted cases occur in the roster. Each probe serves its first advertised feature. Only scope keys require a family fixture. [rtdb-conformance]	design	active
@@ -2213,6 +2227,7 @@ rust/crates/conformance/src/kind.rs	conformance_checks	verus	keep	r-w11-adapter	
 rust/crates/conformance/src/lib.rs	conformance_checks	verus	keep	r-w11-adapter	Conformance observations preserve refusal evidence, row shapes, stage progress and transition counts. [rtdb-conformance]	design	active
 rust/crates/conformance/src/lib.rs	hosted_case	verus	keep	r-w11-adapter	All eight hosted cases occur in the roster. Each probe serves its first advertised feature. Only scope keys require a family fixture. [rtdb-conformance]	design	active
 rust/crates/acceptance/tests/family_conformance/refusal.rs	conformance_checks	verus	keep	r-w11-adapter	Conformance observations preserve refusal evidence, row shapes, stage progress and transition counts. [rtdb-conformance]	design	active
+rust/crates/cell/src/peer/pool_dues.rs	due_asked	verus	keep	math-core-rtdb-coverage	Charge a request against the asking pool's window	inferred	active
 rust/crates/conformance/src/vectors.rs	conformance_vectors	verus	keep	r-w11-adapter	Vector builders preserve schema and lease inputs, select the exact fixture place and query shape, and retain each operation's expected answer. [rtdb-conformance]	design	active
 rust/crates/conformance/src/vectors/builders.rs	conformance_vectors	verus	keep	r-w11-adapter	Vector builders preserve schema and lease inputs, select the exact fixture place and query shape, and retain each operation's expected answer. [rtdb-conformance]	design	active
 rust/crates/cow-tree/src/cow_page.rs	arrow_tail	verus	keep	r-w1-core	Arrow tail (no Lean rule): a footer has a place only before the magic that closes the file and inside it (arrow_tail)	inferred	active
@@ -2284,6 +2299,7 @@ rust/crates/database/src/lib.rs	head_choice	verus	keep	r-w1-core	Only a head tha
 rust/crates/database/src/lib.rs	read_selection	verus	keep	r-w1-core	The basis that a statement requires of its head, where a handle takes its head from, and how many databases open at once.	inferred	active
 rust/crates/database/src/lib.rs	w14_c02_steps	verus	keep	r-w1-core	W14-C02: database reads and handles, erase audit, SQL section, lifecycle desk and restore record decisions (w14_c02_steps)	inferred	active
 rust/crates/database/src/local_cut_step.rs	w22_c08_steps	verus	keep	r-w1-core	W22-C08: Pure decisions for step meters, local write cuts, restore openings, bound ledgers and geodesic encounters. (w22_c08_steps)	design	active
+rust/crates/database/src/read.rs	cut_view	verus	keep	r-w4-query	Reject a minimum cut ahead of the applied head	inferred	active
 rust/crates/database/src/read.rs	read_selection	verus	keep	r-w1-core	The basis that a statement requires of its head, where a handle takes its head from, and how many databases open at once.	inferred	active
 rust/crates/database/src/read.rs	w17_c02_steps	verus	keep	r-w1-core	W17-C02: Pure decisions for flush turns, packed trees, index sections, recovery shipments, followed reads and minted keys. (w17_c02_steps)	inferred	active
 rust/crates/database/src/read/read_step.rs	w17_c02_steps	verus	keep	r-w1-core	W17-C02: Pure decisions for flush turns, packed trees, index sections, recovery shipments, followed reads and minted keys. (w17_c02_steps)	design	active
@@ -2514,8 +2530,10 @@ rust/crates/domain/src/table_versions.rs	w18_c07_steps	verus	keep	r-w1-core	W18-
 rust/crates/domain/src/table_versions.rs	w41_c04_steps	verus	keep	r-w1-core	W41-C04: Pure decisions for order plans, versions in effect and the receipts of session writes. (w41_c04_steps)	inferred	active
 rust/crates/domain/src/table_versions/advance_step.rs	effect_kind	verus	keep	r-w1-core	Shared input of effect_kind: what one entry of a record advances	inferred	active
 rust/crates/domain/src/table_versions/advance_step.rs	epoch_step	verus	keep	r-w4-query	RTDB.Read.EpochSlice advancesCatalog/advancesErasure/advancesTable/raise: what an entry of a record advances, one rule for the persisted fold and the embedded engine [spec/writer.allium Table versions; rtdb-value epochs]	design	active
+rust/crates/domain/src/table_versions/compare_step.rs	cut_view	verus	keep	r-w4-query	Judge an observed table epoch against the requested epoch	inferred	active
 rust/crates/domain/src/table_versions/compare_step.rs	epoch_step	verus	keep	r-w4-query	Whether a version that a caller expects is the one in force, for reads and for writes about to be ordered [spec/writer.allium Table versions]	design	active
 rust/crates/domain/src/table_versions/compare_step.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
+rust/crates/domain/src/table_versions/expected.rs	cut_view	verus	keep	r-w4-query	Detect an unexpected table version	inferred	active
 rust/crates/domain/src/table_versions/expected.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
 rust/crates/domain/src/table_versions/mask.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
 rust/crates/domain/src/table_versions/stated_step.rs	w18_c07_steps	verus	keep	r-w1-core	W18-C07: Pure decisions for table versions, regional replacements, scan filters, join windows, ended heads and gathered put columns. (w18_c07_steps)	design	active
@@ -2564,6 +2582,7 @@ rust/crates/dr-recovery/src/family_head/recovery/image.rs	cbor_items	verus	keep	
 rust/crates/dr-recovery/src/family_head/recovery/image.rs	recovery_fence	verus	keep	r-w1-core	Which fence a loss of a Cell takes and which closure an image takes next	inferred	active
 rust/crates/dr-recovery/src/family_head/recovery/image.rs	w13_c10_steps	verus	keep	r-w1-core	W13-C10: pool watch, change feed, native submit, typed rows, topology and recovery image decisions (w13_c10_steps)	inferred	active
 rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs	w13_c10_steps	verus	keep	r-w1-core	W13-C10: pool watch, change feed, native submit, typed rows, topology and recovery image decisions (w13_c10_steps)	design	active
+rust/crates/dr-recovery/src/family_head/recovery/opened.rs	cut_view	verus	keep	r-w4-query	Reject recovery below the restorable floor	inferred	active
 rust/crates/dr-recovery/src/family_head/recovery/settlement.rs	key_state	verus	keep	r-w7-erase	RTDB.Erase.ReplicaSettlement.answer: when the frozen shipments of a key family are settled	inferred	active
 rust/crates/dr-recovery/src/family_head/recovery/shipped.rs	w12_aigabw_steps	verus	keep	r-w7-erase	Certificate creation preserves the regional winner and the original write failure (w12_aigabw_steps)	inferred	active
 rust/crates/dr-recovery/src/family_head/recovery/shipped.rs	w21_c11_steps	verus	keep	r-w7-erase	Reusing a cut requires the witnessed revision and digest (w21_c11_steps)	inferred	active
@@ -3124,6 +3143,7 @@ rust/crates/fold-contract/src/obligations/derive_step.rs	w33_c04_steps	verus	kee
 rust/crates/fold-contract/src/obligations/derive_step.rs	w41_c02_steps	verus	keep	r-w1-core	W41-C02: Pure decisions for the answer to a look at a birth, a page that a feed does not take, the sections of an IAM root, the binding of a submission, birth roots, the bounds of a data page, new names under a leaf and the duties that a collection finds. (w41_c02_steps)	design	active
 rust/crates/fold-contract/src/obligations/disposal_step.rs	w35_c06_steps	verus	keep	r-w1-core	W35-C06: Pure decisions for exact distances and search margins, failed reads of evidence, placed rows and their valid times, group charges and undated disposals. (w35_c06_steps)	design	active
 rust/crates/fold-contract/src/obligations/disposal_step.rs	w41_c02_steps	verus	keep	r-w1-core	W41-C02: Pure decisions for the answer to a look at a birth, a page that a feed does not take, the sections of an IAM root, the binding of a submission, birth roots, the bounds of a data page, new names under a leaf and the duties that a collection finds. (w41_c02_steps)	design	active
+rust/crates/fold-core/src/ancestry.rs	cut_view	verus	keep	r-w4-query	Decide whether a position belongs to the inherited history	inferred	active
 rust/crates/fold-core/src/ancestry.rs	holder_step	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active
 rust/crates/fold-core/src/ancestry.rs	position_holder	verus	keep	r-w1-core	Which database wrote a position of a history that crosses births, so that a status of an inherited erase names its issuer	design	active
 rust/crates/fold-core/src/ancestry.rs	receipt_lifetime	verus	keep	r-w1-log-link	Shared receipt and erase origins on inherited histories [N-T, P7-05]	design	active
@@ -3298,6 +3318,9 @@ rust/crates/fold-persisted/src/catalog_image/pages/section_sizes.rs	w21_c04_step
 rust/crates/fold-persisted/src/catalog_image/pages/section_sizes.rs	w43_a01_steps	verus	keep	r-w1-core	W43-A01: Revision reuse and retirement, settled journal progress and resident series reservations. (w43_a01_steps)	inferred	active
 rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs	w21_c04_steps	verus	keep	r-w1-core	W21-C04: Pure decisions for the wire form of a loss, pages of forks, root sections, the end of a process, canonical sizes and cut times. (w21_c04_steps)	design	active
 rust/crates/fold-persisted/src/catalog_image/pages/section_sizes_w43_step.rs	w43_a01_steps	verus	keep	r-w1-core	W43-A01: Revision reuse and retirement, settled journal progress and resident series reservations. (w43_a01_steps)	design	active
+rust/crates/fold-persisted/src/history/restore.rs	cut_view	verus	keep	r-w4-query	Check whether a restore undid a required floor	inferred	active
+rust/crates/fold-persisted/src/history/retention.rs	cut_view	verus	keep	r-w4-query	Reject versions below the raised floor	inferred	active
+rust/crates/fold-persisted/src/history/retention.rs	readable_window	verus	keep	r-w2-fold	Convert the folded or default history window to a duration	inferred	active
 rust/crates/fold-persisted/src/series_pages.rs	w39_c04_steps	verus	keep	r-w1-core	W39-C04: Pure decisions for scalar keys, the pages of series values, kept evidence, feature names, the origin of a root, root reads and the start after a loss. (w39_c04_steps)	inferred	active
 rust/crates/fold-persisted/src/series_pages.rs	w40_c02_steps	verus	keep	r-w1-core	W40-C02: Pure decisions for the reads of a hosted database, the readings, ranges and pages of a series, the writers of a table and the admission of a reply. (w40_c02_steps)	inferred	active
 rust/crates/fold-persisted/src/series_pages.rs	w43_a09_steps	verus	keep	r-w1-core	W43-A09: Series directory admission, page membership, occurrence revisions and reuse of encoded snapshot sizes. (w43_a09_steps)	inferred	active
@@ -4054,6 +4077,7 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	read_caps	verus	keep	r-w2-fo
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	system_time	verus	keep	r-w6-tenure	The expiry clock takes the latest of the order floor and the visible transaction time.	design	active
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	w8_ffc_steps	verus	keep	r-w1-core	Pure state-machine steps carved from columnar/builders, format/{event,batch_ipc}, and fold-persisted/{head,timeseries_store,snapshot} (w8_ffc_steps)	inferred	active
 rust/crates/fold-persisted/src/snapshot/snapshot_step.rs	w8_ffc_steps	verus	keep	r-w1-core	Pure state-machine steps carved from columnar/builders, format/{event,batch_ipc}, and fold-persisted/{head,timeseries_store,snapshot} (w8_ffc_steps)	design	active
+rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs	cut_view	verus	keep	r-w4-query	Admit time series cuts at or above the floor	inferred	active
 rust/crates/fold-persisted/src/typed_cell.rs	definition_line	verus	keep	r-w2-fold	Stored values and types share their decimal shape and stored structs omit null fields	inferred	active
 rust/crates/fold-persisted/src/typed_cell.rs	w27_c08_steps	verus	keep	r-w1-core	W27-C08: Joined key ranges, the owed page of a due tenure, the end that a typed cell tells and the memory charge of transaction metadata. (w27_c08_steps)	inferred	active
 rust/crates/fold-persisted/src/typed_cell/layout.rs	definition_line	verus	keep	r-w2-fold	Stored values and types share their decimal shape and stored structs omit null fields	design	active
@@ -5076,6 +5100,7 @@ rust/crates/history/src/basis.rs	restore_pages	verus	keep	r-w1-log-link	Caller a
 rust/crates/history/src/basis.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/history/src/basis.rs	time_search	verus	keep	r-w2-fold	A read as of an instant takes the last version that the instant has seen, and a time bound the first that reaches it	design	active
 rust/crates/history/src/basis.rs	time_span	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
+rust/crates/history/src/basis/selection.rs	cut_view	verus	keep	r-w4-query	Select a historical version between floor and head	inferred	active
 rust/crates/reclaim-ledger/src/seal_archive.rs	prefix_run	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	inferred	active
 rust/crates/reclaim-ledger/src/seal_archive/kept.rs	prefix_run	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	design	active
 rust/crates/run-plan/src/contract.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
@@ -6899,6 +6924,8 @@ rust/crates/query/src/open_columns.rs	w16_c10_steps	verus	keep	r-w1-core	W16-C10
 rust/crates/query/src/open_columns.rs	w41_c07_steps	verus	keep	r-w1-core	W41-C07: Pure decisions for the staging of a group, the start of a suspension, the charge and the footprint of a policy, valid-time bounds on puts, the head of a restore, the names of signing domains, the state of a family key, the nodes of an analysis, the blocks of a series and the registry of interests. (w41_c07_steps)	inferred	active
 rust/crates/query/src/open_columns/operators_step.rs	w16_c10_steps	verus	keep	r-w1-core	W16-C10: Pure decisions for timeline segments, derived indexes, key slots, change columns, applied plans and operator openings. (w16_c10_steps)	design	active
 rust/crates/query/src/open_columns/operators_w41_step.rs	w41_c07_steps	verus	keep	r-w1-core	W41-C07: Pure decisions for the staging of a group, the start of a suspension, the charge and the footprint of a policy, valid-time bounds on puts, the head of a restore, the names of signing domains, the state of a family key, the nodes of an analysis, the blocks of a series and the registry of interests. (w41_c07_steps)	inferred	active
+rust/crates/query/src/operators/sort/batches.rs	bound_cutoff	verus	keep	pass-K	Decide when a bound and its IID tie permit early termination	inferred	active
+rust/crates/query/src/operators/sort/flat_order.rs	bound_cutoff	verus	keep	r-w4-query	Compare flat sort words and extract the key prefix	inferred	active
 rust/crates/query/src/point_read.rs	w29_c18_steps	verus	keep	r-w1-core	W29-C18: Pure decisions for spatial operands, measured sums, lowered session writes, pool pressure, point reads and reserved footprints. (w29_c18_steps)	inferred	active
 rust/crates/query/src/point_read/access_path.rs	w26_c03_steps	verus	keep	r-w1-core	W26-C03: Pure decisions for pool-feed positions, seal routing and time scans, point-read paths, head comparison and recovery-point marks. (w26_c03_steps)	inferred	active
 rust/crates/query/src/point_read/access_path_step.rs	w26_c03_steps	verus	keep	r-w1-core	W26-C03: Pure decisions for pool-feed positions, seal routing and time scans, point-read paths, head comparison and recovery-point marks. (w26_c03_steps)	design	active
