@@ -119,8 +119,8 @@ inductive Call where
   | retireUnborn
   /-- `HeadActs::set_annex`. -/
   | annex
-  /-- `Writer::append`, from the seat: a decided batch, a control or a Beacon. A writer that decides nothing and holds
-  releasable log also appends a Beacon, to hear whether the keepers are crowded. -/
+  /-- `Writer::append`, from the seat: a decided batch, a control or a Beacon.
+  Log relief publishes a covering root or trims covered records without appending a probe. -/
   | append
   /-- `Maintenance::fence`. -/
   | fence

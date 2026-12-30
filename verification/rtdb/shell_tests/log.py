@@ -1489,17 +1489,30 @@ class LogShellTests(ShellCase):
 
     def test_the_calls_that_change_a_log_are_the_listed_ones(self):
         shell = "log-calls"
+        retry = "a settled restore is given up only where its key records that it was"
+        relief = "log relief dispatches the scheduled step under settled authority without appending a probe"
+        control = "a control append carries no decision"
         for law, original, mutant in (
-            ("a settled restore is given up only where its key records that it was",
-             "Some(StoredReceipt::GivenUp) => {", "_ => {"),
-            ("a writer that asks the keepers for space appends a Beacon as a control",
-             "Relief::Probe => Box::pin(database.writes().append_control(epoch, Record::Beacon)).await,", "Relief::Probe => Ok(()),"),
+            (retry, "restore.given_up == Some(retry)", "restore.given_up.is_some()"),
+            (retry, "committed.retry == retry", "false"),
+            (retry, ".meta.restores().iter().any(ordered)", ".meta.restores().iter().all(ordered)"),
+            (retry, "RecordedRestore::decode(&bytes, options.database, retry,", "RecordedRestore::decode(&bytes, options.database, [0; 32],"),
+            (relief, "relieve_log(&mut self.database, slot, mark.step)", "relieve_log(&mut self.database, slot, Relief::Measure)"),
+            (relief, "Relief::Trim => Box::pin(database.flush_writer().release_log(epoch)).await,", "Relief::Trim => Ok(()),"),
+            (relief, "Relief::Root => Box::pin(database.flush_writer().publish_covering_root(epoch)).await,",
+             "Relief::Root => Box::pin(database.flush_writer().release_log(epoch)).await,"),
+            (relief, "Relief::Measure => Ok(()),", "Relief::Measure => Box::pin(database.writes().append_control(epoch, Record::Beacon)).await,"),
+            (control, "let write = self.reserve_control(writer_epoch, record)?;", "let write = self.reserve_control(writer_epoch, Record::Beacon)?;"),
+            (control, "decision: None,", "decision: Some(decision),"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         for law, original, mutants in (
             ("only the seat, the seal that installs it and the two recoveries hold a segment's writer",
-             "        let (next, stored) = parked.root.store(",
-             ("        let kept: Box<dyn rtdb_log::physical::Writer> = seat.writer.take();\n        let (next, stored) = parked.root.store(",)),
+             "match self.claims.cas(Expected::held(&held.tag), &given).await? {",
+             ("let kept: Box<dyn rtdb_log::Writer> = seat.writer.take(); match self.claims.cas(Expected::held(&held.tag), &given).await? {",)),
+            ("only the restore reader reports a recorded give-up",
+             "match self.claims.cas(Expected::held(&held.tag), &given).await? {",
+             ("return Err(given_up_restore());", "committed.finish_giving_up().await?;")),
             ("RTDB creates no segment key and follows no retirement on the log's own handle",
              "match self.claims.cas(Expected::held(&held.tag), &given).await? {",
              ("self.segment_keys.create(db, segment, version, &key).await?;match self.claims.cas(Expected::held(&held.tag), &given).await? {",

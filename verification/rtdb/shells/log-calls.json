@@ -51,7 +51,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a settled restore is given up only where its key records that it was": "let\\s+stored\\s+=\\s+self\\.database\\.fork_history\\(\\)\\.stored_receipt\\(committed\\.retry\\)\\.await\\?;[\\s\\S]*?let\\s+saved\\s+=\\s+match\\s+stored\\s+\\{\\s+Some\\(StoredReceipt::GivenUp\\)\\s+=>\\s+\\{\\s+committed\\.finish_giving_up\\(\\)\\.await\\?;"
+        "a settled restore is given up only where its key records that it was": "pub async fn recorded_restore\\(&self, retry: \\[u8; 32\\]\\) -> Result<Option<RecordedRestore>> \\{\\s+let options = &self\\.database\\.options;\\s+let stored = receipt_seals::restore\\(self\\.database\\.store\\.as_ref\\(\\), &options\\.domain, options\\.database, &retry\\)\\.await\\?;\\s+if let Some\\(bytes\\) = stored \\{\\s+return RecordedRestore::decode\\(&bytes, options\\.database, retry, self\\.database\\.log\\(\\)\\.as_ref\\(\\)\\)\\s+\\.map\\(Some\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\);\\s+\\}\\s+let ordered = \\|restore: &Restore\\| restore\\.scope_change\\.as_ref\\(\\)\\.is_some_and\\(\\|scope\\| scope\\.retry_digest == retry\\);\\s+if self\\.database\\.require_prefix\\(\\)\\?\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.iter\\(\\)\\.any\\(ordered\\) \\{\\s+return Err\\(missing_restore_evidence\\(\\)\\.with_prior_use_unknown\\(\\)\\);\\s+\\}\\s+let restore = self\\.database\\.standing\\(\\)\\.await\\?\\.restore;\\s+if restore\\.committed\\.is_some_and\\(\\|committed\\| committed\\.retry == retry\\) \\{\\s+return Err\\(missing_restore_evidence\\(\\)\\.with_prior_use_unknown\\(\\)\\);\\s+\\}\\s+if restore\\.given_up == Some\\(retry\\) \\{ return Err\\(given_up_restore\\(\\)\\); \\}\\s+Ok\\(None\\)\\s+\\}"
       }
     },
     {
@@ -65,7 +65,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "forbid": {
-        "only that place finishes a recorded give-up": "\\.finish_giving_up\\("
+        "only the restore reader reports a recorded give-up": "\\.finish_giving_up\\(|\\bgiven_up_restore\\s*\\("
       }
     },
     {
@@ -73,8 +73,8 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "a writer that asks the keepers for space appends a Beacon as a control": "async\\s+fn\\s+relieve_log\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Relief::Probe\\s+=>\\s+Box::pin\\(database\\.writes\\(\\)\\.append_control\\(epoch,\\s+Record::Beacon\\)\\)\\.await,",
-        "a control append carries no decision": "fn\\s+reserve_control\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(Append::undecided\\(version,\\s+at,\\s+writer_epoch\\.epoch,\\s+record\\)\\)\\s+\\}[\\s\\S]*?fn\\s+undecided\\((?:(?!\\n    \\}\\n)[\\s\\S])*?decision:\\s+None,"
+        "log relief dispatches the scheduled step under settled authority without appending a probe": "async fn relieve\\(&mut self, mark: ReliefMark\\) \\{\\s+let monotonic = self\\.database\\.monotonic\\(\\);\\s+if let Some\\(slot\\) = self\\.cuts\\.idle\\(\\) \\{ relieve_log\\(&mut self\\.database, slot, mark\\.step\\)\\.await; \\}\\s+self\\.relief_schedule\\.ran\\(mark, monotonic\\.now\\(\\)\\);\\s+\\}[\\s\\S]*?async fn relieve_log\\(database: &mut WriterCore, slot: IdleSlot<'_>, step: Relief\\) \\{\\s+let Ok\\(epoch\\) = database\\.settled_prefix\\(\\)\\.map\\(\\|prefix\\| prefix\\.authority\\) else \\{ return \\};\\s+(?://[^\\n]*\\n\\s*)*measure_owed_evidence\\(database\\);\\s+if let Some\\(act\\) = act_of\\(step\\) \\{ database\\.begin_space\\(act\\); \\}\\s+let done = match step \\{\\s+Relief::Publish => return Box::pin\\(relieve_by_publishing\\(database, slot, epoch\\)\\)\\.await,\\s+(?://[^\\n]*\\n\\s*)*Relief::Cut => return Box::pin\\(start_cut_for\\(database, slot, super::flush::Trigger::Park\\)\\)\\.await,\\s+Relief::Root => Box::pin\\(database\\.flush_writer\\(\\)\\.publish_covering_root\\(epoch\\)\\)\\.await,\\s+Relief::Trim => Box::pin\\(database\\.flush_writer\\(\\)\\.release_log\\(epoch\\)\\)\\.await,\\s+Relief::Measure => Ok\\(\\(\\)\\),\\s+\\};\\s+end_relief\\(database, step, done\\)\\.await;\\s+\\}",
+        "a control append carries no decision": "pub\\(super\\) async fn append_control\\(&mut self, writer_epoch: AppendAuthority, record: Record\\) -> Result<\\(\\)> \\{\\s+Box::pin\\(async move \\{\\s+let write = self\\.reserve_control\\(writer_epoch, record\\)\\?;\\s+self\\.commit_one\\(writer_epoch, write\\)\\.await\\?;\\s+Ok\\(\\(\\)\\)\\s+\\}\\)\\.await\\s+\\}[\\s\\S]*?fn reserve_control\\(&mut self, writer_epoch: AppendAuthority, record: Record\\) -> Result<Append> \\{\\s+self\\.database\\.authority\\(\\)\\?;\\s+if matches!\\(record, Record::Extension\\(_\\)\\) \\{\\s+return Err\\(rtdb_format_keys::log_record::extension_unsupported\\(\\)\\);\\s+\\}\\s+let writer = self\\.database\\.seat\\.phase\\.writer_mut\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s+let at = writer\\.reserve\\(\\)\\?;\\s+writer\\.pipeline\\.next_generation\\(\\);\\s+let version = self\\.database\\.require_prefix\\(\\)\\?\\.stream\\.version\\(at\\)\\?;\\s+Ok\\(Append::undecided\\(version, at, writer_epoch\\.epoch, record\\)\\)\\s+\\}[\\s\\S]*?fn undecided\\(version: Version, at: Lsn, epoch: WriterEpoch, record: Record\\) -> Self \\{\\s+Self \\{\\s+genesis: None,\\s+version,\\s+at,\\s+admit_before: None,\\s+claim_end: None,\\s+family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty\\(\\),\\s+decision: None,"
       }
     }
   ]
