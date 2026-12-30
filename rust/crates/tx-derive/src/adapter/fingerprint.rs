@@ -61,8 +61,16 @@ pub fn recorded_fingerprint(submission: &RecordedSubmission) -> Checked<Digest> 
 pub fn ordered_fingerprint<Work, Replay>(
     submission: &AdapterSubmission<Work, Replay>, submit: &Submit,
 ) -> Result<Digest, Refusal> {
-    let base = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)?;
-    Ok(bind_submit_premises(base, submission.expected_incarnation))
+    ordered_fingerprint_and_commitments(submission, submit).map(|(digest, _)| digest)
+}
+
+/// Computes both [`ordered_fingerprint`] and the per-part [`Commitments`] of `submit` in a single pass.
+pub fn ordered_fingerprint_and_commitments<Work, Replay>(
+    submission: &AdapterSubmission<Work, Replay>, submit: &Submit,
+) -> Result<(Digest, Commitments), Refusal> {
+    let parts = commitments(submit);
+    let base = bind_publication(committed(submit, &parts), submission.publication_manifest, submission.publication_intent);
+    Ok((bind_submit_premises(base, submission.expected_incarnation), parts))
 }
 
 /// Computes the retained request fingerprint of an ordinary Submit for read-only recovery.

@@ -31,7 +31,11 @@ pub(super) struct Opened {
 
 impl Opened {
     pub(super) fn requested(canonical: &super::CanonicalRequest) -> Self {
-        Self { requested: Some(canonical.as_bytes().len()), ..Self::default() }
+        Self::requested_len(canonical.as_bytes().len())
+    }
+
+    pub(super) fn requested_len(bytes: usize) -> Self {
+        Self { requested: Some(bytes), ..Self::default() }
     }
 
     pub(super) fn leaving(self, left: super::left_counts::LeftCounts) -> Self {

@@ -232,12 +232,22 @@ impl FundedAllocation {
 
 /// Deduplicates allocation owners by `Arc::ptr_eq`, preserving first-seen order.
 pub fn dedup_owners(owners: impl IntoIterator<Item = Arc<FundedAllocation>>) -> Arc<[Arc<FundedAllocation>]> {
-    let mut seen: Vec<usize> = Vec::new();
-    let mut unique: Vec<Arc<FundedAllocation>> = Vec::new();
-    for owner in owners {
+    let mut iter = owners.into_iter();
+    let Some(first) = iter.next() else {
+        return empty_owners();
+    };
+    let Some(second) = iter.next() else {
+        return Arc::from([first]);
+    };
+    let mut unique: Vec<Arc<FundedAllocation>> = Vec::with_capacity(iter.size_hint().0.saturating_add(2));
+    let first_addr = Arc::as_ptr(&first) as usize;
+    unique.push(first);
+    if Arc::as_ptr(&second) as usize != first_addr {
+        unique.push(second);
+    }
+    for owner in iter {
         let address = Arc::as_ptr(&owner) as usize;
-        if charge_step::is_new(&seen, address) {
-            seen.push(address);
+        if !unique.iter().any(|existing| Arc::as_ptr(existing) as usize == address) {
             unique.push(owner);
         }
     }
@@ -246,12 +256,33 @@ pub fn dedup_owners(owners: impl IntoIterator<Item = Arc<FundedAllocation>>) -> 
 
 /// Sums `charged_bytes()` across distinct [`FundedAllocation`] owners identified by `Arc::ptr_eq`.
 pub fn retained_bytes_of<'a>(owners: impl IntoIterator<Item = &'a Arc<FundedAllocation>>) -> usize {
-    let mut seen: Vec<usize> = Vec::new();
+    let mut inline = [0usize; 16];
+    let mut inline_len = 0usize;
+    let mut spill: Vec<usize> = Vec::new();
     let mut total = 0usize;
     for owner in owners {
         let address = Arc::as_ptr(owner) as usize;
-        if charge_step::is_new(&seen, address) {
-            seen.push(address);
+        let is_new = if spill.is_empty() {
+            let slice = inline.get(..inline_len).unwrap_or(&[]);
+            if charge_step::is_new(slice, address) {
+                if let Some(slot) = inline.get_mut(inline_len) {
+                    *slot = address;
+                    inline_len += 1;
+                } else {
+                    spill.extend_from_slice(&inline);
+                    spill.push(address);
+                }
+                true
+            } else {
+                false
+            }
+        } else if charge_step::is_new(&spill, address) {
+            spill.push(address);
+            true
+        } else {
+            false
+        };
+        if is_new {
             total = funded_step::retained_total(total, owner.charged_bytes());
         }
     }
@@ -477,6 +508,11 @@ impl FundedColumn {
     /// such as [`crate::ipc::copy_into_funded_ipc_body`] returns.
     pub fn from_funded_copies(array: ArrayRef, owners: impl IntoIterator<Item = Arc<FundedAllocation>>) -> Self {
         Self::from_parts(array, owners)
+    }
+
+    /// Wraps `array` sharing an already-deduplicated owner slice (e.g. multiple columns sliced from one slab).
+    pub fn from_shared_owners(array: ArrayRef, owners: Arc<[Arc<FundedAllocation>]>) -> Self {
+        Self { array, owners }
     }
 
     /// Adopts a foreign or transport-admitted Arrow array under `reservation` and optional `custody`.

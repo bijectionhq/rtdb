@@ -540,9 +540,7 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
         Ok(self.retry_fingerprint(&self.canonical_request_at(anchor)?))
     }
 
-    pub fn canonical_request(&self) -> Result<CanonicalRequest> { self.canonical_request_at(self.anchor) }
-
-    fn canonical_request_at(&self, anchor: Place) -> Result<CanonicalRequest> {
+    pub fn validate_canonical(&self) -> Result<()> {
         if !self.cells_open() {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A cell nests more deeply than a record can hold"));
         }
@@ -551,6 +549,13 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
         {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "Only a counter add requires its authenticated actor"));
         }
+        Ok(())
+    }
+
+    pub fn canonical_request(&self) -> Result<CanonicalRequest> { self.canonical_request_at(self.anchor) }
+
+    fn canonical_request_at(&self, anchor: Place) -> Result<CanonicalRequest> {
+        self.validate_canonical()?;
         let payload = guarded_write(self).encode_to_vec();
         Ok(CanonicalRequest(bind_place(payload, anchor)))
     }

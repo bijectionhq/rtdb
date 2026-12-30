@@ -11,7 +11,7 @@ use std::cmp::Ordering;
 use super::table_names;
 use rtdb_storage_encoding::id::TableRef;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 #[cfg(verus_keep_ghost)]
 use {rtdb_value::lawful_keys::lawful_through, rtdb_scalar::text_order::{text_order, texts_are_ordered, texts_compare_by_their_bytes, two_texts}};
 #[cfg(verus_keep_ghost)]
@@ -24,8 +24,8 @@ use vstd::{
 /// It serializes as the one string `schema.name`.
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the two names alone.")]
 #[derive(Clone, Debug, Hash)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize), serde(try_from = "String", into = "String"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Deserialize), serde(try_from = "String"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Deserialize)))]
 pub struct TableName {
     pub schema: String,
     pub name: String,

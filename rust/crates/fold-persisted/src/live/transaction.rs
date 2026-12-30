@@ -362,8 +362,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             position: None, commit_position: 0,
         };
         self.append_written_puts(table, vec![header], Some(&StructFields::new()), |headers, budget| {
-            let batch = rtdb_format::batch::funded_put_batch(Arc::clone(document.array()), headers, budget)?;
-            Ok(batch)
+            rtdb_format::batch::funded_put_column_batch(document, headers, budget)
         })
     }
 

@@ -1,7 +1,7 @@
 //! Durable adapter frame encoding.
 
 pub use rtdb_tx_derive::adapter::{SubmitFrame, submit_fingerprint};
-pub(crate) use rtdb_tx_derive::adapter::{ordered_fingerprint, recorded_fingerprint};
+pub(crate) use rtdb_tx_derive::adapter::{ordered_fingerprint, ordered_fingerprint_and_commitments, recorded_fingerprint};
 #[cfg(test)]
 pub(crate) use rtdb_tx_derive::adapter::{fingerprint, submission_fingerprint};
 

@@ -2688,7 +2688,9 @@ pub(super) fn read_keys(
     if let Some(adapter) = &request.adapter {
         super::adapter_resolve::read_keys(lineage_keys, &|table| snapshot.placement(table).clone(), adapter, meta, &mut keys);
         router_reads(snapshot, &mut keys);
-        for table in adapter.submit.tables() { constrained(meta, &table.table_ref(), &mut keys); }
+        if meta.tables(meta.head().basis).any(|(_, def)| !def.constraints.is_empty()) {
+            for table in adapter.submit.tables() { constrained(meta, &table.table_ref(), &mut keys); }
+        }
     }
     for branch in [&request.then, &request.otherwise] {
         catalog_read_keys(&branch.catalog, &mut keys);

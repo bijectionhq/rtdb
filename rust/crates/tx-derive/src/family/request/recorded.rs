@@ -220,20 +220,37 @@ impl Recorded {
 
     /// What a record of `request` keeps under `answered`. An ordinary request keeps no part, whatever its answer: `canonical`
     /// is committed to, and the record holds the effects it had.
-    fn of<Work, Replay>(request: &GuardedWrite<Work, Replay>, canonical: &CanonicalRequest, answered: Answered) -> Result<Self> {
+    fn of<Work, Replay>(
+        request: &GuardedWrite<Work, Replay>, canonical: Option<&CanonicalRequest>, answered: Answered,
+        precomputed: Option<&Commitments>,
+    ) -> Result<Self> {
         Ok(Self {
             key: request.key.clone(), anchor: request.anchor,
-            body: Self::body_of(request, canonical, answered)?,
+            body: Self::body_of(request, canonical, answered, precomputed)?,
         })
     }
 
-    fn body_of<Work, Replay>(request: &GuardedWrite<Work, Replay>, canonical: &CanonicalRequest, answered: Answered) -> Result<Body> {
+    fn body_of<Work, Replay>(
+        request: &GuardedWrite<Work, Replay>, canonical: Option<&CanonicalRequest>, answered: Answered,
+        precomputed: Option<&Commitments>,
+    ) -> Result<Body> {
         Ok(match &request.adapter {
-            None => Body::Native(Sha256::new_with_prefix(NATIVE_COMMITMENT).chain_update(canonical.as_bytes()).finalize().into()),
+            None => {
+                let canonical = canonical.ok_or_else(invalid_record)?;
+                Body::Native(Sha256::new_with_prefix(NATIVE_COMMITMENT).chain_update(canonical.as_bytes()).finalize().into())
+            }
             Some(adapter) => {
                 let submit = &adapter.submit;
                 let kept = answered.kept();
-                let commitments = commitments(submit);
+                let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
+                let (premises, primary) = match precomputed {
+                    Some(parts) => (parts.premises, (!kept).then_some(parts.primary)),
+                    None => (
+                        typed::request_premises(submit)
+                            .map(|premises| commitment(Part::Premises, &submit.retry_key, blinding(Part::Premises).as_ref(), &premises)),
+                        (!kept).then(|| arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(), &typed::primary_arm(submit))),
+                    ),
+                };
                 let ops = if kept { submit.ops.clone() } else { Vec::new() };
                 Body::Typed(Box::new(RecordedSubmission {
                     principal: adapter.principal,
@@ -241,8 +258,8 @@ impl Recorded {
                     counter_actor: kept_actor(adapter.counter_actor, &ops),
                     publication_manifest: adapter.publication_manifest, publication_intent: adapter.publication_intent,
                     answered,
-                    premises: commitments.premises,
-                    primary: (!kept).then_some(commitments.primary),
+                    premises,
+                    primary,
                     blinding: submit.blinding.filter(|_| kept).map(|value| value.of_part(rtdb_submit::submit::Part::Primary)),
                     submit: Submit {
                         blinding: None,
@@ -306,7 +323,19 @@ impl RecordedRequest {
 
     /// [`RecordedRequest::of`] for a caller that holds the canonical encoding.
     pub fn of_canonical<Work, Replay>(request: &GuardedWrite<Work, Replay>, canonical: &CanonicalRequest, answered: Answered) -> Result<Self> {
-        Ok(Recorded::of(request, canonical, answered)?.encode())
+        Ok(Recorded::of(request, Some(canonical), answered, None)?.encode())
+    }
+
+    /// [`RecordedRequest::of`] for an adapter submission, which never hashes a native canonical encoding.
+    pub fn of_adapter<Work, Replay>(request: &GuardedWrite<Work, Replay>, answered: Answered) -> Result<Self> {
+        Ok(Recorded::of(request, None, answered, None)?.encode())
+    }
+
+    /// [`RecordedRequest::of_adapter`] reusing precomputed [`Commitments`] for the submission.
+    pub fn of_adapter_with_commitments<Work, Replay>(
+        request: &GuardedWrite<Work, Replay>, answered: Answered, commitments: Option<&Commitments>,
+    ) -> Result<Self> {
+        Ok(Recorded::of(request, None, answered, commitments)?.encode())
     }
 
     /// An order of the database's own, which names its subject and carries nothing a client wrote.

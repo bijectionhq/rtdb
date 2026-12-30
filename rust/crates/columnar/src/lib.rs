@@ -99,7 +99,7 @@ pub use values::{execution_field_type, read_execution_value, read_execution_valu
 pub use read_allocation::{estimate_copy_cell_bytes, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, estimate_null_copy_cell_bytes,
     estimate_read_cell_bytes, estimate_read_schema_bytes, estimate_read_value_bytes};
 pub use read_check::{CellReadCheck, ColumnPresence, StoredCell, validate_readable_cell, validate_readable_column};
-pub use rows_only::{column_rows_only, holds_only_rows, page_holds_only_rows, rows_only_paid, rows_only_within};
+pub use rows_only::{array_holds_only_rows, column_rows_only, holds_only_rows, page_holds_only_rows, rows_only_paid, rows_only_within};
 pub use run_ends::RunEnds;
 pub use run_slice::{run_end_within, run_ends_within, runs_of_rows};
 pub use union_places::UnionPlaces;

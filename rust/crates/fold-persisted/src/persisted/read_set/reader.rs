@@ -832,7 +832,18 @@ impl<'a> Reader<'a> {
         names: &mut Vec<(Value, Iid)>,
     ) -> Result<()> {
         let erased = self.snapshot.lineage_erasures();
+        let has_unit_mask = identity.len() > 1;
         for row in segment.ordered_events()? {
+            if row.header.op != EventOp::Put || !self.admits_header(row.header) { continue; }
+            if !has_unit_mask {
+                if crate::erasure::hides_put_header_when_unmasked(erased, table, row.header) { continue; }
+                let Some(id) = row.source.batch.view().read_put_cell_with_types(
+                    row.source.row, "_id", row.source.batch.put_field_types(),
+                )? else { continue };
+                hold.add(0)?;
+                names.push((id, row.header.iid));
+                continue;
+            }
             let event = row.source.batch.view().read_event_with_put_columns(row.source.row, Some(identity))?;
             if hides_stored_event(erased, table, &event) || !self.admits(&event) { continue; }
             let StoredOperation::Put(cells) = &event.operation else { continue };

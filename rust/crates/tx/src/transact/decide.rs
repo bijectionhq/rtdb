@@ -60,7 +60,7 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
     // there (SHARD-v2): an adapter request names the place of its rows as its anchor, as an ordinary transaction does.
     let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;
     if request.adapter.is_some() {
-        let canonical_request = request.canonical_request()?;
+        request.validate_canonical()?;
         let vacant = match stored {
             Slot::Taken(stored) => {
                 return adapter_resolve::retry_adapter(view.cut, view.meta(), request, stored, adapter_receipt_retention)
@@ -70,7 +70,7 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
         };
         return adapter_resolve::resolve_adapter(view, vacant, adapter_resolve::AdapterResolve {
             request, position, time, census_moment, witnessed_lower, witnessed_upper, now,
-            canonical_request, counter_epoch, answer_replays,
+            counter_epoch, answer_replays,
             legal_erasure_bound,
         });
     }

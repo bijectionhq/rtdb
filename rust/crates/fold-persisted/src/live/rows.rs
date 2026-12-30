@@ -86,11 +86,29 @@ fn execution_iid(cell: ArrowCell<'_>, iids: &TableIids) -> Result<rtdb_storage_e
     Ok(iids.of(&value.entity_id()?))
 }
 
-fn physical_put_types(op: &arrow_schema::Field) -> Result<Arc<[LogicalType]>> {
-    let arrow_schema::DataType::Union(legs, _) = op.data_type() else { return Ok(Arc::from([])) };
-    let Some((_, leg)) = legs.iter().find(|(_, leg)| leg.name() == "put") else { return Ok(Arc::from([])) };
-    let arrow_schema::DataType::Struct(fields) = leg.data_type() else { return Ok(Arc::from([])) };
-    Ok(fields.iter().map(|field| from_field(field)).collect::<Result<Vec<_>>>()?.into())
+fn extract_put_types(op: &arrow_schema::Field) -> Result<(Arc<StructFields<LogicalType>>, Arc<[LogicalType]>)> {
+    let arrow_schema::DataType::Union(legs, _) = op.data_type() else {
+        let ty = from_field(op)?;
+        let put_types = Arc::new(ty.legs().into_iter().find_map(|leg| match leg { LogicalType::Struct(fields) => Some(fields), _ => None }).unwrap_or_default());
+        return Ok((put_types, Arc::from([])));
+    };
+    let Some((_, leg)) = legs.iter().find(|(_, leg)| leg.name() == "put") else {
+        return Ok((Arc::new(StructFields::new()), Arc::from([])));
+    };
+    let arrow_schema::DataType::Struct(fields) = leg.data_type() else {
+        let ty = from_field(leg)?;
+        let put_types = Arc::new(ty.legs().into_iter().find_map(|leg| match leg { LogicalType::Struct(fields) => Some(fields), _ => None }).unwrap_or_default());
+        return Ok((put_types, Arc::from([])));
+    };
+    let mut physical = Vec::with_capacity(fields.len());
+    let mut logical = StructFields::with_capacity(fields.len());
+    for field in fields {
+        let ty = from_field(field)?;
+        let unencoded = if ty.is_unencoded() { ty.clone() } else { ty.unencoded() };
+        logical.insert(field.name().clone(), unencoded);
+        physical.push(ty);
+    }
+    Ok((Arc::new(logical), physical.into()))
 }
 
 fn same_operation_layout<'a>(funded: &FundedBatch, mut parts: impl Iterator<Item = &'a IndexBatch>) -> bool {
@@ -191,9 +209,7 @@ impl IndexBatch {
         if !rows_step::headers_match(headers.len(), events.len()) { return Err(invalid("Event headers and rows disagree")); }
         let schema = funded.schema();
         let index = schema.index_of("op").map_err(invalid)?;
-        let ty = from_field(schema.field(index))?;
-        let put_types = Arc::new(ty.legs().into_iter().find_map(|leg| match leg { LogicalType::Struct(fields) => Some(fields), _ => None }).unwrap_or_default());
-        let put_field_types = physical_put_types(schema.field(index))?;
+        let (put_types, put_field_types) = extract_put_types(schema.field(index))?;
         let system_times = header_times(&headers);
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         Ok(Arc::new(Self { funded, events, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation) }))

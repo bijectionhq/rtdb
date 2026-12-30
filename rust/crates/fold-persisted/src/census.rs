@@ -127,7 +127,8 @@ pub(crate) fn totals_mismatch() -> Anomaly {
 
 pub fn includes(table: &TableRef) -> bool {
     census_step::counts_table(
-        table.schema == rtdb_fold_core::temporal::time_map::SCHEMA, *table == crate::branch_table::group_counts_table(),
+        table.schema == rtdb_fold_core::temporal::time_map::SCHEMA,
+        table.schema == "store" && table.table == "group_counts",
     )
 }
 

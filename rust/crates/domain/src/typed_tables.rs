@@ -38,6 +38,28 @@ impl From<TableName> for String {
     fn from(table: TableName) -> Self { table.to_string() }
 }
 
+impl serde::Serialize for TableName {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let len = self.schema.len().saturating_add(1).saturating_add(self.name.len());
+        let mut buf = [0u8; 256];
+        if let Some(dst) = buf.get_mut(..len) {
+            let schema = self.schema.as_bytes();
+            let name = self.name.as_bytes();
+            if let Some((head, rest)) = dst.split_at_mut_checked(schema.len())
+                && let Some((dot, tail)) = rest.split_first_mut()
+            {
+                head.copy_from_slice(schema);
+                *dot = b'.';
+                tail.copy_from_slice(name);
+                if let Ok(text) = std::str::from_utf8(dst) {
+                    return serializer.serialize_str(text);
+                }
+            }
+        }
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
 impl std::fmt::Display for TableName {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "{}.{}", self.schema, self.name)

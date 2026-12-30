@@ -642,18 +642,34 @@ pub struct ListBuilder(BuildingList);
 
 #[cfg(feature = "arrow")]
 enum BuildingList {
+    Empty(usize),
     Numeric(NumericListBuilder),
+    Values(Vec<Value>),
     Mixed { prefix: ListValue, tail: Vec<Value> },
 }
 
 #[cfg(feature = "arrow")]
 impl ListBuilder {
     pub fn with_capacity(size: usize) -> Self {
-        Self(BuildingList::Numeric(NumericListBuilder::new(size)))
+        Self(BuildingList::Empty(size))
     }
 
     pub fn push(&mut self, value: Value) {
         match &mut self.0 {
+            BuildingList::Empty(cap) => {
+                let cap = *cap;
+                if let Some(number) = NumericCell::from_value(&value) {
+                    let mut builder = NumericListBuilder::new(cap);
+                    if builder.push(number).is_some() {
+                        self.0 = BuildingList::Numeric(builder);
+                        return;
+                    }
+                }
+                let mut values = Vec::with_capacity(cap.max(1));
+                values.push(value);
+                self.0 = BuildingList::Values(values);
+            }
+            BuildingList::Values(values) => values.push(value),
             BuildingList::Mixed { tail, .. } => tail.push(value),
             BuildingList::Numeric(builder) => {
                 if NumericCell::from_value(&value).is_some_and(|number| builder.push(number).is_some()) { return; }
@@ -665,8 +681,17 @@ impl ListBuilder {
 
     pub fn try_push_numeric(&mut self, value: NumericCell) -> bool {
         match &mut self.0 {
+            BuildingList::Empty(cap) => {
+                let mut builder = NumericListBuilder::new(*cap);
+                if builder.push(value).is_some() {
+                    self.0 = BuildingList::Numeric(builder);
+                    true
+                } else {
+                    false
+                }
+            }
             BuildingList::Numeric(builder) => builder.push(value).is_some(),
-            BuildingList::Mixed { .. } => false,
+            BuildingList::Values(_) | BuildingList::Mixed { .. } => false,
         }
     }
 
@@ -684,6 +709,8 @@ impl ListBuilder {
 
     pub fn finish(self) -> ListValue {
         match self.0 {
+            BuildingList::Empty(_) => ListValue(Storage::Values(Vec::new())),
+            BuildingList::Values(values) => ListValue(Storage::Values(values)),
             BuildingList::Numeric(builder) => finish_numeric(builder),
             BuildingList::Mixed { prefix, mut tail } => {
                 let prefix_len = prefix.len();

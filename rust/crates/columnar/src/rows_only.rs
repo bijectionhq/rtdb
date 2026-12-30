@@ -76,7 +76,7 @@ impl FundedBatch {
 pub(crate) fn column_rows_only_within(
     field: &Field, column: &ArrayRef, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(ArrayRef, Arc<MemoryReservation>)>> {
-    if holds_only_rows(&column.to_data())? { return Ok(None); }
+    if array_holds_only_rows(column.as_ref())? { return Ok(None); }
     let mut charge = memory.reserve(copy_bound(field, column)?)?;
     let copy = clear_copy(column.as_ref())?;
     sole_charge(&mut charge)?.settle_to(copy.get_array_memory_size())?;
@@ -86,13 +86,57 @@ pub(crate) fn column_rows_only_within(
 /// The column with nothing in its buffers but its rows, for one that a kernel of Arrow just made.
 /// The caller pays for a second column of that size.
 pub fn column_rows_only(column: ArrayRef) -> Result<ArrayRef> {
-    if holds_only_rows(&column.to_data())? { Ok(column) } else { clear_copy(column.as_ref()) }
+    if array_holds_only_rows(column.as_ref())? { Ok(column) } else { clear_copy(column.as_ref()) }
 }
 
 /// A copy that is still not clear is refused: its writer would publish what its rows do not show.
 fn clear_copy(column: &dyn Array) -> Result<ArrayRef> {
     let copy = copy_rows(column)?;
-    if holds_only_rows(&copy.to_data())? { Ok(copy) } else { Err(layout_error()) }
+    if array_holds_only_rows(copy.as_ref())? { Ok(copy) } else { Err(layout_error()) }
+}
+
+/// Fast-path [`holds_only_rows`] directly on `&dyn Array`, avoiding `to_data()` cloning for clean non-null, zero-offset arrays.
+pub fn array_holds_only_rows(column: &dyn Array) -> Result<bool> {
+    if column.offset() == 0 && column.null_count() == 0 && column.nulls().is_none() {
+        match column.data_type() {
+            DataType::Null
+            | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
+            | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64
+            | DataType::Float16 | DataType::Float32 | DataType::Float64
+            | DataType::Date32 | DataType::Date64
+            | DataType::Time32(_) | DataType::Time64(_)
+            | DataType::Timestamp(_, _) | DataType::Duration(_) | DataType::Interval(_)
+            | DataType::Decimal32(_, _) | DataType::Decimal64(_, _)
+            | DataType::Decimal128(_, _) | DataType::Decimal256(_, _)
+            | DataType::FixedSizeBinary(_)
+            | DataType::Utf8 | DataType::Binary | DataType::LargeUtf8 | DataType::LargeBinary => {
+                return Ok(true);
+            }
+            DataType::Struct(_) => {
+                if let Some(struct_arr) = column.as_struct_opt() {
+                    for child in struct_arr.columns() {
+                        if !array_holds_only_rows(child.as_ref())? {
+                            return Ok(false);
+                        }
+                    }
+                    return Ok(true);
+                }
+            }
+            DataType::List(_) => {
+                if let Some(list) = column.as_list_opt::<i32>() {
+                    let values = list.values();
+                    let offsets = list.value_offsets();
+                    let tight = offsets.first().copied() == Some(0)
+                        && offsets.last().copied().and_then(|end| usize::try_from(end).ok()) == Some(values.len());
+                    if tight && array_holds_only_rows(values.as_ref())? {
+                        return Ok(true);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    holds_only_rows(&column.to_data())
 }
 
 /// Whether no buffer of the column tells of a value that its rows do not show: nothing lies under a null, behind the last
