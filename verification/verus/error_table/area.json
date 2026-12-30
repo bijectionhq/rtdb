@@ -52,6 +52,7 @@
     "proof::table::marks_prior_use_unknown": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::admits_rejected_grant_root": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::rejected_root": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::ended_birth": "rust/crates/wire/src/error_codec/table.rs",
     "proof::laws::grant_root_fields_cross": "verification/verus/error_table/laws.rs",
     "proof::laws::limit_tags_stay_in_their_protocol": "verification/verus/error_table/laws.rs",
     "proof::cure::Remedy::repeat": "rust/crates/value/src/error/cure.rs",
@@ -1271,6 +1272,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "ended_birth_accepts_fork": {
+      "defect": "Report a spent fork identity as an ended birth.",
+      "mutate": [{"file": "rust/crates/wire/src/error_codec/table.rs", "find": "    kind == 1 && key == 0 && !fork && ended", "replace": "    kind == 1 && key == 0 && ended"}],
+      "expect": [{"file": "rust/crates/wire/src/error_codec/table.rs", "function": "ended_birth", "category": "postcondition not satisfied"}]
+    },
+    "ended_birth_accepts_live": {
+      "defect": "Report a birth as ended while it is still live.",
+      "mutate": [{"file": "rust/crates/wire/src/error_codec/table.rs", "find": "    kind == 1 && key == 0 && !fork && ended", "replace": "    kind == 1 && key == 0 && !fork"}],
+      "expect": [{"file": "rust/crates/wire/src/error_codec/table.rs", "function": "ended_birth", "category": "postcondition not satisfied"}]
     }
   }
 }

@@ -41,6 +41,7 @@
     "proof::retirement_step::retired": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
     "proof::retirement_step::top_pages": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
     "proof::retirement_step::identity": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+    "proof::retirement_step::run_objects": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
     "proof::compartment_step::in_domain": "rust/crates/keys/src/compartment_step.rs",
     "proof::compartment_step::in_lineage": "rust/crates/keys/src/compartment_step.rs",
     "proof::compartment_step::key_input_byte": "rust/crates/keys/src/compartment_step.rs",
@@ -827,6 +828,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "run_objects_swapped": {
+      "defect": "Swap the data and metadata keys of a standalone run.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs", "find": "        None => RunObjects::Standalone(data, meta),\n    }\n}", "replace": "        None => RunObjects::Standalone(meta, data),\n    }\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs", "function": "run_objects", "category": "postcondition not satisfied"}]
     }
   }
 }

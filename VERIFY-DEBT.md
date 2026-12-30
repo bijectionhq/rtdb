@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require 21 mounted decisions in six Verus areas (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `error_table`, `w11_fccfv_steps`, `w12_fcfvi_steps`, `w14_c02_steps`, `w27_c12_steps` and `w8_ffc_steps`.
+  Confirm solver evidence for the 21 newly required functions and the named postcondition failures for all 41 new controls.
+  Least certain are the controls that leave a closure parameter unused or negate its result.
+
 - [ ] **test(bindings): require configured and catalog admission evidence in w14_c09_steps (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w14_c09_steps`.
   Confirm solver evidence for `configured_answer` and `catalog_answer` and the named postcondition failures for all 62 new controls.
 

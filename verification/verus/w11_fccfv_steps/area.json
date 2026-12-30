@@ -108,6 +108,7 @@
     "proof::root_step::schema_page_is_empty": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
     "proof::root_step::shift_is_noop": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
     "proof::root_step::shift_start_valid": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::cold_index": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
     "proof::text_epochs_step::admits_text_stats": "rust/crates/fold-persisted/src/history/text_epochs/text_epochs_step.rs",
     "proof::text_epochs_step::checkpoint_is_current": "rust/crates/fold-persisted/src/history/text_epochs/text_epochs_step.rs",
     "proof::text_epochs_step::compact_floor_active": "rust/crates/fold-persisted/src/history/text_epochs/text_epochs_step.rs",
@@ -2126,6 +2127,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "cold_index_loses_register": {
+      "defect": "Replace a decoded cold register with an empty index.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs", "find": "    match decoded {\n        Some(Ok(Some(index))) => Ok(index),", "replace": "    match decoded {\n        Some(Ok(Some(_))) => Ok(empty),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs", "function": "cold_index", "category": "postcondition not satisfied"}]
+    },
+    "cold_index_hides_failure": {
+      "defect": "Report a cold register that failed to decode as empty.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs", "find": "        Some(Err(error)) => Err(error),\n        None |", "replace": "        Some(Err(_)) => Ok(empty),\n        None |"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs", "function": "cold_index", "category": "postcondition not satisfied"}]
     }
   }
 }

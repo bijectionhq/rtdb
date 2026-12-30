@@ -68,6 +68,8 @@
     "proof::sql_step::holds_text": "rust/crates/fold-persisted/src/sql_step.rs",
     "proof::sql_step::asked_from": "rust/crates/fold-persisted/src/sql_step.rs",
     "proof::sql_step::place_charge": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::compound_key": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::byte_range": "rust/crates/fold-persisted/src/sql_step.rs",
     "proof::operations_step::owns_reservation": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
     "proof::operations_step::published_child": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
     "proof::operations_step::attach_birth": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
@@ -1208,6 +1210,26 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "compound_key_misses_first": {
+      "defect": "Treat a key with one additional column as a single column key.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sql_step.rs", "find": "    additional != 0", "replace": "    additional > 1"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sql_step.rs", "function": "compound_key", "category": "postcondition not satisfied"}]
+    },
+    "compound_key_inverted": {
+      "defect": "Treat a single column key as compound.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sql_step.rs", "find": "    additional != 0", "replace": "    additional == 0"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sql_step.rs", "function": "compound_key", "category": "postcondition not satisfied"}]
+    },
+    "byte_range_skips_type": {
+      "defect": "Use a byte range for a column of an incompatible type.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sql_step.rs", "find": "    !compound && compatible()", "replace": "    !compound"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sql_step.rs", "function": "byte_range", "category": "postcondition not satisfied"}]
+    },
+    "byte_range_inverts_type": {
+      "defect": "Use a byte range only for incompatible columns.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sql_step.rs", "find": "    !compound && compatible()", "replace": "    !compound && !compatible()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sql_step.rs", "function": "byte_range", "category": "postcondition not satisfied"}]
     }
   }
 }

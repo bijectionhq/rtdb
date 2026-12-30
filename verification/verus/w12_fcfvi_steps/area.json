@@ -114,6 +114,7 @@
     "proof::snapshots_step::restore_cap_count_valid": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
     "proof::snapshots_step::stage_owner_len_valid": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
     "proof::snapshots_step::time_bit_width_u8": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
+    "proof::snapshots_step::append_puncture": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
     "proof::tables_step::cold_admitted_version": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
     "proof::tables_step::history_floor_covers_horizon": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
     "proof::tables_step::leaf_unchanged": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
@@ -2106,6 +2107,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "append_puncture_reversed": {
+      "defect": "Replay punctures in reverse order.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/snapshots_step.rs", "find": "    markers.push(marker);", "replace": "    markers.insert(0, marker);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/snapshots_step.rs", "function": "append_puncture", "category": "postcondition not satisfied"}]
+    },
+    "append_puncture_dropped": {
+      "defect": "Lose a puncture from the snapshot.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/snapshots_step.rs", "find": "    markers.push(marker);", "replace": "    let _ = marker;"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/snapshots_step.rs", "function": "append_puncture", "category": "postcondition not satisfied"}]
     }
   }
 }

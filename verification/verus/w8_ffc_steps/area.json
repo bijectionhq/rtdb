@@ -115,7 +115,22 @@
     "proof::store_step::table_names_nonempty": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
     "proof::store_step::transaction_follows_floor": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
     "proof::store_step::block_registration_step": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
-    "proof::store_step::release_charge": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs"
+    "proof::store_step::release_charge": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::last_change_at": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::after_cut": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::slot_survives": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::fold_masks": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::creation_matches": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::checkpoint_at_cut": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::retire_edit_time": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::registered_edit": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::canonical_block": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::ordered_block": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::decoded_block": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::sample_origin": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::decode_charge": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::sample_charge": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+    "proof::store_step::sample_unit_charge": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs"
   },
   "controls": {
     "law_omit_only_null": {
@@ -1932,6 +1947,156 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "last_change_at_ignores_mask": {
+      "defect": "Date a block by its creation and ignore a later retraction.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    match last_mask { Some(at) => at, None => created }", "replace": "    created"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "last_change_at", "category": "postcondition not satisfied"}]
+    },
+    "last_change_at_zero_without_mask": {
+      "defect": "Date a block without masks before every version.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    match last_mask { Some(at) => at, None => created }", "replace": "    match last_mask { Some(at) => at, None => 0 }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "last_change_at", "category": "postcondition not satisfied"}]
+    },
+    "after_cut_includes_cut": {
+      "defect": "Discard changes committed exactly at the restore cut.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    version > cut", "replace": "    version >= cut"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "after_cut", "category": "postcondition not satisfied"}]
+    },
+    "after_cut_misses_next": {
+      "defect": "Keep the first change after the restore cut.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    version > cut", "replace": "    version > cut && version - cut > 1"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "after_cut", "category": "postcondition not satisfied"}]
+    },
+    "slot_survives_keeps_removed": {
+      "defect": "Keep the first slot of the removed suffix.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    block < retained", "replace": "    block <= retained"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "slot_survives", "category": "postcondition not satisfied"}]
+    },
+    "slot_survives_drops_last": {
+      "defect": "Drop the last retained slot.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    block < retained", "replace": "    block < retained && retained - block > 1"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "slot_survives", "category": "postcondition not satisfied"}]
+    },
+    "fold_masks_skips_floor": {
+      "defect": "Skip a retraction committed at the compaction floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    match first { Some(at) => at <= floor, None => false }", "replace": "    match first { Some(at) => at < floor, None => false }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "fold_masks", "category": "postcondition not satisfied"}]
+    },
+    "fold_masks_folds_nothing": {
+      "defect": "Rewrite a block that has no retractions.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    match first { Some(at) => at <= floor, None => false }", "replace": "    match first { Some(at) => at <= floor, None => true }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "fold_masks", "category": "postcondition not satisfied"}]
+    },
+    "creation_matches_ignores_rows": {
+      "defect": "Accept a creation with the wrong number of rows.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    created == at && rows == puts", "replace": "    created == at"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "creation_matches", "category": "postcondition not satisfied"}]
+    },
+    "creation_matches_ignores_version": {
+      "defect": "Accept a block created by another commit.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    created == at && rows == puts", "replace": "    rows == puts"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "creation_matches", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_at_cut_passes_cut": {
+      "defect": "Keep checkpoint references newer than the restored head.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    if through > cut { cut } else { through }", "replace": "    through"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "checkpoint_at_cut", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_at_cut_advances": {
+      "defect": "Claim checkpoint coverage up to a cut that it never reached.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    if through > cut { cut } else { through }", "replace": "    cut"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "checkpoint_at_cut", "category": "postcondition not satisfied"}]
+    },
+    "retire_edit_time_retires_floor": {
+      "defect": "Lose feed cursors inside the floor commit.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    version < floor", "replace": "    version <= floor"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "retire_edit_time", "category": "postcondition not satisfied"}]
+    },
+    "retire_edit_time_keeps_predecessor": {
+      "defect": "Keep the edit time just below the floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    version < floor", "replace": "    version < floor && floor - version > 1"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "retire_edit_time", "category": "postcondition not satisfied"}]
+    },
+    "registered_edit_skips_table": {
+      "defect": "Admit a well formed edit of an unregistered table.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    valid && registered()", "replace": "    valid"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "registered_edit", "category": "postcondition not satisfied"}]
+    },
+    "registered_edit_inverts_table": {
+      "defect": "Admit only edits of unregistered tables.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    valid && registered()", "replace": "    valid && !registered()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "registered_edit", "category": "postcondition not satisfied"}]
+    },
+    "canonical_block_skips_descriptor": {
+      "defect": "Accept a changed descriptor for unchanged columns.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    same_columns && same_descriptor()", "replace": "    same_columns"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "canonical_block", "category": "postcondition not satisfied"}]
+    },
+    "canonical_block_inverts_descriptor": {
+      "defect": "Reject the canonical descriptor and accept a changed one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    same_columns && same_descriptor()", "replace": "    same_columns && !same_descriptor()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "canonical_block", "category": "postcondition not satisfied"}]
+    },
+    "ordered_block_skips_order": {
+      "defect": "Accept duplicate instants in a nonempty block.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    rows > 0 && strictly_sorted()", "replace": "    rows > 0"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "ordered_block", "category": "postcondition not satisfied"}]
+    },
+    "ordered_block_drops_single": {
+      "defect": "Reject a sorted block that holds one row.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    rows > 0 && strictly_sorted()", "replace": "    rows > 1 && strictly_sorted()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "ordered_block", "category": "postcondition not satisfied"}]
+    },
+    "decoded_block_skips_order": {
+      "defect": "Skip the order check on a block whose endpoints match.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    described && strictly_sorted()", "replace": "    described"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "decoded_block", "category": "postcondition not satisfied"}]
+    },
+    "decoded_block_inverts_order": {
+      "defect": "Accept only decoded blocks that are out of order.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    described && strictly_sorted()", "replace": "    described && !strictly_sorted()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "decoded_block", "category": "postcondition not satisfied"}]
+    },
+    "sample_origin_rejects_creation": {
+      "defect": "Reject a sample written at creation.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    if origin <= created { Some(origin) } else { None }", "replace": "    if origin < created { Some(origin) } else { None }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "sample_origin", "category": "postcondition not satisfied"}]
+    },
+    "sample_origin_redates": {
+      "defect": "Replace the origin of a compacted sample with the creation of its block.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    if origin <= created { Some(origin) } else { None }", "replace": "    if origin <= created { Some(created) } else { None }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "sample_origin", "category": "postcondition not satisfied"}]
+    },
+    "decode_charge_drops_fixed": {
+      "defect": "Drop the fixed cost of decoding the inline block.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    payload.saturating_add(columns).saturating_add(1024)", "replace": "    payload.saturating_add(columns)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "decode_charge", "category": "postcondition not satisfied"}]
+    },
+    "decode_charge_drops_columns": {
+      "defect": "Leave the decoded columns uncharged.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    payload.saturating_add(columns).saturating_add(1024)", "replace": "    payload.saturating_add(1024)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "decode_charge", "category": "postcondition not satisfied"}]
+    },
+    "sample_charge_drops_label": {
+      "defect": "Leave the label of a sample uncharged.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    held.saturating_add(256).saturating_add(label).saturating_add(value)", "replace": "    held.saturating_add(256).saturating_add(value)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "sample_charge", "category": "postcondition not satisfied"}]
+    },
+    "sample_charge_drops_held": {
+      "defect": "Forget the samples charged before this one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    held.saturating_add(256).saturating_add(label).saturating_add(value)", "replace": "    label.saturating_add(256).saturating_add(value)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "sample_charge", "category": "postcondition not satisfied"}]
+    },
+    "sample_unit_charge_drops_bytes": {
+      "defect": "Leave the bytes of a sample unit uncharged.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    held.saturating_add(512).saturating_add(bytes)", "replace": "    held.saturating_add(512)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "sample_unit_charge", "category": "postcondition not satisfied"}]
+    },
+    "sample_unit_charge_drops_fixed": {
+      "defect": "Leave the fixed cost of a sample unit uncharged.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "find": "    held.saturating_add(512).saturating_add(bytes)", "replace": "    held.saturating_add(bytes)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs", "function": "sample_unit_charge", "category": "postcondition not satisfied"}]
     }
   }
 }
