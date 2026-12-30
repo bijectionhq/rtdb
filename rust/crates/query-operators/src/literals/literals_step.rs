@@ -634,6 +634,86 @@ pub(super) fn gather_ready_step<E, F: FnOnce() -> Result<bool, E>>(compatible: b
     if compatible { prepare() } else { Ok(false) }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn gathered_prefix<T, E, F: Fn(usize, T) -> Result<Option<T>, E>>(
+    initial: T, append: F, pages: Seq<T>, count: usize,
+) -> bool {
+    &&& pages.len() == count + 1
+    &&& pages[0] == initial
+    &&& forall|i: usize| i < count ==>
+        #[trigger] append.ensures((i, pages[i as int]), Ok(Some(pages[i as int + 1])))
+}
+}
+
+/// Only a complete page can leave the gather.
+/// A decline or refusal belongs to the first column after the successful prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: usize, page: T| i < width ==> #[trigger] append.requires((i, page)),
+    ensures match out {
+        Ok(Some(page)) => exists|pages: Seq<T>| #[trigger] gathered_prefix(initial, append, pages, width)
+            && pages.last() == page,
+        Ok(None) | Err(_) => exists|at: usize, pages: Seq<T>| at < width
+            && #[trigger] gathered_prefix(initial, append, pages, at)
+            && append.ensures((at, pages.last()), out),
+    },
+))]
+pub(super) fn gather_columns_step<T, E, F: Fn(usize, T) -> Result<Option<T>, E>>(
+    initial: T, width: usize, append: F,
+) -> Result<Option<T>, E> {
+    let mut page = initial;
+    let mut at = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost mut pages = seq![initial]; }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= width,
+            gathered_prefix(initial, append, pages, at),
+            pages.last() == page,
+            forall|i: usize, prior: T| i < width ==> #[trigger] append.requires((i, prior)),
+        decreases width - at,
+    ))]
+    while at < width {
+        match append(at, page) {
+            Ok(Some(next)) => {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let extended = pages.push(next);
+                    assert forall|i: usize| i < at + 1 implies
+                        #[trigger] append.ensures((i, extended[i as int]), Ok(Some(extended[i as int + 1]))) by {
+                        if i < at {
+                            assert(append.ensures((i, pages[i as int]), Ok(Some(pages[i as int + 1]))));
+                        } else {
+                            assert(append.ensures((at, page), Ok(Some(next))));
+                        }
+                    };
+                    pages = extended;
+                };
+                page = next;
+            }
+            stopped => return stopped,
+        }
+        at += 1;
+    }
+    Ok(Some(page))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn column_gather_threads_the_page_and_stops_before_a_later_column() {
+    assert_eq!(gather_columns_step(3, 0, |_, _| panic!()), Ok::<_, u8>(Some(3)));
+    let append = |at, mut page: Vec<usize>| { page.push(at); Ok::<_, u8>(Some(page)) };
+    assert_eq!(gather_columns_step(vec![], 3, append), Ok(Some(vec![0, 1, 2])));
+    for stop in [Ok(None), Err(7)] {
+        let result = gather_columns_step(3, 3, |at, page| match (at, page) {
+            (0, 3) => Ok(Some(5)),
+            (1, 5) => stop,
+            _ => panic!(),
+        });
+        assert_eq!(result, stop);
+    }
+}
+
 /// Only memory pressure permits retrying a failed gather column by column.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match attempt {

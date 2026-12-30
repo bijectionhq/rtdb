@@ -23538,10 +23538,10 @@ rust/crates/query-operators/src/literals.rs	compatible_rows	shell	Supplies cance
 rust/crates/query-operators/src/literals.rs	fill_columns	shell	Prepares cells in row order and follows evaluate_step to retain funded inputs or evaluate and charge the value
 rust/crates/query-operators/src/literals.rs	finish_columns	shell	Packs each gathered or evaluated column or retains the borrowed cell backing and releases scratch before append
 rust/crates/query-operators/src/literals.rs	funded_pages	shell	Downcasts the erased literal source to the concrete funded Arrow page owner.
-rust/crates/query-operators/src/literals.rs	gather_column	shell	Supplies gather_step with funded Arrow builders and appends the column selected by plan_gather
+rust/crates/query-operators/src/literals.rs	gather_column	shell	Supplies gather_step with funded Arrow builders and returns the page after appending the column selected by plan_gather.
 rust/crates/query-operators/src/literals.rs	gather_measure	shell	Folds measure_cell over admitted cells, polling cancellation before each payload lookup
 rust/crates/query-operators/src/literals.rs	literal_cell	shell	Borrows the value from a literal expression and declines other variants.
-rust/crates/query-operators/src/literals.rs	materialize_bound_rows	shell	Supplies layout compatibility and lazy preparation to gather_ready_step before gathering in column order.
+rust/crates/query-operators/src/literals.rs	materialize_bound_rows	shell	Supplies layout and preparation to gather_ready_step and threads the funded page through gather_columns_step.
 rust/crates/query-operators/src/literals.rs	materialize_columns	shell	Reserves the bytes from table_inventory_step and supplies the whole-page probe and lazy column preparation to materialization_step.
 rust/crates/query-operators/src/literals.rs	materialize_literal_rows	shell	Reserves scratch using value_bytes and plus, delegates scalar typing and packing and transfers each charge to the batch.
 rust/crates/query-operators/src/literals.rs	next_batch	shell	Reads the page selected by replay_page and wraps its Arrow buffers under field_bytes charges or delegates row evaluation to materialize_columns.
@@ -23764,7 +23764,7 @@ rust/crates/query-operators/src/runtime_schema.rs	fixed	shell	Reserves the plan 
 rust/crates/query-operators/src/runtime_schema.rs	literal_schema	shell	types each cell of a column; the declared field stands where the types are the planned ones
 rust/crates/query-operators/src/runtime_schema.rs	mapped_schema	shell	Supplies sort expressions to check_inputs_step and applies projection_fields, output_type and null_extend to mapped fields.
 rust/crates/query-operators/src/runtime_schema.rs	operator_type	shell	Validates cast sources and supplies operand types to unary_type, binary_plan and call_type
-rust/crates/query-operators/src/runtime_schema.rs	pair_schema	shell	Returns the body schema or combines both inputs through join or set typing
+rust/crates/query-operators/src/runtime_schema.rs	pair_schema	shell	Returns the body schema, supplies predicate checking and output typing to join_schema_step or combines corresponding set fields.
 rust/crates/query-operators/src/runtime_schema.rs	predicate_type	shell	Supplies ordered bounds to between_step, validates IN membership, selects the pattern signature with like_step and keeps duration literal types
 rust/crates/query-operators/src/runtime_schema.rs	relation_types	shell	Grows the caller stack around relation_types_at
 rust/crates/query-operators/src/runtime_schema.rs	relation_types_at	shell	Supplies physical children to emit_child_step, orders pairs with emit_pair_step and retains aggregate types through emit_aggregate_step before assembling the node with emitted_step.

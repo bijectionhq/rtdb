@@ -78,6 +78,7 @@
     "proof::schema_step::resolved_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::emit_child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::aggregate_modifiers_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::join_schema_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::emit_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::aggregate_input_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::case_branch_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -85,6 +86,23 @@
     "proof::schema_step::between_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
+    "runtime_join_swaps_output_inputs": {
+      "defect": "Reverse the input schemas after checking the join predicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "    result(left, right)\n",
+          "replace": "    result(right, left)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "join_schema_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "runtime_filter_skips_ordering": {
       "defect": "Skip the ordering expressions after a successful filter check.",
       "mutate": [

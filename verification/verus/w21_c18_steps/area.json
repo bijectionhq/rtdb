@@ -43,6 +43,7 @@
     "proof::literals_step::row_width": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::plan_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::gather_columns_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_ready_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_result": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::materialization_step": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -107,6 +108,23 @@
     "proof::literals_step::cell_payload_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
+    "query_gather_declines_complete_page": {
+      "defect": "Discard the completed literal page even after every column was gathered.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    Ok(Some(page))\n}",
+          "replace": "    Ok(None)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "gather_columns_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "query_bound_cell_keeps_mismatch": {
       "defect": "Keep an incompatible Arrow parameter as a bound cell.",
       "mutate": [

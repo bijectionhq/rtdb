@@ -159,10 +159,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         SchemaRule::Append(rule) => appended_schema(rule, child()?, emitter)?,
         SchemaRule::Aggregate(groups, expressions) => schema_step::emit_aggregate_step(child(), &mut aggregates,
             |input| aggregate_schema(groups, expressions, &input, emitter))?,
-        SchemaRule::Pair(rule) => {
-            let (left, right) = schema_step::emit_pair_step(child(), child)?;
-            pair_schema(rule, left, right, physical.schema(), emitter)?
-        }
+        SchemaRule::Pair(rule) => pair_schema(rule, schema_step::emit_pair_step(child(), child)?, physical.schema(), emitter)?,
         SchemaRule::Dependent(arguments, rule) => {
             let input = child()?;
             schema_step::emit_child_step(inputs, &mut children, |second| {
@@ -278,14 +275,15 @@ fn aggregate_schema(
 }
 
 fn pair_schema(
-    rule: SchemaPair<rtdb_plan::JoinKind, &Option<Expr>>, left: Schema, right: Schema, declared: &Schema, emitter: &Emitter<'_>,
+    rule: SchemaPair<rtdb_plan::JoinKind, &Option<Expr>>, (left, right): (Schema, Schema), declared: &Schema, emitter: &Emitter<'_>,
 ) -> Result<Schema> {
     match rule {
         SchemaPair::Let => Ok(right),
-        SchemaPair::Join(kind, condition) => {
-            if let Some(condition) = condition { expression_type(condition, &left.concat(&right)?, emitter)?; }
-            kind.result_schema(&left, &right)
-        }
+        SchemaPair::Join(kind, condition) => schema_step::join_schema_step(
+            &left, &right, condition.as_ref(),
+            |expr, a, b| expression_type(expr, &a.concat(b)?, emitter).map(drop),
+            |a, b| kind.result_schema(a, b),
+        ),
         SchemaPair::Set => Schema::new(declared.fields().iter().zip(left.fields().iter().zip(right.fields()))
             .map(|(field, (left, right))| field_type(field, left.data_type.join(&right.data_type))).collect()),
     }

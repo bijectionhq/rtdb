@@ -95,6 +95,35 @@ fn paired_schemas_stop_at_the_first_refusal_and_preserve_both_positions() {
     assert_eq!(emit_pair_step(Ok(5), || Ok::<_, u8>(9)), Ok((5, 9)));
 }
 
+/// Check a written predicate against both inputs before applying join output nullability.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        condition matches Some(expr) ==> call_requires(check, (expr, left, right)),
+        call_requires(result, (left, right)),
+    ensures match condition {
+        None => call_ensures(result, (left, right), out),
+        Some(expr) => (out matches Err(error) && call_ensures(check, (expr, left, right), Err::<(), E>(error)))
+            || (call_ensures(check, (expr, left, right), Ok::<(), E>(())) && call_ensures(result, (left, right), out)),
+    },
+))]
+pub(super) fn join_schema_step<S: Copy, P, T, E, C: FnOnce(P, S, S) -> Result<(), E>, R: FnOnce(S, S) -> Result<T, E>>(
+    left: S, right: S, condition: Option<P>, check: C, result: R,
+) -> Result<T, E> {
+    if let Some(expr) = condition { check(expr, left, right)?; }
+    result(left, right)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn join_checks_precede_output_typing_and_keep_input_order() {
+    let output = |a, b| Ok::<_, u8>((a, b));
+    assert_eq!(join_schema_step(3, 5, None::<u8>, |_, _, _| panic!(), output), Ok((3, 5)));
+    let check = |expr, a, b| if (expr, a, b) == (7, 3, 5) { Ok(()) } else { Err(expr) };
+    assert_eq!(join_schema_step(3, 5, Some(7), check, output), Ok((3, 5)));
+    assert_eq!(join_schema_step(3, 5, Some(9), check, |_, _| -> Result<(), _> { panic!() }), Err(9));
+    assert_eq!(join_schema_step(3, 5, Some(7), check, |_, _| Err::<(), _>(11)), Err(11));
+}
+
 /// Retain the types paired with the emitted schema only after the aggregate succeeds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires input matches Ok(schema) ==> call_requires(emit, (schema,)),

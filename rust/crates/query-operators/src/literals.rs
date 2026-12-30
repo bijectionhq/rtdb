@@ -265,13 +265,8 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
     let compatible = compatible_rows(rows, width, execution)?;
     if !literals_step::gather_ready_step(compatible, || prepared_rows(rows, execution))? { return Ok(None); }
     let memory = execution.context.memory();
-    let mut output = ColumnBatch::settled(Vec::new(), rows.len(), memory.reserve(256)?)?;
-    for position in 0..width {
-        if gather_column(rows, position, execution, &mut output)?.is_none() {
-            return Ok(None);
-        }
-    }
-    Ok(Some(output))
+    let output = ColumnBatch::settled(Vec::new(), rows.len(), memory.reserve(256)?)?;
+    literals_step::gather_columns_step(output, width, |position, page| gather_column(rows, position, execution, page))
 }
 
 fn compatible_rows(rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution) -> Result<bool> {
@@ -316,8 +311,8 @@ fn gather_measure<'a>(
 }
 
 fn gather_column(
-    rows: &[Vec<Expr>], position: usize, execution: &ExpressionExecution, output: &mut ColumnBatch,
-) -> Result<Option<()>> {
+    rows: &[Vec<Expr>], position: usize, execution: &ExpressionExecution, mut output: ColumnBatch,
+) -> Result<Option<ColumnBatch>> {
     use rtdb_columnar::Column;
     let cell = |expression: &Expr| bound_table_cell(expression, execution);
     let memory = execution.context.memory();
@@ -348,7 +343,7 @@ fn gather_column(
     let field = Arc::new(Field::new("value", array.data_type().clone(), literals_step::nullable(nulls)));
     let logical = Some(rtdb_columnar::from_field(&field)?);
     output.append_column(Column::Arrow { array, field, logical }, reservation, memory)?;
-    Ok(Some(()))
+    Ok(Some(output))
 }
 
 #[derive(Debug)]
