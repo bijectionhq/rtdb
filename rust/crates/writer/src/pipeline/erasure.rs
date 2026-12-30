@@ -235,7 +235,7 @@ impl ErasureWork<'_> {
         let chain = self.database.chain_of(descent).await?;
         let (mut failed, mut settled) = (None, true);
         for issuer in chain {
-            if rtdb_unit_store::ending::is_closed(self.database.store.as_ref(), issuer, rtdb_unit_store::ending::EndMark::Erases).await? {
+            if rtdb_unit_store::ending::is_closed(self.database.store.as_ref(), issuer, rtdb_unit_contract::writer_kind::EndMark::Erases).await? {
                 continue;
             }
             let masked = mark.newest(*issuer.as_bytes());
@@ -995,7 +995,7 @@ impl ErasureView<'_> {
     /// Tells an operator of each attempt to publish the erase at `position` that its ledger, or an object of it or its recovery
     /// copy, refused. A retry does not end such a refusal by itself, and until it ends no writer of the database opens.
     fn report_refused<T>(&self, position: u64, published: Result<T>) -> Result<T> {
-        use rtdb_blob::error::{CORRUPT_UNIT, ERASED_UNDER_VIEW, IMMUTABLE_OBJECT_CONFLICT, KEY_HOME_DAMAGED, UNIT_KEY_MISSING, UNIT_UNREADABLE};
+        use rtdb_unit_contract::error::{CORRUPT_UNIT, ERASED_UNDER_VIEW, IMMUTABLE_OBJECT_CONFLICT, KEY_HOME_DAMAGED, UNIT_KEY_MISSING, UNIT_UNREADABLE};
         const STANDING: [rtdb_value::error::Code; 7] = [
             rtdb_erase_ledger::errors::ERASE_LEDGER, IMMUTABLE_OBJECT_CONFLICT, CORRUPT_UNIT, UNIT_UNREADABLE, UNIT_KEY_MISSING, ERASED_UNDER_VIEW,
             KEY_HOME_DAMAGED,

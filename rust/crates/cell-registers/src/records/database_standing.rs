@@ -147,9 +147,9 @@ pub enum Recorded {
 
 impl StandingRecord {
     /// The key of the object that holds the record of `db`, for a reader of the bucket that opens no register store.
-    pub fn object_key(cell: &Cell, db: Db) -> Result<rtdb_blob::key::ObjectKey> {
-        let mount = rtdb_blob::RegisterSpace::physical_prefix(&rtdb_blob::StorageRoot::root())?;
-        Ok(mount.join(&rtdb_blob::key::ObjectKey::new(key(cell, db)?.as_str())?)?)
+    pub fn object_key(cell: &Cell, db: Db) -> Result<rtdb_unit_contract::key::ObjectKey> {
+        let mount = rtdb_blob::RegisterSpace::physical_prefix(&rtdb_unit_contract::StorageRoot::root())?;
+        Ok(mount.join(&rtdb_unit_contract::key::ObjectKey::new(key(cell, db)?.as_str())?)?)
     }
 
     /// The record of `db` in the object at [`Self::object_key`].

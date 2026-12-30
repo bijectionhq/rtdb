@@ -29,10 +29,14 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 pub use rtdb_blob::{DeleteOutcome, ListContinuation, ListingWalk};
 use rtdb_blob::{
-    ChildPage, ChildRequest, CreateOutcome, ReadContext, ReadContextSource, RegisterSpace, ReplaceOutcome, TaggedObject, error::Error, key::ObjectKey,
+    ChildPage, ChildRequest, CreateOutcome, ReadContext, ReadContextSource, RegisterSpace, ReplaceOutcome,
+    TaggedObject,
 };
+use rtdb_unit_contract::{error::Error, key::ObjectKey};
 #[cfg(any(test, feature = "test-support"))]
-use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+use rtdb_unit_contract::StorageRoot;
+#[cfg(any(test, feature = "test-support"))]
+use rtdb_blob::memory::MemoryBlobStore;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_step;
@@ -1775,9 +1779,8 @@ mod tests {
     async fn a_short_provider_page_with_more_behind_it_is_not_the_end() {
         use std::{ops::Range, sync::Arc};
         use async_trait::async_trait;
-        use rtdb_blob::{
-            AbortOutcome, BlobMeta, BlobStore, ListPage, NamespaceId, StagePayload, UploadToken, error::Result as BlobResult,
-        };
+        use rtdb_blob::{AbortOutcome, BlobMeta, BlobStore, ListPage, NamespaceId, StagePayload, UploadToken};
+        use rtdb_unit_contract::error::Result as BlobResult;
 
         /// Gives one key at a time, whatever it is asked for.
         struct ShortPages(Arc<dyn BlobStore>);

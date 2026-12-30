@@ -1545,10 +1545,10 @@ mod tests {
         use async_trait::async_trait;
         use bytes::Bytes;
         use rtdb_blob::{
-            BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId,
-            ReadContext, ReplaceOutcome, StagePayload, StorageRoot, Tag, UploadToken,
-            error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
+            BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId, ReadContext,
+            ReplaceOutcome, StagePayload, Tag, UploadToken, memory::MemoryBlobStore,
         };
+        use rtdb_unit_contract::{StorageRoot, error::Result as BlobResult, key::ObjectKey};
 
         struct CountingStore {
             inner: Arc<dyn BlobStore>,
@@ -1641,10 +1641,10 @@ mod tests {
         use async_trait::async_trait;
         use bytes::Bytes;
         use rtdb_blob::{
-            BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId,
-            ReadContext, ReplaceOutcome, StagePayload, StorageRoot, Tag, UploadToken,
-            error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
+            BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId, ReadContext,
+            ReplaceOutcome, StagePayload, Tag, UploadToken, memory::MemoryBlobStore,
         };
+        use rtdb_unit_contract::{StorageRoot, error::Result as BlobResult, key::ObjectKey};
 
         #[derive(Clone, Copy)]
         enum Fault { Conflict, UnknownPending }
@@ -1665,7 +1665,7 @@ mod tests {
                 {
                     return match kind {
                         Fault::Conflict => Ok(DeleteOutcome::Conflict),
-                        Fault::UnknownPending => Err(rtdb_blob::error::Error::Remote {
+                        Fault::UnknownPending => Err(rtdb_unit_contract::error::Error::Remote {
                             key: key.to_string(),
                             message: "injected unknown delete".into(),
                         }),

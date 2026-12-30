@@ -11,7 +11,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use rtdb_blob::{RegisterSpace, StorageRoot, memory::MemoryBlobStore};
+use rtdb_blob::{RegisterSpace, memory::MemoryBlobStore};
+use rtdb_unit_contract::StorageRoot;
 use rtdb_effects::Effects;
 use rtdb_identity::{NodeIdentity, Policy, Renewal};
 use rtdb_identity_records::{CONTROL_POOL, ClientDomain, NodeSubject, PoolAddress, PoolRole};

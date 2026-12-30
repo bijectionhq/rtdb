@@ -302,7 +302,7 @@ pub struct ColdPlan<'a> {
     pub database: [u8; 16],
     pub table: &'a rtdb_storage_encoding::id::TableRef,
     pub root: PlannedRoot,
-    pub manifest_key: &'a rtdb_blob::key::ObjectKey,
+    pub manifest_key: &'a rtdb_unit_contract::key::ObjectKey,
     pub manifest: &'a crate::ColdManifest,
 }
 
@@ -590,9 +590,9 @@ impl ColdSuccessor {
 
     fn check_successor_post(
         manifest: &crate::ColdManifest,
-        manifest_key: &rtdb_blob::key::ObjectKey,
+        manifest_key: &rtdb_unit_contract::key::ObjectKey,
         successor: &crate::ColdManifest,
-        successor_key: &rtdb_blob::key::ObjectKey,
+        successor_key: &rtdb_unit_contract::key::ObjectKey,
         successor_summary: &crate::ColdManifestSummary,
         change: &ColdSuccession,
     ) -> Result<()> {
@@ -639,11 +639,11 @@ impl ColdSuccessor {
         manifest: &crate::ColdManifest,
         table: &rtdb_storage_encoding::id::TableRef,
         names: &mut std::collections::BTreeSet<ObjectName>,
-    ) -> Result<(rtdb_format_keys::table_keys::TrieKey, publication::IndexBackfill, rtdb_blob::key::ObjectKey, ([u8; 32], u64))> {
+    ) -> Result<(rtdb_format_keys::table_keys::TrieKey, publication::IndexBackfill, rtdb_unit_contract::key::ObjectKey, ([u8; 32], u64))> {
         let trie_key: rtdb_format_keys::table_keys::TrieKey =
             run.trie_key.as_deref().ok_or_else(|| missing("cold sections run trie key"))?.parse()?;
         let backfill = run.backfill.clone().ok_or_else(|| missing("cold sections run backfill"))?;
-        let view = rtdb_blob::key::ObjectKey::new(run.view.clone().ok_or_else(|| missing("cold sections run view"))?)?;
+        let view = rtdb_unit_contract::key::ObjectKey::new(run.view.clone().ok_or_else(|| missing("cold sections run view"))?)?;
         let held = backfill.check()?;
         let entry = manifest.entries.iter().find(|entry| entry.trie_key == trie_key)
             .ok_or_else(|| invalid_publication("A cold manifest's sections name a run the manifest does not hold"))?;
@@ -697,8 +697,8 @@ impl PublishRecord {
     /// `runs`' index section outcome on the run its trie key names, derived through the metadata object its view names,
     /// planned over the catalog at `base`.
     pub fn cold_sections_of(
-        table_oid: u32, base: Version, plan: ColdPlan<'_>, successor_key: &rtdb_blob::key::ObjectKey,
-        runs: Vec<(rtdb_format_keys::table_keys::TrieKey, publication::IndexBackfill, rtdb_blob::key::ObjectKey)>,
+        table_oid: u32, base: Version, plan: ColdPlan<'_>, successor_key: &rtdb_unit_contract::key::ObjectKey,
+        runs: Vec<(rtdb_format_keys::table_keys::TrieKey, publication::IndexBackfill, rtdb_unit_contract::key::ObjectKey)>,
     ) -> Result<Self> {
         let runs = runs.into_iter().map(|(trie_key, backfill, view)| publication::ColdRunBackfill {
             trie_key: Some(trie_key.to_string()), backfill: Some(backfill), view: Some(view.to_string()),
@@ -709,7 +709,7 @@ impl PublishRecord {
     /// The successor of the manifest of `plan`, whose table is the `oid`, stored under `successor_key`, settling every run's
     /// erasure through `settled`'s erase, planned over the catalog at `base`.
     pub fn cold_erase_settlement_of(
-        table_oid: u32, base: Version, plan: ColdPlan<'_>, successor_key: &rtdb_blob::key::ObjectKey, settled: &ColdEraseSettlement,
+        table_oid: u32, base: Version, plan: ColdPlan<'_>, successor_key: &rtdb_unit_contract::key::ObjectKey, settled: &ColdEraseSettlement,
     ) -> Result<Self> {
         let settled = Some(settled.encode());
         Self::cold_successor_of(table_oid, base, fields::successor_message(plan.row()?, successor_key.to_string(), Vec::new(), settled))
@@ -1032,8 +1032,8 @@ fn has_data_fields(p: &Publication) -> bool {
     has_data_fields_ignoring_erase(p) || p.absorbs_erase.is_some()
 }
 
-fn publication_object_key(field: &Option<String>, what: &str) -> Result<rtdb_blob::key::ObjectKey> {
-    let key = rtdb_blob::key::ObjectKey::new(field.clone().ok_or_else(|| missing(what))?)?;
+fn publication_object_key(field: &Option<String>, what: &str) -> Result<rtdb_unit_contract::key::ObjectKey> {
+    let key = rtdb_unit_contract::key::ObjectKey::new(field.clone().ok_or_else(|| missing(what))?)?;
     key.as_str().parse::<rtdb_storage_encoding::object::PhysicalObjectName>()
         .map_err(|_| invalid_publication("A cold manifest must name a publication object"))?;
     Ok(key)

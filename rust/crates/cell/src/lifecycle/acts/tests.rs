@@ -357,7 +357,7 @@ impl HeadAuthority for Trace {
             }
             // The birth object is immutable, so storage refuses another plan or other terms under the same id.
             if births[index].1 != (plan, terms) {
-                return Err(Anomaly::from_code(rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT, format!("{db} was born of another plan")));
+                return Err(Anomaly::from_code(rtdb_unit_contract::error::IMMUTABLE_OBJECT_CONFLICT, format!("{db} was born of another plan")));
             }
             self.events.lock().push(format!("birth-replayed:{db}"));
         } else {

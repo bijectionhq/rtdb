@@ -2,6 +2,7 @@
 
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_blob;
+extern crate self as rtdb_unit_contract;
 extern crate self as rtdb_scalar;
 extern crate self as rtdb_value;
 
@@ -27,12 +28,12 @@ mod reach_walk;
 #[path = "../../../rust/crates/storage-encoding/src/object/path.rs"]
 pub mod key_path;
 pub mod object { pub use crate::key_path as path; }
-#[path = "../../../rust/crates/blob/src/key/path.rs"]
+#[path = "../../../rust/crates/unit-contract/src/key/path.rs"]
 mod path;
-#[path = "../../../rust/crates/blob/src/key/order.rs"]
+#[path = "../../../rust/crates/unit-contract/src/key/order.rs"]
 mod order;
 pub use path::ObjectKey;
-#[path = "../../../rust/crates/blob/src/key/space.rs"]
+#[path = "../../../rust/crates/unit-contract/src/key/space.rs"]
 mod space;
 pub use space::FamilySpace;
 pub mod key { pub use crate::path::ObjectKey; }

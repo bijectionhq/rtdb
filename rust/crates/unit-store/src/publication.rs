@@ -18,11 +18,8 @@ use std::{
 };
 
 use bytes::Bytes;
-use rtdb_blob::{
-    ObjectKey,
-    error::{Error, Result},
-    sha256,
-};
+use rtdb_unit_contract::{ObjectKey, error::{Error, Result}};
+use rtdb_blob::sha256;
 use rtdb_keys::names::KeyringId;
 #[cfg(feature = "key-home")]
 use rtdb_keys::keyrings::{KeyringCommit, ObjectErasure};
@@ -150,7 +147,7 @@ impl UploadTag {
     /// Only before anything is released: it would claim a released upload again.
     pub async fn renew(&self, to: u64) -> Result<()> {
         let Some(lease) = &self.lease else {
-            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::LEASE_NOT_LATER, "These uploads have no lease to renew").into());
+            return Err(rtdb_value::error::Anomaly::from_code(rtdb_unit_contract::errors::LEASE_NOT_LATER, "These uploads have no lease to renew").into());
         };
         let owed = lease.later(to)?;
         if self.track {

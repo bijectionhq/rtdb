@@ -1061,7 +1061,7 @@ async fn a_grant_that_expires_before_staging_root_install_leaves_the_root_and_cu
 #[tokio::test]
 async fn protected_staging_abandons_or_erases_only_the_retired_part_keys() {
     use crate::test_support::{Cell, DATABASE};
-    use rtdb_blob::{error::Error, key::ObjectKey};
+    use rtdb_unit_contract::{error::Error, key::ObjectKey};
     use rtdb_fold_persisted::history::StagingPageReader;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_submit::submit::Submit;
@@ -1126,7 +1126,7 @@ async fn protected_staging_abandons_or_erases_only_the_retired_part_keys() {
 #[tokio::test(start_paused = true)]
 async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
     use crate::{pipeline::tests::{end_idle_hold, put}, test_support::{CHILD, Cell, DATABASE}};
-    use rtdb_blob::key::ObjectKey;
+    use rtdb_unit_contract::key::ObjectKey;
     use rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW;
     use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
     use rtdb_reclaim_ledger::collection::CollectionRecords;
@@ -1304,7 +1304,7 @@ async fn a_flush_goes_on_after_the_floor_passes_a_staging_release() {
 #[tokio::test]
 async fn staged_payload_retirement_respects_the_home_root_and_writer_epoch() {
     use crate::test_support::{Cell, DATABASE};
-    use rtdb_blob::{error::Error, key::ObjectKey};
+    use rtdb_unit_contract::{error::Error, key::ObjectKey};
     use rtdb_fold_persisted::history::{StagingPageReader, StagingRoot};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
 
@@ -1344,7 +1344,7 @@ async fn staged_payload_retirement_respects_the_home_root_and_writer_epoch() {
 #[tokio::test]
 async fn publish_rejects_an_unreadable_home_part_without_settling_its_stock() {
     use crate::test_support::{Cell, DATABASE};
-    use rtdb_blob::{error::MISSING_OBJECT, key::ObjectKey};
+    use rtdb_unit_contract::{error::MISSING_OBJECT, key::ObjectKey};
     use rtdb_fold_persisted::history::StagingPageReader;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
 

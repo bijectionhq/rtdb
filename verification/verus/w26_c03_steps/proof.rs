@@ -6,7 +6,7 @@ mod compared_step;
 mod position_step;
 #[path = "../../../rust/crates/query/src/point_read/access_path_step.rs"]
 mod access_path_step;
-#[path = "../../../rust/crates/unit-store/src/recovery_point_step.rs"]
+#[path = "../../../rust/crates/unit-contract/src/recovery_point_step.rs"]
 mod recovery_point_step;
 
 mod laws;

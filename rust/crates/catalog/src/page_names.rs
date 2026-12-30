@@ -3,7 +3,7 @@
 //!
 //! What a page holds is decided by `rtdb-fold-persisted`, whose top page binds the catalog to the registers of the history.
 
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_storage_encoding::{coord::{Lsn, SpaceId}, object::{ObjectName, ObjectRef}};
 use rtdb_value::error::{Anomaly, Result};

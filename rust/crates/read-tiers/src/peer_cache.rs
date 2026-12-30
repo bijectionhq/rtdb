@@ -7,7 +7,7 @@ use std::{future::Future, ops::Range, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_blob::{error::Result, key::ObjectKey};
+use rtdb_unit_contract::{error::Result, key::ObjectKey};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_domain::names::NodeId;
 use tokio::sync::Semaphore;

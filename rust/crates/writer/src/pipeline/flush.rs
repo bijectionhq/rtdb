@@ -39,9 +39,10 @@ use rtdb_fold_persisted::{head::settlement::Settlement, history::DbHead};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::{rewrite_root, write_root};
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedObject, RegisteredRoot, Retirement, RetirementWrite, StagedRoot, TrimEvidence, TrimRefusal, WriterRoots};
-use rtdb_unit_store::{ending::{self, EndMark}, publication::UploadTag};
+use rtdb_unit_contract::writer_kind::EndMark;
+use rtdb_unit_store::{ending, publication::UploadTag};
 use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_storage_encoding::coord::Lsn;
@@ -2886,8 +2887,8 @@ pub(super) mod publication_tests {
             ("cut", read.publications_under_leased(epoch, u64::MAX).unwrap(), cut),
             ("head", read.publications_at_head(epoch, u64::MAX).unwrap(), head),
         ] {
-            let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{name}", DATABASE.simple())).unwrap();
-            let unit = rtdb_unit_store::unit_name::UnitName::new(object.clone()).unwrap();
+            let object = rtdb_unit_contract::key::ObjectKey::new(format!("~objects/{}/{name}", DATABASE.simple())).unwrap();
+            let unit = rtdb_unit_contract::unit_name::UnitName::new(object.clone()).unwrap();
             publications.publication().store.put_unit(&unit, &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
             let claims = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap();
             assert_eq!(claims[&object][0].claimant, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: epoch.epoch, projected: version, expires: u64::MAX }, "{name}");

@@ -6,7 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::OrdMap;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
     rtdb_storage_encoding::id::TableRef,
@@ -287,7 +287,7 @@ async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchIma
             if hlls.is_empty() { return Err(corrupt("A sketch page holds no sketch")); }
             Ok((SketchImage::Held { page, bytes }, hlls))
         }
-        Err(rtdb_blob::error::Error::KeyPunctured { .. }) => Ok((SketchImage::Punctured(page), BTreeMap::new())),
+        Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => Ok((SketchImage::Punctured(page), BTreeMap::new())),
         Err(error) => Err(error.into()),
     }
 }
@@ -352,7 +352,7 @@ impl BoundedCatalog {
     pub(super) async fn with_publication_pages(&self, base: u64, root: ObjectRef) -> Result<Option<Self>> {
         let (top, _) = match self.store.read_top(PageRef::from(root)).await {
             // A removal takes the key of the page before the page.
-            Err(error) if error.code.is_one_of(&[rtdb_blob::error::MISSING_OBJECT, rtdb_blob::error::UNIT_UNREADABLE]) => return Err(Anomaly::from_code(
+            Err(error) if error.code.is_one_of(&[rtdb_unit_contract::error::MISSING_OBJECT, rtdb_unit_contract::error::UNIT_UNREADABLE]) => return Err(Anomaly::from_code(
                 crate::errors::ROOT_COLLECTED, "The page of a published root was collected before this replay reached its record",
             )),
             read => read?,

@@ -4,8 +4,9 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_blob::{
     BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
-    StagePayload, StorageRoot, Tag, UploadToken, error::Result, key::ObjectKey, memory::MemoryBlobStore,
+    StagePayload, Tag, UploadToken, memory::MemoryBlobStore,
 };
+use rtdb_unit_contract::{StorageRoot, error::Result, key::ObjectKey};
 use rtdb_register_schema::register::RegisterKey;
 use rtdb_store::register::Pool;
 

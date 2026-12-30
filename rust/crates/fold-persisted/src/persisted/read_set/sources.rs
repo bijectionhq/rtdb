@@ -5,7 +5,7 @@
 mod sources_step;
 
 use super::*;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_catalog::rebuild_account::{RebuildAccount, RebuildReason, RebuildScope, RebuildTally};
 
 /// The rows a rebuild takes of one table, and the account of every row that the table's files and live segments hold. The

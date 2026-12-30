@@ -4,7 +4,8 @@
     "rust/crates/fold-persisted/src/history/compared.rs",
     "rust/crates/pool-feed/src/lib.rs",
     "rust/crates/query/src/point_read/access_path.rs",
-    "rust/crates/unit-store/src/recovery_point.rs"
+    "rust/crates/unit-contract/src/recovery_point.rs",
+    "rust/crates/unit-store/src/sent_copies.rs"
   ],
   "flags": [
     "--edition",
@@ -22,9 +23,9 @@
     "proof::access_path_step::gathers": "rust/crates/query/src/point_read/access_path_step.rs",
     "proof::compared_step::told_as": "rust/crates/fold-persisted/src/history/compared_step.rs",
     "proof::compared_step::window_moved": "rust/crates/fold-persisted/src/history/compared_step.rs",
-    "proof::recovery_point_step::kind_of": "rust/crates/unit-store/src/recovery_point_step.rs",
-    "proof::recovery_point_step::digest_or": "rust/crates/unit-store/src/recovery_point_step.rs",
-    "proof::recovery_point_step::is_full": "rust/crates/unit-store/src/recovery_point_step.rs",
+    "proof::recovery_point_step::kind_of": "rust/crates/unit-contract/src/recovery_point_step.rs",
+    "proof::recovery_point_step::digest_or": "rust/crates/unit-contract/src/recovery_point_step.rs",
+    "proof::recovery_point_step::is_full": "rust/crates/unit-contract/src/recovery_point_step.rs",
     "proof::laws::a_written_end_is_read_back": "verification/verus/w26_c03_steps/laws.rs",
     "proof::laws::only_written_tags_are_read": "verification/verus/w26_c03_steps/laws.rs",
     "proof::laws::a_mark_names_one_record": "verification/verus/w26_c03_steps/laws.rs",
@@ -209,14 +210,14 @@
       "defect": "Marks an opened record as a stored one.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "file": "rust/crates/unit-contract/src/recovery_point_step.rs",
           "find": "fn kind_of(recorded: &Recorded) -> u8 {\n    match recorded {\n        Recorded::Stored(_) => 0,\n        Recorded::Opened(_) => 1,",
           "replace": "fn kind_of(recorded: &Recorded) -> u8 {\n    match recorded {\n        Recorded::Stored(_) => 0,\n        Recorded::Opened(_) => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "file": "rust/crates/unit-contract/src/recovery_point_step.rs",
           "function": "kind_of",
           "category": "postcondition not satisfied"
         }
@@ -226,14 +227,14 @@
       "defect": "Marks every opened record alike.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "file": "rust/crates/unit-contract/src/recovery_point_step.rs",
           "find": "        Recorded::Opened(digest) => *digest,\n",
           "replace": "        Recorded::Opened(_) => none,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "file": "rust/crates/unit-contract/src/recovery_point_step.rs",
           "function": "digest_or",
           "category": "postcondition not satisfied"
         }
@@ -243,14 +244,14 @@
       "defect": "Keeps one copy more than the bound.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "file": "rust/crates/unit-contract/src/recovery_point_step.rs",
           "find": "    held >= most\n}\n",
           "replace": "    held > most\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "file": "rust/crates/unit-contract/src/recovery_point_step.rs",
           "function": "is_full",
           "category": "postcondition not satisfied"
         }

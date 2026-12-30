@@ -47,7 +47,7 @@ These do not, each for its reason:
   A test holds its table of reasons to `fate_after_send`.
 - `cell/src/control.rs` `read` and `fold-persisted/src/durable_roots/fetch.rs` repeat a read, which has no effect.
 - `cell/src/control.rs` `genesis_databases` and `cell/src/lifecycle/seats/parking.rs` `seal_cut_root` read what is recorded before each pass, so an unknown outcome is settled by the next pass and does not end them.
-- `blob/src/error.rs` `is_unknown_write` tells what a storage provider's answer leaves open.
+- `unit-contract/src/error.rs` `is_unknown_write` tells what a storage provider's answer leaves open.
   It names every kind of error. A worker that stopped (`Task`) leaves its request open, and only `Unsent` says that none left.
 
 ## Verdicts
@@ -126,7 +126,7 @@ A row can name several functions that ask one question.
 | `dr-recovery/src/family_head/recovery/witness/tenure.rs`, `image.rs` | `record`, `check` | `.is_ok()` | Does the evidence prove the tenure or the ceilings? | safe | "No" refuses. |
 | `recovery-proof/src/cose.rs`, `dr-recovery/src/family_head/recovery/{family_state,image}.rs` | the decoders | `.ok()?` | What do these bytes say? | safe | `None` refuses the record. |
 | `unit-store/src/publication.rs` | `publish_fork_staged` | `.is_err()` | Was the allocation recorded? | safe | The upload is cancelled and the error is returned. |
-| `unit-store/src/unit_name.rs` | `is_unit` | `.is_ok_and` | Is this key a sealed unit? | safe | An unknown key is none. The unit paths then refuse it. |
+| `unit-contract/src/unit_name.rs` | `is_unit` | `.is_ok_and` | Is this key a sealed unit? | safe | An unknown key is none. The unit paths then refuse it. |
 | `unit-store/src/retirement.rs` | `read` | `restore(..)` is `None` | Is this name retired? | safe | `ConflictingObject`, an error. |
 | `unit-store/src/unit_store.rs`, `plaintext_cache.rs`, `page_view.rs`, `cache.rs` | scan window, `spill`, page bounds | `.ok()`, `let Ok` | Is there a cached or a wider read? | safe | The direct read follows. |
 | `erase-ledger/src/erase_ledger.rs` | `MaskingMarks::standing` | absent mark as `Lost` | Did the ended database ever erase? | safe | An absent mark is open only if a listing after it, and a second read, show no entry. |

@@ -1,6 +1,7 @@
 use crate::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
-use rtdb_blob::{error::Error, key::ObjectKey, error::Result, read_reservation::{ReadReservation, RetainedBytes, reserve_read}};
+use rtdb_unit_contract::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::read_reservation::{ReadReservation, RetainedBytes, reserve_read};
 use crate::object_store::{ScanRange, ScanRead};
 use futures::{StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -135,7 +136,7 @@ pub struct BufferPool {
     memory: Arc<MemoryBudget>,
     id: PoolId,
     scan_timing: Arc<ScanTiming>,
-    read_ctx: crate::ReadContextSource,
+    read_ctx: rtdb_blob::ReadContextSource,
 }
 
 struct ScanTiming { latency_micros: AtomicU64, bytes_per_millisecond: AtomicU64 }
@@ -278,19 +279,19 @@ impl BufferPool {
             id,
             io: None,
             scan_timing: Arc::new(ScanTiming::default()),
-            read_ctx: crate::ReadContextSource::fixed(crate::ReadContext::foreground()),
+            read_ctx: rtdb_blob::ReadContextSource::fixed(rtdb_blob::ReadContext::foreground()),
         }
     }
 
     /// Returns a view of this pool sharing the same cache budget, coalescing locks and timing
     /// state while binding every backing store read to `ctx` (Pass G §3.2).
-    pub fn with_read_context(&self, ctx: &crate::ReadContext) -> Arc<Self> {
-        self.with_read_context_source(crate::ReadContextSource::fixed(ctx.clone()))
+    pub fn with_read_context(&self, ctx: &rtdb_blob::ReadContext) -> Arc<Self> {
+        self.with_read_context_source(rtdb_blob::ReadContextSource::fixed(ctx.clone()))
     }
 
     /// Returns a view of this pool sharing the same cache state while binding every backing store
     /// read to `source` (Pass G §3.2).
-    pub fn with_read_context_source(&self, source: crate::ReadContextSource) -> Arc<Self> {
+    pub fn with_read_context_source(&self, source: rtdb_blob::ReadContextSource) -> Arc<Self> {
         let read_ctx = self.read_ctx.overlay(&source);
         let store = Arc::new(self.store.with_read_context_source(&source));
         Arc::new(Self {
@@ -569,7 +570,7 @@ mod fairness_tests {
 mod pool_tests {
     use super::*;
     use bytes::Bytes;
-    use crate::unit_name::UnitName;
+    use rtdb_unit_contract::unit_name::UnitName;
     use rtdb_storage_encoding::page_layout::FIXED;
 
     /// `bytes` published as the unit `~objects/pool/<name>` of `store`, and its key.

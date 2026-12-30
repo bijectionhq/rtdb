@@ -462,7 +462,7 @@ mod tests {
         #[async_trait::async_trait]
         impl CellAccountSource for Denied {
             async fn current(&self, _: &AccountId) -> Result<Option<rtdb_domain::cell_account::CellAccount>> {
-                Err(Anomaly::from(rtdb_blob::Error::PermissionDenied {
+                Err(Anomaly::from(rtdb_unit_contract::Error::PermissionDenied {
                     key: "registers/rtdb/cell/cell-a/cell-admin/rtdb-identity-records/member-account/222233334444".into(),
                     message: "AccessDenied".into(),
                 }))

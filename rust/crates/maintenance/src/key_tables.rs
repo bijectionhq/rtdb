@@ -3,14 +3,15 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_budget::{memory::MemoryBudget, paid::PaidTreeSet};
 use rtdb_catalog::{Admission, proto::publication};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::event::{EncodedEvent as _, PageEvent};
 use rtdb_index::section::{Section, SectionKey, Sign, SignedEntry};
 use rtdb_storage_encoding::{id::Iid, page_layout::FIXED};
-use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_store::UnitStore};
+use rtdb_unit_store::{allocation::ObjectAllocator, unit_store::UnitStore};
+use rtdb_unit_contract::unit_name::UnitName;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use crate::carry_step;

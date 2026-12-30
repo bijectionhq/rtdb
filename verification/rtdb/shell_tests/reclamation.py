@@ -279,7 +279,7 @@ class ReclamationShellTests(ShellCase):
         for original, mutant in (
             ("ledger.lost_cut(database).await?.is_none()", "false"),
             ("for key in final_record.retired_keys() {", "for key in final_record.retired_keys().take(0) {"),
-            ("Err(rtdb_blob::error::Error::MissingObject(_))", "Err(_)"),
+            ("Err(rtdb_unit_contract::error::Error::MissingObject(_))", "Err(_)"),
             ("if !collection_w50_step::retired_row_gone(missing, settled) {", "if !missing {"),
             ("if !collection_w50_step::retired_row_gone(missing, settled) {", "if !settled {"),
             ("for key in &inv.objects_and_claims {", "for key in inv.objects_and_claims.iter().take(0) {"),
@@ -657,8 +657,8 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "a birth catalog without its page is a gap, and a current root without it refuses",
-            "error.code == rtdb_blob::error::UNIT_UNREADABLE",
-            ("true", "error.code == rtdb_blob::error::MISSING_OBJECT", "error.code == rtdb_blob::error::MALFORMED_UNIT"),
+            "error.code == rtdb_unit_contract::error::UNIT_UNREADABLE",
+            ("true", "error.code == rtdb_unit_contract::error::MISSING_OBJECT", "error.code == rtdb_unit_contract::error::MALFORMED_UNIT"),
         )
         self.check_rejected_replacements(
             "reclaim-wiring",
@@ -1090,7 +1090,7 @@ class ReclamationShellTests(ShellCase):
             ("a disposed member uses a checked protected image",
              "if let Some(root) = published {", "if let Some(root) = published.filter(|_| false) {"),
             ("a disposed member uses a checked protected image",
-             "Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT => {", "Err(error) if true => {"),
+             "Err(error) if error.code == rtdb_unit_contract::error::MISSING_OBJECT => {", "Err(error) if true => {"),
             ("a disposed member uses a checked protected image",
              "matches!(image, None | Some(ColdRoot::Empty { .. }))", "image.is_none()"),
             ("a disposed member uses a checked protected image",
@@ -1208,8 +1208,8 @@ class ReclamationShellTests(ShellCase):
             (reader, "family.reader(member, key, ReachReaders::Live)", ("family.reader(member, key, ReachReaders::Any)",)),
             (reader, "collection_w50_step::relative_reads(reader.map(|db| db == member))", ("reader.is_some()", "reader.is_some_and(|db| db == member)")),
             (missing, "state == rtdb_unit_store::retirement::RetirementState::Settled", ("true",)),
-            (missing, "// Nobody ever closed the name.\n            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(false),",
-             ("Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(true),",)),
+            (missing, "// Nobody ever closed the name.\n            Err(rtdb_unit_contract::error::Error::MissingObject(_)) => Ok(false),",
+             ("Err(rtdb_unit_contract::error::Error::MissingObject(_)) => Ok(true),",)),
             (missing, "return self.removal_settled(key).await,", ("return Ok(true),",)),
         ):
             self.check_rejected_replacements("purge-receipt", law, original, mutants)
@@ -1345,7 +1345,7 @@ class ReclamationShellTests(ShellCase):
              "rtdb_unit_store::lineage::confirm_birth(store, child).await).await?;", "Ok(())).await?;"),
             # The mark of the child's disposal refuses the put too, and the attempt then takes its birth record back.
             ("an attempt is born only once the register of its child says so after the put",
-             "ADMISSION_CLOSED, rtdb_unit_store::errors::CLAIMS_CLOSED]", "ADMISSION_CLOSED]"),
+             "ADMISSION_CLOSED, rtdb_unit_contract::errors::CLAIMS_CLOSED]", "ADMISSION_CLOSED]"),
             ("a stored birth object is reported only after the register of its child confirms it",
              "    rtdb_unit_store::lineage::confirm_birth(store, child).await?;\n    Ok(Some(birth))", "    Ok(Some(birth))"),
             ("the register of an admitted child says which root its reference names, and takes no second one",
@@ -1883,7 +1883,7 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "collector",
             "an object deleted by collection belongs to the database being collected",
-            "if rtdb_unit_store::unit_name::exclusive_database(key).is_some_and(|owner| owner != db) {",
+            "if rtdb_unit_contract::unit_name::exclusive_database(key).is_some_and(|owner| owner != db) {",
             ("if false {",),
         )
         self.check_rejected_replacements(
@@ -2109,7 +2109,7 @@ class ReclamationShellTests(ShellCase):
 
         placed_law = "root object loading keeps the place of a missing or corrupt root"
         for original, replacement in (
-            ("Listed::Gone(error) => Err(error.unwrap_or_else(|| rtdb_blob::error::Error::MissingObject(key.to_string())).into()),",
+            ("Listed::Gone(error) => Err(error.unwrap_or_else(|| rtdb_unit_contract::error::Error::MissingObject(key.to_string())).into()),",
              "Listed::Gone(_) => continue,"),
             ("Listed::Open(bytes) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),",
              "Listed::Open(bytes) => match RootObject::stored(db, &key, &bytes) { Ok(image) => Ok(image), Err(_) => continue },"),
@@ -2199,7 +2199,7 @@ class ReclamationShellTests(ShellCase):
         )
 
         current_root_match = (
-            "Err(rtdb_blob::error::Error::MissingObject(_)) => return self.missing_root_custody(family, db, key).await,\n"
+            "Err(rtdb_unit_contract::error::Error::MissingObject(_)) => return self.missing_root_custody(family, db, key).await,\n"
             "            Err(error) => return Err(error.into()),"
         )
         self.check_rejected_replacements(
@@ -2651,7 +2651,7 @@ class ReclamationShellTests(ShellCase):
         report = "the walked findings and the actual remaining audit debt reach the root judgement together"
         for law, original, mutant in (
             (sketch, "Ok(_) => audit.sketch_pages += 1,", "Ok(_) => {},"),
-            (sketch, "Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}", "Err(_) => {}"),
+            (sketch, "Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => {}", "Err(_) => {}"),
             (report, "audit.data_files = files.len();", ""),
             (report, "audit.held_artefacts = held.len();", ""),
             (report, "audit.index_sections = sectioned.len();", ""),
@@ -2674,7 +2674,7 @@ class ReclamationShellTests(ShellCase):
             ("a shown section entry requires the exact erased mark on a shared commit",
              "hidden(self.shown, version.version, starts)", "false"),
             ("a section read can be skipped only with a punctured key",
-             "matches!(&error, rtdb_blob::error::Error::KeyPunctured { .. })", "true"),
+             "matches!(&error, rtdb_unit_contract::error::Error::KeyPunctured { .. })", "true"),
             ("a section read can be skipped only with a punctured key",
              "rtdb_index::section::Section::decode(&bytes)?", "match rtdb_index::section::Section::decode(&bytes) { Ok(section) => section, Err(_) => continue }"),
             ("a metadata key loss triggers exact footer inspection and other failures propagate",

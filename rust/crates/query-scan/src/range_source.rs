@@ -40,7 +40,7 @@ pub struct RangePageRead<'a> {
 
 pub struct RangeReadBatch {
     pub remaining: usize,
-    pub pages: BoxStream<'static, rtdb_blob::error::Result<CacheLease>>,
+    pub pages: BoxStream<'static, rtdb_unit_contract::error::Result<CacheLease>>,
 }
 
 #[async_trait::async_trait]

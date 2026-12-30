@@ -29,21 +29,22 @@ use super::plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, Plaintext
 use rtdb_keys::unit::{self, FIXED_BYTES, UnitHeader};
 use rtdb_store::{ExpectedObject, ObjectRead, StoredObject, digest_mismatch, sha256, wrong_size};
 use rtdb_blob::{
-    CreateOutcome, FamilySpace, ReadContext, ReadContextSource, ReplaceOutcome, Tag, error::Error, error::Result, key::ObjectKey,
+    CreateOutcome, ReadContext, ReadContextSource, ReplaceOutcome, Tag,
     read_reservation::{ObjectReadAllocation, ReadReservation, RetainedBytes},
 };
-use crate::unit_name::{KeyFamily, UnitName, is_unit};
-use crate::page_view::{PageView, UnitSource};
+use rtdb_unit_contract::{FamilySpace, error::Error, error::Result, key::ObjectKey};
+use rtdb_unit_contract::unit_name::{KeyFamily, UnitName, is_unit};
+use rtdb_unit_contract::page_view::{PageView, UnitSource};
 use crate::answer_step::unless;
 use crate::copy_trust::{FromCopy, stands};
-use crate::writer_kind::{Announcement, announcement};
+use rtdb_unit_contract::writer_kind::{Announcement, announcement};
 use rtdb_blob::digest_step::digest_is;
 use crate::damaged::StoredKind;
-use crate::recovery_point::{Reached, Recorded, Shipment};
+use rtdb_unit_contract::recovery_point::{Reached, Recorded, Shipment};
 
 /// Ordinary operations must leave both permanent registers to their dedicated writers.
 fn mutation_family(key: &ObjectKey) -> Result<KeyFamily> {
-    crate::permanent::mutation(key)
+    rtdb_unit_contract::permanent::mutation(key)
         .map_err(|()| Error::InvalidKey(key.to_string()))?
         .ok_or_else(|| Error::UnsealedKeyFamily { key: key.to_string() })
 }
@@ -298,7 +299,7 @@ pub struct UnitStore {
     read_ctx: ReadContextSource,
     local_io: Arc<rtdb_blob::IoRegion>,
     damaged: Arc<crate::damaged::DamagedObjects>,
-    sent: Arc<crate::recovery_point::SentCopies>,
+    sent: Arc<crate::sent_copies::SentCopies>,
     rows: Arc<crate::remembered_rows::RememberedRows>,
 }
 
@@ -565,7 +566,7 @@ impl UnitStore {
         match history.ship(key, bytes).await {
             Ok(()) => Ok(Shipment::Held),
             Err(Error::ConflictingObject(_)) => {
-                let differs = rtdb_value::error::Anomaly::from_code(crate::errors::RECOVERY_COPY_DIFFERS,
+                let differs = rtdb_value::error::Anomaly::from_code(rtdb_unit_contract::errors::RECOVERY_COPY_DIFFERS,
                     "The recovery history holds other bytes under the object's name");
                 Ok(Shipment::Missing(self.damaged.found(key, StoredKind::RecoveryCopy, differs)))
             }
@@ -1509,7 +1510,7 @@ impl UnitStore {
         if family.space() != FamilySpace::Register {
             return Err(Error::InvalidKey(key.to_string()));
         }
-        crate::collection_kind::require_removable(family, key)?;
+        rtdb_unit_contract::collection_kind::require_removable(family, key)?;
         self.inner.registers.delete_tagged(key, tag).await
     }
 
@@ -1550,7 +1551,7 @@ impl UnitStore {
                 "Units, immutable objects and leases are retired only through RetirementHandle".into(),
             ));
         }
-        crate::collection_kind::require_removable(family, key)?;
+        rtdb_unit_contract::collection_kind::require_removable(family, key)?;
         let ctx = ReadContext::foreground();
         if let Some((_, tag)) = self.inner.registers.get_tagged(key, &ctx).await? {
             if !self.inner.registers.delete_tagged(key, &tag).await?.is_absent() {
@@ -2288,7 +2289,7 @@ mod tests {
     /// A store opened over a fresh provider leaf at the storage root.
     fn open_at_root(keys: Arc<UnitKeyrings>, tier: PlaintextTier) -> (Raw, UnitStore) {
         let blob = MemoryBlobStore::new("ns-unit-store");
-        let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root()).unwrap();
+        let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_unit_contract::StorageRoot::root()).unwrap();
         let (store, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, tier).unwrap();
         (Raw(blob), store)
     }
@@ -2309,7 +2310,7 @@ mod tests {
     /// A store opened over a provider leaf, with the leaf's raw bytes and its remaining disjoint spaces.
     async fn provider_store() -> (Arc<rtdb_blob::memory::MemoryBlobStore>, UnitStore, rtdb_blob::ProviderSpaces, rtdb_blob::RetirementHandle) {
         let blob = rtdb_blob::memory::MemoryBlobStore::new("ns-unit-store");
-        let (opened, retirement) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root()).unwrap();
+        let (opened, retirement) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_unit_contract::StorageRoot::root()).unwrap();
         let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
         let (store, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
         (blob, store, spaces, retirement)
@@ -2319,7 +2320,7 @@ mod tests {
     async fn a_sibling_provider_root_cannot_claim_a_checkpoint_page_for_this_mount() {
         use rtdb_storage_encoding::coord::WriterEpoch;
         let (raw, store, _, _) = provider_store().await;
-        let root = rtdb_blob::StorageRoot::prefixed(ObjectKey::new("other").unwrap());
+        let root = rtdb_unit_contract::StorageRoot::prefixed(ObjectKey::new("other").unwrap());
         let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &root).unwrap();
         let (other, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         let database = uuid::Uuid::from_u128(17);
@@ -2333,7 +2334,7 @@ mod tests {
         assert!(foreign.claimed().unwrap().is_empty());
         assert!(matches!(store.head_fresh(&page).await, Err(Error::MissingObject(_))));
 
-        let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root()).unwrap();
+        let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_unit_contract::StorageRoot::root()).unwrap();
         let (same, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         let tag = UploadTag::writer(Arc::new(same), database, WriterEpoch(1)).fresh_tracked();
         let (_, writer) = publication.publication(tag.clone());
@@ -2347,7 +2348,8 @@ mod tests {
     /// Unrun.
     #[tokio::test]
     async fn a_renewed_job_claims_its_earlier_uploads_again_and_its_later_ones_once() {
-        use crate::{collection_kind::CollectionKind, publication::{claims::{ClaimName, Claimant}, lease::UploadLease}};
+        use rtdb_unit_contract::collection_kind::CollectionKind;
+        use crate::publication::{claims::{ClaimName, Claimant}, lease::UploadLease};
         use rtdb_storage_encoding::coord::{Version, WriterEpoch};
 
         let (_, store, _, _) = provider_store().await;
@@ -2378,7 +2380,7 @@ mod tests {
         let (raw, store, _, _) = provider_store().await;
         let key = ObjectKey::new("~objects/db/first").unwrap();
         store.admit_object(&key).await.unwrap();
-        let other_root = rtdb_blob::StorageRoot::prefixed(ObjectKey::new("other").unwrap());
+        let other_root = rtdb_unit_contract::StorageRoot::prefixed(ObjectKey::new("other").unwrap());
         let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &other_root).unwrap();
         let (other, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         let old = RetirementProbe::begin(&store, &key).await.unwrap();
@@ -2534,7 +2536,7 @@ mod tests {
         assert!(!stale.close(&local).await.unwrap());
         drop(writer);
 
-        let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root()).unwrap();
+        let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_unit_contract::StorageRoot::root()).unwrap();
         let (reopened, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(local.keys()), PlaintextTier::Off).unwrap();
         let replacement = RecoveryBucket { name: Some("replacement"), ..Default::default() };
         let wrong = reopened.clone().with_recovery_history(replacement.clone());
@@ -2608,7 +2610,7 @@ mod tests {
         assert_eq!(store.read_fresh(&key).await.unwrap(), body);
         assert!(RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
         retirement.retire(&store, &key).await.unwrap();
-        let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root()).unwrap();
+        let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_unit_contract::StorageRoot::root()).unwrap();
         let (reopened, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         assert!(reopened.put(&key, body.clone()).await.is_err());
         assert!(reopened.create(&key, body.clone()).await.is_err());
@@ -2713,7 +2715,7 @@ mod tests {
         raw.overwrite(&key, damaged.into()).await;
         for recorded in records {
             let lost = missing(store.ship_recovery_object(&object(recorded)).await.unwrap());
-            assert_eq!((lost.code, &lost.context["key"]), (rtdb_blob::error::CORRUPT_UNIT, &serde_json::json!(key.to_string())));
+            assert_eq!((lost.code, &lost.context["key"]), (rtdb_unit_contract::error::CORRUPT_UNIT, &serde_json::json!(key.to_string())));
         }
         assert!(replica.copies.lock().is_empty());
         assert_eq!(recorder.count(crate::damaged::OBJECT_DAMAGED_TOTAL), 1, "one object is told once");
@@ -2722,7 +2724,7 @@ mod tests {
         for recorded in records { held(store.ship_recovery_object(&object(recorded)).await.unwrap()); }
         assert_eq!(replica.get(&key), whole);
         let other = missing(store.ship_recovery_object(&object(Recorded::Stored([0; 32]))).await.unwrap());
-        assert_eq!(other.code, rtdb_blob::error::CORRUPT_UNIT, "whole bytes are not those of another record");
+        assert_eq!(other.code, rtdb_unit_contract::error::CORRUPT_UNIT, "whole bytes are not those of another record");
     }
 
     #[tokio::test]
@@ -2739,10 +2741,10 @@ mod tests {
 
         replica.copies.lock().insert(key.clone(), Bytes::from_static(b"damaged copy"));
         let differs = missing(store.ship_recovery_object(&object).await.unwrap());
-        assert_eq!((differs.code, &differs.context["key"]), (crate::errors::RECOVERY_COPY_DIFFERS, &serde_json::json!(key.to_string())));
+        assert_eq!((differs.code, &differs.context["key"]), (rtdb_unit_contract::errors::RECOVERY_COPY_DIFFERS, &serde_json::json!(key.to_string())));
         assert_eq!(&replica.get(&key)[..], b"damaged copy", "the name takes no other bytes");
         raw.overwrite(&key, Bytes::from_static(b"damaged")).await;
-        assert_eq!(missing(store.ship_recovery_object(&object).await.unwrap()).code, rtdb_blob::error::CORRUPT_UNIT);
+        assert_eq!(missing(store.ship_recovery_object(&object).await.unwrap()).code, rtdb_unit_contract::error::CORRUPT_UNIT);
 
         replica.copies.lock().insert(key.clone(), whole.clone());
         held(store.ship_recovery_object(&object).await.unwrap());
@@ -2761,7 +2763,7 @@ mod tests {
         puncture(&store, &raw, &key).await;
         let object = |recorded| Reached { key: key.clone(), recorded };
 
-        assert_eq!(missing(store.ship_recovery_object(&object(Recorded::Opened(sha256(b"staged")))).await.unwrap()).code, rtdb_blob::error::UNIT_UNREADABLE);
+        assert_eq!(missing(store.ship_recovery_object(&object(Recorded::Opened(sha256(b"staged")))).await.unwrap()).code, rtdb_unit_contract::error::UNIT_UNREADABLE);
         assert!(replica.copies.lock().is_empty());
         for recorded in [Recorded::OpenedUntilErased(sha256(b"staged")), Recorded::SealAlone, Recorded::Stored(stored.sha256)] {
             held(store.ship_recovery_object(&object(recorded)).await.unwrap());
@@ -3234,7 +3236,7 @@ mod tests {
     async fn a_page_view_reads_its_patched_page_from_the_patch_and_every_other_page_from_its_base_once_that_page_is_punctured() {
         use std::collections::BTreeMap;
         use rtdb_keys::keyrings::LeafPuncture;
-        use crate::page_view::PatchPage;
+        use rtdb_unit_contract::page_view::PatchPage;
         let page = rtdb_storage_encoding::page_layout::FIXED_PAGE_BYTES as usize;
         let (raw, store, _) = store().await;
         let (base, patch) = (ObjectKey::new("~objects/b/1").unwrap(), ObjectKey::new("data/d/patches/i/0000000000000001-p.pages").unwrap());
@@ -3374,7 +3376,7 @@ mod tests {
 
     #[tokio::test]
     async fn open_provider_confines_unit_space_seals_units_and_routes_non_units_to_disjoint_spaces() {
-        use rtdb_blob::StorageRoot;
+        use rtdb_unit_contract::StorageRoot;
 
         let raw = MemoryBlobStore::new("ns-provider-confined");
         let (opened, _retirement) = raw.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::parse("data/test").unwrap()).unwrap();

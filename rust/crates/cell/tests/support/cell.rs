@@ -165,7 +165,7 @@ impl FakeStorage {
         };
         let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(ManualLeaseClock::default())).expect("in-memory keyrings open");
         let (opened, retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
-            .open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root())
+            .open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_unit_contract::StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, spaces) = UnitStore::open_provider(
             &std::env::temp_dir(), opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off,

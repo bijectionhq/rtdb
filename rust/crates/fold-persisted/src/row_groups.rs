@@ -12,7 +12,7 @@
 mod row_groups_step;
 
 use std::sync::Arc;
-use rtdb_unit_store::errors::{INVALID_STATE, MAINTENANCE_CLOSED};
+use rtdb_unit_contract::errors::{INVALID_STATE, MAINTENANCE_CLOSED};
 use rtdb_value::error::Anomaly;
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(INVALID_STATE, message.to_string()) }
@@ -22,7 +22,7 @@ fn closed() -> Anomaly { Anomaly::from_code(MAINTENANCE_CLOSED, "Maintenance sco
 
 use arrow_array::RecordBatch;
 use bijection_effects::{Monotonic, run_offloaded};
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::io::open_event_input_with_format;
 use rtdb_format::{EventFile, batch::EventBatch, parquet::{ParquetEventWriter, ParquetWriteOptions}};

@@ -25,7 +25,7 @@ use rtdb_format::{
 };
 use rtdb_ipc::{arrow_tail::{TAIL_BYTES, TailFault, footer_place}, inspect_file_reserved};
 use rtdb_format_keys::table_keys::TableSlug;
-pub use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_store::{cache::{BufferPool, CacheLease}, decoded_page::{CachedEventPage, ResidentKeyedMetadata, ResidentMembershipBlock, ResidentPage, ResidentPointDirectory}, damaged::StoredKind, unit_store::UnitStore};
 
 use rtdb_storage_encoding::{time::EventOp, id::Iid};
@@ -1332,7 +1332,7 @@ async fn read_index_lease(
         (Some(length), None) => Ok((storage.scan_known_range(key, length, 0..length, memory).await?, false)),
         (None, _) => match storage.get(key).await {
             Ok(lease) => Ok((lease, true)),
-            Err(rtdb_blob::error::Error::MemoryLimit { .. }) => Ok((storage.get_or(key, memory).await?, false)),
+            Err(rtdb_unit_contract::error::Error::MemoryLimit { .. }) => Ok((storage.get_or(key, memory).await?, false)),
             Err(error) => Err(error.into()),
         },
     }
@@ -1783,7 +1783,7 @@ async fn every_page_of(file: PageReader, trie: &CatalogTrie, memory: &Arc<Memory
     match read_index(&file.storage, &key, trie, memory).await {
         Ok(OpenedIndex::Rooted(metadata)) => file.with_every_page(&metadata, required, memory),
         Ok(OpenedIndex::Unrooted(index, _held)) => file.with_page_directory(&key, StoredPages::Unrooted(&index), required, memory),
-        Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => Ok(file),
+        Err(error) if error.code == rtdb_unit_contract::error::UNIT_UNREADABLE => Ok(file),
         Err(error) => Err(error),
     }
 }
@@ -1823,7 +1823,7 @@ pub async fn erased_pages_of(
     Ok(found)
 }
 
-fn is_unit_unreadable(error: &Anomaly) -> bool { error.code == rtdb_blob::error::UNIT_UNREADABLE }
+fn is_unit_unreadable(error: &Anomaly) -> bool { error.code == rtdb_unit_contract::error::UNIT_UNREADABLE }
 
 async fn try_detect_parquet_readable(reader: &PageReader, memory: &Arc<MemoryBudget>) -> Result<Option<bool>> {
     match reader.is_parquet_data(memory).await {
@@ -2896,7 +2896,7 @@ pub(in crate::persisted) mod zone_map_tests {
         use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
         use rtdb_storage_encoding::zone_label::{label_bit, label_mask};
-        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, key_id::KeyId};
         use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
@@ -3161,7 +3161,7 @@ pub(in crate::persisted) mod zone_map_tests {
             self.inner.namespace()
         }
 
-        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_blob::object::CreateOutcome> {
+        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_unit_contract::error::Result<rtdb_blob::object::CreateOutcome> {
             self.inner.create(key, bytes).await
         }
 
@@ -3170,11 +3170,11 @@ pub(in crate::persisted) mod zone_map_tests {
             key: &ObjectKey,
             tag: &rtdb_blob::Tag,
             bytes: Bytes,
-        ) -> rtdb_blob::error::Result<rtdb_blob::object::ReplaceOutcome> {
+        ) -> rtdb_unit_contract::error::Result<rtdb_blob::object::ReplaceOutcome> {
             self.inner.replace(key, tag, bytes).await
         }
 
-        async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::error::Result<rtdb_blob::DeleteOutcome> {
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_unit_contract::error::Result<rtdb_blob::DeleteOutcome> {
             self.inner.delete_tagged(key, tag).await
         }
 
@@ -3183,7 +3183,7 @@ pub(in crate::persisted) mod zone_map_tests {
             key: &ObjectKey,
             range: Option<std::ops::Range<u64>>,
             ctx: &rtdb_blob::io_region::ReadContext,
-        ) -> rtdb_blob::error::Result<Bytes> {
+        ) -> rtdb_unit_contract::error::Result<Bytes> {
             if key.as_str().ends_with(self.data_key.as_str()) {
                 if let Some(ref r) = range {
                     self.read_ranges.lock().push(r.clone());
@@ -3210,7 +3210,7 @@ pub(in crate::persisted) mod zone_map_tests {
             &self,
             key: &ObjectKey,
             ctx: &rtdb_blob::io_region::ReadContext,
-        ) -> rtdb_blob::error::Result<rtdb_blob::object::BlobMeta> {
+        ) -> rtdb_unit_contract::error::Result<rtdb_blob::object::BlobMeta> {
             self.inner.head(key, ctx).await
         }
 
@@ -3218,7 +3218,7 @@ pub(in crate::persisted) mod zone_map_tests {
             &self,
             key: &ObjectKey,
             ctx: &rtdb_blob::io_region::ReadContext,
-        ) -> rtdb_blob::error::Result<Option<(Bytes, rtdb_blob::Tag)>> {
+        ) -> rtdb_unit_contract::error::Result<Option<(Bytes, rtdb_blob::Tag)>> {
             self.inner.get_tagged(key, ctx).await
         }
 
@@ -3228,7 +3228,7 @@ pub(in crate::persisted) mod zone_map_tests {
             continuation: Option<&rtdb_blob::object::ListContinuation>,
             limit: usize,
             ctx: &rtdb_blob::io_region::ReadContext,
-        ) -> rtdb_blob::error::Result<rtdb_blob::object::ListPage> {
+        ) -> rtdb_unit_contract::error::Result<rtdb_blob::object::ListPage> {
             self.inner.list_page(prefix, continuation, limit, ctx).await
         }
 
@@ -3236,25 +3236,25 @@ pub(in crate::persisted) mod zone_map_tests {
             &self,
             key: &ObjectKey,
             payload: rtdb_blob::object::StagePayload,
-        ) -> rtdb_blob::error::Result<rtdb_blob::object::UploadToken> {
+        ) -> rtdb_unit_contract::error::Result<rtdb_blob::object::UploadToken> {
             self.inner.stage(key, payload).await
         }
 
         async fn complete(
             &self,
             token: &rtdb_blob::object::UploadToken,
-        ) -> rtdb_blob::error::Result<rtdb_blob::object::CreateOutcome> {
+        ) -> rtdb_unit_contract::error::Result<rtdb_blob::object::CreateOutcome> {
             self.inner.complete(token).await
         }
 
-        async fn abort(&self, token: &rtdb_blob::object::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::AbortOutcome> {
+        async fn abort(&self, token: &rtdb_blob::object::UploadToken) -> rtdb_unit_contract::error::Result<rtdb_blob::AbortOutcome> {
             self.inner.abort(token).await
         }
 
         async fn completed(
             &self,
             token: &rtdb_blob::object::UploadToken,
-        ) -> rtdb_blob::error::Result<Option<rtdb_blob::object::BlobMeta>> {
+        ) -> rtdb_unit_contract::error::Result<Option<rtdb_blob::object::BlobMeta>> {
             self.inner.completed(token).await
         }
         fn certifies_tagged_absence(&self) -> bool { true }
@@ -3288,7 +3288,7 @@ pub(in crate::persisted) mod zone_map_tests {
         use rtdb_catalog::{proto::publication, sealed_under};
         use rtdb_format::{ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory};
         use rtdb_format_keys::table_keys::TrieKey;
-        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName};
 
         let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
@@ -3537,7 +3537,8 @@ pub(in crate::persisted) mod zone_map_tests {
         use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, zone_map::{ValidTimeRange, ZoneMapFilter}};
         use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
-        use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
+        use rtdb_unit_store::memory::MemoryUnits;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName};
         use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
@@ -3756,12 +3757,13 @@ pub(in crate::persisted) mod zone_map_tests {
 
     #[tokio::test]
     async fn decoded_batch_cache_accounts_unique_buffers_without_multi_column_bloat() {
-        use rtdb_blob::key::ObjectKey;
+        use rtdb_unit_contract::key::ObjectKey;
         use rtdb_catalog::{CatalogTrie, proto::publication, sealed_under};
         use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory};
         use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
-        use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
+        use rtdb_unit_store::cache::BufferPool;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::{coord::Version, id::{Iid, StatsSeed}, object::PhysicalObjectName};
         use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
@@ -3935,7 +3937,7 @@ pub(in crate::persisted) mod zone_map_tests {
         use rtdb_catalog::proto::publication;
         use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, metadata::MetadataBuilder, PARQUET_FILE, parquet::{ParquetWriteOptions, write_parquet_pages}};
         use rtdb_format_keys::table_keys::TrieKey;
-        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::{coord::Version, id::StatsSeed, object::PhysicalObjectName};
         use {rtdb_storage_encoding::{
             calendar::CivilDate,
@@ -4138,7 +4140,7 @@ pub(in crate::persisted) mod zone_map_tests {
 
     #[tokio::test]
     async fn a_stored_arrow_file_whose_footer_does_not_decode_is_a_corrupt_object() {
-        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::object::PhysicalObjectName;
         let (pool, memory, _) = sealed_parquet_fixture().await;
         let bytes = [b"ARROW1\0\0".as_slice(), &[0xff; 8], &8i32.to_le_bytes(), b"ARROW1"].concat();

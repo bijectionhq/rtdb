@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use rtdb_catalog::proto::publication;
 use rtdb_storage_encoding::object::published_object_key;
 use rtdb_catalog::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use {
     rtdb_storage_encoding::coord::Version,
     rtdb_value::error::{Anomaly, Result},

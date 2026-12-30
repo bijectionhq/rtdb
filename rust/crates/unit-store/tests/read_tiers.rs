@@ -8,11 +8,9 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_blob::{
     BlobMeta, BlobRetirement, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, OpenedProvider,
-    ReadContext, ReplaceOutcome, RetirementHandle, StagePayload, StorageRoot, Tag, UploadToken,
-    error::{Error, Result},
-    key::ObjectKey,
-    memory::MemoryBlobStore,
+    ReadContext, ReplaceOutcome, RetirementHandle, StagePayload, Tag, UploadToken, memory::MemoryBlobStore,
 };
+use rtdb_unit_contract::{StorageRoot, error::{Error, Result}, key::ObjectKey};
 use rtdb_read_tiers::{DiskCache, Geometry};
 use rtdb_domain::names::NodeId;
 use rtdb_unit_store::retirement::ObjectRetirement;
@@ -40,7 +38,7 @@ impl Provider {
 
     /// A unit's stored bytes, read past the count.
     async fn at_rest(&self, key: &ObjectKey) -> Bytes {
-        let at = ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(key).unwrap();
+        let at = ObjectKey::new(rtdb_unit_contract::FamilySpace::Unit.prefix()).unwrap().join(key).unwrap();
         self.inner.read(&at, None, &ReadContext::foreground()).await.unwrap()
     }
 
@@ -172,7 +170,7 @@ impl Domain {
     async fn page(&self, node: &Node) -> (ObjectKey, Bytes, [u8; 32]) {
         let key = ObjectKey::new("catalog/aa/0000000000000001").unwrap();
         let body: Bytes = (0..3000u32).map(|byte| byte as u8).collect();
-        Self::publish(&node.units).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), &FIXED, body.clone()).await.unwrap();
+        Self::publish(&node.units).put_unit(&rtdb_unit_contract::unit_name::UnitName::new(key.clone()).unwrap(), &FIXED, body.clone()).await.unwrap();
         let digest = sha256(&body);
         (key, body, digest)
     }
@@ -195,7 +193,7 @@ async fn a_second_read_of_a_data_file_is_served_by_the_local_cache_and_a_delete_
     let node = domain.node().await;
     let key = ObjectKey::new("~objects/a/0").unwrap();
     let body: Bytes = (0..5000u32).map(|byte| byte as u8).collect();
-    Domain::publish(&node.units).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), &FIXED, body.clone()).await.unwrap();
+    Domain::publish(&node.units).put_unit(&rtdb_unit_contract::unit_name::UnitName::new(key.clone()).unwrap(), &FIXED, body.clone()).await.unwrap();
 
     assert_eq!(node.units.read_object(&key, ObjectRead::Whole).await.unwrap(), body);
     let first = domain.provider.reads();
@@ -219,7 +217,7 @@ async fn a_fresh_head_requires_the_provider_even_when_a_sealed_unit_is_cached() 
 
     assert!(matches!(node.units.delete(&key).await, Err(Error::Unsupported(_))));
     assert!(node.local(&key).await.is_some());
-    let stored_key = rtdb_unit_store::unit_name::stored_key(&key).unwrap();
+    let stored_key = rtdb_unit_contract::unit_name::stored_key(&key).unwrap();
     domain.provider.inner.erase(&stored_key).await.unwrap();
 
     assert_eq!(node.units.head(&key).await.unwrap().size, body.len() as u64);
@@ -246,7 +244,7 @@ async fn a_cold_node_reads_a_page_from_a_warm_peer() {
 async fn data_file(domain: &Domain, node: &Node, length: u32) -> (ObjectKey, Bytes, ExpectedObject) {
     let key = ObjectKey::new("~objects/aa/0000000000000002").unwrap();
     let body: Bytes = (0..length).map(|byte| (byte * 7) as u8).collect();
-    let stored = Domain::publish(&node.units).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), &FIXED, body.clone()).await.unwrap();
+    let stored = Domain::publish(&node.units).put_unit(&rtdb_unit_contract::unit_name::UnitName::new(key.clone()).unwrap(), &FIXED, body.clone()).await.unwrap();
     let at_rest = domain.provider.at_rest(&key).await;
     let header = UnitHeader::parse(&key, &at_rest).unwrap();
     assert_eq!((stored.sha256, header.sealed_length()), (sha256(&at_rest), at_rest.len() as u64));

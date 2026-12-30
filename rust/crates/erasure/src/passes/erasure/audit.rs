@@ -12,7 +12,7 @@ use rtdb_catalog::CatalogTrie;
 use rtdb_catalog::NoSuccessors;
 use rtdb_format_keys::derived::OwnerView;
 use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, CatalogFile, TableTries}, history::DbHead, persisted::UnreadRow};
@@ -164,7 +164,7 @@ impl<'a> ContentAudit<'a> {
         if !self.budget.admit() { return Ok(Read::Unread) }
         match store.read_object(object, ObjectRead::Range(0..1)).await {
             Ok(_) => Ok(self.settle(name, true, 1)),
-            Err(rtdb_blob::error::Error::KeyPunctured { .. }) => Ok(self.settle(name, false, 1)),
+            Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => Ok(self.settle(name, false, 1)),
             Err(error) => Err(error.into()),
         }
     }
@@ -292,7 +292,7 @@ impl<'a> ContentAudit<'a> {
         if !self.budget.admit() { return Ok(Read::Unread) }
         let holds = match store.read_object(&key, ObjectRead::Whole).await {
             Ok(bytes) => names_subject(&rtdb_index::section::Section::decode(&bytes)?, table, erased),
-            Err(rtdb_blob::error::Error::KeyPunctured { .. }) => false,
+            Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => false,
             Err(error) => return Err(error.into()),
         };
         Ok(self.settle(name, holds, 1))
@@ -592,7 +592,7 @@ impl<'a> ErasureAudit<'a> {
             sketches.insert(page.clone());
             match self.storage.store().read_object(&page, ObjectRead::Whole).await {
                 Ok(_) => audit.sketch_pages += 1,
-                Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
+                Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => {}
                 Err(error) => return Err(error.into()),
             }
         }

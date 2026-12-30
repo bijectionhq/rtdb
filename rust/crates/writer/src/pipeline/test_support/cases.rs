@@ -6,7 +6,7 @@ macro_rules! writer_case_helpers {
         pub(super) async fn unit_names(cell: &Cell) -> std::collections::BTreeSet<String> {
             let raw: Arc<UnitStore> = cell.store.clone();
             raw.list(None).await.unwrap().into_iter()
-                .filter(|object| rtdb_unit_store::unit_name::is_unit(&object.key))
+                .filter(|object| rtdb_unit_contract::unit_name::is_unit(&object.key))
                 .map(|object| object.key.as_str().to_owned()).collect()
         }
 
@@ -15,7 +15,7 @@ macro_rules! writer_case_helpers {
             let units = cell.domain.clone();
             let mut opened = Vec::new();
             for name in unit_names(cell).await.difference(before) {
-                let key = rtdb_blob::key::ObjectKey::new(name.clone()).unwrap();
+                let key = rtdb_unit_contract::key::ObjectKey::new(name.clone()).unwrap();
                 opened.push((name.clone(), units.read_object(&key, ObjectRead::Whole).await.unwrap()));
             }
             opened

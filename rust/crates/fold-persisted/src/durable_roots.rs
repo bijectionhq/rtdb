@@ -92,7 +92,7 @@ use rtdb_domain::names::CellName;
 use rtdb_history::history_pin::MAX_HISTORY_WINDOW;
 use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms};
 use rtdb_unit_store::passthrough::{Passthrough, root_name::{self, RootName}};
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_log::{DurableRoot, root_digest};
 use rtdb_storage_encoding::coord::{Lsn, WriterEpoch};
 use rtdb_domain::time::TimeWindow;
@@ -1223,7 +1223,7 @@ pub async fn root_keys_listing(store: &UnitStore, db: Uuid) -> Result<rtdb_blob:
 /// through here, so none takes a late root. The name has a register of its own, apart from the root register of the
 /// database, so the answer stands where that one is lost. The name is asked after the read: an object that arrived late is
 /// read after the close.
-pub async fn read_open_root(store: &UnitStore, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Option<Bytes>> {
+pub async fn read_open_root(store: &UnitStore, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_unit_contract::error::Result<Option<Bytes>> {
     let bytes = store.read_object(key, read).await?;
     if store.name_is_closed(key).await? {
         tracing::debug!(object = %key, "Passing over a root object whose name is closed");
@@ -1436,7 +1436,7 @@ pub async fn object_at(store: &UnitStore, db: Uuid, through: Lsn, named: RootNam
     if let Some(image) = select_image(store, db, keys, Some(named)).await? {
         return Ok(image);
     }
-    Err(rtdb_blob::error::Error::MissingObject(position_prefix(db, through)?.as_str().to_owned()).into())
+    Err(rtdb_unit_contract::error::Error::MissingObject(position_prefix(db, through)?.as_str().to_owned()).into())
 }
 
 /// The image [`select_listed`] finds among all of `keys`. A damaged object is refused unless another object answers.
@@ -1523,7 +1523,7 @@ fn matches_listed(
 }
 
 /// Reads the whole root object at `key` ([`listed`]).
-async fn read_listed(store: &UnitStore, key: &ObjectKey, gone_since: bool) -> Listed<Bytes, rtdb_blob::error::Error> {
+async fn read_listed(store: &UnitStore, key: &ObjectKey, gone_since: bool) -> Listed<Bytes, rtdb_unit_contract::error::Error> {
     listed(match read_open_root(store, key, ObjectRead::Whole).await {
         Ok(Some(bytes)) => Read::Bytes(bytes),
         Ok(None) => Read::Closed,
@@ -1531,9 +1531,9 @@ async fn read_listed(store: &UnitStore, key: &ObjectKey, gone_since: bool) -> Li
     }, gone_since)
 }
 
-fn unread<B>(error: rtdb_blob::error::Error) -> Read<B, rtdb_blob::error::Error> {
+fn unread<B>(error: rtdb_unit_contract::error::Error) -> Read<B, rtdb_unit_contract::error::Error> {
     match error {
-        rtdb_blob::error::Error::MissingObject(_) => Read::Missing(error),
+        rtdb_unit_contract::error::Error::MissingObject(_) => Read::Missing(error),
         _ => Read::Failed(error),
     }
 }
@@ -1648,7 +1648,7 @@ pub async fn root_images(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey, 
     for key in keys {
         let image = match read_listed(store, &key, true).await {
             Listed::Open(bytes) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),
-            Listed::Gone(error) => Err(error.unwrap_or_else(|| rtdb_blob::error::Error::MissingObject(key.to_string())).into()),
+            Listed::Gone(error) => Err(error.unwrap_or_else(|| rtdb_unit_contract::error::Error::MissingObject(key.to_string())).into()),
             Listed::Unread(error) => return Err(error.into()),
         };
         objects.push((key, image));
@@ -1853,8 +1853,8 @@ impl BirthWrite<'_> {
         let (store, child, borrowed) = (self.store, self.child, self.borrowed);
         if roots_step::birth_admit_rollback(
             borrowed.is_some(),
-            error.code == rtdb_unit_store::errors::FORK_PARENT_CONFLICT,
-            error.code == rtdb_unit_store::errors::LINEAGE_UNLINKED,
+            error.code == rtdb_unit_contract::errors::FORK_PARENT_CONFLICT,
+            error.code == rtdb_unit_contract::errors::LINEAGE_UNLINKED,
         ) && let Some((owner, ..)) = borrowed
         {
             let _ = rtdb_unit_store::lineage::refuse_birth(store, owner, child).await;
@@ -1868,7 +1868,7 @@ impl BirthWrite<'_> {
             let refused = Anomaly::from(refused);
             // Only a deletion closes the name, and the disposal of `child` can be the one. The register then says so. The mark of
             // that disposal refuses before it.
-            if [rtdb_unit_store::retirement::ADMISSION_CLOSED, rtdb_unit_store::errors::CLAIMS_CLOSED].contains(&refused.code) {
+            if [rtdb_unit_store::retirement::ADMISSION_CLOSED, rtdb_unit_contract::errors::CLAIMS_CLOSED].contains(&refused.code) {
                 require_birth_open(store, child, parent).await?;
             }
             return Err(refused);
@@ -1906,7 +1906,7 @@ async fn require_birth_open(store: &UnitStore, child: Uuid, parent: Option<Uuid>
 }
 
 async fn withdrawn(store: &UnitStore, child: Uuid, open: Result<()>) -> Result<()> {
-    if let Err(refused) = &open && refused.code == rtdb_unit_store::errors::LINEAGE_UNLINKED {
+    if let Err(refused) = &open && refused.code == rtdb_unit_contract::errors::LINEAGE_UNLINKED {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(store).withdraw_late_birth_record(child).await?;
     }
     open
@@ -2135,7 +2135,7 @@ async fn apply_birth_family(
         Ok(Family::Inherits(founder)) => rtdb_unit_store::birth_records::rejoin_birth(store, database, Uuid::from_u128(founder)).await,
         Err(Stray::Cut) => Err(Anomaly::from_code(crate::errors::BIRTH_ROOT, "A database is born only on an empty root or a fork root")),
         Err(Stray::OtherFamily) => Err(malformed("an imported loss successor names another fork family than its predecessor")),
-        Err(Stray::Itself) => Err(Anomaly::from_code(rtdb_unit_store::errors::FORK_PARENT_CONFLICT, "A fork child needs a distinct parent")),
+        Err(Stray::Itself) => Err(Anomaly::from_code(rtdb_unit_contract::errors::FORK_PARENT_CONFLICT, "A fork child needs a distinct parent")),
     }
 }
 
@@ -3502,18 +3502,18 @@ pub(crate) mod tests {
         records.write_tombstone(db, None, DisposalEnd::DeclaredLoss).await.unwrap();
         assert!(rtdb_unit_store::lineage::spend(&store, db).await.unwrap());
         let late = async || put_birth_root(&store, db, &cold, None).await.unwrap_err().code;
-        assert_eq!(late().await, rtdb_unit_store::errors::LINEAGE_UNLINKED);
+        assert_eq!(late().await, rtdb_unit_contract::errors::LINEAGE_UNLINKED);
         assert!(birth_object(&store, db).await.unwrap().is_some(), "the disposal still reads the birth under its tombstone");
 
         records.prepare_declared_loss_completion(db, 7, rtdb_reclaim_ledger::deadline::Deadline::from_micros(20)).await.unwrap();
         rtdb_unit_store::lineage::remove(&store, db).await.unwrap();
         records.forget_tombstones(records.tombstones(db).await.unwrap()).await.unwrap();
         // The birth object and the record stand for what the late attempt wrote before it stopped.
-        assert_eq!(late().await, rtdb_unit_store::errors::LINEAGE_UNLINKED);
+        assert_eq!(late().await, rtdb_unit_contract::errors::LINEAGE_UNLINKED);
         assert!(!rtdb_unit_store::birth_records::has_birth(&store, db).await.unwrap());
         assert!(records.finish_disposal(db, &retirement).await.unwrap().is_some());
         assert!(birth_object(&store, db).await.unwrap().is_none());
-        assert_eq!(late().await, rtdb_unit_store::errors::LINEAGE_UNLINKED);
+        assert_eq!(late().await, rtdb_unit_contract::errors::LINEAGE_UNLINKED);
         assert!(Passthrough::birth_root(db).unwrap().write(&store, Bytes::from_static(b"late")).await.is_err());
     }
 

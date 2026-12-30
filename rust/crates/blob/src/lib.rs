@@ -14,13 +14,11 @@ mod contract_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod digest_step;
 pub mod durable;
-pub mod error;
 #[cfg(any(test, feature = "test-support"))]
 pub mod consulted;
 #[allow(clippy::indexing_slicing, reason = "A class is an `IoClass` as a number, or a position in the same three classes.")]
 pub mod io_lane;
 pub mod io_region;
-pub mod key;
 pub mod memory;
 pub mod mutation;
 pub mod namespace;
@@ -45,13 +43,11 @@ pub mod upload;
 /// An object that a database needs to open stays below it.
 pub const WHOLE_OBJECT_BYTES: usize = 512 << 20;
 
-pub use error::{Error, LeaseCutoff, Result, SUCCESSOR_MOVED};
 pub use io_lane::{IoClass, IoLane};
 pub use io_region::{
     HeldView, IoAdmission, IoRegion, ReadContext, ReadContextGuard, ReadContextSlot,
     ReadContextSource, RootReadAuthority,
 };
-pub use key::{FamilySpace, ObjectKey, StorageRoot};
 pub use namespace::NamespaceId;
 pub use bijection_object_store::{Tag, TaggedObject};
 pub use upload::{CancelSettlement, ForkCancellation};
@@ -88,6 +84,7 @@ mod tests {
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;
+    use rtdb_unit_contract::{Error, FamilySpace, ObjectKey, Result, StorageRoot};
     use crate::memory::MemoryBlobStore;
 
     #[tokio::test]

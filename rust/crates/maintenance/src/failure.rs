@@ -2,7 +2,7 @@ use rtdb_catalog::PublishRecord;
 use rtdb_file_rewrite::findings::{MissedUnits, OutsideBounds};
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_format_keys::table_keys::TrieKey;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use {
     rtdb_storage_encoding::{object::{ObjectName, PhysicalObjectName, published_object_key}, key_id::KeyId},
     rtdb_value::error::{Anomaly, AnomalyCategory, Result},
@@ -49,7 +49,7 @@ impl CompactionFailure {
             .map(|message| rtdb_storage_encoding::ordered_hex::hex_bytes(&Sha256::digest(message.as_bytes())));
         Self { event: "compaction_failed", table: table.schema_and_table(), output_trie_key: output.to_string(),
             anomaly_code: error.code.name.to_owned(), anomaly_category: error.category(), operation, object_key,
-            permission_denied: error.is(&rtdb_blob::error::PERMISSION_DENIED.kind), message_sha256 }
+            permission_denied: error.is(&rtdb_unit_contract::error::PERMISSION_DENIED.kind), message_sha256 }
     }
 
 }
@@ -110,7 +110,7 @@ impl UnaccountedFile {
     /// alone, under the types it has. An error that passes, or that says itself what to do, stands.
     pub(crate) fn blamed(error: Anomaly, unread: &[Self]) -> Anomaly {
         let passes = matches!(error.category(), AnomalyCategory::Busy | AnomalyCategory::Unavailable | AnomalyCategory::Interrupted);
-        if !failure_step::can_blame(unread.len(), passes, error.is_memory_exhausted(), error.code == rtdb_unit_store::errors::MAINTENANCE_CLOSED)
+        if !failure_step::can_blame(unread.len(), passes, error.is_memory_exhausted(), error.code == rtdb_unit_contract::errors::MAINTENANCE_CLOSED)
             || failure_step::specific_refusal(Self::refused_by(&error).len(), RefusedGraduation::refused_by(&error))
         {
             return error;

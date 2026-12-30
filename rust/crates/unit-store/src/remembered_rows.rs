@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
-use rtdb_blob::{Tag, key::ObjectKey};
+use rtdb_blob::Tag;
+use rtdb_unit_contract::key::ObjectKey;
 
 #[path = "remembered_rows_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

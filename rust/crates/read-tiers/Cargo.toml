@@ -13,9 +13,10 @@ verify = true
 sim = []
 # The two ends of the peer cache over the member channels of a cell.
 peer-server = ["dep:rtdb-identity-records", "dep:rtdb-identity", "dep:rtdb-net"]
-verus = ["rtdb-identity-records?/verus", "bijection-effects/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-value/verus", "rtdb-effects/verus", "rtdb-identity?/verus", "rtdb-net?/verus"]
+verus = ["rtdb-unit-contract/verus", "rtdb-identity-records?/verus", "bijection-effects/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-value/verus", "rtdb-effects/verus", "rtdb-identity?/verus", "rtdb-net?/verus"]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-identity-records = { workspace = true, optional = true }
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true

@@ -17,7 +17,7 @@ mod cold_tier_step;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_catalog::{
     CatalogTrie, ColdOffloadOutcome, ColdRunEntry, MAX_COLD_MANIFEST_RUNS, TrieCatalog, put_cold_manifest,
 };
@@ -26,7 +26,7 @@ pub use rtdb_format::parquet::{ARCHIVE_COLD_ROW_GROUP_ROWS, INDEXED_COLD_ROW_GRO
 use rtdb_format::parquet::{DEFAULT_ZSTD_LEVEL, ParquetWriteOptions};
 use rtdb_format_keys::table_keys::{TableSlug, TrieKey};
 use rtdb_format::trie::FileClass;
-use rtdb_unit_store::page_view::PATCH_RATIO_DENOMINATOR;
+use rtdb_unit_contract::page_view::PATCH_RATIO_DENOMINATOR;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::calendar::CivilDate;
 use rtdb_storage_encoding::coord::Version;
@@ -50,7 +50,7 @@ pub const DEFAULT_TARGET_COLD_FILE_BYTES: u64 = MIN_TARGET_COLD_FILE_BYTES;
 pub const MAX_TARGET_COLD_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Default maximum share of patched pages (25% = 2,500 bps) before `PageView` falls back to a full-file rewrite.
-pub const DEFAULT_MAX_PATCH_RATIO_BPS: u32 = rtdb_unit_store::page_view::DEFAULT_MAX_PATCH_RATIO_BPS;
+pub const DEFAULT_MAX_PATCH_RATIO_BPS: u32 = rtdb_unit_contract::page_view::DEFAULT_MAX_PATCH_RATIO_BPS;
 
 /// Policy governing cold Parquet promotion, file sizing, Row Group granularity, and `PageView` patching thresholds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

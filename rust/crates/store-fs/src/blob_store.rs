@@ -19,15 +19,13 @@ use bytes::Bytes;
 use rtdb_blob::durable::{Barriers, SyncPolicy, Synced, Written};
 use bijection_effects::Entropy;
 use rtdb_blob::{
-    AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
-    ChildTail, CreateOutcome, DeleteOutcome, EraseOutcome, ExpectedObject, ForkCancellation,
-    ForkReply, ForkUploadId, ForkUploadToken, Holds, IoRegion, ListContinuation, ListPage, LocalFile,
-    LocalFiles, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile, ReadContext,
-    ReplaceOutcome, RetirementHandle, StageExpiry, StagePayload, StorageRoot, Tag, UploadToken,
-    Versioning,
-    error::{Error, Result},
-    sha256,
+    AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome,
+    DeleteOutcome, EraseOutcome, ExpectedObject, ForkCancellation, ForkReply, ForkUploadId, ForkUploadToken, Holds,
+    IoRegion, ListContinuation, ListPage, LocalFile, LocalFiles, Locality, NamespaceId, OpenedProvider,
+    ProviderProfile, ReadContext, ReplaceOutcome, RetirementHandle, StageExpiry, StagePayload, Tag, UploadToken,
+    Versioning, sha256,
 };
+use rtdb_unit_contract::{ObjectKey, StorageRoot, error::{Error, Result}};
 use rtdb_storage_encoding::page::{Page, PageSize};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -1447,7 +1445,7 @@ mod tests {
         assert!(matches!(leases.fill(&held, &tag, Bytes::from_static(b"witness")).await.unwrap(), ReplaceOutcome::Replaced(_)));
         assert_eq!(leases.fill(&held, &tag, Bytes::from_static(b"other")).await.unwrap(), ReplaceOutcome::Conflict);
         assert!(dir.path().join("cell-a/leases").join(held.as_str()).is_file());
-        assert_eq!(retirement.erase(rtdb_blob::FamilySpace::Lease, &held).await.unwrap(), EraseOutcome::Settled);
+        assert_eq!(retirement.erase(rtdb_unit_contract::FamilySpace::Lease, &held).await.unwrap(), EraseOutcome::Settled);
         assert!(matches!(leases.head(&held, &ReadContext::foreground()).await, Err(Error::MissingObject(_))));
 
         let key = ObjectKey::new("segment/01").unwrap();
@@ -1471,7 +1469,7 @@ mod tests {
         spaces.immutable.complete_staged(&token2, sha256(b"xyz"), 3).await.unwrap();
         assert!(spaces.immutable.completed(&token2).await.unwrap().is_some());
 
-        assert_eq!(retirement.erase(rtdb_blob::FamilySpace::Unit, &key).await.unwrap(), EraseOutcome::Settled);
+        assert_eq!(retirement.erase(rtdb_unit_contract::FamilySpace::Unit, &key).await.unwrap(), EraseOutcome::Settled);
         assert!(matches!(units.read(&key, None, &ctx).await, Err(Error::MissingObject(_))));
     }
 }

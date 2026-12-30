@@ -1,0 +1,28 @@
+[package]
+name = "rtdb-unit-contract"
+description = "Storage keys, sealed unit names, page overlays and collection decisions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = ["rtdb-format-keys/verus", "rtdb-scalar/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+
+[dependencies]
+base64.workspace = true
+rtdb-format-keys.workspace = true
+rtdb-scalar.workspace = true
+rtdb-storage-encoding.workspace = true
+rtdb-value.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

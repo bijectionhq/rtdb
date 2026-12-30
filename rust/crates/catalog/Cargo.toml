@@ -13,7 +13,7 @@ verify = true
 
 [features]
 test-support = []
-verus = ["rtdb-format-keys/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-index/verus", "rtdb-ipc/verus", "rtdb-reclaim/verus", "rtdb-schema-vocab/verus", "rtdb-store/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-keys/verus", "rtdb-scratch/verus", "rtdb-unit-store/verus"]
+verus = ["rtdb-format-keys/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-index/verus", "rtdb-ipc/verus", "rtdb-reclaim/verus", "rtdb-schema-vocab/verus", "rtdb-store/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-unit-contract/verus", "rtdb-effects/verus", "rtdb-keys/verus", "rtdb-scratch/verus", "rtdb-unit-store/verus"]
 
 [dependencies]
 rtdb-scalar.workspace = true
@@ -25,7 +25,7 @@ bytes.workspace = true
 imbl.workspace = true
 parking_lot.workspace = true
 prost.workspace = true
-rtdb-blob.workspace = true
+rtdb-unit-contract.workspace = true
 rtdb-budget.workspace = true
 rtdb-columnar.workspace = true
 rtdb-domain.workspace = true

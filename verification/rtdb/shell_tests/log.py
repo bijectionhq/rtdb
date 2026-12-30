@@ -589,8 +589,8 @@ class LogShellTests(ShellCase):
 
     def test_a_failed_read_proves_nothing_unless_the_error_is_listed(self):
         for original, mutants in (
-            ("let repairable = error.code.is_one_of(&[rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY]);",
-             ("let repairable = false;", "let repairable = error.code == rtdb_blob::error::KEY_HOME_DAMAGED;")),
+            ("let repairable = error.code.is_one_of(&[rtdb_unit_contract::error::KEY_HOME_DAMAGED, rtdb_unit_contract::error::INVALID_INVENTORY]);",
+             ("let repairable = false;", "let repairable = error.code == rtdb_unit_contract::error::KEY_HOME_DAMAGED;")),
             ("Self::classify(repairable, evidence)", ("evidence", "Self::classify(false, evidence)")),
             ("public::KEY_LOST | public::PLAIN_COMMITMENT) => Self::Lost,", ("public::KEY_LOST | public::PLAIN_COMMITMENT | public::REGRESSED) => Self::Lost,",)),
             ("_ => Self::NotKnown,", ("_ => Self::Lost,", "_ => Self::Absent,", "Kind::Fault(_) => Self::Lost,\n            _ => Self::NotKnown,")),
@@ -758,7 +758,7 @@ class LogShellTests(ShellCase):
             ("Home visits every position of the bounded packet in reverse",
              ".rev().map(Lsn)", ".rev().skip(1).map(Lsn)"),
             ("only a missing archive object counts as an absent page",
-             "step::archive_page_step(read.map_err(|error| (error.code.is(&rtdb_blob::error::MISSING_OBJECT), error)))", "Ok(read.ok())"),
+             "step::archive_page_step(read.map_err(|error| (error.code.is(&rtdb_unit_contract::error::MISSING_OBJECT), error)))", "Ok(read.ok())"),
             ("nothing is told as absent after the keepers refused",
              "packet.verify(self.log).map(drop).map_err(StorageRefusal::anomaly)", "Ok(())"),
             ("every requested archive slot returns its checked packet or fails the page",

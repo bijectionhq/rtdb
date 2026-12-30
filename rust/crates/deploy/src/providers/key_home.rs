@@ -36,7 +36,7 @@ pub(super) async fn open_domain(bound: &Bound<'_>, domain: StorageDomain) -> Res
 
 fn distinct(home: Home) -> Result<Home> {
     match step::bucket_conflict(home.0.name(), home.1.name()) {
-        Some(reason) => Err(rtdb_blob::Error::KeyHomeInvalid { key: "domain key home".into(), reason: reason.into() }.into()),
+        Some(reason) => Err(rtdb_unit_contract::Error::KeyHomeInvalid { key: "domain key home".into(), reason: reason.into() }.into()),
         None => Ok(home),
     }
 }

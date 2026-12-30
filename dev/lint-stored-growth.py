@@ -3,8 +3,8 @@
 register and recovery witness row has one row in its tables, and the row says of deletion what the declaration allows.
 
 A name comes from its one declaration:
-  `KeyFamily::X`       the enum in unit-store/src/unit_name/family.rs, which refuses every other object name
-  `collection/<name>`  `collection_kinds!` in unit-store/src/collection_kind.rs, and `object-admission`
+  `KeyFamily::X`       the enum in unit-contract/src/unit_name/family.rs, which refuses every other object name
+  `collection/<name>`  `collection_kinds!` in unit-contract/src/collection_kind.rs, and `object-admission`
   `register/<name>`    each `RegisterFamily::new` and `create_only` outside tests
   `witness/<name>`     each `WitnessKey` in domain/src/witness_key.rs
 The second column of the table is `deleted`, `overwritten`, `stays` or `unused`. A register without a delete in its write
@@ -21,8 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/crate-graph"
 import cg
 
 PAGE = "dev/architecture/stored-growth.md"
-FAMILY = "rust/crates/unit-store/src/unit_name/family.rs"
-KINDS = "rust/crates/unit-store/src/collection_kind.rs"
+FAMILY = "rust/crates/unit-contract/src/unit_name/family.rs"
+KINDS = "rust/crates/unit-contract/src/collection_kind.rs"
 WITNESS = "rust/crates/domain/src/witness_key.rs"
 STATES = {"deleted", "overwritten", "stays", "unused"}
 ALLOWED = {

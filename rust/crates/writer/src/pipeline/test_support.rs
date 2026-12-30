@@ -18,7 +18,7 @@ pub async fn root_object_at(store: &rtdb_unit_store::unit_store::UnitStore, db: 
 }
 
 /// The key of the newest publisher's root object of `db` at `through`.
-pub async fn root_object_key_at(store: &rtdb_unit_store::unit_store::UnitStore, db: uuid::Uuid, through: rtdb_storage_encoding::coord::Lsn) -> rtdb_blob::key::ObjectKey {
+pub async fn root_object_key_at(store: &rtdb_unit_store::unit_store::UnitStore, db: uuid::Uuid, through: rtdb_storage_encoding::coord::Lsn) -> rtdb_unit_contract::key::ObjectKey {
     rtdb_fold_persisted::durable_roots::object_keys_at(store, db, through).await.unwrap().into_iter().next()
         .expect("a root object at the position")
 }

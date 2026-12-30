@@ -716,7 +716,7 @@ async fn the_history_window_ends_a_held_answer_once_the_head_refuses_its_cut() {
         assert!(refused_below_the_floor(&writer, receipt), "no guard at this cut can be judged any more");
         assert!(held.get(*handle).await.is_err());
         let left = cell.store.head_fresh(&home.key(*handle).unwrap()).await;
-        assert!(matches!(left, Err(rtdb_blob::error::Error::MissingObject(_))), "the collection deleted its object");
+        assert!(matches!(left, Err(rtdb_unit_contract::error::Error::MissingObject(_))), "the collection deleted its object");
     }
 }
 

@@ -7,10 +7,8 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-use rtdb_blob::{
-    error::{Error, Result},
-    key::ObjectKey, scoped::ScopedKey,
-};
+use rtdb_unit_contract::{error::{Error, Result}, key::ObjectKey};
+use rtdb_blob::scoped::ScopedKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use bijection_effects::Monotonic;
 

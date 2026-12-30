@@ -14,6 +14,7 @@ verify = true
 founder = ["dep:prost", "dep:rtdb-identity", "dep:rtdb-recovery-proof", "dep:rustls-pki-types"]
 test-fixtures = ["founder", "rtdb-store/test-support"]
 verus = [
+    "rtdb-unit-contract/verus",
     "bijection-effects/verus",
     "rtdb-blob/verus",
     "rtdb-cell-records/verus",
@@ -38,6 +39,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-scalar.workspace = true
 rtdb-identity-records.workspace = true
 rtdb-register-schema.workspace = true

@@ -29,7 +29,8 @@ use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 
 use bytes::Bytes;
 use rtdb_storage_encoding::coord::{Lsn, WriterEpoch};
-use rtdb_blob::{Dated, error::Error as StorageError, key::ObjectKey};
+use rtdb_blob::Dated;
+use rtdb_unit_contract::{error::Error as StorageError, key::ObjectKey};
 use rtdb_keys::names::{KeyringId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_reclaim::decide_late_birth;
@@ -44,10 +45,8 @@ use uuid::Uuid;
 
 use rtdb_unit_store::{lineage, birth_records};
 use rtdb_unit_store::publication::claims::{ClaimName, Claimant, Claimed};
-use rtdb_unit_store::{
-    collection_kind::CollectionKind, passthrough::{Passthrough, delete_missing_ok},
-    retirement::{OBJECT_HELD, ObjectRetirement, RetirementProbe}, unit_name::KeyFamily,
-};
+use rtdb_unit_contract::{collection_kind::CollectionKind, unit_name::KeyFamily};
+use rtdb_unit_store::{passthrough::{Passthrough, delete_missing_ok}, retirement::{OBJECT_HELD, ObjectRetirement, RetirementProbe}};
 
 
 /// Wire format version for `Retirement`, `FinalRetirement`, and retirement seal records.
@@ -483,7 +482,7 @@ pub struct RetirementSettlement<'a> {
 fn require_unit_objects(objects: &[ObjectKey]) -> Result<()> {
     for object in objects {
         // Checkpoint objects have a separate, positioned retirement authority.
-        if !rtdb_unit_store::unit_name::is_unit(object) { return Err(malformed_retirement()); }
+        if !rtdb_unit_contract::unit_name::is_unit(object) { return Err(malformed_retirement()); }
     }
     Ok(())
 }
@@ -651,7 +650,7 @@ impl Retirement {
     /// and its key has to go all the same.
     pub fn sealed_by(mut self, seals: impl IntoIterator<Item = (ObjectKey, UnitSeal)>) -> Self {
         let retired: BTreeSet<&ObjectKey> = self.retired.iter().map(RetiredObject::key).collect();
-        self.seals.extend(seals.into_iter().filter(|(key, _)| key_step::keep_recorded_seal(retired.contains(key), rtdb_unit_store::unit_name::is_unit(key))));
+        self.seals.extend(seals.into_iter().filter(|(key, _)| key_step::keep_recorded_seal(retired.contains(key), rtdb_unit_contract::unit_name::is_unit(key))));
         self
     }
 
@@ -714,7 +713,7 @@ impl Retirement {
         let retirement: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
         let retirement = drop_step::admit_retirement_step(
             retirement.adds_nothing_reserved(),
-            retirement.seals.iter().all(|(key, _)| rtdb_unit_store::unit_name::is_unit(key)),
+            retirement.seals.iter().all(|(key, _)| rtdb_unit_contract::unit_name::is_unit(key)),
             retirement,
         ).ok_or_else(malformed_retirement)?;
         for object in retirement.retired.iter().chain(retirement.added.iter()) {

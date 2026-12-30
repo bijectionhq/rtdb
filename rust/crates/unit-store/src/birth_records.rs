@@ -15,9 +15,9 @@ use rtdb_recovery_proof::replaced::{
 };
 #[cfg(feature = "key-home")]
 use rtdb_keys::{DataKey, keyrings::{LineageKey, LineageSecrets, lineage_error}, lineage::LineageSecret, names::LineageId};
-use rtdb_blob::error::Error as StorageError;
+use rtdb_unit_contract::error::Error as StorageError;
 use crate::passthrough::{Passthrough, Register};
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -49,9 +49,9 @@ fn replaced_record(founder: Uuid) -> Result<Passthrough> {
 async fn read_replaced(store: &UnitStore, founder: Uuid) -> Result<Option<ReplacedRegions>> {
     match store.read_object(replaced_record(founder)?.key(), ObjectRead::Fresh).await {
         Ok(bytes) => {
-            let body = unframed(&bytes, REPLACED_FORMAT, crate::errors::BIRTH_RECORD_FORMAT, "A replaced region record")?;
+            let body = unframed(&bytes, REPLACED_FORMAT, rtdb_unit_contract::errors::BIRTH_RECORD_FORMAT, "A replaced region record")?;
             ReplacedRegions::decode(body).filter(|lost| !lost.is_empty()).map(Some).ok_or_else(|| Anomaly::from_code(
-                crate::errors::BIRTH_RECORD, format!("The replaced region record of the fork family of {founder} is malformed")))
+                rtdb_unit_contract::errors::BIRTH_RECORD, format!("The replaced region record of the fork family of {founder} is malformed")))
         }
         Err(StorageError::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
@@ -71,7 +71,7 @@ pub async fn replaced_regions(store: &UnitStore, database: Uuid) -> Result<Repla
 }
 
 fn unnamed_region(database: Uuid) -> Anomaly {
-    Anomaly::from_code(crate::errors::BIRTH_RECORD,
+    Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD,
         format!("{database} inherits a fork family founded in another Cell, and no record names the region it was imported from"))
 }
 
@@ -102,7 +102,7 @@ impl CheckedRegionDestruction {
 }
 
 async fn checked_statement(store: &UnitStore, statement: SignedDestroyedRegion) -> Result<CheckedDestruction> {
-    let roots = store.statement_roots().ok_or_else(|| Anomaly::from_code(crate::errors::BIRTH_RECORD,
+    let roots = store.statement_roots().ok_or_else(|| Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD,
         "This node has no registered trust root to check a statement of a destroyed region".to_owned()))?;
     statement.checked(roots).await
 }
@@ -116,13 +116,13 @@ fn destruction_record(loss: Uuid) -> Result<Passthrough> {
 /// The record that the lost Cell of `lost` is destroyed, for that exact declared loss, once this node checked its
 /// signature under the registered trust root.
 pub async fn region_destruction(store: &UnitStore, lost: &ReplacedRegion) -> Result<Option<CheckedRegionDestruction>> {
-    let malformed = || Anomaly::from_code(crate::errors::BIRTH_RECORD, format!("The destruction record of loss {} is malformed", lost.loss()));
+    let malformed = || Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD, format!("The destruction record of loss {} is malformed", lost.loss()));
     let bytes = match store.read_object(destruction_record(lost.loss())?.key(), ObjectRead::Fresh).await {
         Ok(bytes) => bytes,
         Err(StorageError::MissingObject(_)) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    let body = unframed(&bytes, DESTROYED_FORMAT, crate::errors::BIRTH_RECORD_FORMAT, "A destroyed region record")?;
+    let body = unframed(&bytes, DESTROYED_FORMAT, rtdb_unit_contract::errors::BIRTH_RECORD_FORMAT, "A destroyed region record")?;
     let recorded: RegionDestruction = serde_json::from_slice(body).map_err(|_| malformed())?;
     let named = &recorded.statement.destroyed;
     if named.loss != lost.loss() || named.source_cell != lost.cell() { return Err(malformed()); }
@@ -139,17 +139,17 @@ pub async fn record_region_destruction(
     let named = &statement.destroyed;
     let replaced = replaced_regions(store, database).await?;
     let Some(lost) = replaced.iter().find(|lost| lost.loss() == named.loss && lost.cell() == named.source_cell) else {
-        return Err(Anomaly::from_code(crate::errors::LOST_REGION_UNKNOWN,
+        return Err(Anomaly::from_code(rtdb_unit_contract::errors::LOST_REGION_UNKNOWN,
             format!("The fork family of {database} was not imported from {} by the loss {}", named.source_cell, named.loss)));
     };
     let statement = checked_statement(store, statement).await?.signed().clone();
     let recorded = RegionDestruction { recorded_at, statement };
-    let body = serde_json::to_vec(&recorded).map_err(|error| Anomaly::from_code(crate::errors::BIRTH_RECORD,
+    let body = serde_json::to_vec(&recorded).map_err(|error| Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD,
         format!("The destruction record of loss {} does not serialize: {error}", lost.loss())))?;
     match destruction_record(lost.loss())?.write(store, framed(DESTROYED_FORMAT, &body)).await {
         Ok(()) => Ok(recorded),
         Err(StorageError::ConflictingObject(_)) => region_destruction(store, lost).await?.map(CheckedRegionDestruction::into_record).ok_or_else(|| Anomaly::from_code(
-            crate::errors::BIRTH_RECORD, format!("The destruction record of loss {} was not readable after it was written", lost.loss()))),
+            rtdb_unit_contract::errors::BIRTH_RECORD, format!("The destruction record of loss {} was not readable after it was written", lost.loss()))),
         Err(error) => Err(error.into()),
     }
 }
@@ -167,7 +167,7 @@ pub async fn inherit_birth(store: &UnitStore, database: Uuid, founder: Uuid, rep
         Ok(_) => {}
         Err(StorageError::ConflictingObject(_)) => {
             if read_replaced(store, founder).await?.is_none_or(|held| !held.same_losses(replaced)) {
-                return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
+                return Err(Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD,
                     format!("The fork family of {founder} was already imported from other lost regions")));
             }
         }
@@ -187,12 +187,12 @@ pub async fn rejoin_birth(store: &UnitStore, database: Uuid, founder: Uuid) -> R
 
 async fn require_foreign(store: &UnitStore, database: Uuid, founder: Uuid) -> Result<()> {
     if !step::foreign_candidate(database.as_u128(), founder.as_u128()) || has_birth(store, founder).await? {
-        return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
+        return Err(Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD,
             format!("{database} can inherit only a fork family founded outside this storage domain")));
     }
     // Before any write, so that a refused import leaves no region on a family that may still be founded here.
     if step::birth_conflicts(read_birth(store, database).await?.map(|birth| birth.founder().as_u128()), founder.as_u128()) {
-        return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD, format!("{database} was already born into another fork family")));
+        return Err(Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD, format!("{database} was already born into another fork family")));
     }
     Ok(())
 }
@@ -212,7 +212,7 @@ fn recovery_record(founder: Uuid) -> Result<Passthrough> {
 fn recovery_binding(store: &UnitStore) -> Result<bytes::Bytes> {
     let bucket = store.recovery_bucket();
     let format = step::recovery_format(bucket.map(str::len))
-        .ok_or_else(|| Anomaly::from_code(crate::errors::BIRTH_RECORD, "Recovery requires a named bucket"))?;
+        .ok_or_else(|| Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD, "Recovery requires a named bucket"))?;
     Ok(framed(format, bucket.unwrap_or_default().as_bytes()))
 }
 
@@ -225,12 +225,12 @@ pub async fn require_recovery_bucket(store: &UnitStore, database: Uuid) -> Resul
 async fn require_family_medium(store: &UnitStore, founder: Uuid) -> Result<()> {
     let commissioned = match store.read_object(recovery_record(founder)?.key(), ObjectRead::Fresh).await {
         Ok(bytes) => bytes,
-        Err(StorageError::MissingObject(_)) => return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
+        Err(StorageError::MissingObject(_)) => return Err(Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD,
             "The fork family has no recovery commission")),
         Err(error) => return Err(error.into()),
     };
     if !step::commission_matches(&commissioned, &recovery_binding(store)?) {
-        return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD, "The mounted recovery bucket differs from the family's commission"));
+        return Err(Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD, "The mounted recovery bucket differs from the family's commission"));
     }
     Ok(())
 }
@@ -244,7 +244,7 @@ async fn write_family(store: &UnitStore, database: Uuid, birth: FamilyBirth) -> 
     }
     match record(database)?.write(store, framed(FAMILY_FORMAT, &birth.encode())).await {
         Ok(_) => Ok(()),
-        Err(StorageError::ConflictingObject(_)) => Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
+        Err(StorageError::ConflictingObject(_)) => Err(Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD,
             format!("{database} was already born into another fork family"))),
         Err(error) => Err(error.into()),
     }
@@ -260,7 +260,7 @@ pub async fn forget_birth(store: &UnitStore, database: Uuid) -> Result<()> {
 }
 
 pub async fn lineage_of(store: &UnitStore, database: Uuid) -> Result<Uuid> {
-    read_birth(store, database).await?.map(FamilyBirth::founder).ok_or_else(|| Anomaly::from_code(crate::errors::LINEAGE_UNRESOLVED,
+    read_birth(store, database).await?.map(FamilyBirth::founder).ok_or_else(|| Anomaly::from_code(rtdb_unit_contract::errors::LINEAGE_UNRESOLVED,
         format!("{database} has no birth record, so its fork family and lineage secret are unknown")))
 }
 
@@ -456,9 +456,9 @@ mod tests {
     async fn a_birth_record_without_its_root_role_is_refused() {
         let store = crate::memory::units();
         record(CHILD).unwrap().write(&store, bytes::Bytes::copy_from_slice(ROOT.as_bytes())).await.unwrap();
-        assert_eq!(lineage_of(&store, CHILD).await.unwrap_err().code, crate::errors::BIRTH_RECORD_FORMAT);
+        assert_eq!(lineage_of(&store, CHILD).await.unwrap_err().code, rtdb_unit_contract::errors::BIRTH_RECORD_FORMAT);
         record(OTHER).unwrap().write(&store, framed(2, ROOT.as_bytes())).await.unwrap();
-        assert_eq!(lineage_of(&store, OTHER).await.unwrap_err().code, crate::errors::BIRTH_RECORD_FORMAT);
+        assert_eq!(lineage_of(&store, OTHER).await.unwrap_err().code, rtdb_unit_contract::errors::BIRTH_RECORD_FORMAT);
     }
 
     #[tokio::test]
@@ -488,7 +488,7 @@ mod tests {
         write_birth(&store, ROOT, ROOT).await.unwrap();
         write_birth(&store, CHILD, ROOT).await.unwrap();
         replaced_record(ROOT).unwrap().write(&store, framed(REPLACED_FORMAT, &[])).await.unwrap();
-        assert_eq!(secret(&secrets, CHILD).await.unwrap_err().code, crate::errors::BIRTH_RECORD);
+        assert_eq!(secret(&secrets, CHILD).await.unwrap_err().code, rtdb_unit_contract::errors::BIRTH_RECORD);
         assert!(!secrets.holds(ROOT).await.unwrap());
     }
 
@@ -600,7 +600,7 @@ mod tests {
         };
         for (database, cell, loss) in [(CHILD, "east-cell", 2), (CHILD, "west-cell", 1), (CHILD, "north-cell", 3), (OTHER, "east-cell", 1)] {
             assert_eq!(record_region_destruction(&store, database, statement(cell, loss, "gone"), Timestamp(40)).await.unwrap_err().code,
-                crate::errors::LOST_REGION_UNKNOWN);
+                rtdb_unit_contract::errors::LOST_REGION_UNKNOWN);
         }
         let forged = SignedDestroyedRegion { signature: vec![2], ..statement("east-cell", 1, "gone") };
         assert!(record_region_destruction(&store, CHILD, forged, Timestamp(40)).await.is_err());

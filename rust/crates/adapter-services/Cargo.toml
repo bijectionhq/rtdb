@@ -108,6 +108,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-index.workspace = true
 parking_lot.workspace = true
 rtdb-typed-plan.workspace = true

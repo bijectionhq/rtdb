@@ -25,7 +25,8 @@ mod tests {
     use rtdb_value::error::public;
     use std::{num::NonZeroU64, sync::Arc, time::Duration};
 
-    use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+    use rtdb_unit_contract::StorageRoot;
+    use rtdb_blob::memory::MemoryBlobStore;
     use rtdb_cell_registers::{records::FounderRaise, standing::ReceiptKey};
     use rtdb_domain::names::NodeId;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};

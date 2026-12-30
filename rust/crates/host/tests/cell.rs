@@ -1100,7 +1100,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
         assert_eq!(forked.docs(at).await.unwrap(), docs(&[(2, "kept")]), "the fork child as of {at:?}");
     }
 
-    let (opened, _) = backup.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root()).unwrap();
+    let (opened, _) = backup.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_unit_contract::StorageRoot::root()).unwrap();
     let (copies, _) = rtdb_unit_store::unit_store::UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(node.keyrings()), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
     let mut unreadable = 0;
     for key in &units {
@@ -1217,7 +1217,7 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
     for object in raw.list(None).await.unwrap() {
         let bytes = match cell.stored_object(&object.key).await {
             Ok(bytes) => bytes,
-            Err(rtdb_blob::error::Error::MissingObject(_)) => continue,
+            Err(rtdb_unit_contract::error::Error::MissingObject(_)) => continue,
             Err(error) => panic!("{} could not be read from the provider: {error}", object.key),
         };
         assert!(!contains(&bytes, b"zebracorn"), "{} holds a written value in plaintext", object.key);
@@ -2805,7 +2805,7 @@ async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
                 assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none(), "{passes} passes: no receipt over a live child");
             }
             Err(refused) => {
-                assert_eq!(refused.code, rtdb_unit_store::errors::LINEAGE_UNLINKED, "{passes} passes");
+                assert_eq!(refused.code, rtdb_unit_contract::errors::LINEAGE_UNLINKED, "{passes} passes");
                 assert!(!lineage::has_child(&objects, parent.0, late.0).await.unwrap(), "{passes} passes: a refused child is not linked");
             }
         }
@@ -2816,7 +2816,7 @@ async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
             rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
         ).unwrap();
         let refused = rtdb_fold_persisted::durable_roots::put_birth_root(&objects, parent.0, &cold, None).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_unit_store::errors::LINEAGE_UNLINKED, "{passes} passes: an ended id is not born again");
+        assert_eq!(refused.code, rtdb_unit_contract::errors::LINEAGE_UNLINKED, "{passes} passes: an ended id is not born again");
         assert_eq!(under(&cell, &format!("db/{}/", parent.0)).await, Vec::<String>::new());
         assert!(!birth_records::has_birth(&objects, parent.0).await.unwrap(), "{passes} passes");
         node.kill().await;
@@ -3501,14 +3501,11 @@ async fn a_pool_arms_dues_for_the_four_who_may_ask_and_for_nobody_else() {
 mod nvme_chaos {
     use super::*;
     use bytes::Bytes;
-    use rtdb_blob::{ObjectKey, StorageRoot, memory::MemoryBlobStore, sha256};
+    use rtdb_unit_contract::{ObjectKey, StorageRoot};
+    use rtdb_blob::{memory::MemoryBlobStore, sha256};
     use rtdb_storage_encoding::page_layout::FIXED;
-    use rtdb_unit_store::{
-        memory::{self, WRITER_LINEAGE},
-        nvme_cache::{MemoryDisk, NvmeCache, NvmeFault},
-        unit_name::stored_key,
-        unit_store::PlaintextTier,
-    };
+    use rtdb_unit_store::{memory::{self, WRITER_LINEAGE}, nvme_cache::{MemoryDisk, NvmeCache, NvmeFault}, unit_store::PlaintextTier};
+    use rtdb_unit_contract::unit_name::stored_key;
 
     fn page(index: u8) -> ObjectKey {
         ObjectKey::new(format!("catalog/storm/{index:03}")).unwrap()
@@ -3579,13 +3576,13 @@ mod nvme_chaos {
                 let recover = async {
                     let outage = site("read", 0);
                     consultation.partition_call(outage.clone(), CallFault::Refuse(Anomaly::from_code(
-                        rtdb_blob::error::REMOTE, "503 Service Unavailable",
+                        rtdb_unit_contract::error::REMOTE, "503 Service Unavailable",
                     )));
                     disk.inject(fault);
                     let error = reader.read_object(&page(0), ObjectRead::Expecting(&sha256(&body(0)))).await.unwrap_err();
-                    assert_eq!(Anomaly::from(error).code, rtdb_blob::error::REMOTE);
+                    assert_eq!(Anomaly::from(error).code, rtdb_unit_contract::error::REMOTE);
                     assert_eq!(cache.counters().errors() + cache.counters().checksum_mismatches(), 1);
-                    let io = Anomaly::from(rtdb_blob::Error::io(
+                    let io = Anomaly::from(rtdb_unit_contract::Error::io(
                         page(0).to_string(), std::io::ErrorKind::ConnectionReset.into(),
                     ));
                     let code = io.code;
@@ -3612,7 +3609,7 @@ mod nvme_chaos {
                 assert_eq!(cache.counters().hits(), hits + 1);
                 publisher.puncture_object(&page(0), receipt.sealed.unwrap().seal).await.unwrap();
                 assert!(matches!(reader.read_object(&page(0), ObjectRead::Whole).await,
-                    Err(rtdb_blob::Error::KeyPunctured { .. })));
+                    Err(rtdb_unit_contract::Error::KeyPunctured { .. })));
                 assert_eq!(cache.counters().hits(), hits + 2);
                 read_page(&reader, 32).await;
             });

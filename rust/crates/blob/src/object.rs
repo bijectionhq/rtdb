@@ -9,13 +9,8 @@ use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{
-    contract_step::AbortSeen,
-    error::{Error, Result},
-    key::ObjectKey,
-    namespace::NamespaceId,
-    read_back::{fork_reply, holds},
-};
+use crate::{contract_step::AbortSeen, namespace::NamespaceId, read_back::{fork_reply, holds}};
+use rtdb_unit_contract::{error::{Error, Result}, key::ObjectKey};
 
 use crate::Tag;
 

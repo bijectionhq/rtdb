@@ -1,6 +1,6 @@
 //! Physical objects and seals recorded in published descriptors.
 
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_keys::names::UnitSeal;
 use rtdb_storage_encoding::object::{ObjectName, published_object_key};
 use rtdb_store::ExpectedObject;
@@ -24,17 +24,17 @@ pub struct PublishedObject {
     /// The object's own key, or the key of its page view where a reader's view of the descriptor overlays pages of it.
     pub key: ObjectKey,
     /// Typed page view when a reader's view overlays patched pages onto the base unit.
-    pub view: Option<rtdb_unit_store::page_view::PageView>,
+    pub view: Option<rtdb_unit_contract::page_view::PageView>,
     /// The digest of the object's stored bytes and its length, when the descriptor records the digest; never for a page
     /// view, whose bytes no stored digest covers.
     pub expected: Option<ExpectedObject>,
 }
 
 impl PublishedObject {
-    pub fn source(&self) -> rtdb_unit_store::page_view::UnitSource<'_> {
+    pub fn source(&self) -> rtdb_unit_contract::page_view::UnitSource<'_> {
         match &self.view {
-            Some(view) => rtdb_unit_store::page_view::UnitSource::View(view),
-            None => rtdb_unit_store::page_view::UnitSource::Unit(&self.key),
+            Some(view) => rtdb_unit_contract::page_view::UnitSource::View(view),
+            None => rtdb_unit_contract::page_view::UnitSource::Unit(&self.key),
         }
     }
 

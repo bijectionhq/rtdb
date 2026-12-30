@@ -89,7 +89,7 @@ impl FamilySpace {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (mount.raw() == self.directory(root)),
     ))]
-    pub(crate) fn covers(self, root: Option<&ObjectKey>, mount: &ObjectKey) -> bool {
+    pub fn covers(self, root: Option<&ObjectKey>, mount: &ObjectKey) -> bool {
         let path = mount.as_str();
         let label = self.prefix().as_bytes();
         let segment = match root {
@@ -124,7 +124,7 @@ impl FamilySpace {
                 if n <= usize::MAX { n as int } else { usize::MAX as int }
             }),
     ))]
-    pub(crate) fn extent(self, root: Option<&ObjectKey>, key: Option<&ObjectKey>) -> usize {
+    pub fn extent(self, root: Option<&ObjectKey>, key: Option<&ObjectKey>) -> usize {
         let n = self.prefix().as_bytes().len();
         let size = match root {
             Some(base) => base.as_str().as_bytes().len().saturating_add(1).saturating_add(n),

@@ -271,7 +271,7 @@ async fn section_outcome(
     Ok(Some(publication::index_backfill::Outcome::Runs(publication::IndexRuns { objects })))
 }
 
-type SectionBackfill = (rtdb_format_keys::table_keys::TrieKey, publication::IndexBackfill, rtdb_blob::key::ObjectKey);
+type SectionBackfill = (rtdb_format_keys::table_keys::TrieKey, publication::IndexBackfill, rtdb_unit_contract::key::ObjectKey);
 
 /// `key`'s section of each run of `manifest` that owes it. A run that already records its failure is left out.
 #[expect(clippy::too_many_arguments, reason = "the read's snapshot, storage and repair, the manifest and key, and the output store")]
@@ -1148,7 +1148,7 @@ impl DomainJobs {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let names = store.object_allocator()?;
         let manifest_name = names.allocate()?;
-        let manifest_key = rtdb_blob::key::ObjectKey::new(manifest_name.to_string()).map_err(crate::invalid)?;
+        let manifest_key = rtdb_unit_contract::key::ObjectKey::new(manifest_name.to_string()).map_err(crate::invalid)?;
 
         let outcome = publish_cold_manifest_offload(
             store.as_ref(),
@@ -1263,7 +1263,7 @@ impl DomainJobs {
             head.snapshot(), &storage, repair, &loaded, key, planned_mark(ledger), store, &names, cancellation,
         ).await?;
         if runs.is_empty() { return Ok(None); }
-        let successor_key = rtdb_blob::key::ObjectKey::new(names.allocate()?.to_string()).map_err(crate::invalid)?;
+        let successor_key = rtdb_unit_contract::key::ObjectKey::new(names.allocate()?.to_string()).map_err(crate::invalid)?;
         let oid = catalog.table_catalog().require_entry(&key.table)?.oid;
         let record = PublishRecord::cold_sections_of(
             oid, catalog.at(), ColdPlan {
@@ -1544,13 +1544,14 @@ mod tests {
     }
 
     async fn check_legacy_erasure_rewrite(mixed: bool) -> Result<()> {
-        use rtdb_blob::key::ObjectKey;
+        use rtdb_unit_contract::key::ObjectKey;
         use rtdb_fold_persisted::PartitionState;
         use rtdb_catalog::{CatalogEvent, TableCatalog, publish::Publication};
         use rtdb_format::{batch::{EventBatch, build_event_batch}, event::{EventPositionLayout, StoredEvent, StoredOperation}, ipc::{ArrowFile, pages::ARROW_FILE}, metadata::{MetadataBuilder, MetadataFile}, page_directory::PageDirectory};
         use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
-        use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
+        use rtdb_unit_store::StoredUnit;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::{
             coord::{Lsn, SpaceId, Version},
             id::Iid,
@@ -1699,13 +1700,14 @@ mod tests {
     /// hold it, judges a file whose set it cannot read by its Bloom filter, and prunes the files a purge rewrite replaced.
     #[tokio::test]
     async fn the_removal_pass_resolves_a_due_unit_to_exactly_the_files_whose_sets_hold_it() -> Result<()> {
-        use rtdb_blob::key::ObjectKey;
+        use rtdb_unit_contract::key::ObjectKey;
         use rtdb_fold_persisted::PartitionState;
         use rtdb_catalog::{CatalogEvent, SegmentUnits, TableCatalog, publish::Publication, put_unit_set};
         use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory};
         use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
-        use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
+        use rtdb_unit_store::StoredUnit;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::{
             coord::{Lsn, SpaceId, Version},
             id::Iid,
@@ -1902,7 +1904,7 @@ mod tests {
         use rtdb_storage_encoding::key_id::{UNITS, KeyId};
         use std::collections::BTreeMap;
         use std::io::BufWriter;
-        use rtdb_blob::key::ObjectKey;
+        use rtdb_unit_contract::key::ObjectKey;
         use rtdb_catalog::{CatalogEvent, TableCatalog, publish::Publication, read_cold_manifest};
         use rtdb_catalog::page_names::database_id;
         use rtdb_fold_persisted::{
@@ -1915,7 +1917,8 @@ mod tests {
         use rtdb_format_keys::{DataFormat, table_keys::TrieKey};
         use rtdb_ipc::write_file;
         use rtdb_store::ObjectRead;
-        use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
+        use rtdb_unit_store::StoredUnit;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::{coord::{Lsn, Version}, id::Iid, object::{ObjectName, PhysicalObjectName, published_object_key}};
         use {rtdb_storage_encoding::{
             calendar::CivilDate,

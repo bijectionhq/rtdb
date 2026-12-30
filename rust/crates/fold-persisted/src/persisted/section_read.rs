@@ -12,7 +12,7 @@ mod section_step;
 use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_blob::error::Error as StorageError;
+use rtdb_unit_contract::error::Error as StorageError;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, ScanDirection, Section, SectionKey, Sign, SignedEntry, front::{RangeFront, Reading}}};
@@ -1149,7 +1149,7 @@ mod tests {
 
     #[test]
     fn offloaded_runs_are_covered_exactly_where_their_manifest_records_the_key() {
-        use rtdb_blob::key::ObjectKey;
+        use rtdb_unit_contract::key::ObjectKey;
         use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary, TableCatalog, TrieCatalog};
         use rtdb_storage_encoding::coord::Version;
         use rtdb_value::timestamp::Timestamp;
@@ -1380,9 +1380,10 @@ mod tests {
 
     #[tokio::test]
     async fn cached_persisted_section_reuses_decoded_run_accounts_budget_and_purges_on_erasure() {
-        use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
+        use rtdb_unit_contract::key::ObjectKey;
+        use rtdb_blob::object::ExpectedObject;
         use rtdb_catalog::PublishedObject;
-        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::object::PhysicalObjectName;
 
         let memory = MemoryBudget::new(16 << 20);
@@ -1453,9 +1454,10 @@ mod tests {
     /// A narrow read holds its range whether or not the cache kept the run, and a run in use stays charged. (Unrun.)
     #[tokio::test]
     async fn a_ranged_read_never_exposes_the_rest_of_its_run_and_holds_the_credit_of_a_cached_one() {
-        use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
+        use rtdb_unit_contract::key::ObjectKey;
+        use rtdb_blob::object::ExpectedObject;
         use rtdb_catalog::PublishedObject;
-        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::object::PhysicalObjectName;
 
         let store = rtdb_unit_store::memory::writer();
@@ -1539,9 +1541,10 @@ mod tests {
     /// Three ranges of a large run cost a few pages, later reads of them cost less, and a run that is read often enters the cache.
     #[tokio::test]
     async fn a_large_run_is_read_by_the_pages_of_its_ranges() {
-        use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
+        use rtdb_unit_contract::key::ObjectKey;
+        use rtdb_blob::object::ExpectedObject;
         use rtdb_catalog::PublishedObject;
-        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::object::PhysicalObjectName;
 
         let store = rtdb_unit_store::memory::writer();
@@ -1591,8 +1594,9 @@ mod tests {
     }
 
     async fn stored_run(store: &UnitStore, producer: &str, section: &Section) -> PublishedObject {
-        use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
-        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_unit_contract::key::ObjectKey;
+        use rtdb_blob::object::ExpectedObject;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::object::PhysicalObjectName;
 
         let producer: PhysicalObjectName = producer.parse().unwrap();

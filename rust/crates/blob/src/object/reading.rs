@@ -12,7 +12,7 @@ use std::{future::Future, ops::Deref, sync::atomic::{AtomicU64, Ordering}};
 
 pub use super::gathering::{Observed, ReadSince};
 use super::{ListContinuation, ListPage, ListingWalk, gathering::{self, Page, Progress, after_page, is_whole}};
-use crate::{error::{Error, Result}, key::ObjectKey};
+use rtdb_unit_contract::{error::{Error, Result}, key::ObjectKey};
 use reading_step::{Span, began, ended, narrowed, spanned};
 
 /// One order for the readings and probes of a process. It is no clock, so two draws never tie, and no value outlives the

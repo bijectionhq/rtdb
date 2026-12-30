@@ -122,8 +122,8 @@ pub const ROOT_COLLECTED: Code =
 pub fn is_collected_root_page(error: &rtdb_value::error::Anomaly) -> bool {
     error.code.is_one_of(&[
         ROOT_COLLECTED,
-        rtdb_blob::error::MISSING_OBJECT,
-        rtdb_blob::error::UNIT_UNREADABLE,
+        rtdb_unit_contract::error::MISSING_OBJECT,
+        rtdb_unit_contract::error::UNIT_UNREADABLE,
     ])
 }
 pub const ROOT_CUT: Code = Code::new("rtdb.catalog/root-cut", Kind::Incorrect(IncorrectKind::Invalid));

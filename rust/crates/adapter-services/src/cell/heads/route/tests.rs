@@ -837,7 +837,7 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
         "format": 1, "successor": successor, "end_at": 1, "end_version": 101, "sealed_at_end": false,
         "pins_lost": { "pin_ids": pin_ids, "complete": true },
     }).to_string());
-    let at = |db: Uuid| rtdb_blob::key::ObjectKey::new(format!("collection/lost-cut/{}", db.simple())).unwrap();
+    let at = |db: Uuid| rtdb_unit_contract::key::ObjectKey::new(format!("collection/lost-cut/{}", db.simple())).unwrap();
     let units = storage.storage().store();
     units.create(&at(lost.0), recorded(successor)).await.unwrap();
     assert_eq!(lost_cut().await, Ok(Some(proto::LostCut {

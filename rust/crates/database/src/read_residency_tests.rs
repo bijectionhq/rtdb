@@ -77,7 +77,7 @@ async fn installed_head() -> HeadState {
         .step(Version(4), &flush(other(), 2, 11)).unwrap();
     let delta = flushed.catalog().with_head_image_with(&flushed.meta, &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty.catalog(), rtdb_storage_encoding::coord::Lsn(4)).unwrap();
     for (key, bytes) in delta.objects().unwrap() {
-        store.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key).unwrap(), &FIXED, bytes).await.unwrap();
+        store.put_unit(&rtdb_unit_contract::unit_name::UnitName::new(key).unwrap(), &FIXED, bytes).await.unwrap();
     }
     HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)),
         LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys()).await.unwrap()

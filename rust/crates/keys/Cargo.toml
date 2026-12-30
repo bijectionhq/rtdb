@@ -13,7 +13,7 @@ verify = true
 key-home = ["dep:keyhome"]
 aws = ["key-home", "keyhome/aws", "dep:aws-sdk-kms"]
 test-support = ["key-home"]
-verus = ["bijection-object-store/verus",
+verus = ["rtdb-unit-contract/verus", "bijection-object-store/verus",
     "bijection-effects/verus",
     "keyhome?/verus",
     "rtdb-blob/verus",
@@ -29,6 +29,7 @@ verus = ["bijection-object-store/verus",
 ]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 aws-sdk-kms = { workspace = true, optional = true }
 rtdb-scalar = { workspace = true, optional = true }
 bijection-object-store.workspace = true

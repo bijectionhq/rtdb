@@ -1,6 +1,6 @@
 use std::{ops::Range, sync::Arc};
 
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_format::{batch::EventBatch, keyed_page::KeyedPage, metadata::MetadataFile, run_index::PointDirectory};
 use rtdb_format_keys::DataFormat;
 use rtdb_storage_encoding::id::Iid;

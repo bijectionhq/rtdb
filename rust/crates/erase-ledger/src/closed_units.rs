@@ -21,14 +21,15 @@
 //! write that is ordered again by itself reads the pages between its turns, and keeps its own answers ([`own`]).
 
 use bytes::Bytes;
-use rtdb_blob::{error::Error as BlobError, key::ObjectKey};
+use rtdb_unit_contract::{error::Error as BlobError, key::ObjectKey};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::erasure::{ReadingPage, RunsOfUnits};
 use rtdb_scalar::packed_bits::PackedBits;
 use rtdb_format_keys::trie::{read_filter, write_filter};
 use rtdb_store::ObjectRead;
 use rtdb_keys::keyrings::{KeyLeaseTime, PublicationKeys};
-use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
+use rtdb_unit_contract::scoped_path::ScopedObjectPath;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::{coord::DatabaseId, format_tag};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
 use std::{collections::BTreeMap, fmt, sync::{Arc, Mutex, MutexGuard, PoisonError}};
@@ -651,7 +652,7 @@ mod tests {
     impl Region {
         fn is_away(&self, away: bool) { self.0.store(away, std::sync::atomic::Ordering::Relaxed); }
 
-        fn answers(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
+        fn answers(&self, key: &ObjectKey) -> rtdb_unit_contract::error::Result<()> {
             if self.0.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err(BlobError::Remote { key: key.to_string(), message: "The recovery region is away".into() });
             }
@@ -662,9 +663,9 @@ mod tests {
     #[async_trait::async_trait]
     impl rtdb_unit_store::unit_store::RecoveryCopies for Region {
         fn bucket_name(&self) -> &str { "region" }
-        async fn ship(&self, key: &ObjectKey, _: Bytes) -> rtdb_blob::error::Result<()> { self.answers(key) }
-        async fn read(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<Bytes>> { self.answers(key).map(|()| None) }
-        async fn retire(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> { self.answers(key) }
+        async fn ship(&self, key: &ObjectKey, _: Bytes) -> rtdb_unit_contract::error::Result<()> { self.answers(key) }
+        async fn read(&self, key: &ObjectKey) -> rtdb_unit_contract::error::Result<Option<Bytes>> { self.answers(key).map(|()| None) }
+        async fn retire(&self, key: &ObjectKey) -> rtdb_unit_contract::error::Result<()> { self.answers(key) }
     }
 
     /// Unrun.
@@ -711,7 +712,7 @@ mod tests {
 
         async fn read(
             &self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &rtdb_blob::ReadContext,
-        ) -> rtdb_blob::error::Result<Bytes> {
+        ) -> rtdb_unit_contract::error::Result<Bytes> {
             if key == &self.target {
                 let act = self.act.lock().unwrap().take();
                 if let Some(act) = act { act.await; }
@@ -719,28 +720,28 @@ mod tests {
             self.inner.read(key, range, ctx).await
         }
 
-        async fn head(&self, key: &ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::error::Result<rtdb_blob::BlobMeta> {
+        async fn head(&self, key: &ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_unit_contract::error::Result<rtdb_blob::BlobMeta> {
             self.inner.head(key, ctx).await
         }
         async fn get_tagged(
             &self, key: &ObjectKey, ctx: &rtdb_blob::ReadContext,
-        ) -> rtdb_blob::error::Result<Option<(Bytes, rtdb_blob::Tag)>> { self.inner.get_tagged(key, ctx).await }
+        ) -> rtdb_unit_contract::error::Result<Option<(Bytes, rtdb_blob::Tag)>> { self.inner.get_tagged(key, ctx).await }
         async fn list_page(
             &self, prefix: Option<&ObjectKey>, after: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &rtdb_blob::ReadContext,
-        ) -> rtdb_blob::error::Result<rtdb_blob::ListPage> { self.inner.list_page(prefix, after, limit, ctx).await }
-        async fn create(&self, _: &ObjectKey, _: Bytes) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> { unreachable!() }
-        async fn replace(&self, _: &ObjectKey, _: &rtdb_blob::Tag, _: Bytes) -> rtdb_blob::error::Result<rtdb_blob::ReplaceOutcome> {
+        ) -> rtdb_unit_contract::error::Result<rtdb_blob::ListPage> { self.inner.list_page(prefix, after, limit, ctx).await }
+        async fn create(&self, _: &ObjectKey, _: Bytes) -> rtdb_unit_contract::error::Result<rtdb_blob::CreateOutcome> { unreachable!() }
+        async fn replace(&self, _: &ObjectKey, _: &rtdb_blob::Tag, _: Bytes) -> rtdb_unit_contract::error::Result<rtdb_blob::ReplaceOutcome> {
             unreachable!()
         }
-        async fn delete_tagged(&self, _: &ObjectKey, _: &rtdb_blob::Tag) -> rtdb_blob::error::Result<rtdb_blob::DeleteOutcome> {
+        async fn delete_tagged(&self, _: &ObjectKey, _: &rtdb_blob::Tag) -> rtdb_unit_contract::error::Result<rtdb_blob::DeleteOutcome> {
             unreachable!()
         }
-        async fn stage(&self, _: &ObjectKey, _: rtdb_blob::StagePayload) -> rtdb_blob::error::Result<rtdb_blob::UploadToken> {
+        async fn stage(&self, _: &ObjectKey, _: rtdb_blob::StagePayload) -> rtdb_unit_contract::error::Result<rtdb_blob::UploadToken> {
             unreachable!()
         }
-        async fn complete(&self, _: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> { unreachable!() }
-        async fn abort(&self, _: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::AbortOutcome> { unreachable!() }
-        async fn completed(&self, _: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> {
+        async fn complete(&self, _: &rtdb_blob::UploadToken) -> rtdb_unit_contract::error::Result<rtdb_blob::CreateOutcome> { unreachable!() }
+        async fn abort(&self, _: &rtdb_blob::UploadToken) -> rtdb_unit_contract::error::Result<rtdb_blob::AbortOutcome> { unreachable!() }
+        async fn completed(&self, _: &rtdb_blob::UploadToken) -> rtdb_unit_contract::error::Result<Option<rtdb_blob::BlobMeta>> {
             unreachable!()
         }
         fn certifies_tagged_absence(&self) -> bool { true }
@@ -764,7 +765,7 @@ mod tests {
                     memory.retire(&first).await.unwrap();
                 }
             });
-            let target = ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(&first).unwrap();
+            let target = ObjectKey::new(rtdb_unit_contract::FamilySpace::Unit.prefix()).unwrap().join(&first).unwrap();
             let late = memory.reader(|inner| Arc::new(Meanwhile { inner, target, act: std::sync::Mutex::new(Some(act)) }));
             let settled = Settled { through: 20, entries: 2 };
             close(&late, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, settled, true).await.unwrap();

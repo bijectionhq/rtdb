@@ -2998,23 +2998,6 @@ rust/crates/blob/src/durable.rs	sync	shell	flushes the written file through the 
 rust/crates/blob/src/durable.rs	sync_directory	shell	opens the directory and flushes its handle; on Windows it refuses a handle that is no directory
 rust/crates/blob/src/durable.rs	sync_entry	shell	flushes the parent of the path, or the working directory for a bare name; the barriers of a policy forward to it
 rust/crates/blob/src/durable.rs	sync_file	shell	uses fsync alone on Apple under SyncPolicy::Fsync and sync_all everywhere else; the barriers of a policy forward to it
-rust/crates/blob/src/error.rs	aborted	shell	error_step::either_is_unknown decides the doubt; puts the anomaly of the abort beside that of the upload
-rust/crates/blob/src/error.rs	after_change	shell	keeps an error that is in doubt and tells every other one as a failure that is
-rust/crates/blob/src/error.rs	capacity_detail	shell	copies resource bounds into their diagnostic fields and reports task failures
-rust/crates/blob/src/error.rs	described	shell	attaches the rendered object fields to the typed anomaly
-rust/crates/blob/src/error.rs	fmt	shell	one word for each cutoff
-rust/crates/blob/src/error.rs	from	shell	dispatches the diagnostic family and preserves the original message or both multipart errors
-rust/crates/blob/src/error.rs	home_detail	shell	renders the key home refusal with the key, bucket or judge it names
-rust/crates/blob/src/error.rs	io	shell	wraps the path and the error of the system
-rust/crates/blob/src/error.rs	is_denied	shell	compares the kind of a system error with a denial
-rust/crates/blob/src/error.rs	is_unknown_write	shell	error_step::is_unknown judges what write_end answers
-rust/crates/blob/src/error.rs	local_code	shell	one code for each fault that error_step::local_fault names
-rust/crates/blob/src/error.rs	object_detail	shell	renders object identity, range, size and register evidence
-rust/crates/blob/src/error.rs	provider_detail	shell	renders provider diagnostics and uses local_code for operating system errors
-rust/crates/blob/src/error.rs	read_detail	shell	renders read cutoffs, lost pages and closed swap generations
-rust/crates/blob/src/error.rs	report	shell	projects each error into its namesake diagnostic fields and preserves original anomalies and abort pairs
-rust/crates/blob/src/error.rs	unit_detail	shell	pairs each unit diagnostic with its object key
-rust/crates/blob/src/error.rs	write_end	shell	names for each kind of error what it says of the write, with no arm for the rest
 rust/crates/blob/src/io_lane.rs	admit	shell	holds the queue lock through immediate admission or enqueue and awaits delivery outside it
 rust/crates/blob/src/io_lane.rs	cell	shell	constructs the cell lane with its class reservations
 rust/crates/blob/src/io_lane.rs	check_queue	shell	Prunes canceled receivers and folds the live charges through QueueLoad before applying QueueLoad::admits.
@@ -3070,19 +3053,6 @@ rust/crates/blob/src/io_region.rs	with_class	shell	joins the class using the exi
 rust/crates/blob/src/io_region.rs	with_held_view	shell	nests distinct views
 rust/crates/blob/src/io_region.rs	with_lease	shell	merges the new and parent lease
 rust/crates/blob/src/io_region.rs	with_retained_owner	shell	keeps distinct owner handles together
-rust/crates/blob/src/key.rs	deserialize	shell	ObjectKey::new decides whether the text is a key
-rust/crates/blob/src/key.rs	fmt	shell	formats the key text or the slash denoting an empty storage root
-rust/crates/blob/src/key.rs	from_provider_listing	shell	turns the refusal of ObjectKey::listed into an error
-rust/crates/blob/src/key.rs	invalid_object_size	shell	builds one error with a fixed text
-rust/crates/blob/src/key.rs	join	shell	delegates concatenation and reports the computed extent on refusal
-rust/crates/blob/src/key.rs	materialize	shell	clones a single key or joins the planned pair
-rust/crates/blob/src/key.rs	object_prefix	shell	Validates the configured prefix and executes the join, base, root or bare plan from prefix_step.
-rust/crates/blob/src/key.rs	parse	shell	trims separators and validates the remaining root name
-rust/crates/blob/src/key.rs	provider_directory_prefix	shell	materializes the directory plan and translates an oversized listing
-rust/crates/blob/src/key.rs	qualify	shell	Materializes the single key or joined path selected by key_step::qualify.
-rust/crates/blob/src/key.rs	root	shell	constructs the unprefixed storage root
-rust/crates/blob/src/key.rs	serialize	shell	passes the text to serde
-rust/crates/blob/src/key.rs	space_key	shell	allocates the located key and maps the size refusal
 rust/crates/blob/src/memory.rs	abort	shell	Validates the handle and key under the lock, runs revoke and reports ownership when the stage already ended.
 rust/crates/blob/src/memory.rs	admit_bytes	shell	Refuses with the limit and the retained bytes where fits does not hold; a store without a capacity takes everything.
 rust/crates/blob/src/memory.rs	allocate_fork	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
@@ -34460,6 +34430,73 @@ rust/crates/typed-plan/src/sections/access.rs	plan_rank	shell	Hands the inputs t
 rust/crates/typed-plan/src/sections/access.rs	plan_scan	shell	Hands the inputs to scan_choice and its answer to told
 rust/crates/typed-plan/src/sections/access.rs	sanitize_for_scope	shell	Keeps the reasons and the basis that is_shown and shown allow for the answer of is_public_clear
 rust/crates/typed-plan/src/sections/access.rs	told	shell	Copies a choice into its receipt, the passed index before the dearer access, and hands it to sanitize_for_scope
+rust/crates/unit-contract/src/collection_kind.rs	directory	shell	formats the collection root and declared kind as an object key
+rust/crates/unit-contract/src/collection_kind.rs	name	shell	expands the declared collection names into the kind lookup table
+rust/crates/unit-contract/src/collection_kind.rs	named	shell	looks up the exact declared kind name and rejects unknown names
+rust/crates/unit-contract/src/collection_kind.rs	of	shell	scopes the declared kind directory to the given database
+rust/crates/unit-contract/src/collection_kind.rs	on_disposal	shell	returns the disposal policy from each collection declaration
+rust/crates/unit-contract/src/collection_kind.rs	read	shell	slices the key at checked component boundaries and parses the declared kind and canonical UUID
+rust/crates/unit-contract/src/collection_kind.rs	record	shell	Maps each end mark to its distinct collection record
+rust/crates/unit-contract/src/collection_kind.rs	require_removable	shell	applies the declared disposal rule to collection deletions and formats unsupported errors
+rust/crates/unit-contract/src/error.rs	aborted	shell	error_step::either_is_unknown decides the doubt; puts the anomaly of the abort beside that of the upload
+rust/crates/unit-contract/src/error.rs	after_change	shell	keeps an error that is in doubt and tells every other one as a failure that is
+rust/crates/unit-contract/src/error.rs	capacity_detail	shell	copies resource bounds into their diagnostic fields and reports task failures
+rust/crates/unit-contract/src/error.rs	described	shell	attaches the rendered object fields to the typed anomaly
+rust/crates/unit-contract/src/error.rs	fmt	shell	one word for each cutoff
+rust/crates/unit-contract/src/error.rs	from	shell	dispatches the diagnostic family and preserves the original message or both multipart errors
+rust/crates/unit-contract/src/error.rs	home_detail	shell	renders the key home refusal with the key, bucket or judge it names
+rust/crates/unit-contract/src/error.rs	io	shell	wraps the path and the error of the system
+rust/crates/unit-contract/src/error.rs	is_denied	shell	compares the kind of a system error with a denial
+rust/crates/unit-contract/src/error.rs	is_unknown_write	shell	error_step::is_unknown judges what write_end answers
+rust/crates/unit-contract/src/error.rs	local_code	shell	one code for each fault that error_step::local_fault names
+rust/crates/unit-contract/src/error.rs	object_detail	shell	renders object identity, range, size and register evidence
+rust/crates/unit-contract/src/error.rs	provider_detail	shell	renders provider diagnostics and uses local_code for operating system errors
+rust/crates/unit-contract/src/error.rs	read_detail	shell	renders read cutoffs, lost pages and closed swap generations
+rust/crates/unit-contract/src/error.rs	report	shell	projects each error into its namesake diagnostic fields and preserves original anomalies and abort pairs
+rust/crates/unit-contract/src/error.rs	unit_detail	shell	pairs each unit diagnostic with its object key
+rust/crates/unit-contract/src/error.rs	write_end	shell	names for each kind of error what it says of the write, with no arm for the rest
+rust/crates/unit-contract/src/key.rs	deserialize	shell	ObjectKey::new decides whether the text is a key
+rust/crates/unit-contract/src/key.rs	fmt	shell	formats the key text or the slash denoting an empty storage root
+rust/crates/unit-contract/src/key.rs	from_provider_listing	shell	turns the refusal of ObjectKey::listed into an error
+rust/crates/unit-contract/src/key.rs	invalid_object_size	shell	builds one error with a fixed text
+rust/crates/unit-contract/src/key.rs	join	shell	delegates concatenation and reports the computed extent on refusal
+rust/crates/unit-contract/src/key.rs	materialize	shell	clones a single key or joins the planned pair
+rust/crates/unit-contract/src/key.rs	object_prefix	shell	Validates the configured prefix and executes the join, base, root or bare plan from prefix_step.
+rust/crates/unit-contract/src/key.rs	parse	shell	trims separators and validates the remaining root name
+rust/crates/unit-contract/src/key.rs	provider_directory_prefix	shell	materializes the directory plan and translates an oversized listing
+rust/crates/unit-contract/src/key.rs	qualify	shell	Materializes the single key or joined path selected by key_step::qualify.
+rust/crates/unit-contract/src/key.rs	root	shell	constructs the unprefixed storage root
+rust/crates/unit-contract/src/key.rs	serialize	shell	passes the text to serde
+rust/crates/unit-contract/src/key.rs	space_key	shell	allocates the located key and maps the size refusal
+rust/crates/unit-contract/src/layout.rs	key	shell	Renders the version, optional epoch and optional partition directory selected by the layout steps.
+rust/crates/unit-contract/src/layout.rs	new	shell	Constructs the default storage root from the single partition coordinates.
+rust/crates/unit-contract/src/layout.rs	partitioned	shell	Maps partition and position checks to the existing typed anomalies and constructs the validated root.
+rust/crates/unit-contract/src/layout.rs	storage_root	shell	Renders the validated partition root and propagates invalid storage positions.
+rust/crates/unit-contract/src/layout.rs	under_prefix	shell	Formats the provider prefix only when its byte length warrants a separator.
+rust/crates/unit-contract/src/page_view.rs	base	shell	the unit that a source names, or that its view is of
+rust/crates/unit-contract/src/page_view.rs	key	shell	numbered and the verified overlay::write decide; encodes the key
+rust/crates/unit-contract/src/page_view.rs	new	shell	is_empty_overlay and parse decide; words the refusal
+rust/crates/unit-contract/src/page_view.rs	numbered	shell	patch_slot and patch_number decide; lists each patch at its first use
+rust/crates/unit-contract/src/page_view.rs	parse	shell	the verified overlay::read decides; decodes the text and builds the view
+rust/crates/unit-contract/src/page_view.rs	patch_key	shell	reads a key as text and names one that is none
+rust/crates/unit-contract/src/page_view.rs	patched_pages	shell	named_patch decides; gives each page the key of its patch
+rust/crates/unit-contract/src/scoped_path.rs	admit	shell	refuses a listed key that ObjectKey::is_under finds elsewhere
+rust/crates/unit-contract/src/scoped_path.rs	catalog	shell	names the directory by the catalog space of the database; open callee: named
+rust/crates/unit-contract/src/scoped_path.rs	fmt	shell	displays the key of the directory
+rust/crates/unit-contract/src/scoped_path.rs	hyphenated	shell	names the directory by the hyphenated id of the database; open callee: named
+rust/crates/unit-contract/src/scoped_path.rs	name	shell	cuts the key where scoped_path_step::name_start says that its name begins
+rust/crates/unit-contract/src/scoped_path.rs	named	shell	joins the family and the component of the database into one checked key
+rust/crates/unit-contract/src/scoped_path.rs	new	shell	names the directory by the plain id of the database; open callee: named
+rust/crates/unit-contract/src/scoped_path.rs	object	shell	joins a checked relative name to the directory
+rust/crates/unit-contract/src/unit_name.rs	archive_manifest_in	shell	is_archive of the verified unit_name_step decides
+rust/crates/unit-contract/src/unit_name.rs	directory_space	shell	lies_in of the verified unit_name_step and classify of the verified family decide; a directory is asked for by a child of it
+rust/crates/unit-contract/src/unit_name.rs	exclusive_database	shell	part_between, family_part and closed_part of the verified unit_name_step decide; the parsers of ids refuse other names
+rust/crates/unit-contract/src/unit_name.rs	is_unit	shell	KeyFamily::of and sealed decide; an unknown key is no unit
+rust/crates/unit-contract/src/unit_name.rs	ledger_database	shell	open_part and next_part of the verified unit_name_step decide; the first part that is an id is taken
+rust/crates/unit-contract/src/unit_name.rs	new	shell	UnitName::of decides; a key without a sealed family is refused
+rust/crates/unit-contract/src/unit_name.rs	of	shell	classify and sealed of the verified family decide; a page view is refused
+rust/crates/unit-contract/src/unit_name.rs	simple_uuid	shell	parse_simple_uuid decides on the text of one part
+rust/crates/unit-contract/src/unit_name.rs	stored_key	shell	joins the key to the prefix of its family; open callees: of (this file)
 rust/crates/unit-store/src/allocation.rs	allocate	shell	names the number that reserve gives; open callees: reserve (this file)
 rust/crates/unit-store/src/allocation.rs	fresh	shell	draws one id
 rust/crates/unit-store/src/allocation.rs	object_allocator	shell	passes the entropy to fresh
@@ -34603,13 +34640,6 @@ rust/crates/unit-store/src/cache_budget.rs	retained_bytes	shell	one call of the 
 rust/crates/unit-store/src/cache_budget.rs	section_decodes	shell	one atomic load
 rust/crates/unit-store/src/cache_budget.rs	with_clock	shell	budget_step::decoded_share gives the limit of the decoded pages
 rust/crates/unit-store/src/cache_budget.rs	with_decoded_cache_limit	shell	makes an empty budget
-rust/crates/unit-store/src/collection_kind.rs	directory	shell	formats the collection root and declared kind as an object key
-rust/crates/unit-store/src/collection_kind.rs	name	shell	expands the declared collection names into the kind lookup table
-rust/crates/unit-store/src/collection_kind.rs	named	shell	looks up the exact declared kind name and rejects unknown names
-rust/crates/unit-store/src/collection_kind.rs	of	shell	scopes the declared kind directory to the given database
-rust/crates/unit-store/src/collection_kind.rs	on_disposal	shell	returns the disposal policy from each collection declaration
-rust/crates/unit-store/src/collection_kind.rs	read	shell	slices the key at checked component boundaries and parses the declared kind and canonical UUID
-rust/crates/unit-store/src/collection_kind.rs	require_removable	shell	applies the declared disposal rule to collection deletions and formats unsupported errors
 rust/crates/unit-store/src/damaged.rs	first	shell	takes the step of damaged_step::remembering under the lock of the told objects
 rust/crates/unit-store/src/damaged.rs	found	shell	tells of a damaged object that first admits, and names it where damaged_step::names_object says so
 rust/crates/unit-store/src/damaged.rs	tell	shell	raises the incident, or logs it where the process has no sink
@@ -34671,11 +34701,6 @@ rust/crates/unit-store/src/ephemeral.rs	register_reads	shell	Reads the thread-lo
 rust/crates/unit-store/src/ephemeral.rs	same_provider	shell	compares two pointers
 rust/crates/unit-store/src/ephemeral.rs	space_of	shell	names each space for ephemeral_step
 rust/crates/unit-store/src/ephemeral.rs	swap_witness_fence	shell	one create or one conditional replace of the register
-rust/crates/unit-store/src/layout.rs	key	shell	Renders the version, optional epoch and optional partition directory selected by the layout steps.
-rust/crates/unit-store/src/layout.rs	new	shell	Constructs the default storage root from the single partition coordinates.
-rust/crates/unit-store/src/layout.rs	partitioned	shell	Maps partition and position checks to the existing typed anomalies and constructs the validated root.
-rust/crates/unit-store/src/layout.rs	storage_root	shell	Renders the validated partition root and propagates invalid storage positions.
-rust/crates/unit-store/src/layout.rs	under_prefix	shell	Formats the provider prefix only when its byte length warrants a separator.
 rust/crates/unit-store/src/lineage.rs	accept_birth	shell	Applies the membership decision to the child register and returns the recorded birth on replay.
 rust/crates/unit-store/src/lineage.rs	admit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	advance_family_edges	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
@@ -35057,13 +35082,6 @@ rust/crates/unit-store/src/nvme_cache.rs	serve	shell	updates frequency through h
 rust/crates/unit-store/src/nvme_cache.rs	simulated	shell	binds the shared ring to a serialized deterministic writer
 rust/crates/unit-store/src/nvme_cache.rs	take	shell	removes a named or oldest entry and debits its resident bytes
 rust/crates/unit-store/src/nvme_cache.rs	write	shell	writes at the file offset or copies into the simulated extent unless the disk reports no space
-rust/crates/unit-store/src/page_view.rs	base	shell	the unit that a source names, or that its view is of
-rust/crates/unit-store/src/page_view.rs	key	shell	numbered and the verified overlay::write decide; encodes the key
-rust/crates/unit-store/src/page_view.rs	new	shell	is_empty_overlay and parse decide; words the refusal
-rust/crates/unit-store/src/page_view.rs	numbered	shell	patch_slot and patch_number decide; lists each patch at its first use
-rust/crates/unit-store/src/page_view.rs	parse	shell	the verified overlay::read decides; decodes the text and builds the view
-rust/crates/unit-store/src/page_view.rs	patch_key	shell	reads a key as text and names one that is none
-rust/crates/unit-store/src/page_view.rs	patched_pages	shell	named_patch decides; gives each page the key of its patch
 rust/crates/unit-store/src/passthrough.rs	birth_record	shell	formats a typed family path and passes it to object key admission
 rust/crates/unit-store/src/passthrough.rs	birth_root	shell	formats a typed family path and passes it to object key admission
 rust/crates/unit-store/src/passthrough.rs	cas_backoff	shell	starts a backoff at the next retry sequence on the clock of the keys
@@ -35144,16 +35162,15 @@ rust/crates/unit-store/src/publication/claims.rs	three_parts	shell	Splits the fi
 rust/crates/unit-store/src/ending.rs	close	shell	Writes one marker byte to the database end record
 rust/crates/unit-store/src/ending.rs	is_closed	shell	Reads the fresh end record and propagates provider errors
 rust/crates/unit-store/src/ending.rs	owner	shell	Tries the exclusive owner then parses the database component bounded by the progress name steps
-rust/crates/unit-store/src/ending.rs	record	shell	Maps each end mark to its distinct collection record
 rust/crates/unit-store/src/ending.rs	require_open	shell	Returns the claims closed anomaly when the provider finds the writer kind’s mark
 rust/crates/unit-store/src/ending.rs	require_open_name_owner	shell	Routes name announcements to the owner check and leaves prechecked claims alone
 rust/crates/unit-store/src/publication/lease.rs	ending	shell	puts another end into a claim that has one
 rust/crates/unit-store/src/publication/lease.rs	later	shell	gives each upload its claim with the later end; Lease::renew decides
 rust/crates/unit-store/src/publication/lease.rs	publish	shell	writes the owed claims, a bounded number at once
 rust/crates/unit-store/src/publication/lease.rs	renew	shell	takes what a later end owes and publishes it
-rust/crates/unit-store/src/recovery_point.rs	add	shell	inserts one mark under the lock, after verified recovery_point_step::is_full
-rust/crates/unit-store/src/recovery_point.rs	contain	shell	looks one mark up under the lock
-rust/crates/unit-store/src/recovery_point.rs	name	shell	hashes the kind and digest of verified recovery_point_step with the key
+rust/crates/unit-store/src/sent_copies.rs	add	shell	inserts one mark under the lock, after verified recovery_point_step::is_full
+rust/crates/unit-store/src/sent_copies.rs	contain	shell	looks one mark up under the lock
+rust/crates/unit-store/src/sent_copies.rs	name	shell	hashes the kind and digest of verified recovery_point_step with the key
 rust/crates/unit-store/src/remembered_rows.rs	add	shell	forgets_all of the verified remembered_rows_step decides; writes one row under the lock
 rust/crates/unit-store/src/remembered_rows.rs	under	shell	looks one row up under the lock and compares its tag
 rust/crates/unit-store/src/retirement.rs	admission_key	shell	checks the physical family before joining the admission prefix
@@ -35196,14 +35213,6 @@ rust/crates/unit-store/src/retirement.rs	unpaid	shell	maps each refusal of a pay
 rust/crates/unit-store/src/retirement.rs	unsent	shell	maps each refusal of a send to its error
 rust/crates/unit-store/src/retirement.rs	unsettled_admissions	shell	reads candidate batches and retains only outstanding names
 rust/crates/unit-store/src/retirement.rs	unsettled_names	shell	collects candidates selected from the listing
-rust/crates/unit-store/src/scoped_path.rs	admit	shell	refuses a listed key that ObjectKey::is_under finds elsewhere
-rust/crates/unit-store/src/scoped_path.rs	catalog	shell	names the directory by the catalog space of the database; open callee: named
-rust/crates/unit-store/src/scoped_path.rs	fmt	shell	displays the key of the directory
-rust/crates/unit-store/src/scoped_path.rs	hyphenated	shell	names the directory by the hyphenated id of the database; open callee: named
-rust/crates/unit-store/src/scoped_path.rs	name	shell	cuts the key where scoped_path_step::name_start says that its name begins
-rust/crates/unit-store/src/scoped_path.rs	named	shell	joins the family and the component of the database into one checked key
-rust/crates/unit-store/src/scoped_path.rs	new	shell	names the directory by the plain id of the database; open callee: named
-rust/crates/unit-store/src/scoped_path.rs	object	shell	joins a checked relative name to the directory
 rust/crates/keys/src/unit.rs	check_layout	shell	pages_fit decides
 rust/crates/keys/src/unit.rs	chunk_key	shell	asks for a current keyring first, then derives the key of the page or of one column
 rust/crates/keys/src/unit.rs	corrupt	shell	puts one error together
@@ -35228,7 +35237,7 @@ rust/crates/keys/src/unit.rs	open_with_header	shell	body_start and Frames::open_
 rust/crates/keys/src/unit.rs	page_key	shell	asks the keyring for the key of one leaf, and keeps the one of the first page
 rust/crates/keys/src/unit.rs	page_range	shell	passes the call to the frame header; open callees: page_range (unit-store/src/unit_store.rs)
 rust/crates/keys/src/unit.rs	pages_covering	shell	range_within decides on each range, and the frame header on their pages
-rust/crates/keys/src/unit.rs	parse	shell	FrameHeader::parse and split_locator decide what the bytes hold; open callees: split_locator (this file), parse (unit-store/src/page_view.rs or unit-store/src/publication/claims.rs), decode_locator (this file), with_locator_length (this file)
+rust/crates/keys/src/unit.rs	parse	shell	FrameHeader::parse and split_locator decide what the bytes hold; open callees: split_locator (this file), parse (unit-contract/src/page_view.rs or unit-store/src/publication/claims.rs), decode_locator (this file), with_locator_length (this file)
 rust/crates/keys/src/unit.rs	physical	shell	unit_range counts the range of the frame from the beginning of the unit
 rust/crates/keys/src/unit.rs	plaintext_digest	shell	one digest of what the source still holds; cursor_start decides where a cursor stands
 rust/crates/keys/src/unit.rs	plaintext_length	shell	frame_stored_length decides whether the header stands; the length is read from its place in it
@@ -35241,15 +35250,6 @@ rust/crates/keys/src/unit.rs	stored_length	shell	reads the length through frame_
 rust/crates/keys/src/unit.rs	transfer	shell	chunk_after and chunk_joins decide which chunks one request reads
 rust/crates/keys/src/unit.rs	with_locator_length	shell	stored_end decides
 rust/crates/keys/src/unit.rs	write	shell	hashes the bytes that one write took; open callees: moved (this file)
-rust/crates/unit-store/src/unit_name.rs	archive_manifest_in	shell	is_archive of the verified unit_name_step decides
-rust/crates/unit-store/src/unit_name.rs	directory_space	shell	lies_in of the verified unit_name_step and classify of the verified family decide; a directory is asked for by a child of it
-rust/crates/unit-store/src/unit_name.rs	exclusive_database	shell	part_between, family_part and closed_part of the verified unit_name_step decide; the parsers of ids refuse other names
-rust/crates/unit-store/src/unit_name.rs	is_unit	shell	KeyFamily::of and sealed decide; an unknown key is no unit
-rust/crates/unit-store/src/unit_name.rs	ledger_database	shell	open_part and next_part of the verified unit_name_step decide; the first part that is an id is taken
-rust/crates/unit-store/src/unit_name.rs	new	shell	UnitName::of decides; a key without a sealed family is refused
-rust/crates/unit-store/src/unit_name.rs	of	shell	classify and sealed of the verified family decide; a page view is refused
-rust/crates/unit-store/src/unit_name.rs	simple_uuid	shell	parse_simple_uuid decides on the text of one part
-rust/crates/unit-store/src/unit_name.rs	stored_key	shell	joins the key to the prefix of its family; open callees: of (this file)
 rust/crates/unit-store/src/unit_store.rs	abort	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	accept_same_root	shell	compares the stored root with the bytes of the put and refuses other bytes
 rust/crates/unit-store/src/unit_store.rs	announce_recovery_point	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
@@ -35374,7 +35374,7 @@ rust/crates/unit-store/src/unit_store.rs	saw_recovery_copy	shell	delegates pure 
 rust/crates/unit-store/src/unit_store.rs	seal	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	seal_of	shell	takes the seal of header_of; open callees: header_of (this file)
 rust/crates/unit-store/src/unit_store.rs	seal_source	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
-rust/crates/unit-store/src/unit_store.rs	sealed_family	shell	KeyFamily::of and sealed decide; open callees: of (unit-store/src/unit_name.rs)
+rust/crates/unit-store/src/unit_store.rs	sealed_family	shell	KeyFamily::of and sealed decide; open callees: of (unit-contract/src/unit_name.rs)
 rust/crates/unit-store/src/unit_store.rs	sealer	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	sealing_flags	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	send_copy	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit

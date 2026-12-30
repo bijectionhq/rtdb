@@ -8,7 +8,8 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_blob::{key::ObjectKey, sha256};
+use rtdb_unit_contract::key::ObjectKey;
+use rtdb_blob::sha256;
 use sha2::{Digest, Sha256};
 
 use crate::nvme_cache_step::{

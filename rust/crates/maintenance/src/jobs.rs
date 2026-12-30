@@ -888,7 +888,7 @@ use std::sync::Mutex;
             descriptor: file.descriptor_body(), producer: space, source_catalog: space, admitted: Version(2), sections_view: None,
         });
         let manifest = ColdManifest::new(vec![run]).unwrap();
-        let manifest_key = rtdb_blob::key::ObjectKey::new("~objects/00000000000040008000000000000009/00").unwrap();
+        let manifest_key = rtdb_unit_contract::key::ObjectKey::new("~objects/00000000000040008000000000000009/00").unwrap();
         let plan = rtdb_catalog::ColdPlan {
             database: [1; 16], table: &table, manifest_key: &manifest_key, manifest: &manifest,
             root: PlannedRoot { digest: [2; 32], through: Lsn(9), frontier: Version(9) },

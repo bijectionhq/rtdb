@@ -2,6 +2,8 @@
 
 `rtdb-unit-store` opens a provider's private unit space and seals immutable units under publication keyrings.
 It verifies digest-qualified reads, authenticates page ranges and composes page overlays after an erasure.
+`rtdb-unit-contract` supplies the object names, layout, page views and collection rules.
+`rtdb-blob` supplies the provider ports, read contexts and I/O leases.
 The sealed-byte tiers sit below the optional lease-scoped plaintext cache.
 Upload intents and claims protect publication while the new objects are unreachable from a root.
 

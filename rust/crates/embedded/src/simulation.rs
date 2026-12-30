@@ -383,8 +383,8 @@ mod tests {
 #[cfg(feature = "test-support")]
 pub async fn sealed_fixture(
     effects: &rtdb_effects::Effects, cache: Arc<NvmeCache>, body: &'static [u8],
-) -> rtdb_blob::error::Result<(rtdb_unit_store::cache::BufferPool, rtdb_blob::key::ObjectKey, rtdb_unit_store::SealedPages)> {
-    use rtdb_blob::key::ObjectKey;
+) -> rtdb_unit_contract::error::Result<(rtdb_unit_store::cache::BufferPool, rtdb_unit_contract::key::ObjectKey, rtdb_unit_store::SealedPages)> {
+    use rtdb_unit_contract::key::ObjectKey;
     use rtdb_unit_store::{cache::BufferPool, memory};
     let runtime = rtdb_keys::keyrings::key_runtime(effects);
     let keys = rtdb_keys::memory::memory_keyrings_on(rtdb_keys::keyrings::key_lease_time(&runtime), runtime)?;
@@ -393,6 +393,6 @@ pub async fn sealed_fixture(
     let writer = memory::publisher(&units, memory::WRITER_LINEAGE);
     let key = ObjectKey::new("~objects/simulation/0")?;
     let receipt = memory::put(&writer, &key, &rtdb_storage_encoding::page_layout::FIXED, Bytes::from_static(body)).await?;
-    let pages = receipt.sealed.ok_or_else(|| rtdb_blob::error::Error::InvalidKey(key.to_string()))?;
+    let pages = receipt.sealed.ok_or_else(|| rtdb_unit_contract::error::Error::InvalidKey(key.to_string()))?;
     Ok((BufferPool::new(Arc::new(units), 1 << 20, effects.monotonic().clone()), key, pages))
 }

@@ -6,7 +6,7 @@ mod held_units_step;
 use std::sync::Arc;
 
 use arrow_array::RecordBatch;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::RecordedUnits;
 use rtdb_format::batch::EventBatch;

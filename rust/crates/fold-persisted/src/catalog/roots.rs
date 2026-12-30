@@ -36,7 +36,7 @@ use crate::catalog_image::put_page;
 #[cfg(test)]
 use rtdb_storage_encoding::page_layout::FIXED;
 #[cfg(test)]
-use rtdb_unit_store::unit_name::UnitName;
+use rtdb_unit_contract::unit_name::UnitName;
 
 /// Where replay reads the catalog root it opens from.
 #[derive(Clone)]
@@ -645,7 +645,7 @@ fn may_skip_name(write: RootWrite, refusal: &Anomaly) -> bool {
     roots_step::may_skip_name(
         write,
         refusal.code.is(&rtdb_unit_store::retirement::ADMISSION_CLOSED),
-        refusal.code.is(&rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT),
+        refusal.code.is(&rtdb_unit_contract::error::IMMUTABLE_OBJECT_CONFLICT),
     )
 }
 
@@ -697,7 +697,7 @@ mod tests {
     #[test]
     fn a_published_root_cannot_move_past_an_occupied_page() {
         let retired = Anomaly::from_code(rtdb_unit_store::retirement::ADMISSION_CLOSED, "retired");
-        let occupied = Anomaly::from_code(rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT, "occupied");
+        let occupied = Anomaly::from_code(rtdb_unit_contract::error::IMMUTABLE_OBJECT_CONFLICT, "occupied");
         for write in [RootWrite::Fresh, RootWrite::Published] {
             assert!(may_skip_name(write, &retired));
             assert!(!may_skip_name(write, &rootless()));
@@ -1035,7 +1035,7 @@ mod tests {
     #[tokio::test]
     async fn a_pinned_root_opens_at_the_exact_version_below_it() {
         use rtdb_catalog::{PublishRecord, TableCatalog, proto::publication, publish::Publication, sealed_under};
-        use rtdb_blob::key::ObjectKey;
+        use rtdb_unit_contract::key::ObjectKey;
         use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table};
         use rtdb_format::{event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory};
         use rtdb_format_keys::table_keys::TrieKey;
@@ -1196,7 +1196,7 @@ mod tests {
             t_through: Timestamp(7), reader_lease_floor: Timestamp(0), writer_history_floor: 0,
         };
         let refused = rewrite_root(&image, &before, &publish, &catalogs.store).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT, "a published root has no other names");
+        assert_eq!(refused.code, rtdb_unit_contract::error::IMMUTABLE_OBJECT_CONFLICT, "a published root has no other names");
         let (_, written) = write_root(&image, &before, Lsn(7), &catalogs.store).await.unwrap();
         assert!(written.next_page() > image.next_page());
     }
@@ -1372,7 +1372,8 @@ mod tests {
 
     #[tokio::test]
     async fn write_root_rebases_fresh_pages_past_settled_uncommitted_orphan_pages() {
-        use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+        use rtdb_unit_contract::StorageRoot;
+        use rtdb_blob::memory::MemoryBlobStore;
         use rtdb_unit_store::{
             memory::WRITER_LINEAGE,
             publication::UploadTag,

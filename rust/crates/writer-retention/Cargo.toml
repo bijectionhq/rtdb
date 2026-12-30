@@ -25,6 +25,7 @@ storage = [
     "standing",
     "dep:bijection-effects",
     "dep:rtdb-blob",
+    "dep:rtdb-unit-contract",
     "dep:rtdb-budget",
     "dep:rtdb-catalog",
     "dep:rtdb-erase-ledger",
@@ -39,6 +40,7 @@ storage = [
 verus = [
     "bijection-effects?/verus",
     "rtdb-blob?/verus",
+    "rtdb-unit-contract?/verus",
     "rtdb-budget?/verus",
     "rtdb-domain?/verus",
     "rtdb-erase-ledger?/verus",
@@ -59,6 +61,7 @@ verus = [
 async-trait = { workspace = true, optional = true }
 bijection-effects = { workspace = true, optional = true }
 rtdb-blob = { workspace = true, optional = true }
+rtdb-unit-contract = { workspace = true, optional = true }
 rtdb-budget = { workspace = true, optional = true }
 rtdb-catalog = { workspace = true, optional = true }
 rtdb-domain = { workspace = true, optional = true }

@@ -208,7 +208,7 @@
         "rust/crates/reclaim-ledger/src/receipt_seals.rs"
       ],
       "require": {
-        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = rtdb_unit_store::unit_name::UnitName::new\\(key\\)\\?;\\s*sealing\\.put_unit\\(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes\\)\\.await\\?;\\s*Ok\\(\\(\\)\\)"
+        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = rtdb_unit_contract::unit_name::UnitName::new\\(key\\)\\?;\\s*sealing\\.put_unit\\(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes\\)\\.await\\?;\\s*Ok\\(\\(\\)\\)"
       }
     },
     {
@@ -321,12 +321,12 @@
       "require": {
         "an archived cut selects the pack containing its position": "pub async fn cut\\(&self, at: Lsn\\) -> Result<Option<CommittedPacket>> \\{\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*let Some\\(pack\\) = index_step::cut_pack_step\\(&manifest\\.packs, manifest\\.retired_through, at\\) else \\{\\s*return Ok\\(None\\);\\s*\\};\\s*self\\.cut_in\\(pack\\.range, &self\\.key\\(pack\\.range\\)\\?, at\\)\\.await\\s*\\}",
         "a single cut reads one packet and rejects an empty page": "async fn cut_in\\(&self, range: PackRange, key: &ObjectKey, at: Lsn\\) -> Result<Option<CommittedPacket>> \\{\\s*let Some\\(mut page\\) = self\\.page\\(range, key, at, at, 1\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s*page\\.pop\\(\\)\\.ok_or_else\\(malformed\\)\\.map\\(Some\\)\\s*\\}",
-        "only a missing object turns an archive read error into absence": "let read = self\\.read_page\\(range, key, at, through, max\\)\\.await;\\s*step::archive_page_step\\(read\\.map_err\\(\\|error\\| \\(error\\.code\\.is\\(&rtdb_blob::error::MISSING_OBJECT\\), error\\)\\)\\)",
+        "only a missing object turns an archive read error into absence": "let read = self\\.read_page\\(range, key, at, through, max\\)\\.await;\\s*step::archive_page_step\\(read\\.map_err\\(\\|error\\| \\(error\\.code\\.is\\(&rtdb_unit_contract::error::MISSING_OBJECT\\), error\\)\\)\\)",
         "every decoded packet fits its slot and passes verification before delivery": "let packet = CommittedPacket::decode\\(bytes\\.slice\\(from\\.\\.to\\)\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?;\\s*if !step::page_packet\\(next, slot\\.first\\.0, packet\\.first\\(\\)\\.0, packet\\.last\\(\\)\\.0, range\\.last\\.0\\) \\{\\s*return Err\\(malformed\\(\\)\\);\\s*\\}\\s*next = Some\\(packet\\.last\\(\\)\\.next\\(\\)\\.map\\(\\|at\\| at\\.0\\)\\);\\s*self\\.verified\\(&packet\\)\\?;\\s*Ok\\(packet\\)\\s*\\}\\)\\.collect\\(\\)",
         "the archive checks packet ownership and asks its own log to verify the proof": "fn verified\\(&self, packet: &CommittedPacket\\) -> Result<\\(\\)> \\{\\s*if !step::packet_owner\\(packet\\.database\\(\\)\\.uuid\\(\\)\\.as_u128\\(\\), self\\.database\\.as_u128\\(\\)\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*packet\\.verify\\(self\\.log\\)\\.map\\(drop\\)\\.map_err\\(StorageRefusal::anomaly\\)\\s*\\}",
         "every offered packet is verified before encoding": "pub async fn keep\\(&self, sealing: &UnitStore, packets: &\\[CommittedPacket\\]\\) -> Result<Pack> \\{\\s*for packet in packets \\{ self\\.verified\\(packet\\)\\?; \\}\\s*let \\(range, bytes\\) = pack::encode\\(packets\\)\\?;",
         "a conflicting pack must prove the same ordered frames": "let kept = pack::decode\\(&bytes, range\\)\\?;\\s*for packet in &kept \\{ self\\.verified\\(packet\\)\\?; \\}\\s*if !kept\\.iter\\(\\)\\.flat_map\\(CommittedPacket::frames\\)\\.eq\\(offered\\.iter\\(\\)\\.flat_map\\(CommittedPacket::frames\\)\\) \\{\\s*return Err\\(malformed\\(\\)\\);\\s*\\}\\s*Ok\\(bytes\\)",
-        "a conflicting object is reopened against the offered packets": "Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\) => \\{\\s*let kept = self\\.kept_pack\\(sealing, range, packets\\)\\.await\\?;\\s*length = kept\\.len\\(\\) as u64;\\s*sealing\\.put_unit\\(&name, &rtdb_storage_encoding::page_layout::FIXED, kept\\)\\.await\\?\\s*\\}"
+        "a conflicting object is reopened against the offered packets": "Err\\(rtdb_unit_contract::error::Error::ConflictingObject\\(_\\)\\) => \\{\\s*let kept = self\\.kept_pack\\(sealing, range, packets\\)\\.await\\?;\\s*length = kept\\.len\\(\\) as u64;\\s*sealing\\.put_unit\\(&name, &rtdb_storage_encoding::page_layout::FIXED, kept\\)\\.await\\?\\s*\\}"
       }
     },
     {

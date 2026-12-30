@@ -3,7 +3,7 @@ use super::*;
 use std::io::Cursor;
 use std::fs::File;
 use bytes::Bytes;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_catalog::{DroppedBelow, ForkCap, RetryFloor, io::{open_input, read_page}};
 use rtdb_format::{EventFile, batch::copy_compaction_batch, ipc::ArrowFile, metadata::MetadataFile};
 use rtdb_format_keys::{DataFormat, table_keys::TrieKey};
@@ -818,7 +818,7 @@ fn a_memory_refusal_is_recognised_by_its_kind_not_its_code() {
 async fn published_input(bytes: Bytes) -> Result<(Arc<rtdb_unit_store::unit_store::UnitStore>, ObjectKey, rtdb_store::ExpectedObject)> {
     let store = rtdb_unit_store::memory::writer();
     let key = ObjectKey::new("~objects/merge/data.arrow")?;
-    let name = rtdb_unit_store::unit_name::UnitName::new(key.clone())?;
+    let name = rtdb_unit_contract::unit_name::UnitName::new(key.clone())?;
     let stored = store.put_unit(&name, &rtdb_format::ipc::pages::ARROW_FILE, bytes).await?;
     assert!(stored.sealed.unwrap().pages >= 3);
     Ok((store, key, rtdb_store::ExpectedObject { sha256: stored.sha256, length: Some(stored.length) }))
@@ -955,7 +955,7 @@ async fn an_input_with_a_page_that_its_metadata_leaves_out_is_a_corrupt_object()
 async fn disk_cached_unit(cache: &Arc<rtdb_read_tiers::DiskCache>, key: &ObjectKey, bytes: Bytes) -> Result<Arc<UnitStore>> {
     let units = rtdb_unit_store::memory::units().with_disk_cache(Arc::clone(cache), ObjectKey::new("db")?);
     rtdb_unit_store::memory::publisher(&units, rtdb_keys::names::LineageId([4; 16]))
-        .put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone())?, &rtdb_format::ipc::pages::ARROW_FILE, bytes).await?;
+        .put_unit(&rtdb_unit_contract::unit_name::UnitName::new(key.clone())?, &rtdb_format::ipc::pages::ARROW_FILE, bytes).await?;
     Ok(Arc::new(units))
 }
 
@@ -2298,7 +2298,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
 
         // Seal the cold Parquet output through UnitStore under PARQUET_FILE Paging and read back via EventFile.
         let unit_key = ObjectKey::new(format!("~objects/00000000000040008000000000000009/{idx:02}")).unwrap();
-        let unit_name = rtdb_unit_store::unit_name::UnitName::new(unit_key.clone()).unwrap();
+        let unit_name = rtdb_unit_contract::unit_name::UnitName::new(unit_key.clone()).unwrap();
         let stored = store.put_unit_scratch(&unit_name, &PARQUET_FILE, &normalized.data).await?;
         assert!(stored.length > 12);
 
@@ -2376,47 +2376,47 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
     #[async_trait::async_trait]
     impl BlobStore for DelayedBlobStore {
         fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
-        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_blob::Result<CreateOutcome> {
+        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_unit_contract::Result<CreateOutcome> {
             self.sleeps.fetch_add(1, Ordering::Relaxed);
             self.runtime.sleep(Duration::from_secs(1)).await;
             self.inner.create(key, bytes).await
         }
-        async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> rtdb_blob::Result<ReplaceOutcome> {
+        async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> rtdb_unit_contract::Result<ReplaceOutcome> {
             self.inner.replace(key, tag, bytes).await
         }
-        async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> rtdb_blob::Result<DeleteOutcome> {
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> rtdb_unit_contract::Result<DeleteOutcome> {
             self.inner.delete_tagged(key, tag).await
         }
-        async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> rtdb_blob::Result<Bytes> {
+        async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> rtdb_unit_contract::Result<Bytes> {
             self.sleeps.fetch_add(1, Ordering::Relaxed);
             self.runtime.sleep(Duration::from_secs(1)).await;
             self.inner.read(key, range, ctx).await
         }
-        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<BlobMeta> {
+        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_unit_contract::Result<BlobMeta> {
             self.sleeps.fetch_add(1, Ordering::Relaxed);
             self.runtime.sleep(Duration::from_secs(1)).await;
             self.inner.head(key, ctx).await
         }
-        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<Option<(Bytes, Tag)>> {
+        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_unit_contract::Result<Option<(Bytes, Tag)>> {
             self.inner.get_tagged(key, ctx).await
         }
         async fn list_page(
             &self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext,
-        ) -> rtdb_blob::Result<ListPage> {
+        ) -> rtdb_unit_contract::Result<ListPage> {
             self.inner.list_page(prefix, continuation, limit, ctx).await
         }
-        async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> rtdb_blob::Result<UploadToken> {
+        async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> rtdb_unit_contract::Result<UploadToken> {
             self.sleeps.fetch_add(1, Ordering::Relaxed);
             self.runtime.sleep(Duration::from_secs(1)).await;
             self.inner.stage(key, payload).await
         }
-        async fn complete(&self, token: &UploadToken) -> rtdb_blob::Result<CreateOutcome> {
+        async fn complete(&self, token: &UploadToken) -> rtdb_unit_contract::Result<CreateOutcome> {
             self.inner.complete(token).await
         }
-        async fn abort(&self, token: &UploadToken) -> rtdb_blob::Result<AbortOutcome> {
+        async fn abort(&self, token: &UploadToken) -> rtdb_unit_contract::Result<AbortOutcome> {
             self.inner.abort(token).await
         }
-        async fn completed(&self, token: &UploadToken) -> rtdb_blob::Result<Option<BlobMeta>> {
+        async fn completed(&self, token: &UploadToken) -> rtdb_unit_contract::Result<Option<BlobMeta>> {
             self.inner.completed(token).await
         }
         fn certifies_tagged_absence(&self) -> bool { true }
@@ -2588,7 +2588,7 @@ async fn stored_batches(
 ) -> Result<rtdb_catalog::proto::publication::File> {
     use rtdb_catalog::{proto::publication, sealed_under};
     use rtdb_format::{metadata::MetadataBuilder, page_directory::PageDirectory};
-    use rtdb_unit_store::unit_name::UnitName;
+    use rtdb_unit_contract::unit_name::UnitName;
     use rtdb_storage_encoding::object::{PhysicalObjectName, published_object_key};
 
     let dated = key.recency().is_some();

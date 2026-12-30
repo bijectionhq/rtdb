@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_storage_encoding;
-extern crate self as rtdb_blob;
+extern crate self as rtdb_unit_contract;
 extern crate self as rtdb_effects;
 extern crate self as rtdb_value;
 
@@ -24,14 +24,14 @@ pub mod plan {
 #[path = "../../../rust/crates/storage-encoding/src/object/path.rs"]
 pub mod key_path;
 pub mod object { pub use crate::key_path as path; }
-#[path = "../../../rust/crates/blob/src/key/path.rs"]
+#[path = "../../../rust/crates/unit-contract/src/key/path.rs"]
 mod path;
 pub use path::ObjectKey;
-#[path = "../../../rust/crates/blob/src/key/space.rs"]
+#[path = "../../../rust/crates/unit-contract/src/key/space.rs"]
 mod space;
 pub use space::FamilySpace;
 
-#[path = "../../../rust/crates/unit-store/src/unit_name/family.rs"]
+#[path = "../../../rust/crates/unit-contract/src/unit_name/family.rs"]
 mod family;
 mod unit_name {
     pub(crate) use crate::family::KeyFamily;

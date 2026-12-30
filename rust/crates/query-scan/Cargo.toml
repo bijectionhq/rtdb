@@ -12,7 +12,7 @@ verify = true
 [features]
 verus = [
     "rtdb-format-keys/verus",
-    "rtdb-blob/verus",
+    "rtdb-unit-contract/verus",
     "rtdb-budget/verus",
     "rtdb-catalog/verus",
     "rtdb-columnar/verus",
@@ -34,7 +34,7 @@ verus = [
 rtdb-scalar.workspace = true
 rtdb-format-keys.workspace = true
 rtdb-buggify.workspace = true
-rtdb-blob.workspace = true
+rtdb-unit-contract.workspace = true
 rtdb-budget.workspace = true
 rtdb-domain.workspace = true
 rtdb-schema-vocab.workspace = true

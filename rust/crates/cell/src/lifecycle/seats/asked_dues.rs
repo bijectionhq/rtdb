@@ -103,7 +103,7 @@ impl Seats {
     async fn has_birth(&self, database: Db) -> Result<bool> {
         match birth_records::lineage_of(self.databases.opener().store().as_ref(), database.0).await {
             Ok(_) => Ok(true),
-            Err(error) if error.code == rtdb_unit_store::errors::LINEAGE_UNRESOLVED => Ok(false),
+            Err(error) if error.code == rtdb_unit_contract::errors::LINEAGE_UNRESOLVED => Ok(false),
             Err(error) => Err(error),
         }
     }

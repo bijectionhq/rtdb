@@ -7,7 +7,7 @@ use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange, trie::{FileClass, FileMeta}}
 use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_keys::names::{LineageId, UnitSeal};
 use rtdb_storage_encoding::{coord::Version, hash::Digest, object::{ObjectName, ObjectRef}};
-use rtdb_unit_store::recovery_point::{Reached, Recorded};
+use rtdb_unit_contract::recovery_point::{Reached, Recorded};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest as _, Sha256};
 
@@ -105,7 +105,7 @@ impl publication::File {
     }
 
     /// Reach and retirement cannot use a malformed name as negative evidence.
-    pub fn physical_keys(&self) -> impl Iterator<Item = Result<rtdb_blob::key::ObjectKey>> + '_ {
+    pub fn physical_keys(&self) -> impl Iterator<Item = Result<rtdb_unit_contract::key::ObjectKey>> + '_ {
         self.objects().map(physical_key)
     }
 
@@ -385,9 +385,9 @@ impl publication::DerivedFile {
     }
 }
 
-fn physical_key(object: &publication::PhysicalObject) -> Result<rtdb_blob::key::ObjectKey> {
+fn physical_key(object: &publication::PhysicalObject) -> Result<rtdb_unit_contract::key::ObjectKey> {
     let name = object.name.clone().ok_or_else(|| missing("physical dependency name"))?;
-    Ok(rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name.try_into()?)?)?)
+    Ok(rtdb_unit_contract::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name.try_into()?)?)?)
 }
 
 fn digest(bytes: Option<Vec<u8>>, field: &str) -> Result<Digest> {
@@ -404,5 +404,5 @@ pub(super) fn invalid_publication(message: impl rtdb_value::error::Wording) -> A
 }
 
 fn invalid_descriptor(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(rtdb_unit_store::errors::PUBLICATION_DESCRIPTOR, error.to_string())
+    Anomaly::from_code(rtdb_unit_contract::errors::PUBLICATION_DESCRIPTOR, error.to_string())
 }

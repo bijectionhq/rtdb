@@ -1,6 +1,7 @@
 use std::ops::Range;
 
-use rtdb_blob::{ExpectedObject, ObjectKey};
+use rtdb_blob::ExpectedObject;
+use rtdb_unit_contract::ObjectKey;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredObject {

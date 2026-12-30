@@ -4,8 +4,9 @@ use std::{path::Path, sync::Arc, time::Duration};
 
 use bijection_object_store::{Cloud, RegisterError, azure::{Authorization, Azure}, gcs::Gcs};
 use bijection_outbound::HttpClient;
+use rtdb_unit_contract::{Error, Result, StorageRoot};
 use rtdb_blob::{
-    Error, IoRegion, NamespaceId, ReadContext, Result, StageExpiry, StorageRoot, WHOLE_OBJECT_BYTES,
+    IoRegion, NamespaceId, ReadContext, StageExpiry, WHOLE_OBJECT_BYTES,
     provider::{Provider, Storage, versions::{History, Source, VersionedStore}},
 };
 use rtdb_effects::Effects;

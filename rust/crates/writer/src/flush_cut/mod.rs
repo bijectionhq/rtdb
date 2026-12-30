@@ -540,8 +540,8 @@ mod tests {
     use rtdb_storage_encoding::position::TxId;
     use {rtdb_storage_encoding::ordered::StructFields, rtdb_value::time::Interval};
     use rtdb_store::ObjectRead;
-    use rtdb_unit_store::unit_name::UnitName;
-    use rtdb_blob::key::ObjectKey;
+    use rtdb_unit_contract::unit_name::UnitName;
+    use rtdb_unit_contract::key::ObjectKey;
     use rtdb_storage_encoding::object::{ObjectName, ObjectRef, PhysicalObjectName, published_object_key};
     use super::*;
 

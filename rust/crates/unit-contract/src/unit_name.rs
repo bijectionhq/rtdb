@@ -1,4 +1,4 @@
-use rtdb_blob::{FamilySpace, error::Error, key::ObjectKey, error::Result};
+use crate::{FamilySpace, error::Error, key::ObjectKey, error::Result};
 
 use crate::page_view::PageView;
 
@@ -19,7 +19,7 @@ impl KeyFamily {
     }
 
     /// A concrete family directory, including its root, can qualify children in one provider space.
-    pub(crate) fn directory_space(directory: &ObjectKey) -> Option<FamilySpace> {
+    pub fn directory_space(directory: &ObjectKey) -> Option<FamilySpace> {
         if step::lies_in(directory.as_str().as_bytes(), b"db") {
             return Some(FamilySpace::Immutable);
         }
@@ -30,7 +30,7 @@ impl KeyFamily {
     }
 
     /// The singleton register owned by this archive directory.
-    pub(crate) fn archive_manifest_in(directory: &ObjectKey) -> Result<Option<ObjectKey>> {
+    pub fn archive_manifest_in(directory: &ObjectKey) -> Result<Option<ObjectKey>> {
         if step::is_archive(directory.as_str().as_bytes(), b"data/", b"adapter-seals/") {
             return Ok(Some(directory.join(&ObjectKey::new("manifest")?)?));
         }
@@ -38,7 +38,7 @@ impl KeyFamily {
     }
 }
 
-/// Where a provider leaf opened at [`rtdb_blob::StorageRoot::root`] stores `key`: below the prefix of its family's space.
+/// Where a provider leaf opened at [`crate::StorageRoot::root`] stores `key`: below the prefix of its family's space.
 pub fn stored_key(key: &ObjectKey) -> Result<ObjectKey> {
     ObjectKey::new(KeyFamily::of(key)?.space().prefix())?.join(key)
 }

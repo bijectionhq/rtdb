@@ -2077,12 +2077,12 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "a denied issuer point read is the typed storage denial, never absence",
-                "ReadFailure::Denied => Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() })),",
+                "ReadFailure::Denied => Err(Anomaly::from(rtdb_unit_contract::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() })),",
                 "ReadFailure::Denied => Ok(None),",
             ),
             (
                 "a denied issuer point read is the typed storage denial, never absence",
-                "ReadFailure::Denied => Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() })),",
+                "ReadFailure::Denied => Err(Anomaly::from(rtdb_unit_contract::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() })),",
                 "ReadFailure::Denied => Err(unavailable(error)),",
             ),
             (
@@ -5011,7 +5011,7 @@ class ControlPlaneShellTests(ShellCase):
             ("archived birth requires a genesis packet verified for the owning database",
              "self.verified(&packet)?;", ""),
             ("archived birth requires a genesis packet verified for the owning database",
-             "error.code.is(&rtdb_blob::error::MISSING_OBJECT), error", "true, error"),
+             "error.code.is(&rtdb_unit_contract::error::MISSING_OBJECT), error", "true, error"),
             ("archived birth requires a genesis packet verified for the owning database",
              "packet.database().uuid().as_u128(), self.database.as_u128()", "self.database.as_u128(), self.database.as_u128()"),
             ("archived birth requires a genesis packet verified for the owning database",

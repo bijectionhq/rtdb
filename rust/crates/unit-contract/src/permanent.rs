@@ -2,7 +2,7 @@
 //! retirement cannot replace them, even after the corresponding unit is gone.
 #![allow(unexpected_cfgs)]
 
-use rtdb_blob::key::ObjectKey;
+use crate::key::ObjectKey;
 use rtdb_storage_encoding::object::path::below;
 use crate::unit_name::KeyFamily;
 
@@ -11,8 +11,8 @@ use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 #[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::object::path::{child, private_root};
 
-pub(crate) const ADMISSION: &str = "collection/object-admission";
-pub(crate) const FLOOR: &str = "collection/held-answer-floor";
+pub const ADMISSION: &str = "collection/object-admission";
+pub const FLOOR: &str = "collection/held-answer-floor";
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -43,7 +43,7 @@ pub(super) fn protected(key: &ObjectKey) -> bool {
             },
         },
 ))]
-pub(crate) fn mutation(key: &ObjectKey) -> Result<Option<KeyFamily>, ()> {
+pub fn mutation(key: &ObjectKey) -> Result<Option<KeyFamily>, ()> {
     let Some(family) = KeyFamily::classify(key.as_str().as_bytes()) else { return Ok(None); };
     if protected(key) { return Err(()); }
     Ok(Some(family))
@@ -51,13 +51,13 @@ pub(crate) fn mutation(key: &ObjectKey) -> Result<Option<KeyFamily>, ()> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(super) open spec fn selected(row: Seq<u8>, root: Seq<u8>, directory: Seq<u8>) -> bool {
+    pub open spec fn selected(row: Seq<u8>, root: Seq<u8>, directory: Seq<u8>) -> bool {
         let suffix = row.skip(root.len() as int + 1);
         child(root, row) && !private_root(suffix) &&
             (suffix == directory || child(directory, suffix))
     }
 
-    pub(super) open spec fn admitted(row: Seq<u8>, root: Seq<u8>, directory: Seq<u8>) -> bool {
+    pub open spec fn admitted(row: Seq<u8>, root: Seq<u8>, directory: Seq<u8>) -> bool {
         let suffix = row.skip(root.len() as int + 1);
         selected(row, root, directory) && (KeyFamily::family(suffix) matches Some(family) &&
             (family.storage() is Unit || family is RootOfPositions))
@@ -72,7 +72,7 @@ verus! {
         None => None,
     },
 ))]
-pub(super) fn gated(key: &ObjectKey) -> Option<bool> {
+pub fn gated(key: &ObjectKey) -> Option<bool> {
     Some(KeyFamily::classify(key.as_str().as_bytes())?.requires_close())
 }
 
@@ -99,7 +99,7 @@ fn object(row: &ObjectKey, root: &ObjectKey, directory: &ObjectKey) -> Option<Ob
         out matches Ok(Some(key)) ==> key.raw() == row.raw().skip(root.raw().len() as int + 1),
         out matches Err(key) ==> key.raw() == row.raw().skip(root.raw().len() as int + 1),
 ))]
-pub(super) fn project(
+pub fn project(
     row: &ObjectKey, root: &ObjectKey, directory: &ObjectKey,
 ) -> Result<Option<ObjectKey>, ObjectKey> {
     let Some(key) = object(row, root, directory) else { return Ok(None); };

@@ -16,13 +16,13 @@ use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 use crate::{
-    AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildPage, ChildRequest, CreateOutcome,
-    DeleteOutcome, Durability, EraseOutcome, Error, ExpectedObject, ForkCancellation, ForkReply,
-    ForkUploadId, ForkUploadToken, Holds, ListContinuation, ListPage, Locality, NamespaceId, ObjectKey,
-    OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome, Result, RetentionHolds, RetirementHandle,
-    StageExpiry, StagePayload, StorageRoot, Tag, UploadToken, VersionContinuation, VersionEntry, VersionInventory, VersionPage,
-    Versioning, provider, sha256,
+    AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome,
+    Durability, EraseOutcome, ExpectedObject, ForkCancellation, ForkReply, ForkUploadId, ForkUploadToken, Holds,
+    ListContinuation, ListPage, Locality, NamespaceId, OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome,
+    RetentionHolds, RetirementHandle, StageExpiry, StagePayload, Tag, UploadToken, VersionContinuation, VersionEntry,
+    VersionInventory, VersionPage, Versioning, provider, sha256,
 };
+use rtdb_unit_contract::{Error, ObjectKey, Result, StorageRoot};
 
 const STAGED_UPLOAD: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/memory-upload/v1\0");
 pub const FORK_UPLOAD: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/memory-fork-upload/v1\0");
@@ -532,7 +532,7 @@ mod tests {
 
         let err = store.create(&b, Bytes::from(vec![2; 5])).await.unwrap_err();
         assert!(matches!(err, Error::MemoryLimit { requested: 5, limit: 10, retained: 6 }));
-        assert_eq!(rtdb_value::error::Anomaly::from(err).code, crate::error::MEMORY_LIMIT);
+        assert_eq!(rtdb_value::error::Anomaly::from(err).code, rtdb_unit_contract::error::MEMORY_LIMIT);
         assert_eq!(store.retained_bytes(), 6);
 
         let token = store.stage(&b, StagePayload(Bytes::from(vec![2; 4]))).await.unwrap();

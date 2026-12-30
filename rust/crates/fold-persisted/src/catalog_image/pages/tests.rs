@@ -278,7 +278,7 @@ fn publish_effects_match_the_lean_catalog_fixture() {
 /// Writes `catalog`'s root as a writer does: its sketch pages first, then the delta since `since`.
 /// Publishes `bytes` as the unit `key`, sealed, as a writer stores a catalog page, and answers what was stored.
 async fn put_unit(store: &Arc<UnitStore>, key: &ObjectKey, bytes: Bytes) -> rtdb_unit_store::StoredUnit {
-    let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
+    let name = rtdb_unit_contract::unit_name::UnitName::new(key.clone()).unwrap();
     store.put_unit(&name, &FIXED, bytes).await.unwrap()
 }
 
@@ -557,7 +557,7 @@ async fn cold_catalog_opens_use_sealed_checkpoint_pages_and_recover_from_torn_hi
     use rtdb_unit_store::nvme_cache::{MemoryDisk, NvmeCache, NvmeFault};
     let disk = Arc::new(MemoryDisk::default());
     let cache = NvmeCache::simulated(4 << 20, disk.clone());
-    let units = rtdb_unit_store::memory::units().with_nvme_cache(cache.clone(), rtdb_blob::key::ObjectKey::new("domain/catalog").unwrap());
+    let units = rtdb_unit_store::memory::units().with_nvme_cache(cache.clone(), rtdb_unit_contract::key::ObjectKey::new("domain/catalog").unwrap());
     let store = rtdb_unit_store::memory::publisher(&units, rtdb_unit_store::memory::WRITER_LINEAGE);
     let names = rtdb_keys::memory::object_name_key();
     let cold = || PageCache::new(MemoryBudget::new(1 << 20));
@@ -1109,7 +1109,7 @@ async fn catalog_delta_and_install_refuse_valid_top_bytes_in_another_physical_sc
         let root = delta.root().unwrap();
         assert_eq!(delta.life_edges().unwrap_err().code, crate::errors::CORRUPT_PAGE);
         for (key, bytes) in delta.objects()? {
-            store.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key)?, &FIXED, bytes).await?;
+            store.put_unit(&rtdb_unit_contract::unit_name::UnitName::new(key)?, &FIXED, bytes).await?;
         }
         let error = BoundedCatalog::install(root, Arc::clone(&store), names.clone(), Arc::clone(&cache), &crate::BaseHead).await.unwrap_err();
         assert_eq!(error.code, crate::errors::CORRUPT_PAGE);
@@ -1926,7 +1926,7 @@ async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_total() {
     assert!(!kept.contains(&other.top_digest(through).unwrap()), "the digest does depend on the total");
 
     units.retire(&root_key(&root, &names).unwrap()).await.unwrap();
-    assert_eq!(page(root).await.unwrap_err().code, rtdb_blob::error::MISSING_OBJECT);
+    assert_eq!(page(root).await.unwrap_err().code, rtdb_unit_contract::error::MISSING_OBJECT);
     for salt in [page(later).await.unwrap(), TopSalt::FIXTURE, TopSalt([0xff; 32])] {
         assert!(!confirms(salt), "no salt that is left confirms the guess");
     }
@@ -2447,8 +2447,8 @@ async fn a_reverse_birth_reference_can_find_files_after_its_sketch_is_collected(
     let recorded = read::recorded_pages(root, store.clone(), names.clone(), Arc::clone(&cache), &crate::BaseHead)
         .try_collect::<Vec<_>>().await.unwrap();
     assert_eq!(recorded.iter().map(|page| page.key.clone()).collect::<BTreeSet<_>>(), current);
-    for rtdb_unit_store::recovery_point::Reached { key, recorded } in recorded {
-        use rtdb_unit_store::recovery_point::Recorded;
+    for rtdb_unit_contract::recovery_point::Reached { key, recorded } in recorded {
+        use rtdb_unit_contract::recovery_point::Recorded;
         let expected;
         let read = match &recorded {
             Recorded::Stored(sha256) => {
@@ -2644,7 +2644,7 @@ async fn install_verifies_each_sketch_page_it_fetches_concurrently_against_the_r
     assert_eq!(installed.table_catalog().metadata(&tables[2]).unwrap().hlls, catalog.table_catalog().metadata(&tables[2]).unwrap().hlls);
 
     use rtdb_blob::BlobStore as _;
-    let tampered = rtdb_unit_store::unit_name::stored_key(&key(&tables[3])).unwrap();
+    let tampered = rtdb_unit_contract::unit_name::stored_key(&key(&tables[3])).unwrap();
     let ctx = rtdb_blob::ReadContext::foreground();
     let (stored, tag) = leaf.get_tagged(&tampered, &ctx).await.unwrap().expect("the sketch page is stored");
     let mut forged = stored.to_vec();

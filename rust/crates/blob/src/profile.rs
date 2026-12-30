@@ -15,12 +15,8 @@ use bytes::Bytes;
 use rtdb_storage_encoding::position::PhysicalObjectVersion;
 use rtdb_value::timestamp::Timestamp;
 
-use crate::{
-    error::Result,
-    key::ObjectKey,
-    namespace::NamespaceId,
-    object::{BlobMeta, ListContinuation},
-};
+use rtdb_unit_contract::{error::Result, key::ObjectKey};
+use crate::{namespace::NamespaceId, object::{BlobMeta, ListContinuation}};
 
 /// One observed object version entry from [`VersionInventory`].
 #[derive(Clone, Debug, PartialEq, Eq)]

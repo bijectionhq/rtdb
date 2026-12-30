@@ -10,11 +10,8 @@ use tokio_util::{
     task::{TaskTracker, task_tracker::TaskTrackerToken},
 };
 
-use crate::{
-    error::{Error, Result},
-    io_lane::{IoClass, IoLane, priority},
-    read_lease::ReadLease,
-};
+use rtdb_unit_contract::error::{Error, Result};
+use crate::{io_lane::{IoClass, IoLane, priority}, read_lease::ReadLease};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -569,7 +566,7 @@ mod tests {
         let region = IoRegion::new(rtdb_effects::system::monotonic());
         let owner = Arc::new(String::from("root"));
         let ownership = Arc::downgrade(&owner);
-        let key = crate::key::ObjectKey::new("blocks/b00.binpb").unwrap();
+        let key = rtdb_unit_contract::key::ObjectKey::new("blocks/b00.binpb").unwrap();
         let (entered, started) = tokio::sync::oneshot::channel();
         let (finish, finished) = std::sync::mpsc::channel();
         let read = {

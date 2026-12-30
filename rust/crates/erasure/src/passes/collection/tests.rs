@@ -10,12 +10,13 @@ use rtdb_log::State;
 use rtdb_reclaim_ledger::collection::ContinuedLoss;
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn, Version};
 use rtdb_writer_retention::standing::End;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_store::passthrough::delete_missing_ok;
 
 use std::{sync::{Arc, Mutex, atomic::AtomicI64}, time::Duration};
 use uuid::Uuid;
-use rtdb_blob::{BlobStore as _, ReadContext, StorageRoot, memory::MemoryBlobStore};
+use rtdb_blob::{BlobStore as _, ReadContext, memory::MemoryBlobStore};
+use rtdb_unit_contract::StorageRoot;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}};
 use rtdb_log::test_support::timed::ProvenTime;
 use crate::test_log::TestLog;
@@ -65,11 +66,11 @@ fn collection_requires_recovery_settlement_for_recorded_keys_and_retried_punctur
 
     let ring = KeyringId { lineage: LineageId([1; 16]), keyring: [2; 16] };
     for collection in [KeyringCollection::RecordedRetirement, KeyringCollection::PuncturedObjects] {
-        assert_eq!(require_regional_collection(ring, collection, KeyringRegions::Behind).unwrap_err().code, rtdb_blob::error::KEY_HOME_BUSY);
+        assert_eq!(require_regional_collection(ring, collection, KeyringRegions::Behind).unwrap_err().code, rtdb_unit_contract::error::KEY_HOME_BUSY);
         assert!(require_regional_collection(ring, collection, KeyringRegions::Absent).is_err());
         assert!(require_regional_collection(ring, collection, KeyringRegions::Retired).is_ok());
     }
-    assert_eq!(require_regional_collection(ring, KeyringCollection::RecordedRetirement, KeyringRegions::Live).unwrap_err().code, rtdb_blob::error::KEY_HOME_CONFLICT);
+    assert_eq!(require_regional_collection(ring, KeyringCollection::RecordedRetirement, KeyringRegions::Live).unwrap_err().code, rtdb_unit_contract::error::KEY_HOME_CONFLICT);
     assert!(require_regional_collection(ring, KeyringCollection::PuncturedObjects, KeyringRegions::Live).is_ok());
     assert!(require_regional_collection(ring, KeyringCollection::UploadClaim, KeyringRegions::Absent).is_err(),
         "an absent upload-claim keyring must be tombstoned before its claim leaves (X08-3)");
@@ -100,7 +101,7 @@ struct Raw(Arc<MemoryBlobStore>);
 
 impl Raw {
     fn at(key: &ObjectKey) -> ObjectKey {
-        let space = rtdb_unit_store::unit_name::KeyFamily::of(key).unwrap().space();
+        let space = rtdb_unit_contract::unit_name::KeyFamily::of(key).unwrap().space();
         ObjectKey::new(space.prefix()).unwrap().join(key).unwrap()
     }
 
@@ -130,7 +131,7 @@ impl Raw {
     async fn holds(&self, key: &ObjectKey) -> bool {
         match self.0.head(&Self::at(key), &ReadContext::foreground()).await {
             Ok(_) => true,
-            Err(rtdb_blob::error::Error::MissingObject(_)) => false,
+            Err(rtdb_unit_contract::error::Error::MissingObject(_)) => false,
             Err(error) => panic!("{error}"),
         }
     }
@@ -178,7 +179,8 @@ impl Fixture {
 
     async fn publish_unit(&self, database: Uuid, founder: Uuid, key: &ObjectKey, bytes: Bytes) {
         use rtdb_keys::names::LineageId;
-        use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
+        use rtdb_unit_store::publication::UploadTag;
+        use rtdb_unit_contract::unit_name::UnitName;
 
         let tag = UploadTag::erase_job(Arc::clone(&self.store), database, 1);
         let (keys, writer) = self.store.as_ref().clone().confined_to(LineageId(*founder.as_bytes())).publication(tag.clone());
@@ -210,7 +212,7 @@ impl rtdb_recovery_proof::replaced::ControlStatements for SignsAsOne {
 
     async fn verify(&self, statement: &rtdb_recovery_proof::replaced::SignedDestroyedRegion) -> rtdb_value::error::Result<()> {
         if statement.signature == [1] { return Ok(()); }
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_unit_store::errors::BIRTH_RECORD, "No registered trust root signed the statement"))
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD, "No registered trust root signed the statement"))
     }
 }
 
@@ -267,7 +269,7 @@ async fn a_damaged_head_of_a_retirement_journal_is_told() {
     let short = || cell.incidents.count(rtdb_reclaim::physical::LEDGER_SHORT_TOTAL);
     cell.erasure.active_erases(DATABASE).await.unwrap();
     assert_eq!(short(), 0);
-    let head = format!("{}/rtdb/domain/test/domain-mutable/rtdb-erase-ledger/erase-retirement-head/{}", rtdb_blob::FamilySpace::Register.prefix(), DATABASE.simple());
+    let head = format!("{}/rtdb/domain/test/domain-mutable/rtdb-erase-ledger/erase-retirement-head/{}", rtdb_unit_contract::FamilySpace::Register.prefix(), DATABASE.simple());
     assert!(matches!(cell.raw.0.create(&ObjectKey::new(head).unwrap(), Bytes::from_static(b"no head")).await.unwrap(), rtdb_blob::CreateOutcome::Created(_)));
     for told in 1..=2 {
         let Err(refused) = cell.erasure.active_erases(DATABASE).await else {
@@ -286,7 +288,8 @@ async fn a_damaged_head_of_a_retirement_journal_is_told() {
 async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it_can_store_no_more() {
     use rtdb_keys::{keyrings::Leaf, names::LineageId};
     use rtdb_reclaim_ledger::collection::StagedPayloadKey;
-    use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
+    use rtdb_unit_store::publication::UploadTag;
+    use rtdb_unit_contract::unit_name::UnitName;
     use rtdb_storage_encoding::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
     use rtdb_storage_encoding::coord::{Version, WriterEpoch};
     use super::Claimant;
@@ -526,7 +529,7 @@ async fn a_missing_upload_waits_for_the_undecided_uploads_of_its_ring_and_replay
     let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), DATABASE, 1);
     let (second, writer) = store.as_ref().clone().confined_to(lineage).publication(tag.clone());
     let a = first.assign(&missing).await.unwrap().seal.ring();
-    let unit = rtdb_unit_store::unit_name::UnitName::new(live.clone()).unwrap();
+    let unit = rtdb_unit_contract::unit_name::UnitName::new(live.clone()).unwrap();
     writer.put_unit(&unit, &rtdb_storage_encoding::page_layout::FIXED, Bytes::from_static(b"still reachable")).await.unwrap();
     first.publish().await.unwrap();
     second.publish().await.unwrap();
@@ -616,7 +619,8 @@ async fn failed_refresh_cannot_release_a_pending_claim_or_mark_a_failed_prepare_
 #[tokio::test]
 async fn releasing_a_rooted_claim_covers_an_adopted_unit_on_its_sealing_keyring_so_liveness_keeps_it() {
     use rtdb_keys::names::LineageId;
-    use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
+    use rtdb_unit_store::publication::UploadTag;
+    use rtdb_unit_contract::unit_name::UnitName;
 
     let (cell, store) = fixture();
     cell.create(DATABASE).await;
@@ -688,7 +692,7 @@ async fn a_collection_pass_keeps_the_retirement_record_until_recovery_has_the_ke
 
     let reclamation = cell.reclamation();
     let error = reclamation.collect_db(DATABASE).await.unwrap_err();
-    assert_eq!(error.code, rtdb_blob::error::KEY_HOME_UNSETTLED);
+    assert_eq!(error.code, rtdb_unit_contract::error::KEY_HOME_UNSETTLED);
     assert_eq!(collection.retirements(DATABASE).await.unwrap().len(), 1);
     let observed = collection.retirements(DATABASE).await.unwrap();
     let retained = collection.prepare_settlement(record_key, &observed[0].1, vec![]).await.unwrap().unwrap();
@@ -1023,22 +1027,23 @@ impl rtdb_blob::BlobRetirement for LostEraseReply {
         rtdb_blob::BlobRetirement::namespace(self.0.as_ref())
     }
 
-    async fn erase(&self, key: &ObjectKey) -> rtdb_blob::Result<rtdb_blob::EraseOutcome> {
+    async fn erase(&self, key: &ObjectKey) -> rtdb_unit_contract::Result<rtdb_blob::EraseOutcome> {
         let outcome = rtdb_blob::BlobRetirement::erase(self.0.as_ref(), key).await?;
         if self.1.swap(false, std::sync::atomic::Ordering::SeqCst) {
-            return Err(rtdb_blob::Error::Remote { key: key.to_string(), message: "lost erase reply".into() });
+            return Err(rtdb_unit_contract::Error::Remote { key: key.to_string(), message: "lost erase reply".into() });
         }
         Ok(outcome)
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> rtdb_blob::Result<rtdb_blob::DeleteOutcome> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> rtdb_unit_contract::Result<rtdb_blob::DeleteOutcome> {
         rtdb_blob::BlobRetirement::delete_tagged(self.0.as_ref(), key, tag).await
     }
 }
 
 #[tokio::test]
 async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name() {
-    use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
+    use rtdb_unit_store::publication::UploadTag;
+    use rtdb_unit_contract::unit_name::UnitName;
     let (cell, store) = fixture();
     cell.create(CHILD).await;
     let key = ObjectKey::new(format!("~objects/{}/again", CHILD.simple())).unwrap();
@@ -1228,7 +1233,7 @@ async fn a_damaged_object_of_a_released_root_stops_no_pass() {
     records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_storage_encoding::coord::WriterEpoch(1), projected: rtdb_storage_encoding::coord::Version(0), expires: 0 }, None, held.clone()).await.unwrap();
     let pass = cell.reclamation();
     let stopped = pass.collect_after_head(CHILD, false, None).await.unwrap_err();
-    assert_eq!(stopped.code, rtdb_blob::error::MISSING_OBJECT, "nobody can read the catalog of the root, so any file could be one of its files");
+    assert_eq!(stopped.code, rtdb_unit_contract::error::MISSING_OBJECT, "nobody can read the catalog of the root, so any file could be one of its files");
     assert!(cell.raw.holds(&held).await, "the register still holds the root");
     records.write_root_register(CHILD, 2, [], None).await.unwrap();
     pass.collect_after_head(CHILD, false, None).await.unwrap();
@@ -1251,7 +1256,7 @@ async fn one_pass_deletes_a_released_root_and_then_its_files() {
     }
     let collected = cell.reclamation().collect_after_head(CHILD, false, None).await.unwrap();
     assert_eq!((collected.deleted, collected.pending), (2, 0));
-    assert!(matches!(store.head_fresh(&root).await, Err(rtdb_blob::error::Error::MissingObject(_))));
+    assert!(matches!(store.head_fresh(&root).await, Err(rtdb_unit_contract::error::Error::MissingObject(_))));
     assert!(!cell.raw.holds(&page).await);
     assert!(records.claims(CHILD).await.unwrap().is_empty());
 }
@@ -1463,7 +1468,7 @@ async fn a_birth_catalog_without_its_page_is_a_gap_and_a_current_root_without_it
     let root = (DATABASE, 1, written.top);
     let named = family.probes.birth_names(root, &page).await.unwrap();
     assert!(named.is_gapped() && named.may_hold());
-    assert_eq!(family.probes.catalog_contains(root, &page).await.unwrap_err().code, rtdb_blob::error::MISSING_OBJECT);
+    assert_eq!(family.probes.catalog_contains(root, &page).await.unwrap_err().code, rtdb_unit_contract::error::MISSING_OBJECT);
 
     // A removal that stopped between the puncture and the deletion leaves the page without its key.
     cell.publish_unit(DATABASE, DATABASE, &page, bytes).await;
@@ -1472,7 +1477,7 @@ async fn a_birth_catalog_without_its_page_is_a_gap_and_a_current_root_without_it
     let restarted = super::Reachability::of(&pass, DATABASE).await.unwrap();
     let named = restarted.probes.birth_names(root, &page).await.unwrap();
     assert!(named.is_gapped() && named.may_hold());
-    assert_eq!(restarted.probes.catalog_contains(root, &page).await.unwrap_err().code, rtdb_blob::error::UNIT_UNREADABLE);
+    assert_eq!(restarted.probes.catalog_contains(root, &page).await.unwrap_err().code, rtdb_unit_contract::error::UNIT_UNREADABLE);
 }
 
 #[tokio::test]
@@ -1632,7 +1637,7 @@ async fn a_lost_file_whose_record_has_its_seal_loses_its_key_and_ends_its_record
     let seal = store.seal_of(&lost).await.unwrap();
     let opens = async || match store.keys().primary_keyring(&lost, seal).await {
         Ok(keyring) => keyring.lost_pages(1).is_empty(),
-        Err(rtdb_blob::error::Error::KeyPunctured { .. } | rtdb_blob::error::Error::UnitKeyMissing { .. }) => false,
+        Err(rtdb_unit_contract::error::Error::KeyPunctured { .. } | rtdb_unit_contract::error::Error::UnitKeyMissing { .. }) => false,
         Err(error) => panic!("{error}"),
     };
     cell.raw.remove(&lost).await;
@@ -2218,13 +2223,14 @@ async fn a_writer_that_wakes_before_the_cut_stores_its_file_and_one_that_wakes_a
     for _ in 0..3 { cell.reclamation().collect_db(CHILD).await.unwrap(); }
     assert!(!cell.raw.holds(&late).await, "the cut is recorded");
     let refused = records.claim(CHILD, upload, None, later).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_unit_store::errors::CLAIMS_CLOSED);
+    assert_eq!(refused.code, rtdb_unit_contract::errors::CLAIMS_CLOSED);
 }
 
 /// The claims of a lost database close once its cut is recorded. Every other ending closes them at once.
 #[tokio::test]
 async fn a_loss_closes_its_claims_once_its_cut_is_recorded() {
-    use rtdb_unit_store::ending::{WriterKind, require_open};
+    use rtdb_unit_contract::writer_kind::WriterKind;
+    use rtdb_unit_store::ending::require_open;
 
     let (cell, store) = fixture();
     cell.create(CHILD).await;
@@ -2256,7 +2262,8 @@ fn collection_refuses_an_inventory_that_exceeds_its_workspace() {
 async fn an_unlisted_erase_still_needs_post_expiry_registration_and_target_closure_before_collection() {
     use crate::progress::{EraseProgress, EraseProgressRecords};
     use rtdb_keys::{keyrings::{LeafPuncture, ObjectErasure}, names::LineageId};
-    use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
+    use rtdb_unit_store::publication::UploadTag;
+    use rtdb_unit_contract::unit_name::UnitName;
     use std::{num::NonZeroU64, sync::atomic::Ordering};
 
     let (keys, recovery) = keyrings_with_interruptible_recovery().await;
@@ -2286,7 +2293,7 @@ async fn an_unlisted_erase_still_needs_post_expiry_registration_and_target_closu
     recovery.refuse_writes.store(true, Ordering::SeqCst);
     cell.log.time.set(20_000_000);
     let unsettled = collect.collect_after_head(CHILD, false, None).await.unwrap_err();
-    assert_eq!(unsettled.code, rtdb_blob::error::KEY_HOME_UNSETTLED, "nobody knows that the recovery region closed the swap");
+    assert_eq!(unsettled.code, rtdb_unit_contract::error::KEY_HOME_UNSETTLED, "nobody knows that the recovery region closed the swap");
     assert!(records.claims(CHILD).await.unwrap().contains_key(&object));
     assert!(cell.raw.holds(&object).await);
     recovery.refuse_writes.store(false, Ordering::SeqCst);
@@ -2336,15 +2343,14 @@ async fn an_ended_upload_that_no_root_covers_stays_and_is_told_after_a_day() {
 async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_publish_is_kept() {
     use std::sync::{OnceLock, atomic::{AtomicBool, Ordering}};
     use rtdb_blob::{
-        BlobStore, Tag, TaggedObject,
-        error::Result as BlobResult,
-        namespace::NamespaceId,
+        BlobStore, Tag, TaggedObject, namespace::NamespaceId,
         object::{
             AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome,
             ExpectedObject, ForkReply, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
             ReplaceOutcome, StagePayload, UploadToken,
         },
     };
+    use rtdb_unit_contract::error::Result as BlobResult;
     use rtdb_unit_store::publication::claims::Claimant;
 
     struct AfterClaimsList {
@@ -2408,7 +2414,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
     let armed = Arc::new(AtomicBool::new(false));
     let fired = Arc::new(AtomicBool::new(false));
     let store_slot = Arc::new(OnceLock::new());
-    let claims_prefix = rtdb_unit_store::collection_kind::CollectionKind::Claim.of(CHILD).unwrap().to_string();
+    let claims_prefix = rtdb_unit_contract::collection_kind::CollectionKind::Claim.of(CHILD).unwrap().to_string();
 
     let blob = MemoryBlobStore::new("ns-collection-race");
     let (opened, retirement) = blob.open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), {
@@ -2513,7 +2519,7 @@ async fn late_completed_retired_keyring_catalog_page_is_swept_and_recorded() {
     let dead_page = ObjectKey::new(format!("catalog/{db_hex}/late-page")).unwrap();
     let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), CHILD, 1);
     let (keys, writer) = store.as_ref().clone().confined_to(LineageId(*CHILD.as_bytes())).publication(tag.clone());
-    writer.put_unit(&rtdb_unit_store::unit_name::UnitName::new(dead_page.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, Bytes::from_static(b"late-page")).await.unwrap();
+    writer.put_unit(&rtdb_unit_contract::unit_name::UnitName::new(dead_page.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, Bytes::from_static(b"late-page")).await.unwrap();
     let ring = keys.ring().unwrap();
     keys.publish().await.unwrap();
     tag.release_all().await.unwrap();
@@ -2962,7 +2968,7 @@ mod erase_retirement {
                 // The attempt took its reference before the sweep. This fixture stores no catalog page for one to name.
                 lineage::reference_birth_root(store, DATABASE, CHILD, 1, [7; 32]).await.unwrap();
                 let refused = link().await.unwrap_err();
-                assert_eq!(refused.code, rtdb_unit_store::errors::LINEAGE_UNLINKED);
+                assert_eq!(refused.code, rtdb_unit_contract::errors::LINEAGE_UNLINKED);
                 assert!(!lineage::has_child(store, DATABASE, CHILD).await.unwrap());
                 assert!(lineage::refuse_birth(store, DATABASE, CHILD).await.unwrap(), "nothing keeps the parent's catalog for it");
             }
@@ -3143,7 +3149,8 @@ mod erase_retirement {
     /// each is refused. While a fork is linked, the same job still stores what that fork reads.
     #[tokio::test]
     async fn an_erase_job_that_wakes_after_the_sweep_of_its_database_stores_nothing() {
-        use rtdb_unit_store::{errors::CLAIMS_CLOSED, publication::{UploadTag, claims::Claimant}};
+        use rtdb_unit_contract::errors::CLAIMS_CLOSED;
+        use rtdb_unit_store::publication::{UploadTag, claims::Claimant};
         use crate::progress::{EraseProgress, EraseProgressRecords};
 
         for linked in [true, false] {
@@ -3811,7 +3818,7 @@ mod erase_retirement {
         recovery.refuse_writes.store(true, std::sync::atomic::Ordering::SeqCst);
         assert!(keyrings.puncture_object(&object, seal).await.is_err());
         let unsettled = restart().resume_archive(issuer, position, 1).await.unwrap_err();
-        assert_eq!(unsettled.code, rtdb_blob::error::KEY_HOME_UNSETTLED, "nobody knows that the recovery region holds the puncture");
+        assert_eq!(unsettled.code, rtdb_unit_contract::error::KEY_HOME_UNSETTLED, "nobody knows that the recovery region holds the puncture");
         recovery.refuse_writes.store(false, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(restart().resume_archive(issuer, position, 2).await.unwrap(), ArchiveVisit::Reviewed);
         let repaired = progress.evidence(issuer, position).await.unwrap();
@@ -4106,13 +4113,13 @@ fn a_disposal_that_fails_on_damaged_bytes_names_the_object_and_an_outage_names_n
 
     let database = Uuid::from_u128(7);
     let object = ObjectKey::new("catalog/page").unwrap();
-    let damaged = Anomaly::from(rtdb_blob::error::Error::CorruptUnit { key: object.to_string(), reason: "torn".into() });
+    let damaged = Anomaly::from(rtdb_unit_contract::error::Error::CorruptUnit { key: object.to_string(), reason: "torn".into() });
     assert_eq!(super::damage_told(database, &damaged), Some(ErasureIncident::ObjectUnsettled { database, object }));
 
-    let unnamed = Anomaly::from_code(rtdb_blob::error::CORRUPT_UNIT, "torn");
+    let unnamed = Anomaly::from_code(rtdb_unit_contract::error::CORRUPT_UNIT, "torn");
     assert!(matches!(super::damage_told(database, &unnamed), Some(ErasureIncident::DisposalWaits { .. })));
 
-    let away = Anomaly::from(rtdb_blob::error::Error::ReadQueueFull);
+    let away = Anomaly::from(rtdb_unit_contract::error::Error::ReadQueueFull);
     assert_eq!(super::damage_told(database, &away), None);
 }
 

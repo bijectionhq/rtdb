@@ -88,7 +88,7 @@ use ordinal_step::Stored;
 use ring_step::{Bind, Copies};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
 
-use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
+use rtdb_unit_contract::{error::Error, key::ObjectKey, error::Result};
 use rtdb_storage_encoding::ordered_hex::hex_bytes;
 
 /// What replaces `leaf`'s page for the databases in `scope`: entry `page` of the patch object `patch`.
@@ -1564,8 +1564,8 @@ mod tests {
         let founder = uuid::Uuid::from_u128(17);
         assert_eq!(super::lineage_error(founder, keyhome::Error::Punctured).code.name, crate::errors::LINEAGE_DESTROYED.name);
         let missing = super::lineage_error(founder, keyhome::Error::NotFound("family".into()));
-        assert_eq!(missing.code, rtdb_blob::error::UNIT_KEY_MISSING);
-        assert_eq!(super::lineage_error(founder, keyhome::Error::Conflict).code, rtdb_blob::error::KEY_HOME_CONFLICT);
+        assert_eq!(missing.code, rtdb_unit_contract::error::UNIT_KEY_MISSING);
+        assert_eq!(super::lineage_error(founder, keyhome::Error::Conflict).code, rtdb_unit_contract::error::KEY_HOME_CONFLICT);
     }
 
     #[test]
@@ -1577,7 +1577,7 @@ mod tests {
 
     #[test]
     fn key_home_anomalies_keep_the_storage_outcome() {
-        use rtdb_blob::error as storage;
+        use rtdb_unit_contract::error as storage;
         use rtdb_value::error::{Retry, public};
 
         for (error, code) in [

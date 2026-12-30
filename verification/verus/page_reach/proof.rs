@@ -24,10 +24,10 @@ mod address;
 #[path = "../../../rust/crates/storage-encoding/src/object/path.rs"]
 pub mod key_path;
 pub mod object { pub use crate::key_path as path; }
-#[path = "../../../rust/crates/blob/src/key/path.rs"]
+#[path = "../../../rust/crates/unit-contract/src/key/path.rs"]
 mod path;
 pub use path::ObjectKey;
-#[path = "../../../rust/crates/blob/src/key/space.rs"]
+#[path = "../../../rust/crates/unit-contract/src/key/space.rs"]
 mod space;
 pub use space::FamilySpace;
 #[path = "../../../rust/crates/blob/src/object/listing.rs"]
@@ -35,13 +35,12 @@ mod listing;
 #[path = "../../../rust/crates/blob/src/object/gathering.rs"]
 mod pages;
 mod gathering;
-#[path = "../../../rust/crates/unit-store/src/unit_name/family.rs"]
+#[path = "../../../rust/crates/unit-contract/src/unit_name/family.rs"]
 mod family;
 mod unit_name { pub(crate) use crate::family::KeyFamily; }
 mod routing;
-extern crate self as rtdb_blob;
 pub mod key { pub use crate::path::ObjectKey; }
-#[path = "../../../rust/crates/unit-store/src/permanent.rs"]
+#[path = "../../../rust/crates/unit-contract/src/permanent.rs"]
 mod permanent;
 mod register;
 mod pagination;

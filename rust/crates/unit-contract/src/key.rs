@@ -87,7 +87,7 @@ impl<'de> Deserialize<'de> for ObjectKey {
 }
 
 /// Provider-neutral key-prefix root supplied at provider open (Pass L §3.1).
-/// `rtdb-blob` holds no cell or deployment vocabulary: a cell root or terminal root is just a `StorageRoot`.
+/// `rtdb-unit-contract` holds no cell or deployment vocabulary: a cell root or terminal root is just a `StorageRoot`.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 pub struct StorageRoot {
     prefix: Option<ObjectKey>,
@@ -130,7 +130,7 @@ impl StorageRoot {
     }
 
     /// Construct a physical mount or its child using the exact byte extent.
-    pub(crate) fn space_key(&self, space: FamilySpace, key: Option<&ObjectKey>) -> Result<ObjectKey> {
+    pub fn space_key(&self, space: FamilySpace, key: Option<&ObjectKey>) -> Result<ObjectKey> {
         ObjectKey::located(self.prefix(), space, key, String::with_capacity)
             .map_err(|size| Error::MessageTooLarge { size, maximum: isize::MAX as usize })
     }

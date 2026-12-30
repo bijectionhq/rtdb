@@ -148,7 +148,7 @@ pub struct QueryContext {
     one_read: bool,
     delivery: QueryDelivery,
     visibility: rtdb_domain::scope::StatementScope,
-    read_ctx: rtdb_unit_store::ReadContextSlot,
+    read_ctx: rtdb_blob::ReadContextSlot,
     traffic_lane: rtdb_budget::traffic_lane::TrafficLane,
     deadline: Option<bijection_effects::Tick>,
 }
@@ -300,7 +300,7 @@ impl QueryContext {
     fn start(admission: QueryAdmission) -> Result<Arc<Self>> {
         let QueryAdmission { mut catalog, host, observation, settings, memory, options, cancellation, owner_cancellation } = admission;
         let ReadSettings { clock: current_time, pinned, timezone, asker, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: visibility, delivery_guard, traffic_lane, deadline, .. } = settings;
-        let read_ctx = rtdb_unit_store::ReadContextSlot::new(rtdb_unit_store::ReadContext::foreground());
+        let read_ctx = rtdb_blob::ReadContextSlot::new(rtdb_blob::ReadContext::foreground());
         catalog.bind_read_context(read_ctx.clone());
         let session_env = session_env(&timezone, &catalog.default_database, asker)?;
         let statement_instant = statement_instant(current_time, pinned);
@@ -430,9 +430,9 @@ impl QueryContext {
         Ok((answer, delivery))
     }
 
-    fn enter_reading(self: &Arc<Self>) -> Result<rtdb_unit_store::ReadContextGuard<'_>> {
+    fn enter_reading(self: &Arc<Self>) -> Result<rtdb_blob::ReadContextGuard<'_>> {
         self.check_cancelled()?;
-        let active_ctx = rtdb_unit_store::ReadContext::foreground()
+        let active_ctx = rtdb_blob::ReadContext::foreground()
             .with_held_view(self.catalog.held_view())
             .with_retained_owner(self.clone());
         Ok(self.read_ctx.enter(active_ctx))
@@ -476,8 +476,8 @@ impl QueryContext {
     }
 
     /// Dynamic read-context source bound to this query's active [`Self::reading`] scope (Pass G §3.2).
-    pub fn read_context_source(&self) -> rtdb_unit_store::ReadContextSource {
-        rtdb_unit_store::ReadContextSource::dynamic(self.read_ctx.clone())
+    pub fn read_context_source(&self) -> rtdb_blob::ReadContextSource {
+        rtdb_blob::ReadContextSource::dynamic(self.read_ctx.clone())
     }
 
     /// What judges the grants of this statement.

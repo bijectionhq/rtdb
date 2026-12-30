@@ -11,16 +11,16 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 use rtdb_store::ExpectedObject;
-use rtdb_blob::{error::Error, key::ObjectKey};
+use rtdb_unit_contract::{error::Error, key::ObjectKey};
 use rtdb_blob::read_reservation::{ReadReservation, RetainedBytes};
 
 // The codes are persisted names, kept from when these reads lived in rtdb-maintenance.
 fn invalid(message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_STATE, message.to_string())
+    rtdb_value::error::Anomaly::from_code(rtdb_unit_contract::errors::INVALID_STATE, message.to_string())
 }
 
 fn closed() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(crate::errors::MAINTENANCE_CLOSED, "Maintenance scope ended")
+    rtdb_value::error::Anomaly::from_code(rtdb_unit_contract::errors::MAINTENANCE_CLOSED, "Maintenance scope ended")
 }
 
 pub fn create_file(path: &Path) -> Result<File> {

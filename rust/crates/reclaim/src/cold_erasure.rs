@@ -9,7 +9,8 @@ use cold_erasure_step as step;
 
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
-use rtdb_blob::{Dated, Listing, key::ObjectKey};
+use rtdb_blob::{Dated, Listing};
+use rtdb_unit_contract::key::ObjectKey;
 use uuid::Uuid;
 
 use crate::{

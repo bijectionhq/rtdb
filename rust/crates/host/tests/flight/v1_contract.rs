@@ -519,7 +519,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             }
             let active = self.data_generations[self.active_generation.load(Ordering::SeqCst)];
             if self.keys.state(active).await? == rtdb_keys::GenerationState::Destroyed {
-                return Err(rtdb_blob::error::Error::ErasedUnderView.into());
+                return Err(rtdb_unit_contract::error::Error::ErasedUnderView.into());
             }
             self.inner.placed().clear_erased_since(basis, cancellation).await
         }

@@ -223,7 +223,8 @@ fn unavailable(message: impl rtdb_value::error::Wording) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_blob::{StorageRoot, consulted::Consulted, memory::MemoryBlobStore};
+    use rtdb_unit_contract::StorageRoot;
+    use rtdb_blob::{consulted::Consulted, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
     use rtdb_store::register::RegisterStore;
 

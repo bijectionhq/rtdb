@@ -5,7 +5,7 @@
     "rust/crates/cell-registers/src/records/routes/appender.rs",
     "rust/crates/unit-store/src/lineage/unread.rs",
     "rust/crates/tx-derive/src/adapter/fingerprint.rs",
-    "rust/crates/blob/src/key.rs",
+    "rust/crates/unit-contract/src/key.rs",
     "rust/crates/fold-persisted/src/history/scoped_hold.rs"
   ],
   "flags": [
@@ -49,14 +49,14 @@
     "proof::fingerprint_step::optional_digest": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
     "proof::fingerprint_step::identity_fields": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
     "proof::fingerprint_step::part_fields": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
-    "proof::key_step::add_extent": "rust/crates/blob/src/key_step.rs",
-    "proof::key_step::directory_extent": "rust/crates/blob/src/key_step.rs",
-    "proof::key_step::join_extent": "rust/crates/blob/src/key_step.rs",
-    "proof::key_step::qualify": "rust/crates/blob/src/key_step.rs",
-    "proof::key_step::directory": "rust/crates/blob/src/key_step.rs",
-    "proof::key_step::is_separator": "rust/crates/blob/src/key_step.rs",
-    "proof::key_step::is_root": "rust/crates/blob/src/key_step.rs",
-    "proof::key_step::listed_directory": "rust/crates/blob/src/key_step.rs",
+    "proof::key_step::add_extent": "rust/crates/unit-contract/src/key_step.rs",
+    "proof::key_step::directory_extent": "rust/crates/unit-contract/src/key_step.rs",
+    "proof::key_step::join_extent": "rust/crates/unit-contract/src/key_step.rs",
+    "proof::key_step::qualify": "rust/crates/unit-contract/src/key_step.rs",
+    "proof::key_step::directory": "rust/crates/unit-contract/src/key_step.rs",
+    "proof::key_step::is_separator": "rust/crates/unit-contract/src/key_step.rs",
+    "proof::key_step::is_root": "rust/crates/unit-contract/src/key_step.rs",
+    "proof::key_step::listed_directory": "rust/crates/unit-contract/src/key_step.rs",
     "proof::scoped_hold_step::visible": "rust/crates/fold-persisted/src/history/scoped_hold_step.rs",
     "proof::scoped_hold_step::matches_cut": "rust/crates/fold-persisted/src/history/scoped_hold_step.rs",
     "proof::scoped_hold_step::view_allowed": "rust/crates/fold-persisted/src/history/scoped_hold_step.rs",
@@ -685,14 +685,14 @@
       "defect": "Loses the saturation bound on overflow.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "find": "    if extra > usize::MAX - bytes { usize::MAX } else { bytes + extra }\n",
           "replace": "    if extra > usize::MAX - bytes { bytes } else { bytes + extra }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "function": "add_extent",
           "category": "postcondition not satisfied"
         }
@@ -702,14 +702,14 @@
       "defect": "Omits the directory slash.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "find": "    add_extent(bytes, 1)\n",
           "replace": "    add_extent(bytes, 0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "function": "directory_extent",
           "category": "postcondition not satisfied"
         }
@@ -719,14 +719,14 @@
       "defect": "Undercounts a joined name by one byte.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "find": "    add_extent(directory_extent(base), suffix)\n",
           "replace": "    add_extent(base, suffix)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "function": "join_extent",
           "category": "postcondition not satisfied"
         }
@@ -736,14 +736,14 @@
       "defect": "Reverses the physical prefix and key.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "find": "        None => Path::Single(key),\n        Some(root) => Path::Join(root, key),\n",
           "replace": "        None => Path::Single(key),\n        Some(root) => Path::Join(key, root),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "function": "qualify",
           "category": "postcondition not satisfied"
         }
@@ -753,14 +753,14 @@
       "defect": "Discards a base-only directory.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "find": "            Some(root) => Some(Path::Single(root)),\n",
           "replace": "            Some(root) => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "function": "directory",
           "category": "postcondition not satisfied"
         }
@@ -770,14 +770,14 @@
       "defect": "Trims a backslash in place of a slash.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "find": "    character == '/'\n",
           "replace": "    character == '\\\\'\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "function": "is_separator",
           "category": "postcondition not satisfied"
         }
@@ -787,14 +787,14 @@
       "defect": "Treats a one-byte key as the root.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "find": "    trimmed_bytes == 0\n",
           "replace": "    trimmed_bytes <= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "function": "is_root",
           "category": "postcondition not satisfied"
         }
@@ -804,14 +804,14 @@
       "defect": "Reports a size that would still fit.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "find": "        None => Err(directory_extent(maximum)),\n",
           "replace": "        None => Err(maximum),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key_step.rs",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
           "function": "listed_directory",
           "category": "postcondition not satisfied"
         }

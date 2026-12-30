@@ -159,7 +159,7 @@ impl CellLogs {
                 && rtdb_unit_store::lineage::lineage(self.store.as_ref(), parent).await?.opens_no_edge() =>
             {
                 return Err(rtdb_value::error::Anomaly::from_code(
-                    rtdb_unit_store::errors::LINEAGE_UNLINKED,
+                    rtdb_unit_contract::errors::LINEAGE_UNLINKED,
                     "A child that was disposed or refused its birth cannot join a lineage",
                 ));
             }

@@ -2,7 +2,7 @@
 
 [Embedded composition](embedded.md) specifies the target contract for typed decisions over one local keeper.
 
-Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Storage` · Crates: `rtdb-blob`, `rtdb-format`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-keys-fs`, `rtdb-s3`, `rtdb-deploy`.
+Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Storage` · Crates: `rtdb-unit-contract`, `rtdb-blob`, `rtdb-format`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-keys-fs`, `rtdb-s3`, `rtdb-deploy`.
 
 ## Registered maintenance
 
@@ -15,14 +15,16 @@ The host supplies the retention policy, clock, executor, cancellation and projec
 
 ## Scope and invariants
 
+`rtdb-unit-contract` defines object keys and roots, scoped unit names, layouts, page views, collection kinds, writer marks, recovery evidence and typed storage errors.
+The contract carries no I/O handles, caches or runtime.
 `rtdb-blob` defines the provider-neutral `BlobStore`, `BlobRetirement`, `ProviderProfile`, and disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle` spaces.
-A single `rtdb_blob::FamilySpace` selects the physical component below the storage root for provider opens and retirement.
+A single `rtdb_unit_contract::FamilySpace` selects the physical component below the storage root for provider opens and retirement.
 The four components are `units`, `immutable`, `registers` and `leases`.
 A retirement handle retains just the storage root beside its provider authority.
 A register or lease prefix comparison checks the entire root in the same provider namespace.
 One erasure call qualifies the relative key under that root and the selected family space.
 The same constructor writes a mount or the entire deletion address into one buffer requested at the exact byte extent.
-A record's family decides its custody (`rtdb_unit_store::unit_name::Custody`): durable records (Settlement facts) are written through a barrier, and records in ephemeral custody (read witnesses, Lease holdings) only through `EphemeralCustody` into `LeaseSpace`, without one.
+A record's family decides its custody (`rtdb_unit_contract::unit_name::Custody`): durable records (Settlement facts) are written through a barrier, and records in ephemeral custody (read witnesses, Lease holdings) only through `EphemeralCustody` into `LeaseSpace`, without one.
 The filesystem leaf mounts `LeaseSpace` over a handle that syncs neither the staged file nor its directories; object-store leaves mount it over themselves.
 A recording read samples the durable witness generation before opening its masks.
 The only write of answer bytes conditionally replaces a payload-free reservation after checking that generation and floor.
@@ -180,7 +182,7 @@ It moves the state of a fork family between regions, it uses `KeyService` and th
 
 ## Object names and mounted spaces
 
-The [path grammar](../../rust/crates/storage-encoding/src/object/path.rs) checks both whole object names and single directory entries, and the store's [object key](../../rust/crates/blob/src/key/path.rs) is a text that passed it.
+The [path grammar](../../rust/crates/storage-encoding/src/object/path.rs) checks both whole object names and single directory entries, and the store's [object key](../../rust/crates/unit-contract/src/key/path.rs) is a text that passed it.
 Whoever holds only a signed name, as a recovery certificate does, judges it by the same grammar without the store.
 The grammar admits nonempty components separated by a single slash.
 Leading dots, backslashes, colons, empty components and zero bytes are excluded.
@@ -188,11 +190,11 @@ The first component `keys` belongs to the key home.
 A valid deeper component called `keys` must be checked again when removing a provider prefix would expose it as the first component.
 Joining valid names keeps the first component intact and checks the combined extent before appending.
 Stripping a directory starts after a whole slash code point, even when either side contains multibyte characters.
-The [family selector](../../rust/crates/unit-store/src/unit_name/family.rs) classifies whole components.
+The [family selector](../../rust/crates/unit-contract/src/unit_name/family.rs) classifies whole components.
 Every `catalog/` entry is a sealed unit that requires closure, travels to recovery and uses durable custody.
 Every `collection/` entry is a durable register outside that closure and transfer protocol.
 Only a unit is eligible for cache and peer reads.
-The [permanent directories](../../rust/crates/unit-store/src/permanent.rs) separate object admissions from witness floors.
+The [permanent directories](../../rust/crates/unit-contract/src/permanent.rs) separate object admissions from witness floors.
 The raw mutation guard and listing projection check a complete component at each directory boundary.
 One family decision routes ordinary creation, publication, replacement, deletion and retirement.
 Only a physical unit or root descriptor can open a permanent admission.
@@ -204,7 +206,7 @@ The admission inventory uses the same family test to recover the logical name.
 A root creation still reserves one send before the immutable write, including the staged fork path.
 Only the dedicated admission and witness transitions write the protected directories.
 At a fixed register mount, qualification and stripping recover the same catalog page name and therefore the same issued number.
-The [flat listing adapter](../../rust/crates/blob/src/key.rs) appends the final slash after qualification, with an explicit size check.
+The [flat listing adapter](../../rust/crates/unit-contract/src/key.rs) appends the final slash after qualification, with an explicit size check.
 A present name that lies outside that byte prefix is skipped.
 An in-range row must start with the entire configured provider base when one exists.
 Missing names, wrong bases and malformed public keys leave inventory coverage unknown.
@@ -326,7 +328,7 @@ A shipment that fails is tried again after 2 s, and then after twice the last pa
 The admitted drop journal settles the replica manifest and chunks before recording a completed drop.
 Collection copies the catalog and its reachable immutable objects before it ships the registered checkpoint.
 Each copied unit retains its original sealed bytes.
-The visitor passes each object with what its parent records of it (`rtdb_unit_store::recovery_point::Recorded`), and `UnitStore::ship_recovery_object` holds the bytes to that before it sends them.
+The visitor passes each object with what its parent records of it (`rtdb_unit_contract::recovery_point::Recorded`), and `UnitStore::ship_recovery_object` holds the bytes to that before it sends them.
 The root object goes last, so a recovery point whose root is there is complete.
 A pass therefore starts from the newest root that is there whole (`held_by_last_point`) and sends only what that root's own pages do not name.
 Where an object is damaged, gone or has another copy, the pass ships the rest, sends no root and refuses `rtdb.erasure/recovery-point-incomplete`, whose context names what is missing.

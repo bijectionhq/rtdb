@@ -1,9 +1,10 @@
 //! The kept evidence for adapter cuts and restore retries under one disposal prefix.
 
-use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
+use rtdb_unit_contract::scoped_path::ScopedObjectPath;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_log::{CommittedPacket, RtdbLog, StorageRefusal};
 use rtdb_frame_evidence::{frame_header::RestoredRecordOpening, stored_frame::StoredFrame};
 use rtdb_storage_encoding::{coord::{Lsn, Version}, format_tag};
@@ -126,10 +127,10 @@ pub async fn keep_restore_opening(
     restore.verify(log, database)?;
     let at = address::publication_slot(database.as_u128(), restore.packet.database().uuid().as_u128(), &restore.opening.fields)
         .map(Lsn).ok_or_else(malformed)?;
-    let name = rtdb_unit_store::unit_name::UnitName::new(restore_opening_key(domain, database, at)?)?;
+    let name = rtdb_unit_contract::unit_name::UnitName::new(restore_opening_key(domain, database, at)?)?;
     let restore = match sealing.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, restore.encode()?).await {
         Ok(_) => restore,
-        Err(rtdb_blob::error::Error::ConflictingObject(_)) => {
+        Err(rtdb_unit_contract::error::Error::ConflictingObject(_)) => {
             restore_opening(sealing, domain, database, at, log).await?
                 .filter(|kept| kept.opening == restore.opening).ok_or_else(malformed)?
         }
@@ -141,7 +142,7 @@ pub async fn keep_restore_opening(
 }
 
 pub(super) async fn keep(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> Result<()> {
-    let name = rtdb_unit_store::unit_name::UnitName::new(key)?;
+    let name = rtdb_unit_contract::unit_name::UnitName::new(key)?;
     sealing.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes).await?;
     Ok(())
 }
@@ -149,7 +150,7 @@ pub(super) async fn keep(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> R
 async fn read(store: &UnitStore, key: &ObjectKey) -> Result<Option<Bytes>> {
     match store.read_object(key, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
-        Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
+        Err(rtdb_unit_contract::error::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }

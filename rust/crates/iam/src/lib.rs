@@ -33,7 +33,8 @@
 pub mod acts;
 pub mod storage_rights;
 
-use rtdb_blob::{RegisterSpace, StorageRoot};
+use rtdb_blob::RegisterSpace;
+use rtdb_unit_contract::StorageRoot;
 use rtdb_register_schema::register::{GrantClass, RegisterNamespace, ScopeKind};
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::{CellName, DomainName, PoolName}};
@@ -150,7 +151,7 @@ impl RegisterLocator {
 }
 
 #[allow(clippy::expect_used, reason = "The root and the register space are constants of this program.")]
-fn managed_register_prefix() -> rtdb_blob::ObjectKey {
+fn managed_register_prefix() -> rtdb_unit_contract::ObjectKey {
     RegisterSpace::physical_prefix(&StorageRoot::root()).expect("the managed register mount uses the bucket root")
 }
 

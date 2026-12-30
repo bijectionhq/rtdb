@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the parts of object keys, gossip exchanges, counted reads of the cold archive, gossip protocols and cursor counts.",
   "caller_sources": [
-    "rust/crates/unit-store/src/unit_name.rs",
+    "rust/crates/unit-contract/src/unit_name.rs",
     "rust/crates/cell-membership/src/membership/gossip.rs",
     "rust/crates/fold-persisted/src/persisted/cold_manifests.rs",
     "rust/crates/identity/src/network_caps/gossip.rs",
@@ -15,15 +15,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::unit_name_step::word_end": "rust/crates/unit-store/src/unit_name_step.rs",
-    "proof::unit_name_step::slash": "rust/crates/unit-store/src/unit_name_step.rs",
-    "proof::unit_name_step::part_between": "rust/crates/unit-store/src/unit_name_step.rs",
-    "proof::unit_name_step::family_part": "rust/crates/unit-store/src/unit_name_step.rs",
-    "proof::unit_name_step::closed_part": "rust/crates/unit-store/src/unit_name_step.rs",
-    "proof::unit_name_step::open_part": "rust/crates/unit-store/src/unit_name_step.rs",
-    "proof::unit_name_step::next_part": "rust/crates/unit-store/src/unit_name_step.rs",
-    "proof::unit_name_step::is_archive": "rust/crates/unit-store/src/unit_name_step.rs",
-    "proof::unit_name_step::lies_in": "rust/crates/unit-store/src/unit_name_step.rs",
+    "proof::unit_name_step::word_end": "rust/crates/unit-contract/src/unit_name_step.rs",
+    "proof::unit_name_step::slash": "rust/crates/unit-contract/src/unit_name_step.rs",
+    "proof::unit_name_step::part_between": "rust/crates/unit-contract/src/unit_name_step.rs",
+    "proof::unit_name_step::family_part": "rust/crates/unit-contract/src/unit_name_step.rs",
+    "proof::unit_name_step::closed_part": "rust/crates/unit-contract/src/unit_name_step.rs",
+    "proof::unit_name_step::open_part": "rust/crates/unit-contract/src/unit_name_step.rs",
+    "proof::unit_name_step::next_part": "rust/crates/unit-contract/src/unit_name_step.rs",
+    "proof::unit_name_step::is_archive": "rust/crates/unit-contract/src/unit_name_step.rs",
+    "proof::unit_name_step::lies_in": "rust/crates/unit-contract/src/unit_name_step.rs",
     "proof::exchange_step::exchange_time": "rust/crates/cell-membership/src/membership/exchange_step.rs",
     "proof::exchange_step::tells_tag": "rust/crates/cell-membership/src/membership/exchange_step.rs",
     "proof::exchange_step::takes_body": "rust/crates/cell-membership/src/membership/exchange_step.rs",
@@ -124,14 +124,14 @@
       "defect": "Ends a word where it begins.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "find": "    Some(from + word.len())\n",
           "replace": "    Some(from)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "function": "word_end",
           "category": "postcondition not satisfied"
         }
@@ -141,14 +141,14 @@
       "defect": "Finds the slash where the search begins.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "find": "            return Some(at);\n",
           "replace": "            return Some(from);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "function": "slash",
           "category": "postcondition not satisfied"
         }
@@ -158,14 +158,14 @@
       "defect": "Takes the part without what has to stand behind it.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "find": "                None => None,\n                Some(_) => Some((from, to)),\n",
           "replace": "                None => Some((from, to)),\n                Some(_) => Some((from, to)),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "function": "part_between",
           "category": "postcondition not satisfied"
         }
@@ -175,14 +175,14 @@
       "defect": "Begins the names at the slash before the family.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "find": "        Some((_, to)) => Some(to + 1 + family.len()),\n",
           "replace": "        Some((_, to)) => Some(to),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "function": "family_part",
           "category": "postcondition not satisfied"
         }
@@ -192,14 +192,14 @@
       "defect": "Takes a part that ends where it begins.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "find": "        Some(to) => Some((from, to)),\n",
           "replace": "        Some(_) => Some((from, from)),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "function": "closed_part",
           "category": "postcondition not satisfied"
         }
@@ -209,14 +209,14 @@
       "defect": "Leaves the last part of a key empty.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "find": "        None => (from, raw.len()),\n",
           "replace": "        None => (from, from),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "function": "open_part",
           "category": "postcondition not satisfied"
         }
@@ -226,14 +226,14 @@
       "defect": "Finds no part behind a slash.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "find": "if end < raw.len() { Some(open_part(raw, end + 1)) } else { None }",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "function": "next_part",
           "category": "postcondition not satisfied"
         }
@@ -243,14 +243,14 @@
       "defect": "Takes a key below an archive for the archive.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "find": "        Some(from) => slash(raw, from).is_none(),\n",
           "replace": "        Some(_) => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "function": "is_archive",
           "category": "postcondition not satisfied"
         }
@@ -260,14 +260,14 @@
       "defect": "Takes a longer name for the directory.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "find": "        Some(end) => end == raw.len() || raw[end] == 47,\n",
           "replace": "        Some(_) => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
           "function": "lies_in",
           "category": "postcondition not satisfied"
         }

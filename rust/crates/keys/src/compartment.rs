@@ -39,7 +39,7 @@ mod tests {
     use bytes::Bytes;
     use futures::future::BoxFuture;
     use {bijection_effects::Key32, bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Objects, BucketListPage, Tag, Versioning}, keyhome::{MemoryKeyBucket, MemoryKms}};
-    use rtdb_blob::key::ObjectKey;
+    use rtdb_unit_contract::key::ObjectKey;
 
     use super::*;
     use crate::{

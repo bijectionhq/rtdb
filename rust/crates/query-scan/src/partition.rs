@@ -1198,8 +1198,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 Ok(Some(wire))
             }
             // The page is read again alone, where a lost key is explained by the erases and damage is told.
-            Some(Err(rtdb_blob::error::Error::MemoryLimit { .. } | rtdb_blob::error::Error::KeyPunctured { .. }
-                | rtdb_blob::error::Error::CorruptUnit { .. })) => { *batch = None; Ok(None) }
+            Some(Err(rtdb_unit_contract::error::Error::MemoryLimit { .. } | rtdb_unit_contract::error::Error::KeyPunctured { .. }
+                | rtdb_unit_contract::error::Error::CorruptUnit { .. })) => { *batch = None; Ok(None) }
             Some(Err(error)) => Err(error.into()),
             None => Err(invalid(crate::errors::SCAN_RANGES, "The scan returned fewer ranges than requested")),
         }
@@ -1817,7 +1817,7 @@ mod pruning_tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use rtdb_blob::key::ObjectKey;
+    use rtdb_unit_contract::key::ObjectKey;
     use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication};
     use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_fold_persisted::live::LiveIndex;
@@ -1936,7 +1936,7 @@ mod pruning_tests {
         }
         /// The key of each page that is read in a group is lost.
         async fn read_grouped(&mut self, _: &[usize], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> {
-            let lost = Err(rtdb_blob::error::Error::KeyPunctured { key: self.key.to_string() });
+            let lost = Err(rtdb_unit_contract::error::Error::KeyPunctured { key: self.key.to_string() });
             Ok(Some(RangeReadBatch { remaining: 1, pages: futures::StreamExt::boxed(futures::stream::iter([lost])) }))
         }
         fn read_ahead(&self, _: &mut dyn Iterator<Item = usize>, _: usize, _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }

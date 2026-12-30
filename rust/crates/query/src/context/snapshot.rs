@@ -289,7 +289,7 @@ pub struct CatalogSnapshot {
     pub(crate) system_providers: SystemProviders,
     pub(crate) fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
-    pub(super) read_view: Arc<std::sync::OnceLock<Arc<rtdb_unit_store::HeldView>>>,
+    pub(super) read_view: Arc<std::sync::OnceLock<Arc<rtdb_blob::HeldView>>>,
     externals: Arc<crate::ExternalCatalogs>,
 }
 
@@ -383,8 +383,8 @@ impl CatalogSnapshot {
         Ok(captured.storage.same_pool(current))
     }
 
-    pub(crate) fn bind_read_context(&mut self, slot: rtdb_unit_store::ReadContextSlot) {
-        let source = rtdb_unit_store::ReadContextSource::dynamic(slot);
+    pub(crate) fn bind_read_context(&mut self, slot: rtdb_blob::ReadContextSlot) {
+        let source = rtdb_blob::ReadContextSource::dynamic(slot);
         for (_, database) in self.database_snapshots_mut() {
             let bound = database.storage.with_read_context_source(source.clone());
             database.replace_storage(bound);
@@ -392,10 +392,10 @@ impl CatalogSnapshot {
     }
 
     /// The storage of each database, held as one view until the last delivery that shares it.
-    pub(crate) fn held_view(&self) -> Arc<rtdb_unit_store::HeldView> {
+    pub(crate) fn held_view(&self) -> Arc<rtdb_blob::HeldView> {
         Arc::clone(self.read_view.get_or_init(|| {
             let owners: Vec<_> = self.databases.values().map(|database| Arc::clone(&database.storage)).collect();
-            rtdb_unit_store::HeldView::new(Arc::new(owners))
+            rtdb_blob::HeldView::new(Arc::new(owners))
         }))
     }
     pub fn database_names(&self) -> impl Iterator<Item = &str> { self.databases.keys().map(String::as_str) }

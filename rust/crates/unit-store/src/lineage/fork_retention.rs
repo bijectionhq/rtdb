@@ -54,7 +54,7 @@ impl Page {
     }
 
     fn open(parent: Uuid, bytes: &[u8]) -> Result<Self> {
-        let body = unframed(bytes, FORMAT, crate::errors::LINEAGE_MANIFEST_FORMAT, "A historical edge page")?;
+        let body = unframed(bytes, FORMAT, rtdb_unit_contract::errors::LINEAGE_MANIFEST_FORMAT, "A historical edge page")?;
         let stored::Page { parent: origin, ordinal, previous, floor, children } = read_image(body).map_err(|_| malformed())?;
         let shape = fork_retention_step::page_shape(ordinal, floor, children.len(), CHILD_PAGE_SIZE, previous == [0; 32]);
         if !fork_retention_step::accept_page(parent.as_u128(), u128::from_be_bytes(origin), shape) {
@@ -304,7 +304,7 @@ mod tests {
         for format in (0..=u8::MAX).filter(|format| *format != super::FORMAT) {
             let mut other = expected.clone();
             other[0] = format;
-            assert_eq!(Page::open(parent, &other).err().unwrap().code, crate::errors::LINEAGE_MANIFEST_FORMAT);
+            assert_eq!(Page::open(parent, &other).err().unwrap().code, rtdb_unit_contract::errors::LINEAGE_MANIFEST_FORMAT);
         }
     }
 

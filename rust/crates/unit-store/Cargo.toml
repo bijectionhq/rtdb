@@ -14,9 +14,10 @@ key-home = ["rtdb-keys/key-home"]
 default = []
 arrow = ["dep:arrow-array", "dep:rtdb-format"]
 test-support = ["key-home", "rtdb-keys/test-support"]
-verus = ["rtdb-format-keys/verus", "bijection-effects/verus", "rtdb-domain/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-format?/verus", "rtdb-recovery-proof/verus", "rtdb-store/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-register-schema/verus", "rtdb-observe/verus", "rtdb-index-section/verus", "rtdb-read-tiers/verus", "rtdb-reclaim/verus", "rtdb-keys/verus", "rtdb-scratch/verus"]
+verus = ["rtdb-unit-contract/verus", "rtdb-format-keys/verus", "bijection-effects/verus", "rtdb-domain/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-format?/verus", "rtdb-recovery-proof/verus", "rtdb-store/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-register-schema/verus", "rtdb-observe/verus", "rtdb-index-section/verus", "rtdb-read-tiers/verus", "rtdb-reclaim/verus", "rtdb-keys/verus", "rtdb-scratch/verus"]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-scalar.workspace = true
 rtdb-format-keys.workspace = true
 rtdb-register-schema.workspace = true
@@ -47,7 +48,6 @@ memmap2.workspace = true
 async-trait.workspace = true
 rtdb-scratch.workspace = true
 rtdb-store.workspace = true
-base64.workspace = true
 zeroize.workspace = true
 sha2.workspace = true
 bytes.workspace = true

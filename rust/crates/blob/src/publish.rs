@@ -12,13 +12,10 @@ use crate::mutation::{Attempt, ImmutableSettlement, MutationSends, Sent, settle_
 use crate::upload::{StagedUploadSettlement, settle_staged_upload};
 use rtdb_storage_encoding::position::PhysicalObjectVersion;
 
+use rtdb_unit_contract::{error::{Error, Result}, key::ObjectKey};
 use crate::{
-    error::{Error, Result},
-    io_region::ReadContext,
-    key::ObjectKey,
-    object::{BlobMeta, CreateOutcome, UploadToken, sha256},
-    read_back::{ByHead, by_head, holds},
-    store::BlobStore,
+    io_region::ReadContext, object::{BlobMeta, CreateOutcome, UploadToken, sha256},
+    read_back::{ByHead, by_head, holds}, store::BlobStore,
 };
 
 /// Verified receipt of an immutable content-addressed publication.

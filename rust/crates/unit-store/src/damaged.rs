@@ -4,7 +4,7 @@ use rtdb_value::error::public;
 use std::{collections::BTreeSet, sync::Arc};
 
 use parking_lot::Mutex;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::error::{Anomaly, Code, FaultKind, Kind};
 
@@ -16,7 +16,7 @@ use damaged_step::Memory;
 /// `monitoring/rtdb-alerts.yml` names this series.
 pub const OBJECT_DAMAGED_TOTAL: &str = "rtdb_stored_object_damaged_total";
 /// The series of this crate, for the host to register at startup.
-pub const METRICS: [(&str, Code); 1] = [(OBJECT_DAMAGED_TOTAL, crate::errors::OBJECT_DAMAGED)];
+pub const METRICS: [(&str, Code); 1] = [(OBJECT_DAMAGED_TOTAL, rtdb_unit_contract::errors::OBJECT_DAMAGED)];
 
 /// How many objects are remembered as told. At the bound all are forgotten, so an object can be told again and none is missed.
 const REMEMBERED: usize = 1024;
@@ -72,7 +72,7 @@ impl DamagedObjects {
     fn tell(&self, object: &ObjectKey, kind: StoredKind, error: &Anomaly) {
         let detail = format!("The {} {object} is damaged: {}", kind.name(), error.code.name);
         match &self.incidents {
-            Some(incidents) => incidents.record(Incident::new(OBJECT_DAMAGED_TOTAL, crate::errors::OBJECT_DAMAGED.name, detail)),
+            Some(incidents) => incidents.record(Incident::new(OBJECT_DAMAGED_TOTAL, rtdb_unit_contract::errors::OBJECT_DAMAGED.name, detail)),
             None => tracing::error!(%detail, "A stored object is damaged"),
         }
     }

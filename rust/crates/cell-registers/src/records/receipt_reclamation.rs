@@ -1255,10 +1255,10 @@ mod tests {
         use async_trait::async_trait;
         use bytes::Bytes;
         use rtdb_blob::{
-            BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId,
-            ReadContext, ReplaceOutcome, StagePayload, StorageRoot, Tag, UploadToken,
-            error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
+            BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId, ReadContext,
+            ReplaceOutcome, StagePayload, Tag, UploadToken, memory::MemoryBlobStore,
         };
+        use rtdb_unit_contract::{StorageRoot, error::Result as BlobResult, key::ObjectKey};
 
         struct ConflictOnce {
             inner: Arc<dyn BlobStore>,

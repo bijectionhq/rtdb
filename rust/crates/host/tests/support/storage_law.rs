@@ -252,7 +252,7 @@ impl KeyringSample {
     /// An unreadable key home supplies no observation, distinct from a successful read of no keyring.
     pub async fn read_ring(
         &mut self, keys: &rtdb_keys::keyrings::UnitKeyrings, ring: rtdb_keys::names::KeyringId,
-    ) -> rtdb_blob::error::Result<()> {
+    ) -> rtdb_unit_contract::error::Result<()> {
         let names = keys.named_objects(ring).await?;
         self.names.insert(format!("{ring:?}"), names.map(|names| names.into_values().collect()));
         Ok(())

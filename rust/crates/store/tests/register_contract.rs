@@ -56,7 +56,8 @@ async fn typed_register_mutations_require_the_declared_discipline_and_family() {
 
 #[tokio::test]
 async fn a_full_register_inventory_starts_one_listing_and_carries_read_authority() {
-    use rtdb_blob::{ObjectKey, ReadContext, ReadContextSource, ReadLease, StorageRoot, memory::MemoryBlobStore, probe::Probe};
+    use rtdb_unit_contract::{ObjectKey, StorageRoot};
+    use rtdb_blob::{ReadContext, ReadContextSource, ReadLease, memory::MemoryBlobStore, probe::Probe};
 
     let probe = Probe::new();
     let (opened, _) = MemoryBlobStore::new("register-pages")
@@ -72,8 +73,8 @@ async fn a_full_register_inventory_starts_one_listing_and_carries_read_authority
 
     let lease = Arc::new(ReadLease::new(0, Arc::new(|| 0)));
     let scoped = store.with_read_context(ReadContextSource::fixed(ReadContext::background().with_lease(Some(lease))));
-    assert_eq!(scoped.get_tagged("rows/0000").await.unwrap_err().code, rtdb_blob::error::READ_LEASE_EXPIRED);
-    assert_eq!(scoped.list_all("rows/").await.unwrap_err().code, rtdb_blob::error::READ_LEASE_EXPIRED);
+    assert_eq!(scoped.get_tagged("rows/0000").await.unwrap_err().code, rtdb_unit_contract::error::READ_LEASE_EXPIRED);
+    assert_eq!(scoped.list_all("rows/").await.unwrap_err().code, rtdb_unit_contract::error::READ_LEASE_EXPIRED);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -90,16 +91,16 @@ enum WriteFault {
 /// reproducing single-part `PutObject` MD5 ETag aliasing when identical bytes return.
 struct ContentTaggedStore {
     inner: Arc<dyn rtdb_blob::BlobStore>,
-    objects: parking_lot::Mutex<std::collections::BTreeMap<rtdb_blob::ObjectKey, Bytes>>,
+    objects: parking_lot::Mutex<std::collections::BTreeMap<rtdb_unit_contract::ObjectKey, Bytes>>,
     faults: parking_lot::Mutex<std::collections::VecDeque<WriteFault>>,
-    read_faults: parking_lot::Mutex<std::collections::VecDeque<rtdb_blob::error::Error>>,
+    read_faults: parking_lot::Mutex<std::collections::VecDeque<rtdb_unit_contract::error::Error>>,
 }
 
 impl ContentTaggedStore {
     fn open() -> (Arc<Self>, RegisterStore) {
         let holder: parking_lot::Mutex<Option<Arc<Self>>> = parking_lot::Mutex::new(None);
         let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("content-tagged")
-            .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root(), |inner| {
+            .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_unit_contract::StorageRoot::root(), |inner| {
                 let store = Arc::new(Self {
                     inner,
                     objects: parking_lot::Mutex::default(),
@@ -118,7 +119,7 @@ impl ContentTaggedStore {
         self.faults.lock().push_back(fault);
     }
 
-    fn push_read_fault(&self, fault: rtdb_blob::error::Error) {
+    fn push_read_fault(&self, fault: rtdb_unit_contract::error::Error) {
         self.read_faults.lock().push_back(fault);
     }
 
@@ -134,8 +135,8 @@ impl ContentTaggedStore {
         rtdb_blob::Tag(hex)
     }
 
-    fn remote_unknown(key: &rtdb_blob::ObjectKey) -> rtdb_blob::error::Error {
-        rtdb_blob::error::Error::Remote {
+    fn remote_unknown(key: &rtdb_unit_contract::ObjectKey) -> rtdb_unit_contract::error::Error {
+        rtdb_unit_contract::error::Error::Remote {
             key: key.to_string(),
             message: "injected 503 unknown write outcome".into(),
         }
@@ -150,14 +151,14 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
 
     async fn create(
         &self,
-        key: &rtdb_blob::ObjectKey,
+        key: &rtdb_unit_contract::ObjectKey,
         bytes: Bytes,
-    ) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> {
+    ) -> rtdb_unit_contract::error::Result<rtdb_blob::CreateOutcome> {
         let fault = self.faults.lock().pop_front();
         match fault {
             Some(WriteFault::Pending) => return std::future::pending().await,
             Some(WriteFault::DroppedUnknown) => return Err(Self::remote_unknown(key)),
-            Some(WriteFault::BusyRefusal) => return Err(rtdb_blob::error::Error::IoLaneFull),
+            Some(WriteFault::BusyRefusal) => return Err(rtdb_unit_contract::error::Error::IoLaneFull),
             _ => {}
         }
         let mut objects = self.objects.lock();
@@ -174,10 +175,10 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
 
     async fn replace(
         &self,
-        key: &rtdb_blob::ObjectKey,
+        key: &rtdb_unit_contract::ObjectKey,
         tag: &rtdb_blob::Tag,
         bytes: Bytes,
-    ) -> rtdb_blob::error::Result<rtdb_blob::ReplaceOutcome> {
+    ) -> rtdb_unit_contract::error::Result<rtdb_blob::ReplaceOutcome> {
         let fault = self.faults.lock().pop_front();
         match fault {
             Some(WriteFault::Pending) => return std::future::pending().await,
@@ -188,7 +189,7 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
                 return answer;
             }
             Some(WriteFault::DroppedUnknown) => return Err(Self::remote_unknown(key)),
-            Some(WriteFault::BusyRefusal) => return Err(rtdb_blob::error::Error::IoLaneFull),
+            Some(WriteFault::BusyRefusal) => return Err(rtdb_unit_contract::error::Error::IoLaneFull),
             _ => {}
         }
         let mut objects = self.objects.lock();
@@ -208,14 +209,14 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
 
     async fn delete_tagged(
         &self,
-        key: &rtdb_blob::ObjectKey,
+        key: &rtdb_unit_contract::ObjectKey,
         tag: &rtdb_blob::Tag,
-    ) -> rtdb_blob::error::Result<rtdb_blob::DeleteOutcome> {
+    ) -> rtdb_unit_contract::error::Result<rtdb_blob::DeleteOutcome> {
         let fault = self.faults.lock().pop_front();
         match fault {
             Some(WriteFault::Pending) => return std::future::pending().await,
             Some(WriteFault::DroppedUnknown) => return Err(Self::remote_unknown(key)),
-            Some(WriteFault::BusyRefusal) => return Err(rtdb_blob::error::Error::IoLaneFull),
+            Some(WriteFault::BusyRefusal) => return Err(rtdb_unit_contract::error::Error::IoLaneFull),
             _ => {}
         }
         let mut objects = self.objects.lock();
@@ -234,26 +235,26 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
 
     async fn read(
         &self,
-        key: &rtdb_blob::ObjectKey,
+        key: &rtdb_unit_contract::ObjectKey,
         range: Option<std::ops::Range<u64>>,
         ctx: &rtdb_blob::ReadContext,
-    ) -> rtdb_blob::error::Result<Bytes> {
+    ) -> rtdb_unit_contract::error::Result<Bytes> {
         self.inner.read(key, range, ctx).await
     }
 
     async fn head(
         &self,
-        key: &rtdb_blob::ObjectKey,
+        key: &rtdb_unit_contract::ObjectKey,
         ctx: &rtdb_blob::ReadContext,
-    ) -> rtdb_blob::error::Result<rtdb_blob::BlobMeta> {
+    ) -> rtdb_unit_contract::error::Result<rtdb_blob::BlobMeta> {
         self.inner.head(key, ctx).await
     }
 
     async fn get_tagged(
         &self,
-        key: &rtdb_blob::ObjectKey,
+        key: &rtdb_unit_contract::ObjectKey,
         _ctx: &rtdb_blob::ReadContext,
-    ) -> rtdb_blob::error::Result<Option<(Bytes, rtdb_blob::Tag)>> {
+    ) -> rtdb_unit_contract::error::Result<Option<(Bytes, rtdb_blob::Tag)>> {
         if let Some(error) = self.read_faults.lock().pop_front() {
             return Err(error);
         }
@@ -262,37 +263,37 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
 
     async fn list_page(
         &self,
-        prefix: Option<&rtdb_blob::ObjectKey>,
+        prefix: Option<&rtdb_unit_contract::ObjectKey>,
         continuation: Option<&rtdb_blob::ListContinuation>,
         limit: usize,
         ctx: &rtdb_blob::ReadContext,
-    ) -> rtdb_blob::error::Result<rtdb_blob::ListPage> {
+    ) -> rtdb_unit_contract::error::Result<rtdb_blob::ListPage> {
         self.inner.list_page(prefix, continuation, limit, ctx).await
     }
 
     async fn stage(
         &self,
-        key: &rtdb_blob::ObjectKey,
+        key: &rtdb_unit_contract::ObjectKey,
         payload: rtdb_blob::StagePayload,
-    ) -> rtdb_blob::error::Result<rtdb_blob::UploadToken> {
+    ) -> rtdb_unit_contract::error::Result<rtdb_blob::UploadToken> {
         self.inner.stage(key, payload).await
     }
 
     async fn complete(
         &self,
         token: &rtdb_blob::UploadToken,
-    ) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> {
+    ) -> rtdb_unit_contract::error::Result<rtdb_blob::CreateOutcome> {
         self.inner.complete(token).await
     }
 
-    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::AbortOutcome> {
+    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_unit_contract::error::Result<rtdb_blob::AbortOutcome> {
         self.inner.abort(token).await
     }
 
     async fn completed(
         &self,
         token: &rtdb_blob::UploadToken,
-    ) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> {
+    ) -> rtdb_unit_contract::error::Result<Option<rtdb_blob::BlobMeta>> {
         self.inner.completed(token).await
     }
     fn certifies_tagged_absence(&self) -> bool { true }
@@ -633,7 +634,7 @@ async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_exchan
     let mut write = reg.prepare_create(&key, &10).unwrap();
     faulty.push_fault(WriteFault::LandedThenUnknown);
     assert_eq!(reg.send(&mut write).await.unwrap(), SendOutcome::Unknown);
-    faulty.push_read_fault(rtdb_blob::error::Error::PermissionDenied {
+    faulty.push_read_fault(rtdb_unit_contract::error::Error::PermissionDenied {
         key: key.to_string(),
         message: "readback denied".into(),
     });
@@ -642,19 +643,19 @@ async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_exchan
 
     // Control: calling settle before any ambiguous send surfaces the underlying read error.
     let fresh_write = reg.prepare_create(&key, &20).unwrap();
-    faulty.push_read_fault(rtdb_blob::error::Error::PermissionDenied {
+    faulty.push_read_fault(rtdb_unit_contract::error::Error::PermissionDenied {
         key: key.to_string(),
         message: "clean readback denied".into(),
     });
     let clean_err = reg.settle(&fresh_write).await.unwrap_err();
-    assert_eq!(clean_err.code, rtdb_blob::error::PERMISSION_DENIED);
+    assert_eq!(clean_err.code, rtdb_unit_contract::error::PERMISSION_DENIED);
 
     // Same interrupted read-back protection on settle_delete while in_doubt.
     let current = reg.read_identified(&key).await.unwrap().unwrap();
     let mut del = reg.prepare_delete(&current).unwrap();
     faulty.push_fault(WriteFault::DroppedUnknown);
     assert_eq!(reg.send_delete(&mut del).await.unwrap(), rtdb_store::register::DeleteSendOutcome::Unknown);
-    faulty.push_read_fault(rtdb_blob::error::Error::PermissionDenied {
+    faulty.push_read_fault(rtdb_unit_contract::error::Error::PermissionDenied {
         key: key.to_string(),
         message: "delete readback denied".into(),
     });
@@ -714,7 +715,7 @@ async fn an_exchange_judges_each_reading_once_and_tells_a_lost_answer_as_unsettl
     let mut shown = Vec::new();
     let unread = store.exchange(place, Attempts::UpTo(4), |held| {
         shown.push(held.copied());
-        faulty.push_read_fault(rtdb_blob::error::Error::PermissionDenied { key: "exchanged".into(), message: "read-back denied".into() });
+        faulty.push_read_fault(rtdb_unit_contract::error::Error::PermissionDenied { key: "exchanged".into(), message: "read-back denied".into() });
         raise(held)
     }).await.unwrap();
     assert_eq!((shown, unread), (vec![Some(1)], Exchanged::Unsettled));

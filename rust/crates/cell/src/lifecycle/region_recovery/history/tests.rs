@@ -3,7 +3,8 @@ use std::{collections::BTreeSet, num::NonZeroU64, sync::atomic::{AtomicI64, Orde
 
 use parking_lot::Mutex;
 
-use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+use rtdb_unit_contract::StorageRoot;
+use rtdb_blob::memory::MemoryBlobStore;
 use rtdb_domain::tenant::{KeyGrant, KeyGrants, ExtendedRights, PrincipalIdentity, DatabaseAudience};
 use rtdb_history::lineage::ForkPoint;
 use rtdb_domain::names::CellName;

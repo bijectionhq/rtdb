@@ -56,6 +56,7 @@ test-fixtures = [
     "rtdb-keys/test-support", "rtdb-net/test-support",
 ]
 verus = [
+    "rtdb-unit-contract/verus",
     "bijection-effects/verus",
     "bijection-object-store?/verus",
     "rtdb-adapter-api?/verus",
@@ -118,6 +119,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-identity-records.workspace = true
 rtdb-format-keys.workspace = true
 bijection-object-store = { workspace = true, optional = true }

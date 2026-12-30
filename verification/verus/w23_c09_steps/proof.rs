@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/unit-store/src/unit_name_step.rs"]
+#[path = "../../../rust/crates/unit-contract/src/unit_name_step.rs"]
 mod unit_name_step;
 #[path = "../../../rust/crates/cell-membership/src/membership/exchange_step.rs"]
 mod exchange_step;

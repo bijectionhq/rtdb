@@ -11,7 +11,7 @@ use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 use parking_lot::Mutex;
 use tokio::sync::oneshot;
 
-use crate::error::{Error, Result};
+use rtdb_unit_contract::error::{Error, Result};
 use io_lane_step::{Capacity, Head, QueueLoad};
 
 pub use bijection_object_store::IoClass;

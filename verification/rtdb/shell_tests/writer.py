@@ -2237,11 +2237,11 @@ class WriterShellTests(ShellCase):
 
     def test_a_racing_erase_record_write_adopts_the_winner(self):
         law = "an erase's sealed ledger entry is create only and preserves a racing winner"
-        adopt = ("        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),\n"
+        adopt = ("        Ok(()) | Err(rtdb_unit_contract::error::Error::ConflictingObject(_)) => Ok(()),\n"
                  "        Err(error) => Err(error.into()),\n    }\n}\n\n/// The entry an erase owes, as the committed record")
         self.check_rejected_replacements("placed-erase-receipt", law, adopt, (
-            adopt.replace("Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(())", "Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(())"),
-            adopt.replace("Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),\n", ""),
+            adopt.replace("Err(rtdb_unit_contract::error::Error::ConflictingObject(_)) => Ok(())", "Err(rtdb_unit_contract::error::Error::MissingObject(_)) => Ok(())"),
+            adopt.replace("Ok(()) | Err(rtdb_unit_contract::error::Error::ConflictingObject(_)) => Ok(()),\n", ""),
         ))
         self.check_rejected_replacements(
             "placed-erase-receipt", law,
@@ -2254,7 +2254,7 @@ class WriterShellTests(ShellCase):
             "erase_ledger::put_unit(self.store, key, Bytes::from(bytes)).await?;\n        Ok(())",
             ("let _ = erase_ledger::put_unit(self.store, key, Bytes::from(bytes)).await;\n        Ok(())",
              "match erase_ledger::put_unit(self.store, key, Bytes::from(bytes)).await {\n"
-             "            Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),\n"
+             "            Ok(()) | Err(rtdb_unit_contract::error::Error::ConflictingObject(_)) => Ok(()),\n"
              "            Err(error) => Err(error.into()),\n        }",
              "erase_ledger::put_unit(self.store, self.record_key(issuer, position, &[0; 32])?, Bytes::from(bytes)).await?;\n        Ok(())"),
         )
@@ -2862,10 +2862,10 @@ class WriterShellTests(ShellCase):
         shell = "shard-flush-erasure"
         coverage = "an unrooted mark clears only after every issuer with an open erase ledger settles its masking debt"
         for law, original, replacement in (
-            (coverage, "issuer, rtdb_unit_store::ending::EndMark::Erases).await?",
-             "issuer, rtdb_unit_store::ending::EndMark::Writers).await?"),
-            (coverage, "issuer, rtdb_unit_store::ending::EndMark::Erases).await?",
-             "issuer, rtdb_unit_store::ending::EndMark::Erases).await.unwrap_or(true)"),
+            (coverage, "issuer, rtdb_unit_contract::writer_kind::EndMark::Erases).await?",
+             "issuer, rtdb_unit_contract::writer_kind::EndMark::Writers).await?"),
+            (coverage, "issuer, rtdb_unit_contract::writer_kind::EndMark::Erases).await?",
+             "issuer, rtdb_unit_contract::writer_kind::EndMark::Erases).await.unwrap_or(true)"),
             (coverage, "for issuer in chain {", "for issuer in chain.into_iter().take(1) {"),
             (coverage, "let ran = self.dispatch_erase_job(issuer, root, arming, job).await;", "let ran = Ok(());"),
             (coverage, "Job::RunHere => match self.run_here(issuer).await {", "Job::RunHere => match Ok(()) {"),
@@ -4294,8 +4294,8 @@ class WriterShellTests(ShellCase):
         collected = "replay treats only collected, missing or unreadable root pages as candidates for reopening"
         for law, original, mutant in (
             (collected, "ROOT_COLLECTED,", "ROOT_MALFORMED,"),
-            (collected, "rtdb_blob::error::MISSING_OBJECT,", ""),
-            (collected, "rtdb_blob::error::UNIT_UNREADABLE,", ""),
+            (collected, "rtdb_unit_contract::error::MISSING_OBJECT,", ""),
+            (collected, "rtdb_unit_contract::error::UNIT_UNREADABLE,", ""),
             ("a warm replay applies what it read", "if rtdb_fold_persisted::errors::is_collected_root_page(&error)", "if true"),
             ("a warm replay applies what it read", "log.read(database, next, end)", "log.read(database, end, end)"),
             ("a warm replay applies what it read", "opening.entry, opening.charge).await", "opening.entry, 0).await"),
@@ -5528,7 +5528,7 @@ class WriterShellTests(ShellCase):
             ("a new root passes a page name whose unit no key opens",
              "may_skip_name(RootWrite::Fresh, &error)", "may_skip_name(RootWrite::Published, &error)"),
             ("a new root passes a page name whose unit no key opens",
-             "refusal.code.is(&rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT)", "false"),
+             "refusal.code.is(&rtdb_unit_contract::error::IMMUTABLE_OBJECT_CONFLICT)", "false"),
             ("a new root passes a page name whose unit no key opens",
              "Err(error) if may_skip_name(RootWrite::Published, &error) => Ok(None),", "Err(error) => Ok(None),"),
             ("Every root is read back before a page of it is stored",

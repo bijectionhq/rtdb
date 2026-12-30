@@ -87,7 +87,7 @@ impl<W: ScanEvaluator> Fragment<W> {
 fn refusal(error: &Anomaly) -> Refusal {
     Refusal {
         definite: step::definite(
-            error.code.name == rtdb_blob::error::ERASED_UNDER_VIEW.name,
+            error.code.name == rtdb_unit_contract::error::ERASED_UNDER_VIEW.name,
             error.code.name == rtdb_fold_persisted::errors::BASIS_RETIRED.name,
         ),
         unavailable: error.category() == AnomalyCategory::Unavailable,

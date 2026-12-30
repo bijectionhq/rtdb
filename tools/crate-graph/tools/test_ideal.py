@@ -38,6 +38,33 @@ QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`
 
 
 class Architecture(unittest.TestCase):
+    def test_unit_contract_takes_only_key_and_value_inputs(self):
+        contract = 'rtdb-unit-contract'
+        self.assertIn(contract, third_party.purity.PURE)
+        inputs = {'rtdb-format-keys', 'rtdb-scalar', 'rtdb-storage-encoding', 'rtdb-value'}
+        external = {'base64', 'serde', 'serde_json', 'thiserror', 'uuid'}
+        self.assertEqual(ideal.UNIT_CONTRACT_INPUTS, inputs | external)
+        for kind in ('normal', 'dev', 'build'):
+            for name in ideal.MAP.keys() | ideal.SHARED_FOUNDATION | external:
+                self.assertEqual(ideal.permits(contract, name, kind), kind == 'normal' and name in inputs | external, (kind, name))
+        self.assertEqual(ideal.inversions({contract: {'dependencies': [dict(name='bytes', kind=None)]}}),
+                         {('normal', contract, 'bytes')})
+        packages = ideal.workspace(metadata(ideal.REPO))
+        links = production_features.closure(packages, contract, root_features=('verus',))
+        for name in inputs:
+            self.assertIn((name, 'verus'), links.requests)
+        self.assertFalse(any(name.startswith('arrow-') or (contract, name) in ideal.FORBIDDEN for name in links.reached))
+        self.assertTrue(ideal.permits('rtdb-dr-export', contract, 'normal'))
+        self.assertTrue(ideal.permits('rtdb-unit-store', contract, 'normal'))
+
+    def test_unit_contract_rejects_storage_through_its_inputs(self):
+        packages = {
+            'rtdb-unit-contract': {'dependencies': [dict(name='rtdb-format-keys', kind=None)]},
+            'rtdb-format-keys': {'dependencies': [dict(name='rtdb-store', kind=None)]},
+            'rtdb-store': package(),
+        }
+        self.assertEqual(ideal.forbidden_edges(packages), {('normal', 'rtdb-unit-contract', 'rtdb-store')})
+
     def test_fold_contract_takes_only_values_and_history(self):
         contract = 'rtdb-fold-contract'
         self.assertEqual(ideal.MAP[contract], 'Index')
@@ -569,9 +596,9 @@ class Architecture(unittest.TestCase):
             ('grpc', 'flight'): ['rtdb-auth', 'rtdb-database', 'rtdb-grpc-transport', 'rtdb-net'],
             ('sql-syntax', 'ident'): ['rtdb-budget', 'rtdb-schema-vocab', 'rtdb-value', 'stacker'],
             ('embedded', 'journal/contract'): ['rtdb-value'],
-            ('writer', 'record_payload'): ['rtdb-unit-store'],
+            ('writer', 'record_payload'): ['rtdb-blob', 'rtdb-unit-store'],
             ('writer', 'restore_plan'): ['rtdb-effects', 'tokio'],
-            ('writer', 'flush_cut'): ['rtdb-tx'],
+            ('writer', 'flush_cut'): ['rtdb-blob', 'rtdb-tx'],
             ('cell', 'cell_bridge'): ['rtdb-store', 'rtdb-unit-store', 'rtdb-writer'],
             ('deploy', 'aws_dr'): ['rtdb-keys', 'rtdb-dr-recovery'],
         }
@@ -833,6 +860,20 @@ class Architecture(unittest.TestCase):
             ('rtdb-token-issuer', 'rtdb-unit-store'),
             ('rtdb-trust', 'rtdb-effects'),
             ('rtdb-typed-index', 'rtdb-read'),
+            ('rtdb-dr-export', 'rtdb-unit-store'),
+            *{(f'rtdb-{src}', 'rtdb-blob') for src in (
+                'catalog', 'dr-export', 'file-rewrite', 'query-scan', 'token-issuer', 'writer-index',
+            )},
+            *{(f'rtdb-{src}', 'rtdb-unit-contract') for src in (
+                'cell-custody', 'cell-records', 'fold-contract', 'native-api', 'pgwire',
+            )},
+            *{('rtdb-unit-contract', f'rtdb-{dst}') for dst in (
+                'arrow-ipc', 'blob', 'budget', 'columnar', 'effects', 'fold-persisted', 'format', 'index', 'index-section',
+                'ipc', 'keys', 'log', 'observe', 'read-tiers', 'reclaim', 'scratch', 'store', 'unit-store',
+            )},
+            *{('rtdb-unit-contract', dst) for dst in (
+                'arrow', 'arrow-array', 'arrow-buffer', 'arrow-ipc', 'arrow-schema', 'memmap2', 'parquet', 'rustix', 'tokio', 'tokio-util',
+            )},
             ('rtdb-unit-store', 'rtdb-index'),
             ('rtdb-writer-index', 'rtdb-tx'),
             ('rtdb-writer-retention', 'rtdb-tx'),

@@ -2144,7 +2144,8 @@ mod tests {
     fn data_peer_admission_rechecks_the_lease_when_the_exact_read_settles() {
         use std::sync::atomic::{AtomicI64, Ordering};
 
-        use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+        use rtdb_unit_contract::StorageRoot;
+        use rtdb_blob::memory::MemoryBlobStore;
         use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
         use rtdb_identity_records::{Certified, PoolAddress, PoolRole};
 
@@ -2261,7 +2262,8 @@ mod tests {
 
     #[test]
     fn a_first_create_probes_while_preserving_a_stalled_summary_read() {
-        use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+        use rtdb_unit_contract::{StorageRoot, key::ObjectKey};
+        use rtdb_blob::memory::MemoryBlobStore;
         use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
         let (opened, _) = MemoryBlobStore::new("first-membership-probe")
@@ -2303,7 +2305,8 @@ mod tests {
 
     #[test]
     fn a_late_dispatch_waiter_can_start_a_fresh_probe_within_its_own_budget() {
-        use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+        use rtdb_unit_contract::{StorageRoot, key::ObjectKey};
+        use rtdb_blob::memory::MemoryBlobStore;
         use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
         let (opened, _) = MemoryBlobStore::new("late-dispatch-waiter")

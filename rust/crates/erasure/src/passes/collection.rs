@@ -50,12 +50,14 @@ use rtdb_fold_persisted::durable_roots;
 use rtdb_catalog::page_names::{database_id, page_directory};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, reachable_index_pages, reachable_pages, recorded_pages};
 use rtdb_catalog::Successors;
-use rtdb_blob::{Dated, Listing, Observed, ReadSince, Walked, key::ObjectKey};
-use rtdb_blob::error::Error as StorageError;
+use rtdb_blob::{Dated, Listing, Observed, ReadSince, Walked};
+use rtdb_unit_contract::key::ObjectKey;
+use rtdb_unit_contract::error::Error as StorageError;
 use rtdb_keys::keyrings::{KeptRing, KeyringRegions, Unnamed};
 use rtdb_reclaim::counted_roots::Counted;
 use rtdb_reclaim::{Look, NameEvidence, RingClaims, RingKept};
-use rtdb_unit_store::{recovery_point::{Reached, Recorded, Shipment}, retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};
+use rtdb_unit_contract::recovery_point::{Reached, Recorded, Shipment};
+use rtdb_unit_store::{retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};
 use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp}, rtdb_storage_encoding::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_fold_contract::restorable_floor::RestorableFloor;
 use rtdb_fold_persisted::{domain_reclaim::EndedDatabase};
@@ -68,7 +70,8 @@ use rtdb_reclaim_ledger::collection::{
     Claim, CollectionRecords, ContinuedLoss, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, PublishedRoot, RegisteredRoot,
     Retirement, RetirementSettlement, RootRegister, Tombstone, TrimBasis, TrimEvidence, TrimRefusal,
 };
-use rtdb_unit_store::{ending::{self, EndMark}, publication::claims::Claimant};
+use rtdb_unit_contract::writer_kind::EndMark;
+use rtdb_unit_store::{ending, publication::claims::Claimant};
 use rtdb_unit_store::{lineage, lineage::MAX_CLOSURE_MEMBERS, lineage::REACH_ENTRIES, lineage::reach_limit, birth_records};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
@@ -708,8 +711,8 @@ async fn reach_catalogs_with_cache(
 /// it deletes the page. The next pass then meets a page without its key, and has to get past it to delete it.
 fn birth_page_went(error: &Anomaly) -> bool {
     collection_w50_step::page_gone(
-        error.code == rtdb_blob::error::MISSING_OBJECT,
-        error.code == rtdb_blob::error::UNIT_UNREADABLE,
+        error.code == rtdb_unit_contract::error::MISSING_OBJECT,
+        error.code == rtdb_unit_contract::error::UNIT_UNREADABLE,
     )
 }
 
@@ -855,7 +858,7 @@ fn is_damaged(error: &Anomaly) -> bool { error.has_detail(public::CORRUPT_OBJECT
 /// tries again with a growing pause.
 fn damage_told(database: Uuid, error: &Anomaly) -> Option<super::erasure::ErasureIncident> {
     let named = error.context.get("key").and_then(|key| key.as_str()).and_then(|key| ObjectKey::new(key).ok());
-    match disposal_plan::judge_damage_incident(is_damaged(error), error.code == rtdb_blob::error::MALFORMED_UNIT, named.is_some()) {
+    match disposal_plan::judge_damage_incident(is_damaged(error), error.code == rtdb_unit_contract::error::MALFORMED_UNIT, named.is_some()) {
         disposal_plan::DamageAction::Ignore => None,
         disposal_plan::DamageAction::ObjectUnsettled => named.map(|object| super::erasure::ErasureIncident::ObjectUnsettled { database, object }),
         disposal_plan::DamageAction::DisposalWaits => Some(super::erasure::ErasureIncident::DisposalWaits {
@@ -928,7 +931,7 @@ fn archive_floor_bound(seen: Option<&SeenDatabase>) -> Option<Lsn> {
 // A local miss cannot pay an outstanding recovery erase. Only families
 // with physical admission have a permanent settlement record.
 async fn missing_birth_object_released(store: &UnitStore, key: &ObjectKey) -> Result<bool> {
-    Ok(!rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close()
+    Ok(!rtdb_unit_contract::unit_name::KeyFamily::of(key)?.requires_close()
         || store.retirement_state(key).await? == RetirementState::Settled)
 }
 
@@ -1350,7 +1353,7 @@ impl<'a> BranchProbes<'a> {
 impl BirthEdges for BranchProbes<'_> {
     async fn incoming(&self, child: Uuid) -> Result<Option<(Uuid, CatalogRoot)>> {
         let incoming = lineage::incoming_birth(self.storage.store().as_ref(), child).await.inspect_err(|error| {
-            if error.code == rtdb_unit_store::errors::LINEAGE_REGISTER_LOST {
+            if error.code == rtdb_unit_contract::errors::LINEAGE_REGISTER_LOST {
                 self.tell_lost_record(child, None, lineage::LostRecord::Register);
             }
         })?;
@@ -1470,7 +1473,7 @@ impl<'r> Retiring<'r> {
         }
         let mut objects = retirement_seals::settlement_order(recorded, &seals, &walked.seen().links);
         for key in &objects {
-            if rtdb_unit_store::unit_name::exclusive_database(key).is_some_and(|owner| owner != db) {
+            if rtdb_unit_contract::unit_name::exclusive_database(key).is_some_and(|owner| owner != db) {
                 return Err(Anomaly::from_code(
                     crate::errors::COLLECTION_DATABASE,
                     format!("Retired object {} belongs to another database, not {db}", key.as_str()),
@@ -3019,7 +3022,7 @@ impl Reclamation<'_> {
         let sealed: BTreeSet<&ObjectKey> = seals.iter().map(|(key, _)| key).collect();
         for key in &walked.objects {
             if !ring_step::lost_since_requires_probe(
-                rtdb_unit_store::unit_name::is_unit(key), sealed.contains(key), claims.contains_key(key), walked.unfollowed.contains(key),
+                rtdb_unit_contract::unit_name::is_unit(key), sealed.contains(key), claims.contains_key(key), walked.unfollowed.contains(key),
             ) { continue; }
             if !super::erasure::removal_began(self.storage.store().as_ref(), key).await? { return Ok(true); }
         }
@@ -3054,7 +3057,7 @@ impl Reclamation<'_> {
     /// The seal of `key` while it is stored, read before the collector deletes it: `None` for an object sealed under
     /// no keyring, or one already gone.
     async fn seal_of(&self, key: &ObjectKey) -> Result<Option<UnitSeal>> {
-        if !rtdb_unit_store::unit_name::is_unit(key) {
+        if !rtdb_unit_contract::unit_name::is_unit(key) {
             return Ok(None);
         }
         match self.storage.units().seal_of(key).await {
@@ -3066,7 +3069,7 @@ impl Reclamation<'_> {
 
     fn sealed_rooted_objects(rooted: &[(&Rooted, Option<UnitSeal>, &[Claim])]) -> Result<Vec<(ObjectKey, UnitSeal)>> {
         if let Some((held, _, _)) = rooted.iter().find(|(held, seal, claims)| {
-            ring_step::missing_rooted_seal(seal.is_none(), rtdb_unit_store::unit_name::is_unit(held.object()), claims.iter().any(|claim| claim.ring.is_some()))
+            ring_step::missing_rooted_seal(seal.is_none(), rtdb_unit_contract::unit_name::is_unit(held.object()), claims.iter().any(|claim| claim.ring.is_some()))
         }) {
             return Err(StorageError::MissingObject(held.object().to_string()).into());
         }
@@ -3443,7 +3446,7 @@ impl Reclamation<'_> {
         let mut probed = Vec::with_capacity(candidates.len());
         for (key, claims_of_key) in candidates {
             // No publication claims a name that is never closed, and only the end of its database permits its deletion.
-            if !rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close() {
+            if !rtdb_unit_contract::unit_name::KeyFamily::of(key)?.requires_close() {
                 tracing::warn!(database = %db, object = %key, "Keeping a claimed object whose name is never closed");
                 *pending += 1;
                 continue;
@@ -3626,7 +3629,7 @@ impl Reclamation<'_> {
         // X08-3: an unanswered upload of a missing sealed object can still store its bytes. The closed name refuses to
         // publish them, and the claim stays until its keyring opens them no more.
         let ringed = claims_of_key.iter().any(|claim| claim.ring.is_some());
-        let missing_sealed = collection_step::is_unstored_upload(rtdb_unit_store::unit_name::is_unit(key), seal.is_some(), ringed);
+        let missing_sealed = collection_step::is_unstored_upload(rtdb_unit_contract::unit_name::is_unit(key), seal.is_some(), ringed);
         let scopes = claim_lease_scopes(claims_of_key);
         if missing_sealed {
             batch.orphan(Release::Missing(claims_of_key), &scopes);
@@ -4130,7 +4133,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         for key in objects.iter().cloned() {
             // The claim of a sealed upload answers for its late bytes. A late root would open while its name is open.
-            if !rtdb_unit_store::unit_name::is_unit(&key) && RetirementProbe::begin(store, &key).await?.has_pending_send() {
+            if !rtdb_unit_contract::unit_name::is_unit(&key) && RetirementProbe::begin(store, &key).await?.has_pending_send() {
                 return Ok(false);
             }
             match store.head_fresh(&key).await {
@@ -4481,7 +4484,7 @@ impl Reclamation<'_> {
         // An unresolved create may have only a claim and no listed bytes.
         // Leave its authority with orphan settlement until the send resolves.
         for key in outstanding.keys() {
-            if rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close() {
+            if rtdb_unit_contract::unit_name::KeyFamily::of(key)?.requires_close() {
                 return Ok(self.waits_for_uploads(db_id, key, outstanding.len()));
             }
         }
@@ -4536,7 +4539,7 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         let mut probed = Vec::with_capacity(together.len());
         for key in together {
-            let probe = if rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close() {
+            let probe = if rtdb_unit_contract::unit_name::KeyFamily::of(key)?.requires_close() {
                 Some(RetirementProbe::begin(store, key).await?)
             } else {
                 None
@@ -4939,7 +4942,7 @@ impl Reclamation<'_> {
             let regions = birth_records::replaced_regions(self.storage.store().as_ref(), database).await?;
             // An imported family always names a region.
             let Some(images_end) = regions.images_end() else {
-                return Err(Anomaly::from_code(rtdb_unit_store::errors::BIRTH_RECORD, format!("The imported family of {founder} names no lost region")));
+                return Err(Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD, format!("The imported family of {founder} names no lost region")));
             };
             let window = ImportWindow::until(images_end);
             let now = Dated::read(self.time.observe()).await?;
@@ -5015,8 +5018,8 @@ impl Reclamation<'_> {
         let mut strays = Vec::new();
         for key in candidates {
             let (present, missing, err) = match store.head_fresh(&key).await {
-                Ok(_) | Err(rtdb_blob::error::Error::InvalidRange { .. } | rtdb_blob::error::Error::CorruptUnit { .. }) => (true, false, None),
-                Err(rtdb_blob::error::Error::MissingObject(_)) => (false, true, None),
+                Ok(_) | Err(rtdb_unit_contract::error::Error::InvalidRange { .. } | rtdb_unit_contract::error::Error::CorruptUnit { .. }) => (true, false, None),
+                Err(rtdb_unit_contract::error::Error::MissingObject(_)) => (false, true, None),
                 Err(error) => (false, false, Some(error)),
             };
             match (disposal_plan::judge_stray_head(present, missing), err) {
@@ -5084,7 +5087,7 @@ impl Reclamation<'_> {
             for (child, root) in page {
                 // What a child reads that lost its register is not known, so nothing here is called unaccounted for.
                 let Some(root) = root else {
-                    return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_REGISTER_LOST,
+                    return Err(Anomaly::from_code(rtdb_unit_contract::errors::LINEAGE_REGISTER_LOST,
                         format!("No record names the catalog that {child} was born on")));
                 };
                 if !probed_roots.insert(root) { continue; }

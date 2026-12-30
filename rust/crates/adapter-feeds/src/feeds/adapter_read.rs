@@ -484,7 +484,7 @@ struct CachedTypedDefinitions {
     definitions: Arc<BTreeMap<TableName, Defined>>,
     charge_bytes: u64,
     fill_generation: u64,
-    leases: Vec<(rtdb_fold_persisted::persisted::ObjectKey, rtdb_unit_store::cache::DecodedLease)>,
+    leases: Vec<(rtdb_unit_contract::ObjectKey, rtdb_unit_store::cache::DecodedLease)>,
 }
 
 /// Snapshot-scoped passive memo of decoded `sys.definitions` keyed by `(database_id, position, system_time)`.
@@ -3424,7 +3424,6 @@ mod columnar_read_tests {
             head::HeadState,
             history::DbHead,
             live::{IndexBatch, LiveIndex, StagedWrite, TableWrite},
-            persisted::ObjectKey,
         };
         use rtdb_format::{ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig};
         use rtdb_format_keys::table_keys::TrieKey;
@@ -3432,7 +3431,8 @@ mod columnar_read_tests {
         use rtdb_read::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
         use rtdb_schema::model::{ColumnDef, ColumnType, Defined, TableDef, TableName, ValidTime};
         use rtdb_query::sections::read::ReadReport;
-        use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
+        use rtdb_unit_store::cache::BufferPool;
+        use rtdb_unit_contract::{ObjectKey, unit_name::UnitName};
         use rtdb_storage_encoding::{
             coord::{Cut as Basis, Lsn, SpaceId, Version},
             id::StatsSeed,
@@ -3842,7 +3842,6 @@ mod covering_scan_tests {
         head::HeadState,
         history::DbHead,
         live::{IndexBatch, LiveIndex, StagedWrite, TableWrite},
-        persisted::ObjectKey,
     };
     use rtdb_format::{batch::build_event_batch, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig};
     use rtdb_format_keys::table_keys::TrieKey;
@@ -3859,7 +3858,8 @@ mod covering_scan_tests {
     use rtdb_typed_index::index_projection::{Image, projection as typed_projection, section_key as typed_section_key};
     use rtdb_schema::model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value as TV};
     use rtdb_query::sections::read::ReadReport;
-    use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
+    use rtdb_unit_store::cache::BufferPool;
+    use rtdb_unit_contract::{ObjectKey, unit_name::UnitName};
     use rtdb_storage_encoding::{
         coord::{Cut as Basis, Lsn, SpaceId, Version},
         id::StatsSeed,
@@ -6255,7 +6255,7 @@ mod covering_scan_tests {
 
     #[tokio::test]
     async fn post_flush_warm_point_reads_and_point_directory_hit_cache_with_zero_transfers() {
-        use rtdb_fold_persisted::persisted::{ObjectKey, read_point_directory};
+        use rtdb_fold_persisted::persisted::read_point_directory;
 
         let memory = MemoryBudget::new(64 << 20);
         let db_id = [0x44u8; 16];

@@ -20,7 +20,7 @@ use rtdb_fold_core::{erasure::{EraseMark, ErasedSubjects, dependency}, temporal:
 use rtdb_index::generation::{router_models_table, router_section_identity};
 use rtdb_domain::typed_tables::untyped_may_write;
 use rtdb_storage_encoding::key_id::KeyId;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use {
     rtdb_storage_encoding::coord::{Lsn, SpaceId, Version},
@@ -195,7 +195,7 @@ impl SourceCuts {
         let mut through = u64::MAX;
         loop {
             if path.insert(database, through).is_some() {
-                return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+                return Err(Anomaly::from_code(rtdb_unit_contract::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
             }
             let Some(Some(parent)) = parents.get(&database) else { break };
             through = through.min(parent.source_through);
@@ -963,7 +963,7 @@ impl<'a> ErasePlan<'a> {
                 continue;
             }
             let member = match self.member(database).await {
-                Err(error) if database == issuer && error.code == rtdb_blob::error::MISSING_OBJECT
+                Err(error) if database == issuer && error.code == rtdb_unit_contract::error::MISSING_OBJECT
                     && self.storage.disposed(database).await? => None,
                 opened => opened?,
             };
@@ -1067,7 +1067,7 @@ impl<'a> ErasePlan<'a> {
             rtdb_fold_persisted::durable_roots::RootNamed::Catalog(digest),
         ).await {
             Ok(image) => Ok(Some(image.decode()?)),
-            Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT => {
+            Err(error) if error.code == rtdb_unit_contract::error::MISSING_OBJECT => {
                 if let Some(root) = published {
                     let (_, root) = root.recheck_published(store).await?.image(store).await?;
                     Ok(Some(ColdRoot::Root(root)))

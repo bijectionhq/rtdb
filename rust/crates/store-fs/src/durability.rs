@@ -2,10 +2,8 @@ use std::fs::File;
 use std::path::Path;
 
 use rtdb_blob::durable::{Barriers, SyncPolicy};
-use rtdb_blob::{
-    Durability,
-    error::{Error, Result},
-};
+use rtdb_blob::Durability;
+use rtdb_unit_contract::error::{Error, Result};
 
 /// How a durable write reaches storage on Apple platforms, where `fsync` stops at the drive's volatile write cache.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -223,7 +221,7 @@ mod tests {
         for path in [unrelated, escaped, root.clone()] {
             assert!(matches!(
                 super::sync_publication_parents(&path, &root, AppleSync::Full),
-                Err(rtdb_blob::Error::InvalidKey(_))
+                Err(rtdb_unit_contract::Error::InvalidKey(_))
             ));
         }
     }

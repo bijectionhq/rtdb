@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/errors.rs"
       ],
       "require": {
-        "replay treats only collected, missing or unreadable root pages as candidates for reopening": "pub fn is_collected_root_page\\(error: &rtdb_value::error::Anomaly\\) -> bool \\{\\s+error\\.code\\.is_one_of\\(&\\[\\s+ROOT_COLLECTED,\\s+rtdb_blob::error::MISSING_OBJECT,\\s+rtdb_blob::error::UNIT_UNREADABLE,\\s+\\]\\)\\s+\\}"
+        "replay treats only collected, missing or unreadable root pages as candidates for reopening": "pub fn is_collected_root_page\\(error: &rtdb_value::error::Anomaly\\) -> bool \\{\\s+error\\.code\\.is_one_of\\(&\\[\\s+ROOT_COLLECTED,\\s+rtdb_unit_contract::error::MISSING_OBJECT,\\s+rtdb_unit_contract::error::UNIT_UNREADABLE,\\s+\\]\\)\\s+\\}"
       }
     },
     {

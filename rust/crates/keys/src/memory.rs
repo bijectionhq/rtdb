@@ -13,7 +13,7 @@ use crate::keyrings::{LineageSecrets, PublicationKeyHome, UnitKeyrings};
 use bijection_object_store::{Bucket, Objects as _};
 use parking_lot::Mutex;
 #[cfg(feature = "key-home")]
-use rtdb_blob::error::{Error, Result as BlobResult};
+use rtdb_unit_contract::error::{Error, Result as BlobResult};
 use crate::names::KeyName as ServiceGeneration;
 use rtdb_value::error::Result;
 

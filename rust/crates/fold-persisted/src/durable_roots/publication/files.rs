@@ -15,14 +15,15 @@ mod files_step;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{PublishRecord, UnitSet, proto::publication, put_unit_set, sealed_under};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_history::Entry;
 use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_scratch::ScratchFile;
-use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
+use rtdb_unit_contract::unit_name::UnitName;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::object::{ObjectName, PhysicalObjectName, published_object_key};
 use rtdb_value::error::{Anomaly, Result};
 

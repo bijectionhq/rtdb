@@ -1,7 +1,7 @@
 {
   "summary": "The one cursor over untrusted bytes. What it takes and what it leaves are the input, and a refusal leaves the input as it was. The bytes that it takes for a number, in either byte order, or for a part behind its length are the encoding of the answer, so a decoder that is made of it reads back what was written and accepts nothing else. A part over its limit is refused, and only a reader with nothing left finishes.",
   "caller_sources": [
-    "rust/crates/unit-store/src/page_view/overlay.rs"
+    "rust/crates/unit-contract/src/page_view/overlay.rs"
   ],
   "flags": [
     "--no-external-by-default"

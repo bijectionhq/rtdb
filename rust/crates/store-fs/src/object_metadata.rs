@@ -6,10 +6,8 @@ use std::{
     path::Path,
 };
 
-use rtdb_blob::{
-    BlobMeta, ObjectKey, Tag,
-    error::{Error, Result},
-};
+use rtdb_blob::{BlobMeta, Tag};
+use rtdb_unit_contract::{ObjectKey, error::{Error, Result}};
 use uuid::Uuid;
 
 use crate::settled::{METADATA_BYTES, is_xattr_length_valid, pack_object_metadata, unpack_object_metadata};

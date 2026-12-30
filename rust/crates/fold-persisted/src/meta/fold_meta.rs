@@ -539,7 +539,7 @@ impl DbHead {
     }
 
     /// Every live immutable cold manifest object key referenced by this head across all tables.
-    pub fn cold_manifest_keys(&self) -> BTreeSet<rtdb_blob::key::ObjectKey> {
+    pub fn cold_manifest_keys(&self) -> BTreeSet<rtdb_unit_contract::key::ObjectKey> {
         self.index.cold_index.manifest_keys()
     }
 
@@ -564,7 +564,7 @@ impl DbHead {
     pub fn replace_cold_manifest(
         &self,
         table: &TableRef,
-        old_manifest_key: &rtdb_blob::key::ObjectKey,
+        old_manifest_key: &rtdb_unit_contract::key::ObjectKey,
         new_summary: rtdb_catalog::ColdManifestSummary,
     ) -> Result<Self> {
         let cold_index = self.index.cold_index.replace_manifest(table, old_manifest_key, new_summary)?;

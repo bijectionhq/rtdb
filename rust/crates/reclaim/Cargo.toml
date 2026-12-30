@@ -10,9 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-blob/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+verus = ["rtdb-unit-contract/verus", "rtdb-blob/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-buggify.workspace = true
 rtdb-blob.workspace = true
 rtdb-storage-encoding.workspace = true

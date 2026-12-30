@@ -1,6 +1,7 @@
 use std::ops::Range;
 
-use rtdb_blob::{key::ObjectKey, read_reservation::ReadReservation};
+use rtdb_unit_contract::key::ObjectKey;
+use rtdb_blob::read_reservation::ReadReservation;
 
 /// What a unit write stored: the SHA-256 digest of the bytes stored, the plaintext length readers address, and the
 /// publication keyring object those bytes are sealed as, which is `None` for a store that does not seal.

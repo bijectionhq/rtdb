@@ -4,7 +4,8 @@
 use std::{sync::Arc, time::Duration};
 
 use bijection_effects::{Entropy, Key32, Monotonic};
-use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+use rtdb_unit_contract::StorageRoot;
+use rtdb_blob::memory::MemoryBlobStore;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_erasure::{CollectionParts, DomainCollection};
 use rtdb_effects::Effects;

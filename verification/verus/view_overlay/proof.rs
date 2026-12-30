@@ -16,7 +16,7 @@ pub mod lex;
 pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/lex_native.rs"]
 pub mod lex_native;
-#[path = "../../../rust/crates/unit-store/src/page_view/overlay.rs"]
+#[path = "../../../rust/crates/unit-contract/src/page_view/overlay.rs"]
 mod overlay;
 
 mod laws;

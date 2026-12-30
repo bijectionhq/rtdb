@@ -3,8 +3,9 @@ use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use bytes::Bytes;
 use rtdb_blob::{
     BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
-    StagePayload, StorageRoot, Tag, UploadToken, error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
+    StagePayload, Tag, UploadToken, memory::MemoryBlobStore,
 };
+use rtdb_unit_contract::{StorageRoot, error::Result as BlobResult, key::ObjectKey};
 
 struct CyclicInventory {
     inner: Arc<dyn BlobStore>,

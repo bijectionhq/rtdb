@@ -4,7 +4,7 @@
     "rust/crates/query/src/sections/read/operator_cases.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/assembly.rs",
     "rust/crates/effects/src/cancel.rs",
-    "rust/crates/blob/src/key.rs",
+    "rust/crates/unit-contract/src/key.rs",
     "rust/crates/s3/src/lib.rs",
     "rust/crates/s3/src/open.rs"
   ],
@@ -33,13 +33,13 @@
     "proof::cancel_step::next_cut": "rust/crates/effects/src/cancel_step.rs",
     "proof::cancel_step::Cut::completed": "rust/crates/effects/src/cancel_step.rs",
     "proof::cancel_step::Cut::ended": "rust/crates/effects/src/cancel_step.rs",
-    "proof::prefix_step::has_text": "rust/crates/blob/src/key/prefix_step.rs",
-    "proof::prefix_step::configured": "rust/crates/blob/src/key/prefix_step.rs",
-    "proof::prefix_step::present": "rust/crates/blob/src/key/prefix_step.rs",
-    "proof::prefix_step::parsed": "rust/crates/blob/src/key/prefix_step.rs",
-    "proof::prefix_step::without_base": "rust/crates/blob/src/key/prefix_step.rs",
-    "proof::prefix_step::with_base": "rust/crates/blob/src/key/prefix_step.rs",
-    "proof::prefix_step::plan": "rust/crates/blob/src/key/prefix_step.rs",
+    "proof::prefix_step::has_text": "rust/crates/unit-contract/src/key/prefix_step.rs",
+    "proof::prefix_step::configured": "rust/crates/unit-contract/src/key/prefix_step.rs",
+    "proof::prefix_step::present": "rust/crates/unit-contract/src/key/prefix_step.rs",
+    "proof::prefix_step::parsed": "rust/crates/unit-contract/src/key/prefix_step.rs",
+    "proof::prefix_step::without_base": "rust/crates/unit-contract/src/key/prefix_step.rs",
+    "proof::prefix_step::with_base": "rust/crates/unit-contract/src/key/prefix_step.rs",
+    "proof::prefix_step::plan": "rust/crates/unit-contract/src/key/prefix_step.rs",
     "proof::operator_cases_step::is_text": "rust/crates/query/src/sections/read/operator_cases_step.rs",
     "proof::operator_cases_step::index_column": "rust/crates/query/src/sections/read/operator_cases_step.rs",
     "proof::operator_cases_step::scalar_group": "rust/crates/query/src/sections/read/operator_cases_step.rs",
@@ -367,14 +367,14 @@
       "defect": "Discards one-byte prefixes.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "find": "    bytes > 0\n",
           "replace": "    bytes > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "function": "has_text",
           "category": "postcondition not satisfied"
         }
@@ -384,14 +384,14 @@
       "defect": "Parses empty prefixes and skips nonempty ones.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "find": "    if has_text(bytes) { Some(prefix) } else { None }\n",
           "replace": "    if has_text(bytes) { None } else { Some(prefix) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "function": "configured",
           "category": "postcondition not satisfied"
         }
@@ -401,14 +401,14 @@
       "defect": "Loses a successfully validated object key.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "find": "    match key { Ok(value) => Ok(Some(value)), Err(error) => Err(error) }\n",
           "replace": "    match key { Ok(_) => Ok(None), Err(error) => Err(error) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "function": "present",
           "category": "postcondition not satisfied"
         }
@@ -418,14 +418,14 @@
       "defect": "Silently accepts an invalid configured prefix.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "find": "    match key { Some(k) => present(k), None => Ok(None) }\n",
           "replace": "    match key { Some(_) => Ok(None), None => Ok(None) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "function": "parsed",
           "category": "postcondition not satisfied"
         }
@@ -435,14 +435,14 @@
       "defect": "Ignores a storage root without a bucket prefix.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "find": "    match root { Some(r) => Prefix::Root(r), None => Prefix::Bare }\n",
           "replace": "    match root { Some(_) => Prefix::Bare, None => Prefix::Bare }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "function": "without_base",
           "category": "postcondition not satisfied"
         }
@@ -452,14 +452,14 @@
       "defect": "Keeps only the bucket prefix when both keys are present.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "find": "    match root { Some(r) => Prefix::Join(base, r), None => Prefix::Base(base) }\n",
           "replace": "    match root { Some(_) => Prefix::Base(base), None => Prefix::Base(base) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "function": "with_base",
           "category": "postcondition not satisfied"
         }
@@ -469,14 +469,14 @@
       "defect": "Omits the root from the join plan.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "find": "    match base { Some(b) => with_base(b, root), None => without_base(root) }\n",
           "replace": "    match base { Some(b) => with_base(b, None), None => without_base(root) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
           "function": "plan",
           "category": "postcondition not satisfied"
         }

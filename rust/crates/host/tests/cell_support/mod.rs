@@ -245,9 +245,9 @@ impl Cell {
     }
 
     /// Writes `bytes` at `key` past every unit store, over what is there.
-    pub async fn plant(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) {
+    pub async fn plant(&self, key: &rtdb_unit_contract::key::ObjectKey, bytes: bytes::Bytes) {
         use rtdb_blob::BlobStore as _;
-        let stored = rtdb_unit_store::unit_name::stored_key(key).unwrap();
+        let stored = rtdb_unit_contract::unit_name::stored_key(key).unwrap();
         if let rtdb_blob::CreateOutcome::Occupied = self.objects.create(&stored, bytes.clone()).await.unwrap() {
             let current = self.objects.head(&stored, &rtdb_blob::ReadContext::foreground()).await.unwrap();
             assert!(matches!(self.objects.replace(&stored, &current.tag, bytes).await.unwrap(), rtdb_blob::ReplaceOutcome::Replaced(_)));
@@ -255,28 +255,28 @@ impl Cell {
     }
 
     /// Deletes `key` past the domain's retirement, as an object that the provider lost.
-    pub async fn lose(&self, key: &rtdb_blob::key::ObjectKey) {
+    pub async fn lose(&self, key: &rtdb_unit_contract::key::ObjectKey) {
         use rtdb_blob::BlobStore as _;
-        let stored = rtdb_unit_store::unit_name::stored_key(key).unwrap();
+        let stored = rtdb_unit_contract::unit_name::stored_key(key).unwrap();
         let current = self.objects.head(&stored, &rtdb_blob::ReadContext::foreground()).await.unwrap();
         assert!(self.objects.delete_tagged(&stored, &current.tag).await.unwrap().is_deleted(), "{key} is lost");
     }
 
     /// Reads the provider bytes of a domain object without opening any unit keys.
-    pub async fn stored_object(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<bytes::Bytes> {
+    pub async fn stored_object(&self, key: &rtdb_unit_contract::key::ObjectKey) -> rtdb_unit_contract::error::Result<bytes::Bytes> {
         use rtdb_blob::BlobStore as _;
-        let stored = rtdb_unit_store::unit_name::stored_key(key)?;
+        let stored = rtdb_unit_contract::unit_name::stored_key(key)?;
         self.objects.read(&stored, None, &rtdb_blob::ReadContext::foreground()).await
     }
 
     /// A bucket of its own holding the units S3 holds now, as their sealed bytes, and their keys: a backup taken now.
-    pub async fn backup_units(&self) -> (Arc<rtdb_blob::memory::MemoryBlobStore>, Vec<rtdb_blob::key::ObjectKey>) {
+    pub async fn backup_units(&self) -> (Arc<rtdb_blob::memory::MemoryBlobStore>, Vec<rtdb_unit_contract::key::ObjectKey>) {
         use rtdb_blob::BlobStore as _;
         let backup = rtdb_blob::memory::MemoryBlobStore::new("backup");
         let mut units = Vec::new();
         for object in self.objects().list(None).await.unwrap() {
-            if rtdb_unit_store::unit_name::is_unit(&object.key) {
-                let stored = rtdb_unit_store::unit_name::stored_key(&object.key).unwrap();
+            if rtdb_unit_contract::unit_name::is_unit(&object.key) {
+                let stored = rtdb_unit_contract::unit_name::stored_key(&object.key).unwrap();
                 let sealed = self.stored_object(&object.key).await.unwrap();
                 backup.create(&stored, sealed).await.unwrap();
                 units.push(object.key);
@@ -288,7 +288,7 @@ impl Cell {
     /// The domain's units at the provider leaf, opened under `keyrings` as a node opens them, with the leaf's
     /// retirement.
     fn open_objects(&self, keyrings: Arc<UnitKeyrings>) -> (rtdb_unit_store::unit_store::UnitStore, rtdb_blob::ProviderSpaces, rtdb_blob::RetirementHandle) {
-        let (opened, retirement) = self.objects.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root())
+        let (opened, retirement) = self.objects.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_unit_contract::StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(&std::env::temp_dir(),
             opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off,
@@ -627,7 +627,7 @@ impl Cell {
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), kms.clone()))));
         let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));
         let units = match cache {
-            Some(cache) => units.with_nvme_cache(cache, rtdb_blob::ObjectKey::new(DOMAIN)?),
+            Some(cache) => units.with_nvme_cache(cache, rtdb_unit_contract::ObjectKey::new(DOMAIN)?),
             None => units,
         };
         let store: Arc<UnitStore> = Arc::new(units.clone());

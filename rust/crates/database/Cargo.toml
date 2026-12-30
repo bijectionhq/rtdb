@@ -40,11 +40,13 @@ verus = [
     "rtdb-reclaim/verus",
     "rtdb-served/verus",
     "rtdb-tx/verus",
+    "rtdb-blob/verus",
     "rtdb-unit-store/verus",
     "rtdb-writer/verus",
 ]
 
 [dependencies]
+rtdb-blob.workspace = true
 rtdb-changes.workspace = true
 rtdb-submit.workspace = true
 rtdb-schema.workspace = true
@@ -87,6 +89,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-unit-contract.workspace = true
 futures.workspace = true
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-buggify = { workspace = true, features = ["deterministic"] }

@@ -12,7 +12,7 @@ use std::{collections::BTreeMap, ops::Range, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_blob::{error::{Error, Result as BlobResult}, key::ObjectKey};
+use rtdb_unit_contract::{error::{Error, Result as BlobResult}, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_net::read_stated;
 use crate::{

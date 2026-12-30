@@ -5,7 +5,7 @@ use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Field as ArrowField};
 use bytes::Bytes;
 use futures::future::BoxFuture;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_catalog::CatalogTrie;
 use rtdb_columnar::{Column, gather::{GatherCustody, gather_rows}};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, repr::PointCell as AsOfResolver};
@@ -1113,7 +1113,7 @@ async fn sealed_reads(units: &UnitStore, key: &ObjectKey, plaintext: impl IntoIt
 async fn page_reads(units: &UnitStore, probe: &Probe, key: &ObjectKey) -> Vec<Range<u64>> {
     let header = units.header_of(key).await.unwrap();
     let body = header.physical(&(0..0)).start;
-    probe.ranges_of(&rtdb_unit_store::unit_name::stored_key(key).unwrap()).into_iter()
+    probe.ranges_of(&rtdb_unit_contract::unit_name::stored_key(key).unwrap()).into_iter()
         .map(|range| range.expect("a scan reads a unit in ranges, never whole"))
         .filter(|range| range.start >= body)
         .collect()
@@ -1122,7 +1122,7 @@ async fn page_reads(units: &UnitStore, probe: &Probe, key: &ObjectKey) -> Vec<Ra
 /// Replaces the unit `key` with `bytes` laid out in fixed pages: a damaged Arrow file need not parse as one.
 async fn replace_damaged(units: &MemoryUnits, key: &ObjectKey, bytes: Vec<u8>) {
     units.retire(key).await.unwrap();
-    let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
+    let name = rtdb_unit_contract::unit_name::UnitName::new(key.clone()).unwrap();
     units.writer().put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes.into()).await.unwrap();
 }
 

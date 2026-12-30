@@ -5,7 +5,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 
 use bytes::Bytes;
-use rtdb_blob::{ReplaceOutcome, error::Error, key::ObjectKey};
+use rtdb_blob::ReplaceOutcome;
+use rtdb_unit_contract::{error::Error, key::ObjectKey};
 use rtdb_effects::plan::{drive, lent};
 use rtdb_storage_encoding::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_unit_store::ephemeral::{CustodyMount, WitnessFence};
@@ -195,7 +196,8 @@ impl HeldAnswers {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+    use rtdb_unit_contract::StorageRoot;
+    use rtdb_blob::memory::MemoryBlobStore;
     use rtdb_keys::lineage::ObjectNameKey;
     use rtdb_unit_store::{
         ephemeral::{EphemeralCustody, WitnessChange, register_reads}, memory::{units, units_of}, retirement::ObjectRetirement,

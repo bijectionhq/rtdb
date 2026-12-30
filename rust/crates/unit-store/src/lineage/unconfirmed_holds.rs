@@ -27,7 +27,7 @@ mod unconfirmed_holds_w42_step;
 const RECORD_FORMAT: u8 = 1;
 
 /// The largest record. A unit takes about 120 bytes, so this holds about 280,000. One more instance is refused with
-/// [`UNCONFIRMED_HOLDS_FULL`](crate::errors::UNCONFIRMED_HOLDS_FULL) and stays in the slot.
+/// [`UNCONFIRMED_HOLDS_FULL`](rtdb_unit_contract::errors::UNCONFIRMED_HOLDS_FULL) and stays in the slot.
 pub const MAX_UNCONFIRMED_HOLDS_BYTES: usize = 32 * 1024 * 1024;
 
 /// One instance that a hold of the ended database left.
@@ -102,12 +102,12 @@ fn record_key(database: Uuid) -> Result<ObjectKey> {
 }
 
 fn missing(database: Uuid) -> Anomaly {
-    Anomaly::from_code(crate::errors::UNCONFIRMED_HOLDS_MISSING, format!(
+    Anomaly::from_code(rtdb_unit_contract::errors::UNCONFIRMED_HOLDS_MISSING, format!(
         "The record of the retention holds that {database} left is gone. Nobody knows which units it named until the retention authority decides"))
 }
 
 fn full(database: Uuid) -> Anomaly {
-    Anomaly::from_code(crate::errors::UNCONFIRMED_HOLDS_FULL, format!(
+    Anomaly::from_code(rtdb_unit_contract::errors::UNCONFIRMED_HOLDS_FULL, format!(
         "The record of the retention holds that {database} left would pass {MAX_UNCONFIRMED_HOLDS_BYTES} bytes. The instance stays in the fence slot of its family"))
 }
 
@@ -141,7 +141,7 @@ impl UnconfirmedHolds {
 
     /// Adds each of `instances` that the record lacks, and answers the record as it is stored then. The caller read the
     /// masking mark of `database` closed, so a missing record is refused with
-    /// [`UNCONFIRMED_HOLDS_MISSING`](crate::errors::UNCONFIRMED_HOLDS_MISSING).
+    /// [`UNCONFIRMED_HOLDS_MISSING`](rtdb_unit_contract::errors::UNCONFIRMED_HOLDS_MISSING).
     pub async fn hand_over<'a>(
         store: &UnitStore, database: Uuid, instances: impl Iterator<Item = &'a FenceInstance> + Clone,
     ) -> Result<Self> {
@@ -300,7 +300,7 @@ mod tests {
         let store = crate::memory::units();
         let first = placed(&store).await;
         let refused = ForkFence::release_ended(&store, LOST, LOST).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::UNCONFIRMED_HOLDS_MISSING);
+        assert_eq!(refused.code, rtdb_unit_contract::errors::UNCONFIRMED_HOLDS_MISSING);
         assert_eq!(SlotRecord::current(&store, LOST).await.unwrap().instances.len(), 1, "the hold stays in the slot");
         UnconfirmedHolds::open(&store, LOST, true).await.unwrap();
         let record = ForkFence::release_ended(&store, LOST, LOST).await.unwrap();
@@ -346,6 +346,6 @@ mod tests {
         record.holds.push(UnconfirmedHold { identity, units: units(1_000), published: None });
         assert!(record.encoded().is_ok());
         record.holds[0].units = units(300_000);
-        assert_eq!(record.encoded().unwrap_err().code, crate::errors::UNCONFIRMED_HOLDS_FULL);
+        assert_eq!(record.encoded().unwrap_err().code, rtdb_unit_contract::errors::UNCONFIRMED_HOLDS_FULL);
     }
 }

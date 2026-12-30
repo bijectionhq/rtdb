@@ -4,7 +4,7 @@
 mod held_step;
 #[path = "../../../rust/crates/fold-persisted/src/timeseries_store/series_masks/masks_step.rs"]
 mod masks_step;
-#[path = "../../../rust/crates/unit-store/src/scoped_path/scoped_path_step.rs"]
+#[path = "../../../rust/crates/unit-contract/src/scoped_path/scoped_path_step.rs"]
 mod scoped_path_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs"]
 mod text_sample_step;

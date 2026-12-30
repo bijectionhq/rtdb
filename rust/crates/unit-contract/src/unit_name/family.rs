@@ -1,7 +1,7 @@
 //! Physical object family selection.
 #![allow(unexpected_cfgs)]
 
-use rtdb_blob::FamilySpace;
+use crate::FamilySpace;
 
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
@@ -188,7 +188,7 @@ impl KeyFamily {
         ensures out == (self is Object || self is CatalogPage || self is EraseLedger ||
             self is ErasurePatch || self is RootOfPositions),
     ))]
-    pub(crate) fn ships_to_recovery(self) -> bool {
+    pub fn ships_to_recovery(self) -> bool {
         matches!(self, Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch | Self::RootOfPositions)
     }
 

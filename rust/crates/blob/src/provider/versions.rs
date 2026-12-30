@@ -4,7 +4,7 @@ mod versions_w51_step;
 
 use std::collections::BTreeSet;
 
-use crate::{Error, Result};
+use rtdb_unit_contract::{Error, Result};
 use versions_w51_step::Placement;
 #[cfg(any(test, feature = "s3", feature = "gcs", feature = "azure"))]
 use versions_w51_step::{after_deletion, deletion_order, fresh_cursor};
@@ -16,9 +16,10 @@ use {
     bijection_object_store::{ObjectStore, VersionCursor, VersionDeletion, VersionedObjects},
     bytes::Bytes,
     rtdb_storage_encoding::position::{ObjectNamespace, PhysicalObjectVersion},
+    rtdb_unit_contract::{ObjectKey, StorageRoot},
     super::{Provider, failure},
     crate::{
-        BlobMeta, BlobStore, DEFAULT_LIST_PAGE_LIMIT, EraseOutcome, ObjectKey, ReadContext, StorageRoot,
+        BlobMeta, BlobStore, DEFAULT_LIST_PAGE_LIMIT, EraseOutcome, ReadContext,
         VersionContinuation, VersionEntry, VersionInventory, VersionPage,
     },
 };

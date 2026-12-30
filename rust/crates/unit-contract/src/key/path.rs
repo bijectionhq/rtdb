@@ -297,13 +297,13 @@ impl ObjectKey {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(crate) open spec fn logical(path: Seq<u8>) -> Result<Option<Seq<u8>>, ()> {
+    pub open spec fn logical(path: Seq<u8>) -> Result<Option<Seq<u8>>, ()> {
         if private_root(path) { Ok(None) }
         else if normal(path, true) { Ok(Some(path)) }
         else { Err(()) }
     }
 
-    pub(crate) open spec fn project(
+    pub open spec fn project(
         input: Option<&str>, base: Option<&ObjectKey>, requested: Option<&str>,
     ) -> Result<Option<Seq<u8>>, ()> {
         if let Some(text) = input {
@@ -365,7 +365,7 @@ impl ObjectKey {
             Ok(None) | Err(()) => out is None,
         },
     ))]
-    pub(crate) fn listed_child(
+    pub fn listed_child(
         input: Option<&str>, base: Option<&Self>, physical_prefix: &str, directory: &Self,
     ) -> Option<Self> {
         let Ok(Some(key)) = Self::listed(input, base, Some(physical_prefix)) else { return None };
@@ -385,7 +385,7 @@ impl ObjectKey {
             &&& forall|i: int| start <= i < name.len() - 1 ==> #[trigger] self.raw()[i] != 47
         },
     ))]
-    pub(crate) fn child_listing_name<'a>(&'a self, directory: &Self) -> Option<&'a str> {
+    pub fn child_listing_name<'a>(&'a self, directory: &Self) -> Option<&'a str> {
         let text = self.as_str();
         if !below(text, directory.as_str()) { return None; }
         let raw = text.as_bytes();
@@ -428,7 +428,7 @@ impl ObjectKey {
             && normal(raw@.subrange(prefix@.len() as int, raw@.len() - 1), false)),
         out matches Some((start, end)) ==> start == prefix@.len() && start < end && end + 1 == raw@.len(),
     ))]
-    pub(crate) fn directory_bounds(raw: &[u8], prefix: &[u8]) -> Option<(usize, usize)> {
+    pub fn directory_bounds(raw: &[u8], prefix: &[u8]) -> Option<(usize, usize)> {
         let start = prefix.len();
         if raw.len() <= start || !starts(raw, prefix) { return None; }
         let end = raw.len() - 1;

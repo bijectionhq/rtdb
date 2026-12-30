@@ -117,9 +117,9 @@ impl HostedCell {
     }
 
     /// The row units (`~objects/…`) the leaf holds, by the keys the domain names them with.
-    pub async fn stored_units(&self) -> std::collections::BTreeSet<rtdb_blob::ObjectKey> {
-        let space = rtdb_blob::ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap();
-        let prefix = space.join(&rtdb_blob::ObjectKey::new("~objects").unwrap()).unwrap();
+    pub async fn stored_units(&self) -> std::collections::BTreeSet<rtdb_unit_contract::ObjectKey> {
+        let space = rtdb_unit_contract::ObjectKey::new(rtdb_unit_contract::FamilySpace::Unit.prefix()).unwrap();
+        let prefix = space.join(&rtdb_unit_contract::ObjectKey::new("~objects").unwrap()).unwrap();
         let ctx = rtdb_blob::ReadContext::foreground();
         let listed = rtdb_blob::list_all(self.leaf().as_ref(), Some(&prefix), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT, &ctx).await.unwrap();
         listed.into_iter().map(|meta| meta.key.strip_prefix(&space).unwrap()).collect()
@@ -152,9 +152,9 @@ impl HostedCell {
     }
 
     /// Deletes each of `units` from the leaf past the domain's retirement: objects lost under the cell's readers.
-    pub async fn lose_units(&self, units: &std::collections::BTreeSet<rtdb_blob::ObjectKey>) {
+    pub async fn lose_units(&self, units: &std::collections::BTreeSet<rtdb_unit_contract::ObjectKey>) {
         use rtdb_blob::BlobStore as _;
-        let space = rtdb_blob::ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap();
+        let space = rtdb_unit_contract::ObjectKey::new(rtdb_unit_contract::FamilySpace::Unit.prefix()).unwrap();
         let ctx = rtdb_blob::ReadContext::foreground();
         for unit in units {
             let key = space.join(unit).unwrap();
@@ -164,18 +164,18 @@ impl HostedCell {
     }
 
     /// Reads the raw sealed bytes of `unit` directly from the underlying provider leaf.
-    pub async fn read_unit_leaf_bytes(&self, unit: &rtdb_blob::ObjectKey) -> bytes::Bytes {
+    pub async fn read_unit_leaf_bytes(&self, unit: &rtdb_unit_contract::ObjectKey) -> bytes::Bytes {
         use rtdb_blob::BlobStore as _;
-        let key = rtdb_blob::ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(unit).unwrap();
+        let key = rtdb_unit_contract::ObjectKey::new(rtdb_unit_contract::FamilySpace::Unit.prefix()).unwrap().join(unit).unwrap();
         let ctx = rtdb_blob::ReadContext::foreground();
         self.leaf().read(&key, None, &ctx).await.unwrap()
     }
 
     /// Overwrites the raw sealed bytes of `unit` directly in the underlying provider leaf and
     /// invalidates any cached decoded views for `unit` so subsequent reads observe the mutated bytes.
-    pub async fn overwrite_unit_leaf_bytes(&self, unit: &rtdb_blob::ObjectKey, bytes: bytes::Bytes) {
+    pub async fn overwrite_unit_leaf_bytes(&self, unit: &rtdb_unit_contract::ObjectKey, bytes: bytes::Bytes) {
         use rtdb_blob::{BlobStore as _, ReplaceOutcome};
-        let key = rtdb_blob::ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(unit).unwrap();
+        let key = rtdb_unit_contract::ObjectKey::new(rtdb_unit_contract::FamilySpace::Unit.prefix()).unwrap().join(unit).unwrap();
         let ctx = rtdb_blob::ReadContext::foreground();
         let meta = self.leaf().head(&key, &ctx).await.unwrap();
         assert!(

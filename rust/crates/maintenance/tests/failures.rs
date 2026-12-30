@@ -14,8 +14,10 @@ use rtdb_catalog::CatalogEvent;
 use rtdb_catalog::TrieCatalog;
 use rtdb_catalog::TableCatalog;
 use rtdb_maintenance::{CompactionFailure, MergeConfig, SegmentCompactor, available_jobs};
-use rtdb_blob::{BlobStore, FamilySpace, ReadContext, StorageRoot, error::Error as StorageError, key::ObjectKey, memory::MemoryBlobStore};
-use rtdb_unit_store::{StoredUnit, unit_name::UnitName, unit_store::{PlaintextTier, UnitStore}};
+use rtdb_blob::{BlobStore, ReadContext, memory::MemoryBlobStore};
+use rtdb_unit_contract::{FamilySpace, StorageRoot, error::Error as StorageError, key::ObjectKey};
+use rtdb_unit_store::{StoredUnit, unit_store::{PlaintextTier, UnitStore}};
+use rtdb_unit_contract::unit_name::UnitName;
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_format::trie::TrieConfig;
 use {
@@ -97,7 +99,7 @@ fn absent_messages_have_no_digest_and_empty_messages_hash_empty_bytes() {
 struct DenyUpload { local: bool, armed: AtomicBool, uploads: Mutex<Vec<ObjectKey>> }
 
 impl DenyUpload {
-    fn upload(&self, stored: &ObjectKey) -> rtdb_blob::Result<()> {
+    fn upload(&self, stored: &ObjectKey) -> rtdb_unit_contract::Result<()> {
         let Some(key) = stored.as_str().strip_prefix(FamilySpace::Unit.prefix()).and_then(|key| key.strip_prefix('/')) else { return Ok(()) };
         if !self.armed.load(Ordering::SeqCst) { return Ok(()) }
         let key = ObjectKey::new(key)?;
@@ -117,25 +119,25 @@ struct Denying { inner: Arc<dyn BlobStore>, deny: Arc<DenyUpload> }
 #[async_trait]
 impl BlobStore for Denying {
     fn namespace(&self) -> &rtdb_blob::NamespaceId { self.inner.namespace() }
-    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> {
+    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_unit_contract::Result<rtdb_blob::CreateOutcome> {
         self.deny.upload(key)?;
         self.inner.create(key, bytes).await
     }
-    async fn replace(&self, key: &ObjectKey, tag: &rtdb_blob::Tag, bytes: Bytes) -> rtdb_blob::Result<rtdb_blob::ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
-    async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> rtdb_blob::Result<Bytes> { self.inner.read(key, range, ctx).await }
-    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<rtdb_blob::BlobMeta> { self.inner.head(key, ctx).await }
-    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<Option<(Bytes, rtdb_blob::Tag)>> { self.inner.get_tagged(key, ctx).await }
+    async fn replace(&self, key: &ObjectKey, tag: &rtdb_blob::Tag, bytes: Bytes) -> rtdb_unit_contract::Result<rtdb_blob::ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_unit_contract::Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
+    async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> rtdb_unit_contract::Result<Bytes> { self.inner.read(key, range, ctx).await }
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_unit_contract::Result<rtdb_blob::BlobMeta> { self.inner.head(key, ctx).await }
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_unit_contract::Result<Option<(Bytes, rtdb_blob::Tag)>> { self.inner.get_tagged(key, ctx).await }
     async fn list_page(
         &self, prefix: Option<&ObjectKey>, continuation: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &ReadContext,
-    ) -> rtdb_blob::Result<rtdb_blob::ListPage> { self.inner.list_page(prefix, continuation, limit, ctx).await }
-    async fn stage(&self, key: &ObjectKey, payload: rtdb_blob::StagePayload) -> rtdb_blob::Result<rtdb_blob::UploadToken> {
+    ) -> rtdb_unit_contract::Result<rtdb_blob::ListPage> { self.inner.list_page(prefix, continuation, limit, ctx).await }
+    async fn stage(&self, key: &ObjectKey, payload: rtdb_blob::StagePayload) -> rtdb_unit_contract::Result<rtdb_blob::UploadToken> {
         self.deny.upload(key)?;
         self.inner.stage(key, payload).await
     }
-    async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
-    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
-    async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+    async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_unit_contract::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
+    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_unit_contract::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
+    async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_unit_contract::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
     fn certifies_tagged_absence(&self) -> bool { true }
 }
 

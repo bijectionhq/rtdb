@@ -14,7 +14,7 @@ mod float;
 mod limits_step;
 #[path = "../../../rust/crates/resolve/src/resolver/transaction_writes_step.rs"]
 mod transaction_writes_step;
-#[path = "../../../rust/crates/unit-store/src/page_view_step.rs"]
+#[path = "../../../rust/crates/unit-contract/src/page_view_step.rs"]
 mod page_view_step;
 #[path = "../../../datum/geometry/src/construction_step.rs"]
 mod construction_step;

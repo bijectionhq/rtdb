@@ -24,7 +24,8 @@ use rtdb_fold_persisted::{PartitionValue, index::Maintained, persisted::{data_to
 use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, PageEvent}};
 use rtdb_ipc::ArrowFileWriter;
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
-use rtdb_unit_store::{HeldView, ReadContext, unit_store::UnitStore};
+use rtdb_blob::{HeldView, ReadContext};
+use rtdb_unit_store::unit_store::UnitStore;
 use {
     rtdb_storage_encoding::{coord::DatabaseId, id::StatsSeed, time::EventOp},
     rtdb_storage_encoding::calendar::CivilDate,
@@ -306,7 +307,7 @@ impl IndexSurvivors {
     fn readable_index_unit<T>(read: Result<T>) -> Result<Option<T>> {
         match read {
             Ok(unit) => Ok(Some(unit)),
-            Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => Ok(None),
+            Err(error) if error.code == rtdb_unit_contract::error::UNIT_UNREADABLE => Ok(None),
             Err(error) => Err(error),
         }
     }

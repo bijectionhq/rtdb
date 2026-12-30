@@ -20,7 +20,7 @@ impl S3IssuerRegisters {
             crate::aws_step::register_size_valid(present, bytes, MAX_RECORD_BYTES)
         };
         let result = self.0.read(relative_key, valid).await.map_err(|error| {
-            if error.code == rtdb_blob::error::REMOTE { super::unavailable(crate::errors::ISSUANCE, error) }
+            if error.code == rtdb_unit_contract::error::REMOTE { super::unavailable(crate::errors::ISSUANCE, error) }
             else { error }
         })?;
         if result.as_ref().is_some_and(|body| !valid(Some(registers_step::arrived_len(body.len())))) {

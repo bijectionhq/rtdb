@@ -228,7 +228,7 @@ mod tests {
         // A key home that an operator can repair has the kind of a damaged object, and a stopped task that of a fault. A fault of
         // the erase ledger can be an object of a newer build. A ledger that lost an entry is asked for before
         // (`PoolHeads::never_opens`).
-        for refused in [rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY, rtdb_blob::error::TASK, rtdb_erase_ledger::errors::ERASE_LEDGER]
+        for refused in [rtdb_unit_contract::error::KEY_HOME_DAMAGED, rtdb_unit_contract::error::INVALID_INVENTORY, rtdb_unit_contract::error::TASK, rtdb_erase_ledger::errors::ERASE_LEDGER]
         {
             assert!(passes(refused.clone()), "{refused:?}");
         }
@@ -242,8 +242,8 @@ mod tests {
 
     #[test]
     fn a_drop_whose_counters_cannot_be_read_names_the_statement_that_ends_it() {
-        let refused = counters_unread(Db(uuid::Uuid::nil()), Anomaly::from_code(rtdb_blob::error::KEY_HOME_DAMAGED, "the copies disagree"));
-        assert_eq!(refused.code, rtdb_blob::error::KEY_HOME_DAMAGED);
+        let refused = counters_unread(Db(uuid::Uuid::nil()), Anomaly::from_code(rtdb_unit_contract::error::KEY_HOME_DAMAGED, "the copies disagree"));
+        assert_eq!(refused.code, rtdb_unit_contract::error::KEY_HOME_DAMAGED);
         assert!(refused.message.is_some_and(|message| message.contains("the copies disagree") && message.contains("owed_counters_abandoned")));
     }
 }

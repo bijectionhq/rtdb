@@ -274,7 +274,7 @@ mod tests {
         let failed = |code| readable::<()>(Err(Anomaly::from_code(code, "failed")));
         assert_eq!(readable(Ok(1)).unwrap(), Some(1));
         assert_eq!(failed(crate::errors::INVALID_ROW).unwrap(), None);
-        assert_eq!(failed(rtdb_blob::error::UNIT_UNREADABLE).unwrap_err().code, rtdb_blob::error::UNIT_UNREADABLE);
+        assert_eq!(failed(rtdb_unit_contract::error::UNIT_UNREADABLE).unwrap_err().code, rtdb_unit_contract::error::UNIT_UNREADABLE);
     }
 
     #[test]

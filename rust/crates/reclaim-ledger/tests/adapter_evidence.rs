@@ -3,12 +3,14 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_keys::keyrings::PublicationKeys;
-use rtdb_unit_store::unit_name::UnitName;
+use rtdb_unit_contract::unit_name::UnitName;
 use rtdb_unit_store::{publication::claims::Claimant, publication::UploadTag, unit_store::UnitStore};
 use rtdb_storage_encoding::coord::{Version, WriterEpoch};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, receipt_seals};
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
-use {rtdb_keys::names::LineageId, rtdb_blob::{BlobStore as _, ReadContext, StorageRoot, error::Error, key::ObjectKey, memory::MemoryBlobStore}};
+use rtdb_keys::names::LineageId;
+use rtdb_blob::{BlobStore as _, ReadContext, memory::MemoryBlobStore};
+use rtdb_unit_contract::{StorageRoot, error::Error, key::ObjectKey};
 use uuid::Uuid;
 
 #[tokio::test]
@@ -21,7 +23,7 @@ async fn adapter_evidence_is_sealed_by_its_publication() {
     let retry = [7; 32];
     let key = ObjectKey::new(format!("{}/restores/{}", receipt_seals::prefix("d", database).unwrap(), "07".repeat(32))).unwrap();
     let evidence = Bytes::from_static(b"committed-frame-evidence");
-    let at_rest = ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(&key).unwrap();
+    let at_rest = ObjectKey::new(rtdb_unit_contract::FamilySpace::Unit.prefix()).unwrap().join(&key).unwrap();
     let ctx = ReadContext::foreground();
 
     assert!(matches!(

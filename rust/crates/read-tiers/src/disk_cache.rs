@@ -19,10 +19,7 @@ use bytes::Bytes;
 #[cfg(not(target_arch = "wasm32"))]
 use fs2::FileExt;
 use parking_lot::Mutex;
-use rtdb_blob::{
-    error::{Error, Result},
-    key::ObjectKey,
-};
+use rtdb_unit_contract::{error::{Error, Result}, key::ObjectKey};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use bijection_effects::Monotonic;
 use tokio::{

@@ -1,6 +1,6 @@
 //! Which keys lie in the directory of one database, and where the name of such a key begins.
 //!
-//! `verification/verus/w22_c02_steps` mounts this file and `rust/crates/unit-store` verifies it in place.
+//! `verification/verus/w22_c02_steps` mounts this file and `rust/crates/unit-contract` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

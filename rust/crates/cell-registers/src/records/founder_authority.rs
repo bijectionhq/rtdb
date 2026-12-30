@@ -689,7 +689,8 @@ fn unavailable(message: &'static str) -> Anomaly {
 mod tests {
     use std::{sync::Arc, time::Duration};
 
-    use rtdb_blob::{StorageRoot, consulted::Consulted, memory::MemoryBlobStore};
+    use rtdb_unit_contract::StorageRoot;
+    use rtdb_blob::{consulted::Consulted, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
     use rtdb_identity::local::LocalAuthority;
     use rtdb_identity_records::{NodeSubject, PoolAddress};

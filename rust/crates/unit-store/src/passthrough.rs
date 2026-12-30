@@ -1,4 +1,4 @@
-//! Writes to the plaintext families of [`crate::unit_name::KeyFamily`].
+//! Writes to the plaintext families of [`rtdb_unit_contract::unit_name::KeyFamily`].
 //! A [`Passthrough`] is built only by a constructor that fixes its family's root, so a plaintext write can name neither a
 //! sealed family nor a key in no family. Every plaintext object is a publication: a write repeats over identical bytes and
 //! conflicts over any other.
@@ -12,7 +12,7 @@ use crate::unit_store::UnitStore;
 use bytes::Bytes;
 use uuid::Uuid;
 
-use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
+use rtdb_unit_contract::{error::Error, key::ObjectKey, error::Result};
 use rtdb_value::error::{Anomaly, Code};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -104,12 +104,12 @@ pub fn framed(format: u8, body: &[u8]) -> Bytes {
 
 /// The body of a record `what` framed at `format`, refusing a record of any other format before reading its body.
 /// `unknown` is the record family's own code for a format this node does not know; an empty record is
-/// [`crate::errors::EMPTY_RECORD`].
+/// [`rtdb_unit_contract::errors::EMPTY_RECORD`].
 pub fn unframed<'a>(bytes: &'a [u8], format: u8, unknown: Code, what: &str) -> rtdb_value::error::Result<&'a [u8]> {
     match record_frame::read(bytes, format) {
         Ok(body) => Ok(body),
         Err(Unread::Foreign(found)) => Err(Anomaly::from_code(unknown, format!("{what} format {found} is not known to this node"))),
-        Err(Unread::Empty) => Err(Anomaly::from_code(crate::errors::EMPTY_RECORD, format!("{what} is empty"))),
+        Err(Unread::Empty) => Err(Anomaly::from_code(rtdb_unit_contract::errors::EMPTY_RECORD, format!("{what} is empty"))),
     }
 }
 
@@ -154,7 +154,7 @@ impl CasBackoff {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::unit_name::KeyFamily;
+    use rtdb_unit_contract::unit_name::KeyFamily;
 
     #[test]
     fn each_passthrough_names_its_plaintext_family() {
@@ -193,8 +193,8 @@ mod tests {
         let refused = unframed(&bytes, 2, TEST_FORMAT, "A test record").unwrap_err();
         assert_eq!((refused.kind, refused.code.name), (rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported), "rtdb/test-format"));
         let empty = unframed(&[], 1, TEST_FORMAT, "A test record").unwrap_err();
-        assert_eq!(empty.code, crate::errors::EMPTY_RECORD);
-        assert!(empty.is(&crate::errors::EMPTY_RECORD.kind));
+        assert_eq!(empty.code, rtdb_unit_contract::errors::EMPTY_RECORD);
+        assert!(empty.is(&rtdb_unit_contract::errors::EMPTY_RECORD.kind));
     }
 
     #[tokio::test]

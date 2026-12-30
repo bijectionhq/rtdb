@@ -14,9 +14,10 @@ s3 = ["bijection-object-store/s3"]
 gcs = ["bijection-object-store/gcs"]
 azure = ["bijection-object-store/azure"]
 test-support = ["rtdb-effects/deterministic"]
-verus = ["bijection-object-store/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["rtdb-unit-contract/verus", "bijection-object-store/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-scalar.workspace = true
 bijection-object-store.workspace = true
 rtdb-buggify.workspace = true
@@ -30,9 +31,7 @@ rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 sha2.workspace = true
-thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "sync"] }
 tokio-util = { workspace = true, features = ["rt"] }
 uuid.workspace = true

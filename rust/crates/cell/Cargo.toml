@@ -25,6 +25,7 @@ test-support = [
     "rtdb-writer/test-support",
 ]
 verus = [
+    "rtdb-unit-contract/verus",
     "bijection-effects/verus",
     "rtdb-adapter-feeds/verus",
     "rtdb-auth/verus",
@@ -78,6 +79,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-fold-contract.workspace = true
 rtdb-fold-core = { workspace = true, optional = true }
 rtdb-served.workspace = true

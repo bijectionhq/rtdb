@@ -61,7 +61,7 @@ impl Reclamation<'_> {
     /// Ask this last, because it withdraws the claim where an erase is near its deadline and the custodian let the point go.
     pub(super) async fn outlives_points(&self, family: &mut Reachability<'_>, db: Uuid, key: &ObjectKey) -> Result<bool> {
         if !needs_points(
-            self.storage.store().has_recovery_history(), rtdb_unit_store::unit_name::exclusive_database(key).is_some(),
+            self.storage.store().has_recovery_history(), rtdb_unit_contract::unit_name::exclusive_database(key).is_some(),
         ) {
             return Ok(true);
         }

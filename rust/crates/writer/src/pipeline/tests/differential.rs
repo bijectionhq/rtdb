@@ -376,7 +376,7 @@ impl DifferentialCell {
         let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
         let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
         let (opened, retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
-            .open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root())
+            .open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_unit_contract::StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(&std::env::temp_dir(),
             opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off,
@@ -562,7 +562,7 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
     let units_store = cell.storage().units();
     let mut units = BTreeMap::new();
     for object in units_store.list(None).await? {
-        if !rtdb_unit_store::unit_name::is_unit(&object.key) { continue; }
+        if !rtdb_unit_contract::unit_name::is_unit(&object.key) { continue; }
         let plaintext = units_store.read_object(&object.key, rtdb_store::ObjectRead::Whole).await?;
         units.insert(object.key.as_str().to_owned(), hex(&plaintext));
     }

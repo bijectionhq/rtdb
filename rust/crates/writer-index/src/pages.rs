@@ -2,13 +2,14 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 use bytes::Bytes;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_cow_tree::{AllocatedPageStore, PageReader, StagedPageStore, cow_page::{PageDescriptor, RootRef}};
 use rtdb_fold_persisted::history::StagingPageReader;
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, StagedPayloadKey};
-use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_store::UnitStore};
+use rtdb_unit_store::{allocation::ObjectAllocator, unit_store::UnitStore};
+use rtdb_unit_contract::unit_name::UnitName;
 use rtdb_storage_encoding::{key_id::ProtectedUnits, object::PhysicalObjectName};
 use rtdb_value::error::Result;
 use uuid::Uuid;

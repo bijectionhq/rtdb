@@ -36,7 +36,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_catalog::{PublishRecord, proto::publication};
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_format::trie::FileMeta;
 use {
     rtdb_storage_encoding::coord::{Lsn, Version},

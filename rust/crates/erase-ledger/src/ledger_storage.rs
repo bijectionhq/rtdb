@@ -3,10 +3,11 @@
 use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 
 use bytes::Bytes;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_fold_core::erasure::{EraseInflight, EraseMark, ErasedSubjects};
 use rtdb_storage_encoding::{id::{Iid, TableRef}, ordered_hex, page_layout::FIXED};
-use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_name::UnitName, unit_store::UnitStore};
+use rtdb_unit_contract::{scoped_path::ScopedObjectPath, unit_name::UnitName};
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -149,13 +150,13 @@ pub(super) fn parse_hex_position(segment: &str, key: &ObjectKey) -> Result<u64> 
 
 pub async fn put_once(sealing: &UnitStore, key: &ObjectKey) -> Result<()> {
     match put_unit(sealing, key.clone(), Bytes::new()).await {
-        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_unit_contract::error::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
 
 /// Seals `bytes` through `sealing` as the unit at `key`; a retry of the same bytes is a completed write.
-pub async fn put_unit(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> rtdb_blob::error::Result<()> {
+pub async fn put_unit(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> rtdb_unit_contract::error::Result<()> {
     sealing.put_unit(&UnitName::new(key)?, &FIXED, bytes).await.map(drop)
 }
 

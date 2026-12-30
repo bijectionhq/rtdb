@@ -9,7 +9,7 @@
   ],
   "caller_sources": [
     "rust/crates/erasure/src/passes/collection.rs",
-    "rust/crates/blob/src/key.rs",
+    "rust/crates/unit-contract/src/key.rs",
     "rust/crates/fold-persisted/src/catalog_image/pages/read.rs",
     "rust/crates/fold-persisted/src/catalog_image/pages.rs",
     "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs",
@@ -32,7 +32,7 @@
     "rust/crates/erasure/src/passes/erasure/images.rs",
     "rust/crates/fold-persisted/src/catalog.rs",
     "rust/crates/blob/src/object.rs",
-    "rust/crates/unit-store/src/unit_name.rs",
+    "rust/crates/unit-contract/src/unit_name.rs",
     "rust/crates/unit-store/src/unit_store.rs",
     "rust/crates/unit-store/src/ephemeral.rs",
     "rust/crates/blob/src/spaces.rs",
@@ -120,26 +120,26 @@
     "proof::key_path::allowed": "rust/crates/storage-encoding/src/object/path.rs",
     "proof::key_path::starts": "rust/crates/storage-encoding/src/object/path.rs",
     "proof::key_path::reserved": "rust/crates/storage-encoding/src/object/path.rs",
-    "proof::path::combine": "rust/crates/blob/src/key/path.rs",
-    "proof::path::relative": "rust/crates/blob/src/key/path.rs",
-    "proof::path::after_separator": "rust/crates/blob/src/key/path.rs",
-    "proof::path::ObjectKey::validated": "rust/crates/blob/src/key/path.rs",
-    "proof::path::ObjectKey::valid_component": "rust/crates/blob/src/key/path.rs",
-    "proof::path::ObjectKey::as_str": "rust/crates/blob/src/key/path.rs",
+    "proof::path::combine": "rust/crates/unit-contract/src/key/path.rs",
+    "proof::path::relative": "rust/crates/unit-contract/src/key/path.rs",
+    "proof::path::after_separator": "rust/crates/unit-contract/src/key/path.rs",
+    "proof::path::ObjectKey::validated": "rust/crates/unit-contract/src/key/path.rs",
+    "proof::path::ObjectKey::valid_component": "rust/crates/unit-contract/src/key/path.rs",
+    "proof::path::ObjectKey::as_str": "rust/crates/unit-contract/src/key/path.rs",
     "proof::key_path::is_name": "rust/crates/storage-encoding/src/object/path.rs",
     "proof::key_path::below": "rust/crates/storage-encoding/src/object/path.rs",
-    "proof::path::ObjectKey::is_under": "rust/crates/blob/src/key/path.rs",
-    "proof::path::ObjectKey::joined": "rust/crates/blob/src/key/path.rs",
-    "proof::path::ObjectKey::strip_prefix": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::is_under": "rust/crates/unit-contract/src/key/path.rs",
+    "proof::path::ObjectKey::joined": "rust/crates/unit-contract/src/key/path.rs",
+    "proof::path::ObjectKey::strip_prefix": "rust/crates/unit-contract/src/key/path.rs",
     "proof::mounted::under": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::hex_component": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::spelling": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::mounted": "verification/verus/page_reach/mounted.rs",
-    "proof::path::delimited": "rust/crates/blob/src/key/path.rs",
-    "proof::path::ObjectKey::suffix": "rust/crates/blob/src/key/path.rs",
-    "proof::path::ObjectKey::listing": "rust/crates/blob/src/key/path.rs",
-    "proof::path::ObjectKey::listed": "rust/crates/blob/src/key/path.rs",
-    "proof::path::ObjectKey::listed_child": "rust/crates/blob/src/key/path.rs",
+    "proof::path::delimited": "rust/crates/unit-contract/src/key/path.rs",
+    "proof::path::ObjectKey::suffix": "rust/crates/unit-contract/src/key/path.rs",
+    "proof::path::ObjectKey::listing": "rust/crates/unit-contract/src/key/path.rs",
+    "proof::path::ObjectKey::listed": "rust/crates/unit-contract/src/key/path.rs",
+    "proof::path::ObjectKey::listed_child": "rust/crates/unit-contract/src/key/path.rs",
     "proof::mounted::flat": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::sibling": "verification/verus/page_reach/mounted.rs",
     "proof::listing::ListContinuation::as_str": "rust/crates/blob/src/object/listing.rs",
@@ -168,27 +168,27 @@
     "proof::retry::tops": "verification/verus/page_reach/retry.rs",
     "proof::pagination::absent": "verification/verus/page_reach/pagination.rs",
     "proof::pagination::after_scan": "verification/verus/page_reach/pagination.rs",
-    "proof::family::component": "rust/crates/unit-store/src/unit_name/family.rs",
-    "proof::family::named": "rust/crates/unit-store/src/unit_name/family.rs",
-    "proof::family::KeyFamily::classify": "rust/crates/unit-store/src/unit_name/family.rs",
-    "proof::family::KeyFamily::requires_close": "rust/crates/unit-store/src/unit_name/family.rs",
-    "proof::family::KeyFamily::ships_to_recovery": "rust/crates/unit-store/src/unit_name/family.rs",
-    "proof::family::KeyFamily::sealed": "rust/crates/unit-store/src/unit_name/family.rs",
-    "proof::family::KeyFamily::space": "rust/crates/unit-store/src/unit_name/family.rs",
-    "proof::family::KeyFamily::custody": "rust/crates/unit-store/src/unit_name/family.rs",
+    "proof::family::component": "rust/crates/unit-contract/src/unit_name/family.rs",
+    "proof::family::named": "rust/crates/unit-contract/src/unit_name/family.rs",
+    "proof::family::KeyFamily::classify": "rust/crates/unit-contract/src/unit_name/family.rs",
+    "proof::family::KeyFamily::requires_close": "rust/crates/unit-contract/src/unit_name/family.rs",
+    "proof::family::KeyFamily::ships_to_recovery": "rust/crates/unit-contract/src/unit_name/family.rs",
+    "proof::family::KeyFamily::sealed": "rust/crates/unit-contract/src/unit_name/family.rs",
+    "proof::family::KeyFamily::space": "rust/crates/unit-contract/src/unit_name/family.rs",
+    "proof::family::KeyFamily::custody": "rust/crates/unit-contract/src/unit_name/family.rs",
     "proof::routing::labels": "verification/verus/page_reach/routing.rs",
     "proof::routing::directory": "verification/verus/page_reach/routing.rs",
     "proof::routing::route": "verification/verus/page_reach/routing.rs",
-    "proof::permanent::labels": "rust/crates/unit-store/src/permanent.rs",
-    "proof::permanent::object": "rust/crates/unit-store/src/permanent.rs",
-    "proof::permanent::protected": "rust/crates/unit-store/src/permanent.rs",
+    "proof::permanent::labels": "rust/crates/unit-contract/src/permanent.rs",
+    "proof::permanent::object": "rust/crates/unit-contract/src/permanent.rs",
+    "proof::permanent::protected": "rust/crates/unit-contract/src/permanent.rs",
     "proof::register::directories": "verification/verus/page_reach/register.rs",
     "proof::register::admission": "verification/verus/page_reach/register.rs",
     "proof::register::entry": "verification/verus/page_reach/register.rs",
     "proof::register::separation": "verification/verus/page_reach/register.rs",
-    "proof::permanent::mutation": "rust/crates/unit-store/src/permanent.rs",
+    "proof::permanent::mutation": "rust/crates/unit-contract/src/permanent.rs",
     "proof::register::catalog": "verification/verus/page_reach/register.rs",
-    "proof::permanent::project": "rust/crates/unit-store/src/permanent.rs",
+    "proof::permanent::project": "rust/crates/unit-contract/src/permanent.rs",
     "proof::fixed::ascii_push": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::fixed::push_digit": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::address::sequence": "rust/crates/catalog/src/page_names/address.rs",
@@ -199,15 +199,15 @@
     "proof::mounted::reproject": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::opaque_record": "verification/verus/page_reach/mounted.rs",
     "proof::readback::top": "rust/crates/catalog/src/page_names/readback.rs",
-    "proof::space::FamilySpace::spelling": "rust/crates/blob/src/key/space.rs",
-    "proof::space::FamilySpace::prefix": "rust/crates/blob/src/key/space.rs",
+    "proof::space::FamilySpace::spelling": "rust/crates/unit-contract/src/key/space.rs",
+    "proof::space::FamilySpace::prefix": "rust/crates/unit-contract/src/key/space.rs",
     "proof::mounted::coordinate": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::matched": "verification/verus/page_reach/mounted.rs",
-    "proof::space::FamilySpace::covers": "rust/crates/blob/src/key/space.rs",
-    "proof::space::FamilySpace::extent": "rust/crates/blob/src/key/space.rs",
-    "proof::path::ObjectKey::located": "rust/crates/blob/src/key/path.rs",
+    "proof::space::FamilySpace::covers": "rust/crates/unit-contract/src/key/space.rs",
+    "proof::space::FamilySpace::extent": "rust/crates/unit-contract/src/key/space.rs",
+    "proof::path::ObjectKey::located": "rust/crates/unit-contract/src/key/path.rs",
     "proof::mounted::addressed": "verification/verus/page_reach/mounted.rs",
-    "proof::permanent::gated": "rust/crates/unit-store/src/permanent.rs",
+    "proof::permanent::gated": "rust/crates/unit-contract/src/permanent.rs",
     "proof::register::family_round_trip": "verification/verus/page_reach/register.rs",
     "proof::pages::after_page": "rust/crates/blob/src/object/gathering.rs",
     "proof::pages::is_whole": "rust/crates/blob/src/object/gathering.rs",
@@ -221,9 +221,9 @@
     "proof::gathering::follows": "verification/verus/page_reach/gathering.rs",
     "proof::owned::one_owner": "verification/verus/page_reach/owned.rs",
     "proof::owned::a_name_stays_with_its_owner": "verification/verus/page_reach/owned.rs",
-    "proof::path::ObjectKey::child_listing_name": "rust/crates/blob/src/key/path.rs",
-    "proof::path::ObjectKey::directory_bounds": "rust/crates/blob/src/key/path.rs",
-    "proof::path::ObjectKey::clone": "rust/crates/blob/src/key/path.rs"
+    "proof::path::ObjectKey::child_listing_name": "rust/crates/unit-contract/src/key/path.rs",
+    "proof::path::ObjectKey::directory_bounds": "rust/crates/unit-contract/src/key/path.rs",
+    "proof::path::ObjectKey::clone": "rust/crates/unit-contract/src/key/path.rs"
   },
   "controls": {
     "a_spelling_has_a_digit_behind_its_end": {
@@ -288,18 +288,18 @@
     },
     "joined_key_ends_in_directory": {
       "defect": "Take the last byte of a joined path from the directory.",
-      "mutate": [{"file": "rust/crates/blob/src/key/path.rs", "find": "assert(raw.last() == suffix.last());", "replace": "assert(raw.last() == dir.last());"}],
-      "expect": [{"file": "rust/crates/blob/src/key/path.rs", "function": "combine", "category": "assertion failed"}]
+      "mutate": [{"file": "rust/crates/unit-contract/src/key/path.rs", "find": "assert(raw.last() == suffix.last());", "replace": "assert(raw.last() == dir.last());"}],
+      "expect": [{"file": "rust/crates/unit-contract/src/key/path.rs", "function": "combine", "category": "assertion failed"}]
     },
     "relative_key_needs_two_bytes": {
       "defect": "Exclude one-byte names after the separator.",
-      "mutate": [{"file": "rust/crates/blob/src/key/path.rs", "find": "assert(skip < raw.len());", "replace": "assert(skip + 1 < raw.len());"}],
-      "expect": [{"file": "rust/crates/blob/src/key/path.rs", "function": "relative", "category": "assertion failed"}]
+      "mutate": [{"file": "rust/crates/unit-contract/src/key/path.rs", "find": "assert(skip < raw.len());", "replace": "assert(skip + 1 < raw.len());"}],
+      "expect": [{"file": "rust/crates/unit-contract/src/key/path.rs", "function": "relative", "category": "assertion failed"}]
     },
     "slash_is_two_bytes": {
       "defect": "Advance two UTF-8 bytes over an initial slash.",
-      "mutate": [{"file": "rust/crates/blob/src/key/path.rs", "find": "assert(n == 1);", "replace": "assert(n == 2);"}],
-      "expect": [{"file": "rust/crates/blob/src/key/path.rs", "function": "after_separator", "category": "assertion failed"}]
+      "mutate": [{"file": "rust/crates/unit-contract/src/key/path.rs", "find": "assert(n == 1);", "replace": "assert(n == 2);"}],
+      "expect": [{"file": "rust/crates/unit-contract/src/key/path.rs", "function": "after_separator", "category": "assertion failed"}]
     },
     "listing_order_distinguishes_equal_text": {
       "defect": "Deny that string comparison respects the content of continuation tokens.",
@@ -638,14 +638,14 @@
       "defect": "a directory ends with two delimiters",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "assert(utf8::encode_utf8(path@) =~= utf8::encode_utf8(raw@).push(47u8));\n    }\n    path\n}",
           "replace": "assert(utf8::encode_utf8(path@) =~= utf8::encode_utf8(raw@).push(47u8));\n    }\n    path.push('/');\n    path\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "delimited",
           "category": "postcondition not satisfied"
         }
@@ -655,14 +655,14 @@
       "defect": "the text of a key is empty",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "proof! { use_type_invariant(self); utf8::encode_utf8_valid_utf8(self.0@); }\n        self.0.as_str()\n    }",
           "replace": "proof! { use_type_invariant(self); utf8::encode_utf8_valid_utf8(self.0@); }\n        \"\"\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "as_str",
           "category": "postcondition not satisfied"
         }
@@ -1046,14 +1046,14 @@
       "defect": "Allow admission only for units and lose the unsealed root gate.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "find": "Some(KeyFamily::classify(key.as_str().as_bytes())?.requires_close())",
           "replace": "Some(KeyFamily::classify(key.as_str().as_bytes())?.sealed())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "function": "gated",
           "category": "postcondition not satisfied"
         }
@@ -1063,14 +1063,14 @@
       "defect": "Drop a configured provider root.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "path.push_str(text);",
           "replace": "path.push_str(\"\");"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "located",
           "category": "assertion failed"
         }
@@ -1080,14 +1080,14 @@
       "defect": "Omit the item during physical address construction.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "path.push_str(name);",
           "replace": "path.push_str(\"\");"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "located",
           "category": "assertion failed"
         }
@@ -1097,14 +1097,14 @@
       "defect": "Preserve stale text before a mounted name.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "let mut path = allocate(size);\n        path.clear();\n        let label = space.prefix();",
           "replace": "let mut path = allocate(size);\n        let label = space.prefix();"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "located",
           "category": "assertion failed"
         }
@@ -1114,14 +1114,14 @@
       "defect": "Request the buffer at a different extent than the checked total.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "let mut path = allocate(size);",
           "replace": "let mut path = allocate(0);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "located",
           "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
         }
@@ -1131,14 +1131,14 @@
       "defect": "Accept any mount under a configured root.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/space.rs",
+          "file": "rust/crates/unit-contract/src/key/space.rs",
           "find": "        same\n    }",
           "replace": "        true\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/space.rs",
+          "file": "rust/crates/unit-contract/src/key/space.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         }
@@ -1148,14 +1148,14 @@
       "defect": "Undercharge the slash before a relative key.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/space.rs",
+          "file": "rust/crates/unit-contract/src/key/space.rs",
           "find": "size.saturating_add(1).saturating_add(k.as_str()",
           "replace": "size.saturating_add(k.as_str()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/space.rs",
+          "file": "rust/crates/unit-contract/src/key/space.rs",
           "function": "extent",
           "category": "postcondition not satisfied"
         }
@@ -1165,14 +1165,14 @@
       "defect": "Mount the register family under the sealed unit prefix.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/space.rs",
+          "file": "rust/crates/unit-contract/src/key/space.rs",
           "find": "Self::Register => \"registers\",",
           "replace": "Self::Register => \"units\","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/space.rs",
+          "file": "rust/crates/unit-contract/src/key/space.rs",
           "function": "prefix",
           "category": "postcondition not satisfied"
         }
@@ -1318,14 +1318,14 @@
       "defect": "Lose the unknown logical name on a rejected register.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "find": "else { return Err(key); };",
           "replace": "else { return Ok(None); };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "function": "project",
           "category": "postcondition not satisfied"
         }
@@ -1335,14 +1335,14 @@
       "defect": "Allow a register for a family outside the closure protocol.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "find": "if required { Ok(Some(key)) } else { Ok(None) }",
           "replace": "Ok(Some(key))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "function": "project",
           "category": "postcondition not satisfied"
         }
@@ -1352,14 +1352,14 @@
       "defect": "Accept a recognized permanent name on the ordinary path.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "find": "if protected(key) { return Err(()); }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "function": "mutation",
           "category": "postcondition not satisfied"
         }
@@ -1369,14 +1369,14 @@
       "defect": "Treat an unknown name as an ordinary register.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "find": "let Some(family) = KeyFamily::classify(key.as_str().as_bytes()) else { return Ok(None); };",
           "replace": "let Some(family) = KeyFamily::classify(key.as_str().as_bytes()) else { return Ok(Some(KeyFamily::CollectionOfNames)); };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "function": "mutation",
           "category": "postcondition not satisfied"
         }
@@ -1386,14 +1386,14 @@
       "defect": "Replace a permitted name with a mutable register family.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "find": "    Ok(Some(family))\n}",
           "replace": "    Ok(Some(KeyFamily::CollectionOfNames))\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "function": "mutation",
           "category": "postcondition not satisfied"
         }
@@ -1403,14 +1403,14 @@
       "defect": "Let a general writer change the held-answer floor.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "find": " || below(key.as_str(), FLOOR)",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "function": "protected",
           "category": "postcondition not satisfied"
         }
@@ -1420,14 +1420,14 @@
       "defect": "Permit raw retirement of an object admission.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "find": "below(key.as_str(), ADMISSION) || ",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "function": "protected",
           "category": "postcondition not satisfied"
         }
@@ -1437,14 +1437,14 @@
       "defect": "Return an object from a different catalog subtree.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "find": "if key.is_under(directory) { Some(key) } else { None }",
           "replace": "Some(key)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "function": "object",
           "category": "postcondition not satisfied"
         }
@@ -1454,14 +1454,14 @@
       "defect": "Change the admission root while keeping raw protection in sync.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "find": "const ADMISSION: &str = \"collection/object-admission\";",
           "replace": "const ADMISSION: &str = \"collection/object-admitted\";"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/permanent.rs",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
           "function": "labels",
           "category": "postcondition not satisfied"
         }
@@ -1471,14 +1471,14 @@
       "defect": "Classify an immutable catalog page as a mutable collection register.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "find": "if named(root, \"catalog\") { return Some(Self::CatalogPage); }",
           "replace": "if named(root, \"catalog\") { return Some(Self::CollectionOfNames); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "function": "classify",
           "category": "postcondition not satisfied"
         }
@@ -1488,14 +1488,14 @@
       "defect": "Route an unrecognized two-component key to the object mount.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "find": "if item.is_empty() { return None; }",
           "replace": "if item.is_empty() { return Some(Self::Object); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "function": "classify",
           "category": "postcondition not satisfied"
         }
@@ -1505,14 +1505,14 @@
       "defect": "Treat an archive manifest as sealed adapter data.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "find": "if named(suffix, \"manifest\") { Some(Self::ManifestOfIds) }",
           "replace": "if named(suffix, \"manifest\") { Some(Self::AdapterEvidence) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "function": "classify",
           "category": "postcondition not satisfied"
         }
@@ -1522,14 +1522,14 @@
       "defect": "Skip the admission gate for a unit that does not transfer to recovery.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "find": "self.sealed() || self.ships_to_recovery()",
           "replace": "self.ships_to_recovery()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "function": "requires_close",
           "category": "postcondition not satisfied"
         }
@@ -1539,14 +1539,14 @@
       "defect": "Use lease custody for a durable register.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "find": "FamilySpace::Unit | FamilySpace::Immutable | FamilySpace::Register => Custody::Durable,",
           "replace": "FamilySpace::Unit | FamilySpace::Immutable => Custody::Durable,\n            FamilySpace::Register => Custody::Ephemeral,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "function": "custody",
           "category": "postcondition not satisfied"
         }
@@ -1998,14 +1998,14 @@
       "defect": "Construct a key from a text that is no name.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "if !is_name(key.as_str()) { return Err(key); }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "validated",
           "category": "constructed value may fail to meet its declared type invariant"
         }
@@ -2066,14 +2066,14 @@
       "defect": "Omit the directory itself from inclusive containment.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "same || below(self.as_str(), directory.as_str())",
           "replace": "below(self.as_str(), directory.as_str())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "is_under",
           "category": "postcondition not satisfied"
         }
@@ -2083,14 +2083,14 @@
       "defect": "Discard the original suffix when qualifying a key.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "path.push_str(other);",
           "replace": "path.push_str(self.as_str());"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "joined",
           "category": "assertion failed"
         }
@@ -2100,14 +2100,14 @@
       "defect": "Return a newly exposed private root as an object key.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "if reserved(rest.as_bytes()) { return None; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "strip_prefix",
           "category": "constructed value may fail to meet its declared type invariant"
         }
@@ -2117,14 +2117,14 @@
       "defect": "Drop an unnamed row as if outside the requested range.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "let Some(raw) = input else { return Err(()); };",
           "replace": "let Some(raw) = input else { return Ok(None); };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "listed",
           "category": "postcondition not satisfied"
         }
@@ -2134,14 +2134,14 @@
       "defect": "Reject a disjoint row instead of skipping it.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "if !starts(raw.as_bytes(), prefix.as_bytes()) { return Ok(None); }",
           "replace": "if !starts(raw.as_bytes(), prefix.as_bytes()) { return Err(()); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "listed",
           "category": "postcondition not satisfied"
         }
@@ -2151,14 +2151,14 @@
       "defect": "Silently skip malformed names inside the request.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "if !allowed(bytes, true) { return Err(()); }",
           "replace": "if !allowed(bytes, true) { return Ok(None); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "listed",
           "category": "postcondition not satisfied"
         }
@@ -2168,14 +2168,14 @@
       "defect": "Reports a deeper descendant as a direct child in a delimiter listing.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "if Self::valid_component(component) { Some(key) }",
           "replace": "if !component.as_bytes().is_empty() { Some(key) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "listed_child",
           "category": "postcondition not satisfied"
         }
@@ -2185,14 +2185,14 @@
       "defect": "Credits a direct child outside the requested physical range.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "let Ok(Some(key)) = Self::listed(input, base, Some(physical_prefix))",
           "replace": "let Ok(Some(key)) = Self::listed(input, base, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "listed_child",
           "category": "postcondition not satisfied"
         }
@@ -2202,14 +2202,14 @@
       "defect": "Treat a rejected provider base as an out-of-scope row.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "let Some(name) = Self::suffix(raw, root) else { return Err(()); };",
           "replace": "let Some(name) = Self::suffix(raw, root) else { return Ok(None); };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "listed",
           "category": "postcondition not satisfied"
         }
@@ -2219,14 +2219,14 @@
       "defect": "Drop the delimiter from the provider listing request.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "Some(delimited(self.0))",
           "replace": "Some(self.0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "listing",
           "category": "postcondition not satisfied"
         }
@@ -3043,14 +3043,14 @@
       "defect": "`valid_component` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "allowed(component.as_bytes(), false)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "valid_component",
           "category": "postcondition not satisfied"
         }
@@ -3094,14 +3094,14 @@
       "defect": "`named` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "find": "    proof! { if same { assert(part@ =~= label.spec_bytes()); } }\n    same\n}",
           "replace": "    proof! { if same { assert(part@ =~= label.spec_bytes()); } }\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "function": "named",
           "category": "postcondition not satisfied"
         }
@@ -3111,14 +3111,14 @@
       "defect": "`ships_to_recovery` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "find": "matches!(self, Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch | Self::RootOfPositions)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "function": "ships_to_recovery",
           "category": "postcondition not satisfied"
         }
@@ -3128,14 +3128,14 @@
       "defect": "`sealed` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "find": "pub fn sealed(self) -> bool { matches!(self.space(), FamilySpace::Unit) }",
           "replace": "pub fn sealed(self) -> bool { true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "function": "sealed",
           "category": "postcondition not satisfied"
         }
@@ -3145,14 +3145,14 @@
       "defect": "`space` answers `FamilySpace::Immutable` where it must answer `FamilySpace::Unit` for `Self::Object | Self::CatalogPage | Self::EraseLedger | Self::EraseProgress | Self::ErasurePatch |...`.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "find": "Self::ErasurePatch | Self::AdapterEvidence => FamilySpace::Unit,\n            Self::WrappedTokenKey | Self::RootOfPositions => FamilySpace::Immutable,",
           "replace": "Self::ErasurePatch | Self::AdapterEvidence => FamilySpace::Immutable,\n            Self::WrappedTokenKey | Self::RootOfPositions => FamilySpace::Immutable,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "function": "space",
           "category": "postcondition not satisfied"
         }
@@ -3162,14 +3162,14 @@
       "defect": "`ObjectKey::suffix` finds no suffix below the base.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "rest@));\n        }\n        Some(rest)",
           "replace": "rest@));\n        }\n        None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "suffix",
           "category": "postcondition not satisfied"
         }
@@ -3196,14 +3196,14 @@
       "defect": "`component` omits the check `raw[i] == b'/'`.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "find": "if raw[i] == b'/' {",
           "replace": "if false && raw[i] == b'/' {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
           "function": "component",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -3366,14 +3366,14 @@
       "defect": "Leaks a key from outside the requested directory into the page.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "if !below(text, directory.as_str()) { return None; }",
           "replace": "if !below(text, directory.as_str()) { return Some(text); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "child_listing_name",
           "category": "postcondition not satisfied"
         }
@@ -3383,14 +3383,14 @@
       "defect": "Admits multiple path components as one direct child directory.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "raw[end] != b'/' || !allowed(&raw[start..end], false)",
           "replace": "raw[end] != b'/' || !allowed(&raw[start..end], true)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "directory_bounds",
           "category": "postcondition not satisfied"
         }
@@ -3400,14 +3400,14 @@
       "defect": "Substitutes a fixed valid key when copying a path.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "find": "Self(self.0.clone())",
           "replace": "match Self::validated(\"x\".to_owned()) {\n            Ok(other) => other,\n            Err(_) => Self(self.0.clone()),\n        }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/path.rs",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
           "function": "clone",
           "category": "postcondition not satisfied"
         }
@@ -3417,14 +3417,14 @@
       "defect": "Claims that no family has a name longer than `leases`.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/space.rs",
+          "file": "rust/crates/unit-contract/src/key/space.rs",
           "find": "                path::name(self.label()),\n",
           "replace": "                path::name(self.label()),\n                self.label().len() <= 6,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/space.rs",
+          "file": "rust/crates/unit-contract/src/key/space.rs",
           "function": "spelling",
           "category": "postcondition not satisfied"
         }

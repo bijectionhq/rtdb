@@ -788,7 +788,7 @@ pub fn fenced() -> Anomaly {
 
 /// A hold, a publication or a restore of a database that ended. Nothing of it was placed, and no retry changes that.
 fn issuer_ended() -> Anomaly {
-    Anomaly::from_code(crate::errors::FENCE_ISSUER_ENDED, "Not placed: the database has ended")
+    Anomaly::from_code(rtdb_unit_contract::errors::FENCE_ISSUER_ENDED, "Not placed: the database has ended")
 }
 
 /// An End of a database refused while the family slot holds an instance it issued (§2.10-H.19 U7, `hold-draining`): retryable,
@@ -911,7 +911,7 @@ impl GroupGate {
 }
 
 fn hold_gated() -> Anomaly {
-    Anomaly::from_code(crate::errors::HOLD_GATED,
+    Anomaly::from_code(rtdb_unit_contract::errors::HOLD_GATED,
         "A family retention-hold fence blocks the transaction's commit")
 }
 
@@ -1059,12 +1059,12 @@ mod tests {
         assert!(check(GatedFrame::Transaction(writes(other)), &gating).is_ok());
         assert!(check(GatedFrame::Commit(writes(other)), &gating).is_ok());
         assert_eq!(check(GatedFrame::Transaction(writes(held)), &gating).unwrap_err().code, fenced().code);
-        assert_eq!(check(GatedFrame::Commit(writes(held)), &gating).unwrap_err().code, crate::errors::HOLD_GATED);
+        assert_eq!(check(GatedFrame::Commit(writes(held)), &gating).unwrap_err().code, rtdb_unit_contract::errors::HOLD_GATED);
         assert_eq!(check(GatedFrame::Restore, &gating).unwrap_err().code, fenced().code);
         assert_eq!(check(GatedFrame::Transaction(FencedWrites { touches_all: true, ..Default::default() }), &gating).unwrap_err().code, fenced().code);
         let publishing = Gating { all: true, units: BTreeSet::new() };
         assert_eq!(check(GatedFrame::Transaction(writes(other)), &publishing).unwrap_err().code, fenced().code);
-        assert_eq!(check(GatedFrame::Commit(writes(other)), &publishing).unwrap_err().code, crate::errors::HOLD_GATED);
+        assert_eq!(check(GatedFrame::Commit(writes(other)), &publishing).unwrap_err().code, rtdb_unit_contract::errors::HOLD_GATED);
         assert!(check(GatedFrame::Restore, &Gating::default()).is_ok());
     }
 
@@ -1079,7 +1079,7 @@ mod tests {
             let group = GatedFrames { frames: frames.into_iter().enumerate().collect() };
             assert!(!group.is_exempt());
             assert!(group.check_gating(&Gating::default()).is_ok());
-            assert_eq!(group.check_gating(&gating).unwrap_err().code, crate::errors::HOLD_GATED);
+            assert_eq!(group.check_gating(&gating).unwrap_err().code, rtdb_unit_contract::errors::HOLD_GATED);
             assert!(group.units().is_empty());
         }
     }
@@ -1142,11 +1142,11 @@ mod tests {
         let settled = SlotRecord::current(&store, ended).await.unwrap();
         assert!(settled.instances.is_empty());
         let refused = hold(ended, settled.version).open_hold(&store, Vec::new(), None, None, || 0).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::FENCE_ISSUER_ENDED);
+        assert_eq!(refused.code, rtdb_unit_contract::errors::FENCE_ISSUER_ENDED);
         let refused = ForkFence::take_restore_party(&store, ended, ended, || 0).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::FENCE_ISSUER_ENDED);
+        assert_eq!(refused.code, rtdb_unit_contract::errors::FENCE_ISSUER_ENDED);
         let refused = ForkFence::publication(ended, ended, 7).open_publication(&store, Vec::new()).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::FENCE_ISSUER_ENDED);
+        assert_eq!(refused.code, rtdb_unit_contract::errors::FENCE_ISSUER_ENDED);
         ForkFence::release_ended(&store, ended, ended).await.unwrap();
         assert_eq!(SlotRecord::current(&store, ended).await.unwrap(), settled, "a second settlement has nothing to write");
         assert!(matches!(

@@ -12,7 +12,8 @@ use aws_sdk_s3::{
     config::{http::HttpResponse, timeout::TimeoutConfig}, error::{ProvideErrorMetadata, SdkError},
     operation::get_object::GetObjectError, primitives::ByteStream,
 };
-use rtdb_blob::{ObjectKey, RegisterSpace, StorageRoot};
+use rtdb_unit_contract::{ObjectKey, StorageRoot};
+use rtdb_blob::RegisterSpace;
 use rtdb_value::error::{Anomaly, Result};
 
 /// What the body of one record may take after its headers. The limits of the SDK end at them.
@@ -97,14 +98,14 @@ fn unread(error: &SdkError<GetObjectError, HttpResponse>, key: &str) -> Result<O
     let service = error.as_service_error();
     let denied = bijection_object_store::s3_denied(status, service.and_then(ProvideErrorMetadata::code));
     match step::read_failure(status, denied, matches!(service, Some(GetObjectError::NoSuchKey(_)))) {
-        ReadFailure::Denied => Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() })),
+        ReadFailure::Denied => Err(Anomaly::from(rtdb_unit_contract::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() })),
         ReadFailure::Absent => Ok(None),
         ReadFailure::Unavailable => Err(unavailable(error)),
     }
 }
 
 fn unavailable(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(rtdb_blob::error::REMOTE, message.to_string())
+    Anomaly::from_code(rtdb_unit_contract::error::REMOTE, message.to_string())
 }
 
 #[cfg(test)]
@@ -131,7 +132,7 @@ mod tests {
     #[test]
     fn a_denied_point_read_is_the_definite_storage_denial_and_never_absence() {
         let denied = unread(&failed(403, access_denied()), KEY).unwrap_err();
-        assert_eq!(denied.code, rtdb_blob::error::PERMISSION_DENIED);
+        assert_eq!(denied.code, rtdb_unit_contract::error::PERMISSION_DENIED);
         assert_eq!(denied.retry(), Retry::Never);
         assert_eq!(denied.context["key"], KEY);
     }
@@ -144,9 +145,9 @@ mod tests {
             (404, "InvalidAccessKeyId"), (503, "SignatureDoesNotMatch"),
         ] {
             let denied = unread(&failed(status, coded(code)), KEY).unwrap_err();
-            assert_eq!(denied.code, rtdb_blob::error::PERMISSION_DENIED, "{status} {code}");
+            assert_eq!(denied.code, rtdb_unit_contract::error::PERMISSION_DENIED, "{status} {code}");
         }
-        assert_eq!(unread(&failed(400, coded("InvalidRequest")), KEY).unwrap_err().code, rtdb_blob::error::REMOTE);
+        assert_eq!(unread(&failed(400, coded("InvalidRequest")), KEY).unwrap_err().code, rtdb_unit_contract::error::REMOTE);
     }
 
     #[test]
@@ -154,7 +155,7 @@ mod tests {
         assert!(matches!(step::read_failure(Some(404), true, true), ReadFailure::Denied));
         assert!(matches!(step::read_failure(None, false, true), ReadFailure::Unavailable));
         let unnamed = GetObjectError::generic(ErrorMetadata::builder().code("NotFound").build());
-        assert_eq!(unread(&failed(404, unnamed), KEY).unwrap_err().code, rtdb_blob::error::REMOTE);
+        assert_eq!(unread(&failed(404, unnamed), KEY).unwrap_err().code, rtdb_unit_contract::error::REMOTE);
     }
 
     #[test]
@@ -182,7 +183,7 @@ mod tests {
     async fn a_record_that_goes_on_past_the_limit_is_refused() {
         let limit = usize::try_from(MAX_RECORD_BYTES).unwrap();
         assert_eq!(whole_record(ByteStream::from(vec![7; limit]), valid_size).await.unwrap().len(), limit);
-        assert_eq!(whole_record(ByteStream::from(vec![7; limit + 1]), valid_size).await.unwrap_err().code, rtdb_blob::error::REMOTE);
+        assert_eq!(whole_record(ByteStream::from(vec![7; limit + 1]), valid_size).await.unwrap_err().code, rtdb_unit_contract::error::REMOTE);
     }
 
     #[test]
@@ -203,13 +204,13 @@ mod tests {
     fn only_the_providers_own_no_such_key_answer_reads_as_absence() {
         assert_eq!(unread(&failed(404, GetObjectError::NoSuchKey(NoSuchKey::builder().build())), KEY).unwrap(), None);
         let outage = unread(&failed(503, GetObjectError::generic(ErrorMetadata::builder().code("SlowDown").build())), KEY).unwrap_err();
-        assert_eq!(outage.code, rtdb_blob::error::REMOTE);
+        assert_eq!(outage.code, rtdb_unit_contract::error::REMOTE);
         assert_ne!(outage.retry(), Retry::Never);
     }
 
     #[test]
     fn a_no_such_key_body_cannot_override_the_http_status() {
-        for (status, code) in [(403, rtdb_blob::error::PERMISSION_DENIED), (503, rtdb_blob::error::REMOTE)] {
+        for (status, code) in [(403, rtdb_unit_contract::error::PERMISSION_DENIED), (503, rtdb_unit_contract::error::REMOTE)] {
             let error = failed(status, GetObjectError::NoSuchKey(NoSuchKey::builder().build()));
             assert_eq!(unread(&error, KEY).unwrap_err().code, code);
         }
@@ -247,7 +248,7 @@ mod tests {
             if status == 200 {
                 assert_eq!(read.unwrap().unwrap(), b"record");
             } else {
-                assert_eq!(read.unwrap_err().code, rtdb_blob::error::REMOTE);
+                assert_eq!(read.unwrap_err().code, rtdb_unit_contract::error::REMOTE);
             }
         }
     }

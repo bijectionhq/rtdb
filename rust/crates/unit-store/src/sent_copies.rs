@@ -1,29 +1,4 @@
-//! What a recovery point is told of each object that it reaches.
-
-use rtdb_blob::key::ObjectKey;
-use rtdb_value::error::Anomaly;
-
-#[path = "recovery_point_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod recovery_point_step;
-pub use recovery_point_step::Recorded;
-
-/// A stored object that a root reaches, with what the object that names it records.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Reached {
-    pub key: ObjectKey,
-    pub recorded: Recorded,
-}
-
-/// What became of one object of a recovery point.
-#[derive(Debug)]
-#[must_use]
-pub enum Shipment {
-    /// The recovery history holds the recorded bytes.
-    Held,
-    /// It does not, and sending again changes nothing. The point that needs the object is incomplete.
-    Missing(Anomaly),
-}
+use rtdb_unit_contract::recovery_point::{self, Reached};
 
 /// How many copies are remembered as sent. At the bound all are forgotten, and an object is only sent again.
 const REMEMBERED: usize = 1 << 16;
@@ -36,7 +11,7 @@ pub(crate) struct SentCopies(parking_lot::Mutex<std::collections::BTreeSet<[u8; 
 impl SentCopies {
     pub(crate) fn add(&self, reached: &Reached) {
         let mut sent = self.0.lock();
-        if recovery_point_step::is_full(sent.len(), REMEMBERED) { sent.clear(); }
+        if recovery_point::is_full(sent.len(), REMEMBERED) { sent.clear(); }
         sent.insert(Self::name(reached));
     }
 
@@ -44,7 +19,7 @@ impl SentCopies {
 
     /// The object and what is recorded of it, in one digest. The key goes last, because it alone has no fixed length.
     fn name(Reached { key, recorded }: &Reached) -> [u8; 32] {
-        let (kind, digest) = (recovery_point_step::kind_of(recorded), recovery_point_step::digest_or(recorded, [0; 32]));
+        let (kind, digest) = (recovery_point::kind_of(recorded), recovery_point::digest_or(recorded, [0; 32]));
         rtdb_store::sha256(&[&[kind][..], &digest[..], key.as_str().as_bytes()].concat())
     }
 }
@@ -52,6 +27,7 @@ impl SentCopies {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_unit_contract::{ObjectKey, recovery_point::Recorded};
 
     #[test]
     fn a_copy_is_remembered_only_under_what_was_recorded_of_it() {

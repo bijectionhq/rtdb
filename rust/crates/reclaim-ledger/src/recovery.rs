@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use bijection_object_store::{Bucket, Condition, RegisterError, Versioning};
-use rtdb_blob::{ObjectKey, error::{Error, Result}};
+use rtdb_unit_contract::{ObjectKey, error::{Error, Result}};
 use rtdb_unit_store::unit_store::RecoveryCopies;
 use rtdb_value::error::Anomaly;
 use tokio::sync::OnceCell;
@@ -129,7 +129,7 @@ fn register_error(key: &ObjectKey, error: RegisterError, uncertain: bool) -> Err
 fn register_cause(error: RegisterError) -> Anomaly {
     match error {
         RegisterError::Denied { operation, object } => Anomaly::from_code(
-            rtdb_blob::error::PERMISSION_DENIED, format!("Storage denied {operation} of {object}"),
+            rtdb_unit_contract::error::PERMISSION_DENIED, format!("Storage denied {operation} of {object}"),
         )
             .with_context("operation", serde_json::Value::String(operation.to_string()))
             .with_context("object", serde_json::Value::String(object)),
@@ -156,7 +156,7 @@ mod tests {
             let error = register_error(&key, denied.clone(), uncertain);
             assert_eq!(error.is_unknown_write(), uncertain);
             let cause = Anomaly::from(error);
-            assert_eq!(cause.code, rtdb_blob::error::PERMISSION_DENIED);
+            assert_eq!(cause.code, rtdb_unit_contract::error::PERMISSION_DENIED);
             assert_eq!(cause.context.get("object").and_then(serde_json::Value::as_str), Some(key.as_str()));
         }
         assert!(!register_error(&key, RegisterError::Busy, false).is_unknown_write());

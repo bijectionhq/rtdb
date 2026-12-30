@@ -1,7 +1,7 @@
 {
   "summary": "Storage roots, late erases, persisted edits and claim footprints.",
   "caller_sources": [
-    "rust/crates/unit-store/src/layout.rs",
+    "rust/crates/unit-contract/src/layout.rs",
     "rust/crates/erasure/src/passes/collection/late_erase.rs",
     "rust/crates/fold-persisted/src/history/edits.rs",
     "rust/crates/domain/src/claim/footprint.rs"
@@ -14,14 +14,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::layout_step::single_partition": "rust/crates/unit-store/src/layout_step.rs",
-    "proof::layout_step::has_partitions": "rust/crates/unit-store/src/layout_step.rs",
-    "proof::layout_step::in_range": "rust/crates/unit-store/src/layout_step.rs",
-    "proof::layout_step::unsigned_position": "rust/crates/unit-store/src/layout_step.rs",
-    "proof::layout_step::storage_position": "rust/crates/unit-store/src/layout_step.rs",
-    "proof::layout_step::epoch_suffix": "rust/crates/unit-store/src/layout_step.rs",
-    "proof::layout_step::partition_directory": "rust/crates/unit-store/src/layout_step.rs",
-    "proof::layout_step::use_prefix": "rust/crates/unit-store/src/layout_step.rs",
+    "proof::layout_step::single_partition": "rust/crates/unit-contract/src/layout_step.rs",
+    "proof::layout_step::has_partitions": "rust/crates/unit-contract/src/layout_step.rs",
+    "proof::layout_step::in_range": "rust/crates/unit-contract/src/layout_step.rs",
+    "proof::layout_step::unsigned_position": "rust/crates/unit-contract/src/layout_step.rs",
+    "proof::layout_step::storage_position": "rust/crates/unit-contract/src/layout_step.rs",
+    "proof::layout_step::epoch_suffix": "rust/crates/unit-contract/src/layout_step.rs",
+    "proof::layout_step::partition_directory": "rust/crates/unit-contract/src/layout_step.rs",
+    "proof::layout_step::use_prefix": "rust/crates/unit-contract/src/layout_step.rs",
     "proof::late_erase_step::same_database": "rust/crates/gc/src/late_erase_step.rs",
     "proof::late_erase_step::kept_root": "rust/crates/gc/src/late_erase_step.rs",
     "proof::late_erase_step::by_position": "rust/crates/gc/src/late_erase_step.rs",
@@ -100,14 +100,14 @@
       "defect": "Starts the only partition at one.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "find": "    (0, 1)\n",
           "replace": "    (1, 1)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "function": "single_partition",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "Rejects the single-partition namespace.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "find": "    count != 0\n",
           "replace": "    count > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "function": "has_partitions",
           "category": "postcondition not satisfied"
         }
@@ -134,14 +134,14 @@
       "defect": "Accepts the exclusive upper partition bound.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "find": "    part < count\n",
           "replace": "    part <= count\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "function": "in_range",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "Collapses positive positions to zero.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "find": "    value as u64\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "function": "unsigned_position",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "Refuses epoch zero.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "find": "    if value < 0 { None } else { Some(unsigned_position(value)) }\n",
           "replace": "    if value <= 0 { None } else { Some(unsigned_position(value)) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "function": "storage_position",
           "category": "postcondition not satisfied"
         }
@@ -185,14 +185,14 @@
       "defect": "Adds an epoch suffix to the base namespace.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "find": "    if epoch > 0 { Some(epoch) } else { None }\n",
           "replace": "    Some(epoch)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "function": "epoch_suffix",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +202,14 @@
       "defect": "Adds a partition directory even for a single partition.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "find": "    if count == 1 { None } else { Some(part) }\n",
           "replace": "    Some(part)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "function": "partition_directory",
           "category": "postcondition not satisfied"
         }
@@ -219,14 +219,14 @@
       "defect": "Drops single-byte provider prefixes.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "find": "    length != 0\n",
           "replace": "    length > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/layout_step.rs",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
           "function": "use_prefix",
           "category": "postcondition not satisfied"
         }

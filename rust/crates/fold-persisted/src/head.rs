@@ -193,7 +193,7 @@ impl HeadState {
     pub fn replace_cold_manifest(
         &self,
         table: &TableRef,
-        old_manifest_key: &rtdb_blob::key::ObjectKey,
+        old_manifest_key: &rtdb_unit_contract::key::ObjectKey,
         new_summary: rtdb_catalog::ColdManifestSummary,
     ) -> Result<Self> {
         let meta = Arc::new(self.meta.replace_cold_manifest(table, old_manifest_key, new_summary)?);
@@ -1131,8 +1131,8 @@ mod tests {
     use crate::live::IndexBatch;
 
     /// Publishes `bytes` as the unit `key`, sealed, and answers what was stored.
-    async fn put_unit(store: &Arc<UnitStore>, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) -> rtdb_unit_store::StoredUnit {
-        let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
+    async fn put_unit(store: &Arc<UnitStore>, key: &rtdb_unit_contract::key::ObjectKey, bytes: bytes::Bytes) -> rtdb_unit_store::StoredUnit {
+        let name = rtdb_unit_contract::unit_name::UnitName::new(key.clone()).unwrap();
         store.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes).await.unwrap()
     }
 
@@ -1728,7 +1728,7 @@ mod tests {
 
     /// The `Publish` of a rewrite of `docs`' flushed file that masks the erase at 5, whose one output holds the rows
     /// `ids`, with the output's sealed meta file stored under its key; and that key.
-    async fn masked_rewrite(store: &Arc<UnitStore>, ids: &[i64]) -> (CatalogEvent, rtdb_blob::key::ObjectKey) {
+    async fn masked_rewrite(store: &Arc<UnitStore>, ids: &[i64]) -> (CatalogEvent, rtdb_unit_contract::key::ObjectKey) {
         let events: Vec<_> = ids.iter().map(|id| event(&docs(), *id)).collect();
         let put = StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::I64))]);
         let page = rtdb_format::batch::copy_event_batch_with_recency(&events, Some(put), None, false).unwrap();
@@ -1736,7 +1736,7 @@ mod tests {
         metadata.write_leaf(&page).unwrap();
         let bytes = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap().0.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let (data, meta) = (allocated(20), allocated(21));
-        let key = rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(meta).unwrap()).unwrap();
+        let key = rtdb_unit_contract::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(meta).unwrap()).unwrap();
         let length = bytes.len() as u64;
         let digest = put_unit(store, &key, bytes.into()).await.sha256;
         let output = ObjectRef { name: data, digest: [20; 32] };

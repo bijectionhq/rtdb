@@ -176,7 +176,7 @@ impl JobWorkers for MemberWorkers {
             .ok_or_else(|| worker_unreachable(format!("Worker {worker} is absent from the live pool membership")))?;
         tokio::select! {
             biased;
-            () = cancellation.cancelled() => Err(Anomaly::from_code(rtdb_unit_store::errors::MAINTENANCE_CLOSED, "Maintenance scope ended")),
+            () = cancellation.cancelled() => Err(Anomaly::from_code(rtdb_unit_contract::errors::MAINTENANCE_CLOSED, "Maintenance scope ended")),
             result = self.request_to(&member, request, renewals) => result,
         }
     }

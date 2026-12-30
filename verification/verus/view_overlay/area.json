@@ -1,30 +1,30 @@
 {
   "summary": "The bytes of an overlay in the key of a page view. The writer refuses what the encoding cannot count, and writes the keys of the patches and the overlaid pages. The reader admits only the one form: pages that ascend, and each patch once, in the order of its first use. An entry reads back as it was written, bytes that are read as an overlay are the ones that are written for it, and two different byte strings never open to the same overlay.",
   "caller_sources": [
-    "rust/crates/unit-store/src/page_view.rs"
+    "rust/crates/unit-contract/src/page_view.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::overlay::one_more_key": "rust/crates/unit-store/src/page_view/overlay.rs",
-    "proof::overlay::one_more_page": "rust/crates/unit-store/src/page_view/overlay.rs",
-    "proof::overlay::one_entry": "rust/crates/unit-store/src/page_view/overlay.rs",
-    "proof::overlay::Entry::write": "rust/crates/unit-store/src/page_view/overlay.rs",
-    "proof::overlay::Entry::read": "rust/crates/unit-store/src/page_view/overlay.rs",
-    "proof::overlay::read_patches": "rust/crates/unit-store/src/page_view/overlay.rs",
-    "proof::overlay::read_entries": "rust/crates/unit-store/src/page_view/overlay.rs",
-    "proof::overlay::read": "rust/crates/unit-store/src/page_view/overlay.rs",
-    "proof::overlay::write": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::overlay::one_more_key": "rust/crates/unit-contract/src/page_view/overlay.rs",
+    "proof::overlay::one_more_page": "rust/crates/unit-contract/src/page_view/overlay.rs",
+    "proof::overlay::one_entry": "rust/crates/unit-contract/src/page_view/overlay.rs",
+    "proof::overlay::Entry::write": "rust/crates/unit-contract/src/page_view/overlay.rs",
+    "proof::overlay::Entry::read": "rust/crates/unit-contract/src/page_view/overlay.rs",
+    "proof::overlay::read_patches": "rust/crates/unit-contract/src/page_view/overlay.rs",
+    "proof::overlay::read_entries": "rust/crates/unit-contract/src/page_view/overlay.rs",
+    "proof::overlay::read": "rust/crates/unit-contract/src/page_view/overlay.rs",
+    "proof::overlay::write": "rust/crates/unit-contract/src/page_view/overlay.rs",
     "proof::laws::a_written_entry_reads_back": "verification/verus/view_overlay/laws.rs",
     "proof::laws::an_overlay_has_one_stored_form": "verification/verus/view_overlay/laws.rs",
-    "proof::overlay::all_distinct": "rust/crates/unit-store/src/page_view/overlay.rs",
-    "proof::overlay::in_order": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::overlay::all_distinct": "rust/crates/unit-contract/src/page_view/overlay.rs",
+    "proof::overlay::in_order": "rust/crates/unit-contract/src/page_view/overlay.rs",
     "proof::laws::used_grows": "verification/verus/view_overlay/laws.rs",
     "proof::laws::same_shown": "verification/verus/view_overlay/laws.rs",
     "proof::laws::as_many_shown": "verification/verus/view_overlay/laws.rs",
     "proof::laws::nothing_used": "verification/verus/view_overlay/laws.rs",
-    "proof::overlay::names_one_more": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::overlay::names_one_more": "rust/crates/unit-contract/src/page_view/overlay.rs",
     "proof::laws::in_turn": "verification/verus/view_overlay/laws.rs",
     "proof::laws::one_number": "verification/verus/view_overlay/laws.rs",
     "proof::laws::same_step": "verification/verus/view_overlay/laws.rs",
@@ -34,23 +34,23 @@
   "controls": {
     "key_append_omits_the_name": {
       "defect": "Omit the final encoded key from the sequence of parts.",
-      "mutate": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "find": "assert(Seq::new(keys.push(next).len(), |i: int| named(keys.push(next)[i])) =~= parts.push(named(next)));", "replace": "assert(Seq::new(keys.push(next).len(), |i: int| named(keys.push(next)[i])) =~= parts);"}],
-      "expect": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "function": "one_more_key", "category": "assertion failed"}]
+      "mutate": [{"file": "rust/crates/unit-contract/src/page_view/overlay.rs", "find": "assert(Seq::new(keys.push(next).len(), |i: int| named(keys.push(next)[i])) =~= parts.push(named(next)));", "replace": "assert(Seq::new(keys.push(next).len(), |i: int| named(keys.push(next)[i])) =~= parts);"}],
+      "expect": [{"file": "rust/crates/unit-contract/src/page_view/overlay.rs", "function": "one_more_key", "category": "assertion failed"}]
     },
     "page_append_counts_twice": {
       "defect": "Count the bytes of the appended page entry twice.",
-      "mutate": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "find": "assert(Seq::new(entries.push(next).len(), |i: int| entry_bytes(entries.push(next)[i])) =~= parts.push(entry_bytes(next)));", "replace": "assert(Seq::new(entries.push(next).len(), |i: int| entry_bytes(entries.push(next)[i])) =~= parts.push(entry_bytes(next)).push(entry_bytes(next)));"}],
-      "expect": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "function": "one_more_page", "category": "assertion failed"}]
+      "mutate": [{"file": "rust/crates/unit-contract/src/page_view/overlay.rs", "find": "assert(Seq::new(entries.push(next).len(), |i: int| entry_bytes(entries.push(next)[i])) =~= parts.push(entry_bytes(next)));", "replace": "assert(Seq::new(entries.push(next).len(), |i: int| entry_bytes(entries.push(next)[i])) =~= parts.push(entry_bytes(next)).push(entry_bytes(next)));"}],
+      "expect": [{"file": "rust/crates/unit-contract/src/page_view/overlay.rs", "function": "one_more_page", "category": "assertion failed"}]
     },
     "patch_page_replaces_page": {
       "defect": "Split the entry on its patch page number instead of its page number.",
-      "mutate": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "find": "heads(bytes32(a.page), bytes32(b.page), p, q);", "replace": "heads(bytes32(a.patch_page), bytes32(b.page), p, q);"}],
-      "expect": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "function": "one_entry", "category": "precondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/unit-contract/src/page_view/overlay.rs", "find": "heads(bytes32(a.page), bytes32(b.page), p, q);", "replace": "heads(bytes32(a.patch_page), bytes32(b.page), p, q);"}],
+      "expect": [{"file": "rust/crates/unit-contract/src/page_view/overlay.rs", "function": "one_entry", "category": "precondition not satisfied"}]
     },
     "prior_patch_prefix_includes_current": {
       "defect": "Include the current entry when counting earlier patch names.",
-      "mutate": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "find": "assert(next.drop_last() =~= entries.take(at));", "replace": "assert(next.drop_last() =~= entries.take(at + 1));"}],
-      "expect": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "function": "names_one_more", "category": "assertion failed"}]
+      "mutate": [{"file": "rust/crates/unit-contract/src/page_view/overlay.rs", "find": "assert(next.drop_last() =~= entries.take(at));", "replace": "assert(next.drop_last() =~= entries.take(at + 1));"}],
+      "expect": [{"file": "rust/crates/unit-contract/src/page_view/overlay.rs", "function": "names_one_more", "category": "assertion failed"}]
     },
     "an_entry_consumes_the_bytes_behind_it": {
       "defect": "Consume the bytes behind an entry when it is read back.",
@@ -111,14 +111,14 @@
       "defect": "The patches of a page view are read and left out.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "find": "    Ok(patches)\n}",
           "replace": "    { let _ = patches; Ok(Vec::new()) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "function": "read_patches",
           "category": "postcondition not satisfied"
         }
@@ -128,14 +128,14 @@
       "defect": "The entries of a page view are read and left out.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "find": "    Ok(entries)\n}",
           "replace": "    { let _ = entries; Ok(Vec::new()) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "function": "read_entries",
           "category": "postcondition not satisfied"
         }
@@ -145,14 +145,14 @@
       "defect": "A patch that is named twice counts as distinct.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "find": "Ordering::Equal) { return false; }",
           "replace": "Ordering::Equal) { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "function": "all_distinct",
           "category": "postcondition not satisfied"
         }
@@ -162,14 +162,14 @@
       "defect": "An entry is written without the number of its patch.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "find": "        field::put_u16(out, self.patch);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "function": "write",
           "category": "assertion failed"
         }
@@ -179,14 +179,14 @@
       "defect": "The page of the patch is read before the number of the patch's page.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "find": "let entry = Self { page, patch, patch_page };",
           "replace": "let entry = Self { page: patch_page, patch, patch_page: page };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "function": "read",
           "category": "assertion failed"
         }
@@ -196,14 +196,14 @@
       "defect": "A cut entry takes its first number.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "find": "        let patch = ahead.u16_le()?;\n",
           "replace": "        *input = ahead;\n        let patch = ahead.u16_le()?;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "function": "read",
           "category": "postcondition not satisfied"
         }
@@ -213,14 +213,14 @@
       "defect": "Bytes behind the last entry are passed over.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "find": "    if input.finish().is_err() { return Err(Unsound::Trailing); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "function": "read",
           "category": "assertion failed"
         }
@@ -230,14 +230,14 @@
       "defect": "The byte that names the encoding is not looked at.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "find": "if encoding != ENCODING { return Err(Unsound::Encoding); }",
           "replace": "if encoding == 0 { return Err(Unsound::Encoding); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "function": "read",
           "category": "assertion failed"
         }
@@ -247,14 +247,14 @@
       "defect": "A key whose length its field cannot hold is written with a length that is cut.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "find": "        if key.len() > u16::MAX as usize { return Err(Excess::Key); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "function": "write",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -264,14 +264,14 @@
       "defect": "A page may come after a later one.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "find": "            if entry.page < before.page { return Err(Unsound::Pages); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "function": "in_order",
           "category": "assertion failed"
         }
@@ -281,14 +281,14 @@
       "defect": "A page may name any patch that is there.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "find": "        if patch > named { return Err(Unsound::Patches); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "function": "in_order",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -298,14 +298,14 @@
       "defect": "A patch that no page names is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "find": "if named == count { Ok(()) } else { Err(Unsound::Unused) }",
           "replace": "Ok(())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "function": "in_order",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "The same key may stand there twice.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "find": "    if !all_distinct(patches.as_slice()) { return Err(Unsound::Repeated); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
           "function": "read",
           "category": "postcondition not satisfied"
         }

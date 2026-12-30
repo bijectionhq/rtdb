@@ -18,6 +18,7 @@ persisted = [
     "dep:bytes",
     "dep:futures",
     "dep:rtdb-blob",
+    "dep:rtdb-unit-contract",
     "dep:rtdb-buggify",
     "dep:rtdb-catalog",
     "dep:rtdb-columnar",
@@ -46,6 +47,7 @@ verus = [
     "rtdb-format-keys?/verus",
     "bijection-effects/verus",
     "rtdb-blob?/verus",
+    "rtdb-unit-contract?/verus",
     "rtdb-budget/verus",
     "rtdb-catalog?/verus",
     "rtdb-columnar?/verus",
@@ -92,6 +94,7 @@ rtdb-schema-vocab = { workspace = true, optional = true }
 rtdb-text-epochs.workspace = true
 rtdb-text.workspace = true
 rtdb-blob = { workspace = true, optional = true }
+rtdb-unit-contract = { workspace = true, optional = true }
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"], optional = true }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }

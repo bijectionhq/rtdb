@@ -997,7 +997,7 @@ impl World {
             Ok(_) => {}
             // `Always` for RT-E7: a closed swap generation is retried above its floor inside the pass and never surfaces;
             // a pass that ends on it is the wedge of consecutive erasures.
-            Err(error) if error.code == rtdb_blob::error::SWAP_GENERATION_CLOSED => panic!(
+            Err(error) if error.code == rtdb_unit_contract::error::SWAP_GENERATION_CLOSED => panic!(
                 "seed {}: an erasure pass ended on a closed swap generation instead of retrying above it (RTDB #14): {error}\n(replay: RTDB_SIM_MODEL_SEED={})",
                 self.seed, self.seed
             ),
@@ -1772,8 +1772,8 @@ async fn verify_cold_parquet_corruption_controls(
         )
     });
 
-    let mut seen: BTreeSet<rtdb_blob::ObjectKey> = BTreeSet::new();
-    let mut parquet_units: Vec<(rtdb_blob::ObjectKey, bytes::Bytes, bytes::Bytes)> = Vec::new();
+    let mut seen: BTreeSet<rtdb_unit_contract::ObjectKey> = BTreeSet::new();
+    let mut parquet_units: Vec<(rtdb_unit_contract::ObjectKey, bytes::Bytes, bytes::Bytes)> = Vec::new();
     for summary in &archive.manifests {
         let manifest = rtdb_catalog::load_cold_manifest(
             world.placed.cell.buffers.as_ref(),
@@ -1795,7 +1795,7 @@ async fn verify_cold_parquet_corruption_controls(
                 .placed
                 .cell
                 .store()
-                .read_source(rtdb_unit_store::page_view::UnitSource::Unit(&entry.data_key), None)
+                .read_source(rtdb_unit_contract::page_view::UnitSource::Unit(&entry.data_key), None)
                 .await
                 .unwrap_or_else(|err| {
                     panic!(

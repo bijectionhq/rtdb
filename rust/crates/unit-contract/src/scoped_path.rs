@@ -1,6 +1,6 @@
 //! Directories of the object store that one database alone owns.
 
-use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
+use crate::{error::{Error, Result}, key::ObjectKey};
 use rtdb_storage_encoding::coord::SpaceId;
 use uuid::Uuid;
 
@@ -17,8 +17,8 @@ mod scoped_path_step;
 /// A bare key is no such directory:
 ///
 /// ```compile_fail,E0308
-/// use rtdb_blob::ObjectKey;
-/// use rtdb_unit_store::scoped_path::ScopedObjectPath;
+/// use rtdb_unit_contract::ObjectKey;
+/// use rtdb_unit_contract::scoped_path::ScopedObjectPath;
 /// fn sweep(_: ScopedObjectPath) {}
 /// sweep(ObjectKey::new("data/domain/adapter-seals").unwrap());
 /// ```

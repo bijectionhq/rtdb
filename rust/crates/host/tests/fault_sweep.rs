@@ -990,7 +990,7 @@ fn lease_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
 
 #[tokio::test]
 async fn retired_keyring_refuses_recreation_through_the_key_home() {
-    use rtdb_blob::error::Error;
+    use rtdb_unit_contract::error::Error;
     use rtdb_keys::keyrings::{KeyringRegions, UnitKeyrings};
     use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
     use rtdb_keys::names::{KeyringId, LineageId};

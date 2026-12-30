@@ -2580,13 +2580,13 @@ mod batch_tests {
     #[tokio::test]
     async fn reader_zone_map_pruning_skips_unreadable_and_out_of_window_pages() {
         use crate::live::LiveIndex;
-        use rtdb_blob::key::ObjectKey;
+        use rtdb_unit_contract::key::ObjectKey;
         use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
         use rtdb_format::{batch::build_event_batch, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig, zone_map::{ValidTimeRange, ZoneMapFilter, derive_zone_map_salt}};
         use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
         use rtdb_storage_encoding::zone_label::label_bit;
-        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName};
         use rtdb_value::time::Interval;
 
@@ -2682,12 +2682,12 @@ mod batch_tests {
     #[tokio::test]
     async fn seek_projected_with_zone_map_matches_unpruned_across_randomized_multi_run_queries() {
         use crate::live::LiveIndex;
-        use rtdb_blob::key::ObjectKey;
+        use rtdb_unit_contract::key::ObjectKey;
         use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
         use rtdb_format::{batch::build_event_batch, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig, zone_map::{ValidTimeRange, ZoneMapQuery}};
         use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
-        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, position::TxId, time::EventPosition, key_id::KeyId};
         use {rtdb_storage_encoding::id::{EntityId, TypedRange}, rtdb_value::time::Interval};
 
@@ -2918,12 +2918,13 @@ mod batch_tests {
             DEFAULT_PREFETCH_LOOKAHEAD_PAGES, PageReader, PrefetchConfig,
             zone_map_tests::DelayedCountingBlobStore,
         };
-        use rtdb_blob::key::ObjectKey;
+        use rtdb_unit_contract::key::ObjectKey;
         use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
         use rtdb_format::{batch::build_event_batch, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig, zone_map::{ValidTimeRange, ZoneMapQuery}};
         use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
-        use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
+        use rtdb_unit_store::memory::MemoryUnits;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, position::TxId, time::EventPosition};
         use {rtdb_storage_encoding::id::{EntityId, TypedRange}, rtdb_value::time::Interval};
 
@@ -3163,12 +3164,12 @@ mod batch_tests {
     #[tokio::test]
     async fn seek_projecting_prunes_point_reads_by_iid_and_membership_and_scans_interleaved_prefixes() {
         use crate::live::LiveIndex;
-        use rtdb_blob::key::ObjectKey;
+        use rtdb_unit_contract::key::ObjectKey;
         use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
         use rtdb_format::{batch::build_event_batch, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig};
         use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
-        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_unit_contract::unit_name::UnitName;
         use rtdb_storage_encoding::{
             id::StatsSeed,
             index_key::successor,

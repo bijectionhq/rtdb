@@ -33,7 +33,7 @@ use bytes::Bytes;
 use crate::passthrough::{Passthrough, Register, framed, unframed};
 use rtdb_blob::{CreateOutcome, Gathering, Listing, ListingWalk, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
-use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
+use rtdb_unit_contract::{error::Error as StorageError, key::ObjectKey};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 use {rtdb_domain::lapse::WitnessedLower, rtdb_value::timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -309,11 +309,11 @@ impl Manifest {
     }
 }
 
-fn malformed() -> Anomaly { Anomaly::from_code(crate::errors::LINEAGE_MANIFEST, "A lineage manifest is malformed") }
+fn malformed() -> Anomaly { Anomaly::from_code(rtdb_unit_contract::errors::LINEAGE_MANIFEST, "A lineage manifest is malformed") }
 
 fn decode(bytes: Option<&bytes::Bytes>) -> Result<Lineage> {
     let Some(bytes) = bytes else { return Ok(Lineage::default()) };
-    let stored = unframed(bytes, FORMAT, crate::errors::LINEAGE_MANIFEST_FORMAT, "A lineage manifest")?;
+    let stored = unframed(bytes, FORMAT, rtdb_unit_contract::errors::LINEAGE_MANIFEST_FORMAT, "A lineage manifest")?;
     body::read(stored).ok_or_else(malformed)
 }
 
@@ -515,7 +515,7 @@ pub async fn root_edge(store: &UnitStore, parent: Uuid, child: Uuid, at: u64, ro
     let child = edge_key(child);
     edit(store, parent, |lineage| {
         let Some(edge) = lineage.edges.get_mut(&child) else {
-            return Err(Anomaly::from_code(crate::errors::FORK_EDGE_MISSING, "A fork's edge closed before it recorded its root"));
+            return Err(Anomaly::from_code(rtdb_unit_contract::errors::FORK_EDGE_MISSING, "A fork's edge closed before it recorded its root"));
         };
         if edge.roots.contains(&(at, root)) { return Ok(false); }
         edge.roots.push((at, root));
@@ -562,7 +562,7 @@ impl ForkRootPin {
 }
 
 fn fork_pin_moved() -> Anomaly {
-    Anomaly::from_code(crate::errors::FORK_EDGE_MISSING, "The fork's candidate pin moved before it was admitted")
+    Anomaly::from_code(rtdb_unit_contract::errors::FORK_EDGE_MISSING, "The fork's candidate pin moved before it was admitted")
 }
 
 fn apply_fork_root_pin(
@@ -637,7 +637,7 @@ fn child_entry(parent: Uuid, index: &str, child: Uuid) -> Result<Passthrough> {
 async fn contains(store: &UnitStore, entry: &Passthrough) -> Result<bool> {
     match store.read_object(entry.key(), ObjectRead::Fresh).await {
         Ok(bytes) => {
-            if !unframed(&bytes, FORMAT, crate::errors::LINEAGE_MANIFEST_FORMAT, "A lineage index entry")?.is_empty() {
+            if !unframed(&bytes, FORMAT, rtdb_unit_contract::errors::LINEAGE_MANIFEST_FORMAT, "A lineage index entry")?.is_empty() {
                 return Err(malformed());
             }
             Ok(true)
@@ -889,7 +889,7 @@ async fn written_reference(store: &UnitStore, parent: Uuid, child: Uuid) -> Resu
         Err(StorageError::MissingObject(_)) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    let body = unframed(&bytes, BIRTH_ROOT_FORMAT, crate::errors::FORK_ROOT_REFERENCE_FORMAT, "A fork root reference")?;
+    let body = unframed(&bytes, BIRTH_ROOT_FORMAT, rtdb_unit_contract::errors::FORK_ROOT_REFERENCE_FORMAT, "A fork root reference")?;
     let stored::BirthRoot { position, root } = rtdb_value::codec::read_image(body).map_err(|_| malformed())?;
     Ok(Some((position, root)))
 }
@@ -965,7 +965,7 @@ impl<'a> Ancestry<'a> {
             || self.seen.insert(birth.database),
         ) {
             Crossing::Limit => return Err(reach_limit()),
-            Crossing::Cycle => return Err(Anomaly::from_code(crate::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle")),
+            Crossing::Cycle => return Err(Anomaly::from_code(rtdb_unit_contract::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle")),
             Crossing::Inherit(cut) => cut,
         };
         let child = std::mem::replace(&mut self.child, birth.database);
@@ -1021,14 +1021,14 @@ async fn incoming_birth_unrecorded_flags(store: &UnitStore, child: Uuid, told: b
 }
 
 /// Finds the catalog a sharing child was born on. The register of the child is asked first. An unflushed loss may inherit the same
-/// catalog as its predecessor. A child whose register was lost is refused ([`crate::errors::LINEAGE_REGISTER_LOST`]), because
+/// catalog as its predecessor. A child whose register was lost is refused ([`rtdb_unit_contract::errors::LINEAGE_REGISTER_LOST`]), because
 /// nobody can tell whose files it shares.
 pub async fn incoming_birth(store: &UnitStore, child: Uuid) -> Result<Option<IncomingBirth>> {
     let told = lineage(store, child).await?.birth_told();
     let (member, rooted) = incoming_birth_unrecorded_flags(store, child, told).await?;
     match birth_edge::above(told, member, rooted) {
         Above::Nobody => Ok(None),
-        Above::Lost => Err(Anomaly::from_code(crate::errors::LINEAGE_REGISTER_LOST, format!(
+        Above::Lost => Err(Anomaly::from_code(rtdb_unit_contract::errors::LINEAGE_REGISTER_LOST, format!(
             "{child} was born of another database and has a root, but its lineage register is gone, so nobody can tell whose files it shares"))),
         Above::On(catalog) => {
             let lost = incoming_reference_lost(written_reference(store, catalog.owner, child).await?.is_none(), lineage(store, child).await?.birth_refused());
@@ -1315,7 +1315,7 @@ pub async fn record_child(
     store: &UnitStore, parent: Uuid, child: Uuid, birth: Birth, t_birth_hi: Option<Timestamp>, born_on: BornOn,
 ) -> Result<()> {
     let Some(at) = birth.fork_at() else {
-        return Err(Anomaly::from_code(crate::errors::FORK_PARENT_CONFLICT, "A declared-loss birth requires its inherited cut"));
+        return Err(Anomaly::from_code(rtdb_unit_contract::errors::FORK_PARENT_CONFLICT, "A declared-loss birth requires its inherited cut"));
     };
     record_parent(store, child, Parent { database: parent, birth, source_through: at, t_birth_hi, born_on }).await
 }
@@ -1329,13 +1329,13 @@ pub async fn record_loss(
 
 async fn record_parent(store: &UnitStore, child: Uuid, born: Parent) -> Result<()> {
     if !lineage_w50_step::distinct(child.as_u128(), born.database.as_u128()) {
-        return Err(Anomaly::from_code(crate::errors::FORK_PARENT_CONFLICT, "A fork child needs a distinct parent"));
+        return Err(Anomaly::from_code(rtdb_unit_contract::errors::FORK_PARENT_CONFLICT, "A fork child needs a distinct parent"));
     }
     let accepted = accept_birth(store, child, born).await?;
     let linked = change_child(store, accepted.database, child, ChildChange::Link(accepted)).await.map(drop);
     // A closed parent never linked this child and never will, so the birth is over. Its catalog reference would otherwise
     // keep the parent's files for a child that nothing bears.
-    if let Err(refused) = &linked && refused.code == crate::errors::LINEAGE_UNLINKED && lineage(store, accepted.database).await?.closed {
+    if let Err(refused) = &linked && refused.code == rtdb_unit_contract::errors::LINEAGE_UNLINKED && lineage(store, accepted.database).await?.closed {
         forget_child(store, accepted.database, child).await?;
     }
     linked
@@ -1356,15 +1356,15 @@ async fn accept_birth(store: &UnitStore, child: Uuid, born: Parent) -> Result<Pa
 }
 
 fn parent_conflict() -> Anomaly {
-    Anomaly::from_code(crate::errors::FORK_PARENT_CONFLICT, "A fork child is already recorded under another parent")
+    Anomaly::from_code(rtdb_unit_contract::errors::FORK_PARENT_CONFLICT, "A fork child is already recorded under another parent")
 }
 
 fn still_linked() -> Anomaly {
-    Anomaly::from_code(crate::errors::LINEAGE_MANIFEST, "A database still has children or open fork edges")
+    Anomaly::from_code(rtdb_unit_contract::errors::LINEAGE_MANIFEST, "A database still has children or open fork edges")
 }
 
 fn unlinked() -> Anomaly {
-    Anomaly::from_code(crate::errors::LINEAGE_UNLINKED, "A child that was disposed or refused its birth cannot join a lineage")
+    Anomaly::from_code(rtdb_unit_contract::errors::LINEAGE_UNLINKED, "A child that was disposed or refused its birth cannot join a lineage")
 }
 
 /// Lets no new reader of `database` in, for good, by one conditional write of the register that admits every fork. Its
@@ -1838,7 +1838,7 @@ pub async fn birth_path(store: &UnitStore, successor: Uuid, source: Uuid, throug
             BirthRoute::Loss => losses.push(birth.database),
         }
     }
-    Err(Anomaly::from_code(crate::errors::FORK_EDGE_MISSING, "The birth path ends before its catalog source"))
+    Err(Anomaly::from_code(rtdb_unit_contract::errors::FORK_EDGE_MISSING, "The birth path ends before its catalog source"))
 }
 
 /// The declared losses along a lineage, followed both ways from each of `seeds`: the predecessor whose loss bore it,
@@ -1949,7 +1949,7 @@ pub async fn recorded_parent(store: &UnitStore, database: Uuid, led_to: bool) ->
 }
 
 fn unrecorded() -> Anomaly {
-    Anomaly::from_code(crate::errors::LINEAGE_MANIFEST, "A database of the lineage has no manifest, or one that does not record its birth")
+    Anomaly::from_code(rtdb_unit_contract::errors::LINEAGE_MANIFEST, "A database of the lineage has no manifest, or one that does not record its birth")
 }
 
 /// Each pending database comes with whether something proves that its manifest was written. `told` has what is known of
@@ -2172,7 +2172,7 @@ mod tests {
         assert!(has_child(&store, parent, born).await.unwrap());
         require_birth_open(&store, born, Some(parent)).await.unwrap();
         let conflict = require_birth_open(&store, born, Some(other)).await.unwrap_err();
-        assert_eq!(conflict.code, crate::errors::FORK_PARENT_CONFLICT);
+        assert_eq!(conflict.code, rtdb_unit_contract::errors::FORK_PARENT_CONFLICT);
 
         assert!(refuse_birth(&store, parent, unborn).await.unwrap());
         assert_eq!(birth_root_reference(&store, parent, unborn).await.unwrap(), None);
@@ -2182,7 +2182,7 @@ mod tests {
             record_loss(&store, parent, unborn, 7, None, BornOn::default()).await,
             require_birth_open(&store, unborn, Some(parent)).await,
         ] {
-            assert_eq!(late.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
+            assert_eq!(late.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_UNLINKED);
         }
         assert!(!has_child(&store, parent, unborn).await.unwrap());
     }
@@ -2210,7 +2210,7 @@ mod tests {
                 open_birth_edge(&store, spent, other, 1, Uuid::from_u128(1), i64::MAX, None).await,
                 open_birth_edge(&store, spent, other, 1, Uuid::from_u128(9), 2, None).await,
             ] {
-                assert_eq!(late.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
+                assert_eq!(late.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_UNLINKED);
             }
         }
         assert!(!lineage(&store, parent).await.unwrap().has_live_children());
@@ -2238,9 +2238,9 @@ mod tests {
         let valid = encode(rtdb_effects::system::entropy().as_ref(), &Lineage::default()).unwrap();
         assert_eq!(decode(Some(&valid)).unwrap(), Lineage::default());
         for format in 0..FORMAT {
-            assert_eq!(decode(Some(&framed(format, &valid[1..]))).unwrap_err().code, crate::errors::LINEAGE_MANIFEST_FORMAT);
+            assert_eq!(decode(Some(&framed(format, &valid[1..]))).unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_MANIFEST_FORMAT);
         }
-        assert_eq!(decode(Some(&framed(FORMAT, br#"{"write":1,"lineage":{}}"#))).unwrap_err().code, crate::errors::LINEAGE_MANIFEST);
+        assert_eq!(decode(Some(&framed(FORMAT, br#"{"write":1,"lineage":{}}"#))).unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_MANIFEST);
     }
 
     fn lower(micros: i64) -> WitnessedLower { WitnessedLower::from_persisted_widened(Timestamp(micros)) }
@@ -2460,7 +2460,7 @@ mod tests {
         let observed = other.read(store.as_ref()).await.unwrap();
         assert!(other.swap(store.as_ref(), &observed, framed(FORMAT + 1, b"{}")).await.unwrap());
         let refused = lineage(store.as_ref(), Uuid::from_u128(3)).await.unwrap_err();
-        assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Unsupported, crate::errors::LINEAGE_MANIFEST_FORMAT.name));
+        assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Unsupported, rtdb_unit_contract::errors::LINEAGE_MANIFEST_FORMAT.name));
     }
 
     #[tokio::test]
@@ -2529,7 +2529,7 @@ mod tests {
         assert!(children(&store, issuer).await.unwrap().is_empty());
 
         // The spent id joins no other parent. The routes the retention register recorded of it stay.
-        assert_eq!(record_child(&store, other, child, FORK, None, BornOn::default()).await.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
+        assert_eq!(record_child(&store, other, child, FORK, None, BornOn::default()).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_UNLINKED);
         for (parent, member) in [(other, child), (child, later)] {
             fork_retention::register(&store, parent, member).await.unwrap();
         }
@@ -2586,7 +2586,7 @@ mod tests {
                 1 => { record_child(&store, parent, other, FORK, None, BornOn::default()).await.unwrap(); 1 }
                 2 => { settle_child_edit(&store, parent).await.unwrap(); 0 }
                 _ => {
-                    assert_eq!(record_child(&store, parent, ended, FORK, None, BornOn::default()).await.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
+                    assert_eq!(record_child(&store, parent, ended, FORK, None, BornOn::default()).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_UNLINKED);
                     remove(&store, parent).await.unwrap();
                     assert!(!exists(&store, parent).await.unwrap());
                     0
@@ -2635,13 +2635,13 @@ mod tests {
             assert!(forget_child(&store, parent, child).await.unwrap());
             // A crash here leaves the id spent, so the late link and the late edge are refused before the keys go.
             let late = Uuid::from_u128(child.as_u128() + 8);
-            assert_eq!(record_child(&store, child, late, FORK, None, BornOn::default()).await.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
-            assert_eq!(open_birth_edge(&store, child, late, 1, Uuid::from_u128(1), i64::MAX, None).await.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
+            assert_eq!(record_child(&store, child, late, FORK, None, BornOn::default()).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_UNLINKED);
+            assert_eq!(open_birth_edge(&store, child, late, 1, Uuid::from_u128(1), i64::MAX, None).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_UNLINKED);
             assert!(spend(&store, child).await.unwrap());
             remove(&store, child).await.unwrap();
         }
         assert!(spend(&store, founder).await.unwrap());
-        assert_eq!(record_child(&store, founder, Uuid::from_u128(12), FORK, None, BornOn::default()).await.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
+        assert_eq!(record_child(&store, founder, Uuid::from_u128(12), FORK, None, BornOn::default()).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_UNLINKED);
         assert!(spend(&store, founder).await.unwrap(), "a retried disposal finds its own mark");
         remove(&store, founder).await.unwrap();
     }
@@ -2663,7 +2663,7 @@ mod tests {
 
         let (first, second) = futures::join!(spend(&store, child), spend(&store, child));
         assert!(first.unwrap() && second.unwrap());
-        assert_eq!(record_child(&store, parent, child, FORK, None, BornOn::default()).await.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
+        assert_eq!(record_child(&store, parent, child, FORK, None, BornOn::default()).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_UNLINKED);
         stop_after_promising(&store, parent, child).await;
         settle_child_edit(&store, parent).await.unwrap();
         let recorded = lineage(&store, parent).await.unwrap();
@@ -2690,7 +2690,7 @@ mod tests {
             open_birth_edge(&store, parent, late, 7, attempt, 9, None).await.unwrap_err(),
             record_child(&store, parent, late, FORK, None, BornOn::default()).await.unwrap_err(),
         ] {
-            assert_eq!(refused.code, crate::errors::LINEAGE_UNLINKED);
+            assert_eq!(refused.code, rtdb_unit_contract::errors::LINEAGE_UNLINKED);
         }
         assert!(!has_child(&store, parent, late).await.unwrap());
         assert_eq!(lineage(&store, parent).await.unwrap().live_children, 0);
@@ -2786,7 +2786,7 @@ mod tests {
         let observed = register.read(&store).await.unwrap();
         let old = framed(3, br#"{"born_of":null,"edges":{}}"#);
         assert!(register.swap(&store, &observed, old).await.unwrap());
-        assert_eq!(lineage(&store, parent).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST_FORMAT);
+        assert_eq!(lineage(&store, parent).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_MANIFEST_FORMAT);
     }
 
     #[tokio::test]
@@ -2819,7 +2819,7 @@ mod tests {
         record_child(&store, parent, child, FORK, None, on(7, [2; 32])).await.unwrap();
         reference_birth_root(&store, parent, child, 5, [1; 32]).await.unwrap();
         let late = record_child(&store, parent, child, FORK, None, on(5, [1; 32])).await.unwrap_err();
-        assert_eq!(late.code, crate::errors::FORK_PARENT_CONFLICT);
+        assert_eq!(late.code, rtdb_unit_contract::errors::FORK_PARENT_CONFLICT);
         assert!(!refuse_birth(&store, parent, child).await.unwrap());
         let stands = (7, [2; 32]);
         let unfinished = |lineage: Lineage| lineage.unfinished_birth_on(parent).map(|root| (root.at, root.digest));
@@ -2864,7 +2864,7 @@ mod tests {
             }
             if lost == Some(LostRecord::Register) {
                 assert!(paged.contains(&(child, Some(7))), "{paged:?}");
-                assert_eq!(incoming_birth(&store, child).await.unwrap_err().code, crate::errors::LINEAGE_REGISTER_LOST);
+                assert_eq!(incoming_birth(&store, child).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_REGISTER_LOST);
                 withdraw_birth_root(&store, parent, child).await.unwrap();
                 assert_eq!(told(&store, parent).await, [(child, None)], "nobody knows the catalog");
             } else {
@@ -2885,7 +2885,7 @@ mod tests {
         for (child, body) in [(3, &written[1..40]), (4, &[&written[1..], &[0]].concat()[..]), (5, &[][..])] {
             let child = Uuid::from_u128(child);
             child_entry(parent, BIRTH_ROOTS, child).unwrap().write(&store, framed(BIRTH_ROOT_FORMAT, body)).await.unwrap();
-            assert_eq!(birth_root_reference(&store, parent, child).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST);
+            assert_eq!(birth_root_reference(&store, parent, child).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_MANIFEST);
         }
     }
 
@@ -2894,7 +2894,7 @@ mod tests {
         let store = crate::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
         child_entry(parent, BIRTH_ROOTS, child).unwrap().write(&store, framed(1, &[0; 40])).await.unwrap();
-        assert_eq!(birth_root_references(&store, parent).await.unwrap_err().code, crate::errors::FORK_ROOT_REFERENCE_FORMAT);
+        assert_eq!(birth_root_references(&store, parent).await.unwrap_err().code, rtdb_unit_contract::errors::FORK_ROOT_REFERENCE_FORMAT);
     }
 
     #[tokio::test]
@@ -2906,7 +2906,7 @@ mod tests {
         let body = br#"{"born_of":{"database":"00000000-0000-0000-0000-000000000001","birth":{"Fork":{"at":7,"as_of":null}}},"children":[],"edges":{}}"#;
         assert!(old.swap(store.as_ref(), &observed, framed(2, body)).await.unwrap());
         let refused = lineage(store.as_ref(), child).await.unwrap_err();
-        assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Unsupported, crate::errors::LINEAGE_MANIFEST_FORMAT.name));
+        assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Unsupported, rtdb_unit_contract::errors::LINEAGE_MANIFEST_FORMAT.name));
     }
 
     #[tokio::test]
@@ -2935,7 +2935,7 @@ mod tests {
         record_loss(&store, lost, successor, 7, None, BornOn::default()).await.unwrap();
         record_loss(&store, lost, successor, 7, None, BornOn::default()).await.unwrap();
         let refused = record_loss(&store, lost, successor, 8, None, BornOn::default()).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::FORK_PARENT_CONFLICT);
+        assert_eq!(refused.code, rtdb_unit_contract::errors::FORK_PARENT_CONFLICT);
         let birth = lineage(&store, successor).await.unwrap().born_of.unwrap();
         assert_eq!((birth.database, birth.birth, birth.source_through), (lost, Birth::DeclaredLoss, 7));
         assert_eq!(loss_links(&store, [lost]).await.unwrap(), BTreeSet::from([(lost, successor)]));
@@ -3022,7 +3022,7 @@ mod tests {
         lose_register(&store, middle).await;
         record_child(&store, middle, later, FORK, None, BornOn::default()).await.unwrap();
         for database in [leaf, later, middle] {
-            assert_eq!(with_ancestors(&store, database).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST, "{database}");
+            assert_eq!(with_ancestors(&store, database).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_MANIFEST, "{database}");
         }
     }
 
@@ -3034,7 +3034,7 @@ mod tests {
         record_child(&store, second, first, FORK, None, BornOn::default()).await.unwrap();
         let mut ancestry = Ancestry::of(&store, first);
         assert_eq!(ancestry.parent().await.unwrap().unwrap().birth.database, second);
-        assert_eq!(ancestry.parent().await.unwrap_err().code, crate::errors::LINEAGE_CYCLE);
+        assert_eq!(ancestry.parent().await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_CYCLE);
     }
 
     /// A chain cut short would serve the rows that a database beyond the cut erased.
@@ -3063,7 +3063,7 @@ mod tests {
         ] {
             let store = born().await;
             forget(&store, manifest(register).key().unwrap()).await;
-            assert_eq!(chain_of(&store, database, Descent::folded(ancestors, None)).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST, "{register}");
+            assert_eq!(chain_of(&store, database, Descent::folded(ancestors, None)).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_MANIFEST, "{register}");
         }
 
         // A later fork writes the register of the successor again, without its birth. Then nothing but the birth record tells
@@ -3077,12 +3077,12 @@ mod tests {
             let descent = Descent::folded(below, None);
             let database = if above == successor { later } else { Uuid::from_u128(9) };
             if above == lost { record_child(&store, successor, database, FORK, None, BornOn::default()).await.unwrap(); }
-            assert_eq!(chain_of(&store, database, descent).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST, "{above}");
+            assert_eq!(chain_of(&store, database, descent).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_MANIFEST, "{above}");
         }
         let store = born().await;
         crate::birth_records::forget_birth(&store, parent).await.unwrap();
         assert_eq!(chain_of(&store, fork, Descent::folded(vec![lost, parent], None)).await.unwrap_err().code,
-            crate::errors::LINEAGE_MANIFEST, "nothing says that the last ancestor founded the family");
+            rtdb_unit_contract::errors::LINEAGE_MANIFEST, "nothing says that the last ancestor founded the family");
 
         let store = born().await;
         for index in [LOSSES, CHILDREN] { forget(&store, child_entry(lost, index, successor).unwrap().key().clone()).await; }
@@ -3107,10 +3107,10 @@ mod tests {
 
         crate::passthrough::delete_missing_ok(&store, &manifest(successor).key().unwrap()).await.unwrap();
         let refused = async |store: &UnitStore| {
-            assert_eq!(chain_of(store, successor, succeeding()).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST);
-            assert_eq!(chain_of(store, successor, Descent::unfolded(Vec::new())).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST);
-            assert_eq!(recorded_links(store, [successor]).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST);
-            assert_eq!(require_recorded(store, successor).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST);
+            assert_eq!(chain_of(store, successor, succeeding()).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_MANIFEST);
+            assert_eq!(chain_of(store, successor, Descent::unfolded(Vec::new())).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_MANIFEST);
+            assert_eq!(recorded_links(store, [successor]).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_MANIFEST);
+            assert_eq!(require_recorded(store, successor).await.unwrap_err().code, rtdb_unit_contract::errors::LINEAGE_MANIFEST);
         };
         refused(&store).await;
         record_child(&store, successor, fork, FORK, None, BornOn::default()).await.unwrap();

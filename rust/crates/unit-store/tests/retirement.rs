@@ -1,12 +1,8 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_blob::{
-    BlobStore as _, ReadContext, RetentionHolds as _, StorageRoot,
-    error::Error,
-    key::ObjectKey,
-    memory::MemoryBlobStore,
-};
+use rtdb_blob::{BlobStore as _, ReadContext, RetentionHolds as _, memory::MemoryBlobStore};
+use rtdb_unit_contract::{StorageRoot, error::Error, key::ObjectKey};
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use rtdb_unit_store::{retirement::{OBJECT_HELD, ObjectRetirement}, unit_store::{PlaintextTier, UnitStore}};
 use rtdb_value::{error::AnomalyCategory, timestamp::Timestamp};

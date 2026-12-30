@@ -23,7 +23,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-pool-feed`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-head-look` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-records`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-served` |
-| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-scratch`, `rtdb-store`, `rtdb-keys-fs`, `rtdb-store-fs`, `rtdb-s3` |
+| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-contract`, `rtdb-unit-store`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-scratch`, `rtdb-store`, `rtdb-keys-fs`, `rtdb-store-fs`, `rtdb-s3` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-schema`, `rtdb-bounds`, `rtdb-series`, `rtdb-read`, `rtdb-typed-plan`, `rtdb-changes`, `rtdb-submit`, `rtdb-query`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-operator-client`, `rtdb-grpc-transport`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
@@ -114,9 +114,12 @@ A whole-table guard outside a writer epoch checks Write and unrestricted Read be
 
 ## 1. Foundation
 
-**Crates.** `rtdb-arrow-ipc`, `rtdb-bounds`, `rtdb-budget`, `rtdb-buggify`, `rtdb-clock`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-format-keys`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-guidance`, `rtdb-history`, `rtdb-index`, `rtdb-index-section`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-observe`, `rtdb-read-token`, `rtdb-recovery-proof`, `rtdb-register-schema`, `rtdb-run-plan`, `rtdb-scalar`, `rtdb-schema`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-series`, `rtdb-sql-syntax`, `rtdb-storage-encoding`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed-plan`, `rtdb-value`, `rtdb-wire-build`.
+**Crates.** `rtdb-arrow-ipc`, `rtdb-bounds`, `rtdb-budget`, `rtdb-buggify`, `rtdb-clock`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-format-keys`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-guidance`, `rtdb-history`, `rtdb-index`, `rtdb-index-section`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-observe`, `rtdb-read-token`, `rtdb-recovery-proof`, `rtdb-register-schema`, `rtdb-run-plan`, `rtdb-scalar`, `rtdb-schema`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-series`, `rtdb-sql-syntax`, `rtdb-storage-encoding`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed-plan`, `rtdb-unit-contract`, `rtdb-value`, `rtdb-wire-build`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
+`rtdb-unit-contract` owns object keys, storage roots, unit names, page overlays, recovery evidence, collection decisions and storage refusals.
+Its only workspace inputs are `rtdb-format-keys`, `rtdb-scalar`, `rtdb-storage-encoding` and `rtdb-value`.
+Recovery export can name a sealed unit without linking either the unit store or the provider port directly.
 `rtdb-scalar` owns the pure order, number and byte-key primitives below every value and the row arithmetic of `LEAD`, `LAG` and `row_number` (`window_target`), which both engines share, and the microsecond `Timestamp` ([scalar.md](scalar.md)).
 It has no default dependencies.
 Only timestamp serialization enables its optional `serde` dependency.
@@ -350,7 +353,7 @@ The host assembles certificate identity with the keeper transport.
 `rtdb-register-schema` owns the register family declarations, key and prefix validation and write disciplines without any storage dependency.
 Its `pool_kek` module declares the request, reply and key home port shared by Control and custody.
 
-**Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
+**Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 The provider drivers in `bijection-object-store` interpret HTTP answers.
 The `stream` feature of `rtdb-log` adds keeper discovery and loopback transport for host and deployment.
 Only Assembly and Artifacts may enable it outside tests.
@@ -386,7 +389,7 @@ Only its trim module can construct the basis after reading back the registered r
 `rtdb-dr-recovery` owns what a Cell does about the loss of its region: the witnessed head of each fork family, the shipping of certified images to the partner region, the settlement of their keys and the succession of the lost writer.
 `KeyRetirement::destroy_recovery_generation` is the one destruction that `rtdb-keys` lets it order, and it names a recovery generation alone.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
-`rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, the buffer-pool admission Monitor `CacheBudget` with its cache of decoded pages, upload tagging (`UploadTag` / `claims`) and immutable unit publication, unit names, page overlays and object retirement.
+`rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, the buffer-pool admission Monitor `CacheBudget` with its cache of decoded pages, upload tagging (`UploadTag` / `claims`), immutable unit publication and object retirement.
 Its `arrow` feature admits decoded event pages and metadata alongside index sections and outlines.
 `rtdb-lineage` describes the parent database, cut and catalog of a snapshot.
 `rtdb-domain::lost_erases` defines the disposal evidence shared by lineage storage and operator replies.
@@ -406,10 +409,11 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes.
 - Only `rtdb-embedded` and `rtdb-engine-memory` open `rtdb-local-log`.
   The replay and root tests in `rtdb-tx`, `rtdb-fold-persisted` and `rtdb-reclaim-ledger` use `rtdb-log/test-support` to commit and trim against in-memory keepers.
-- `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
+- `rtdb-blob` and `rtdb-unit-store` use `rtdb-unit-contract` for names and refusals.
+- `rtdb-keys` uses `rtdb-unit-contract` for key-home errors and object keys, and `rtdb-blob` for digest checks and mutation outcomes.
 - `rtdb-keys-fs`, `rtdb-read-tiers`, `rtdb-store-fs` and `rtdb-ffi-core` use `rtdb-blob::durable` for file publication barriers.
   On Apple targets `rtdb-blob` uses `rustix` for the explicit `fsync` policy.
-- `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
+- `rtdb-reclaim` uses `rtdb-unit-contract` for object names and `rtdb-blob` for read observations.
   It is the decision core of reclamation: key custody, the fork family and the ledger act on its verdicts, so it sits below all three and names none of them.
 - `rtdb-keys -> rtdb-reclaim` for the concluded disposal verdict that authorizes series retirement.
 - `rtdb-dr-recovery -> rtdb-keys` for the regional key generations and the lineage keys that a certified image is sealed under, and for the codes of a key home that does not answer.
@@ -422,7 +426,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units.
 - `rtdb-unit-store -> rtdb-observe` to tell an operator once of an object that its readers find damaged.
 - `rtdb-unit-store -> rtdb-reclaim` for the verdicts that its object retirement and its publication of a name act on.
-- `rtdb-token-issuer -> rtdb-blob` and `rtdb-keys` for the key ring of a database and its wrapped token keys, which `rtdb-writer::token_keys` keeps as objects of the unit store.
+- `rtdb-token-issuer -> rtdb-unit-contract` and `rtdb-keys` for the key ring of a database and its wrapped token keys, which `rtdb-writer::token_keys` keeps as objects of the unit store.
 - `rtdb-unit-store -> rtdb-lineage` for the parent snapshot referenced by a shared catalog.
 - `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-log`, `rtdb-reclaim`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, `rtdb-domain` for the placement of the databases it judges, plus `logkeeper-law` to settle a root register write by its stored bytes.
 - `rtdb-log` records positions and settles losses through `rtdb-served`.
@@ -953,6 +957,46 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-s3` | `rtdb-identity-records` | The issuer binds its register port to the bounded S3 reader. |
 | `rtdb-served` | `rtdb-effects` | The clock library owns suspend-aware lease timing. |
 | `rtdb-trust` | `rtdb-effects` | Certificate expiry uses the shared clock bound. |
+| `rtdb-dr-export` | `rtdb-unit-store` | Recovery export names sealed units without opening the unit store. |
+| `rtdb-catalog` | `rtdb-blob` | Storage names and refusals come from the unit contract without the provider port. |
+| `rtdb-dr-export` | `rtdb-blob` | Storage names and refusals come from the unit contract without the provider port. |
+| `rtdb-file-rewrite` | `rtdb-blob` | Storage names and refusals come from the unit contract without the provider port. |
+| `rtdb-query-scan` | `rtdb-blob` | Storage names and refusals come from the unit contract without the provider port. |
+| `rtdb-token-issuer` | `rtdb-blob` | Storage names and refusals come from the unit contract without the provider port. |
+| `rtdb-writer-index` | `rtdb-blob` | Storage names and refusals come from the unit contract without the provider port. |
+| `rtdb-cell-custody` | `rtdb-unit-contract` | Storage names and refusals stay behind the database and storage ports. |
+| `rtdb-cell-records` | `rtdb-unit-contract` | Storage names and refusals stay behind the database and storage ports. |
+| `rtdb-fold-contract` | `rtdb-unit-contract` | Storage names and refusals stay behind the database and storage ports. |
+| `rtdb-native-api` | `rtdb-unit-contract` | Storage names and refusals stay behind the database and storage ports. |
+| `rtdb-pgwire` | `rtdb-unit-contract` | Storage names and refusals stay behind the database and storage ports. |
+| `rtdb-unit-contract` | `rtdb-arrow-ipc` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-blob` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-budget` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-columnar` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-effects` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-fold-persisted` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-format` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-index` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-index-section` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-ipc` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-keys` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-log` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-observe` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-read-tiers` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-reclaim` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-scratch` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-store` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rtdb-unit-store` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `arrow` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `arrow-array` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `arrow-buffer` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `arrow-ipc` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `arrow-schema` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `memmap2` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `parquet` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `rustix` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `tokio` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
+| `rtdb-unit-contract` | `tokio-util` | Unit names and collection decisions require no runtime, storage implementation or columnar codec. |
 | `rtdb-unit-store` | `rtdb-index` | The decoded cache stores section runs and outlines without linking projection or routing. |
 | `rtdb-deploy` | `rtdb-host` | Deployment builds process specifications and providers without linking host execution. |
 | `rtdb-deploy` | `rtdb-adapter-services` | Deployment dials Control through the operator client without linking server dispatch. |

@@ -133,7 +133,7 @@ impl<'a> Beside<'a> {
                     let section = rtdb_index::section::Section::decode(&bytes)?;
                     if section.entries().iter().any(|entry| named.names(entry)) { return Ok(true) }
                 }
-                Err(error) => line_step::section_error(matches!(&error, rtdb_blob::error::Error::KeyPunctured { .. }), error)?,
+                Err(error) => line_step::section_error(matches!(&error, rtdb_unit_contract::error::Error::KeyPunctured { .. }), error)?,
             }
         }
         Ok(false)

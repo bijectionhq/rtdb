@@ -94,7 +94,7 @@ impl Reclamation<'_> {
     ) -> Result<RootCustody> {
         let bytes = match self.storage.store().read_object(key, ObjectRead::Fresh).await {
             Ok(bytes) => bytes,
-            Err(rtdb_blob::error::Error::MissingObject(_)) => return self.missing_root_custody(family, db, key).await,
+            Err(rtdb_unit_contract::error::Error::MissingObject(_)) => return self.missing_root_custody(family, db, key).await,
             Err(error) => return Err(error.into()),
         };
         let opened = durable_roots::RootObject::stored(db, key, &bytes).and_then(|image| Ok((image.decode()?, image)));

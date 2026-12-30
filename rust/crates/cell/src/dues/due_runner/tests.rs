@@ -1289,7 +1289,8 @@ fn dropping_a_subscription_only_reaps_the_last_receiver() {
 
 #[test]
 fn a_slow_map_read_does_not_hold_a_completed_worker_or_its_successor() {
-    use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+    use rtdb_unit_contract::{StorageRoot, key::ObjectKey};
+    use rtdb_blob::memory::MemoryBlobStore;
     use rtdb_cell_records::records::ControlFamily;
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
@@ -1466,7 +1467,8 @@ async fn parked_parent_survives_rank_loss_split_and_subscription_gap() {
 
 #[test]
 fn sixty_four_pending_first_summaries_yield_to_later_maintenance_before_any_read_returns() {
-    use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+    use rtdb_unit_contract::{StorageRoot, key::ObjectKey};
+    use rtdb_blob::memory::MemoryBlobStore;
     use rtdb_cell_records::records::ControlFamily;
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
@@ -1645,7 +1647,8 @@ async fn an_act_without_a_free_wake_goes_back_after_one_ceiling() {
 
 #[test]
 fn interrupted_acquisition_gets_a_longer_turn_but_revocation_does_not_wait_for_the_page() {
-    use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+    use rtdb_unit_contract::{StorageRoot, key::ObjectKey};
+    use rtdb_blob::memory::MemoryBlobStore;
     use rtdb_cell_records::records::ControlFamily;
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
@@ -1778,9 +1781,9 @@ async fn a_due_left_in_a_pool_without_its_database_goes_to_the_pool_that_holds_i
 struct RefusedQueue { inner: Arc<dyn rtdb_blob::BlobStore>, queue: &'static str }
 
 impl RefusedQueue {
-    fn admit(&self, key: &rtdb_blob::ObjectKey) -> rtdb_blob::Result<()> {
+    fn admit(&self, key: &rtdb_unit_contract::ObjectKey) -> rtdb_unit_contract::Result<()> {
         if key.to_string().contains(self.queue) {
-            return Err(rtdb_blob::Error::Remote { key: key.to_string(), message: "refused".into() });
+            return Err(rtdb_unit_contract::Error::Remote { key: key.to_string(), message: "refused".into() });
         }
         Ok(())
     }
@@ -1789,33 +1792,33 @@ impl RefusedQueue {
 #[async_trait]
 impl rtdb_blob::BlobStore for RefusedQueue {
     fn namespace(&self) -> &rtdb_blob::NamespaceId { self.inner.namespace() }
-    async fn create(&self, key: &rtdb_blob::ObjectKey, bytes: bytes::Bytes) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> {
+    async fn create(&self, key: &rtdb_unit_contract::ObjectKey, bytes: bytes::Bytes) -> rtdb_unit_contract::Result<rtdb_blob::CreateOutcome> {
         self.admit(key)?;
         self.inner.create(key, bytes).await
     }
-    async fn replace(&self, key: &rtdb_blob::ObjectKey, tag: &rtdb_blob::Tag, bytes: bytes::Bytes) -> rtdb_blob::Result<rtdb_blob::ReplaceOutcome> {
+    async fn replace(&self, key: &rtdb_unit_contract::ObjectKey, tag: &rtdb_blob::Tag, bytes: bytes::Bytes) -> rtdb_unit_contract::Result<rtdb_blob::ReplaceOutcome> {
         self.admit(key)?;
         self.inner.replace(key, tag, bytes).await
     }
-    async fn delete_tagged(&self, key: &rtdb_blob::ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::Result<rtdb_blob::DeleteOutcome> {
+    async fn delete_tagged(&self, key: &rtdb_unit_contract::ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_unit_contract::Result<rtdb_blob::DeleteOutcome> {
         self.inner.delete_tagged(key, tag).await
     }
-    async fn read(&self, key: &rtdb_blob::ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::Result<bytes::Bytes> {
+    async fn read(&self, key: &rtdb_unit_contract::ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &rtdb_blob::ReadContext) -> rtdb_unit_contract::Result<bytes::Bytes> {
         self.inner.read(key, range, ctx).await
     }
-    async fn head(&self, key: &rtdb_blob::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::Result<rtdb_blob::BlobMeta> { self.inner.head(key, ctx).await }
-    async fn get_tagged(&self, key: &rtdb_blob::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::Result<Option<(bytes::Bytes, rtdb_blob::Tag)>> {
+    async fn head(&self, key: &rtdb_unit_contract::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_unit_contract::Result<rtdb_blob::BlobMeta> { self.inner.head(key, ctx).await }
+    async fn get_tagged(&self, key: &rtdb_unit_contract::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_unit_contract::Result<Option<(bytes::Bytes, rtdb_blob::Tag)>> {
         self.inner.get_tagged(key, ctx).await
     }
     async fn list_page(
-        &self, prefix: Option<&rtdb_blob::ObjectKey>, continuation: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &rtdb_blob::ReadContext,
-    ) -> rtdb_blob::Result<rtdb_blob::ListPage> {
+        &self, prefix: Option<&rtdb_unit_contract::ObjectKey>, continuation: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &rtdb_blob::ReadContext,
+    ) -> rtdb_unit_contract::Result<rtdb_blob::ListPage> {
         self.inner.list_page(prefix, continuation, limit, ctx).await
     }
-    async fn stage(&self, key: &rtdb_blob::ObjectKey, payload: rtdb_blob::StagePayload) -> rtdb_blob::Result<rtdb_blob::UploadToken> { self.inner.stage(key, payload).await }
-    async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
-    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
-    async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+    async fn stage(&self, key: &rtdb_unit_contract::ObjectKey, payload: rtdb_blob::StagePayload) -> rtdb_unit_contract::Result<rtdb_blob::UploadToken> { self.inner.stage(key, payload).await }
+    async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_unit_contract::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
+    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_unit_contract::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
+    async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_unit_contract::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
     fn certifies_tagged_absence(&self) -> bool { true }
 }
 
@@ -1828,7 +1831,7 @@ async fn a_due_that_its_databases_pool_refuses_fails_and_is_told_whatever_its_ki
         (DueKind::Erasure, true, true), (DueKind::AfterErase, true, true), (DueKind::Collect, true, true), (DueKind::Erasure, false, false),
     ] {
         let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("refused-queue")
-            .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root(), |inner| Arc::new(RefusedQueue { inner, queue: "due/there/" })).unwrap();
+            .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_unit_contract::StorageRoot::root(), |inner| Arc::new(RefusedQueue { inner, queue: "due/there/" })).unwrap();
         let registers = DueStore::new(opened.registers);
         let (cell, here, there, db) = (Cell::new("cell"), Pool::new("p"), Pool::new("there"), Db(Uuid::from_u128(1)));
         registers.control_records().publish_unnamed_route(&cell, &there, db).await.unwrap();

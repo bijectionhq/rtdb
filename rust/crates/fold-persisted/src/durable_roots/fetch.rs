@@ -197,7 +197,7 @@ fn named_cut(database: Uuid, root: &DurableRoot) -> Result<Option<RootCut>> {
 fn required(cut: &RootCut, image: Option<ColdImage>) -> Result<ColdImage> {
     match image {
         Some(image) => Ok(image),
-        None => Err(rtdb_blob::error::Error::MissingObject(position_prefix(cut.database, cut.through)?.as_str().to_owned()).into()),
+        None => Err(rtdb_unit_contract::error::Error::MissingObject(position_prefix(cut.database, cut.through)?.as_str().to_owned()).into()),
     }
 }
 

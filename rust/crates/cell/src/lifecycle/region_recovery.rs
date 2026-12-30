@@ -5,7 +5,7 @@ use rtdb_value::error::public;
 use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_blob::ObjectKey;
+use rtdb_unit_contract::ObjectKey;
 use rtdb_recovery_proof::{
     CertificateReadRefusal,
     cell::{AdmittedLoss, BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView, DeclaredLossBirth, ReaderGrant, RegionLoss, WriterFence, WriterGeneration},

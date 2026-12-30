@@ -39,7 +39,7 @@ impl ObjectAllocator {
     fn reserve(&self, count: u64) -> Result<u64> {
         self.next.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| allocation_step::advanced(next, count))
             .map_err(|_| Anomaly::from_code(
-                crate::errors::ALLOCATION_EXHAUSTED,
+                rtdb_unit_contract::errors::ALLOCATION_EXHAUSTED,
                 "The object allocator exhausted its sequence numbers",
             ))
     }

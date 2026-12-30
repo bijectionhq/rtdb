@@ -6,7 +6,7 @@ pub(in crate::passes) mod uncertified;
 
 use rtdb_reclaim_ledger::deadline::RetirementClock;
 use super::{Reclamation, lineage};
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
 use rtdb_unit_store::{lineage::{fork_fence::{self, ForkFence}, owed_erase, unread::{self, DisposedUnread}}, birth_records};
 use rtdb_fold_persisted::domain_reclaim::EndedDatabase;
@@ -17,7 +17,8 @@ use rtdb_reclaim::{
 };
 use std::{collections::BTreeSet, sync::Mutex};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::{ContinuedLoss, DisposalEnd, FinalRetirement, Tombstone}};
-use rtdb_unit_store::{collection_kind::{CollectionKind, OnDisposal}, scoped_path::ScopedObjectPath, unit_name::KeyFamily, unit_store::UnitStore};
+use rtdb_unit_contract::{collection_kind::{CollectionKind, OnDisposal}, scoped_path::ScopedObjectPath, unit_name::KeyFamily};
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -834,7 +835,7 @@ mod tests {
     /// Unrun. The three orders in which a disposal once found nobody while a fork was about to read.
     #[tokio::test]
     async fn a_disposal_misses_no_fork_that_was_under_way_and_admits_none_after_it_closed() {
-        use rtdb_unit_store::errors::LINEAGE_UNLINKED;
+        use rtdb_unit_contract::errors::LINEAGE_UNLINKED;
 
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);

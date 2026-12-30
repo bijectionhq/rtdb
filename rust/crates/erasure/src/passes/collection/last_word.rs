@@ -102,7 +102,7 @@ impl Reclamation<'_> {
         let records = ErasureRecords::new(store, self.storage.domain_name(), issuer, Some(marks));
         // A family without a birth record has lost the key that its records are sealed under, so they say nothing any more.
         let founder = rtdb_unit_store::birth_records::lineage_of(store, issuer).await;
-        let lost = founder.as_ref().is_err_and(|error| error.code == rtdb_unit_store::errors::LINEAGE_UNRESOLVED);
+        let lost = founder.as_ref().is_err_and(|error| error.code == rtdb_unit_contract::errors::LINEAGE_UNRESOLVED);
         if step::unless_absent(founder, lost)?.is_none() { return Ok(false); }
         let (owing, mut words) = self.all_owing(&records, issuer).await?;
         if owing.is_empty() { return Ok(waits(&words)); }
@@ -253,7 +253,7 @@ impl Reclamation<'_> {
             if !holds_rows(&key)? {
                 continue;
             }
-            let missing = matches!(store.head_fresh(&key).await, Err(rtdb_blob::error::Error::MissingObject(_)));
+            let missing = matches!(store.head_fresh(&key).await, Err(rtdb_unit_contract::error::Error::MissingObject(_)));
             let settled = matches!(store.retirement_state(&key).await, Ok(rtdb_unit_store::retirement::RetirementState::Settled));
             if !collection_w50_step::retired_row_gone(missing, settled) {
                 return Ok(false);
@@ -352,7 +352,7 @@ mod tests {
     #[test]
     fn a_record_whose_key_is_lost_or_that_does_not_decode_holds_up_its_own_erase_alone() {
         for code in [
-            rtdb_blob::error::CORRUPT_UNIT, rtdb_blob::error::UNIT_UNREADABLE, rtdb_erase_ledger::errors::ERASE_LEDGER,
+            rtdb_unit_contract::error::CORRUPT_UNIT, rtdb_unit_contract::error::UNIT_UNREADABLE, rtdb_erase_ledger::errors::ERASE_LEDGER,
             crate::errors::ERASE_PROGRESS,
         ] {
             let error = Anomaly::from_code(code.clone(), "read");
@@ -362,7 +362,7 @@ mod tests {
         }
         assert_eq!(word::repair(false, true, true), Some(word::Repair::RestoreCopy));
         assert_eq!(word::repair(true, false, true), Some(word::Repair::RestoreCopy));
-        for code in [rtdb_blob::error::REMOTE, rtdb_blob::error::KEY_HOME_BUSY, rtdb_blob::error::MISSING_OBJECT] {
+        for code in [rtdb_unit_contract::error::REMOTE, rtdb_unit_contract::error::KEY_HOME_BUSY, rtdb_unit_contract::error::MISSING_OBJECT] {
             assert!(record_repair(&Anomaly::from_code(code.clone(), "read")).is_none(), "the next pass can read it: {code:?}");
         }
     }

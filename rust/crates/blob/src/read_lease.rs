@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use bijection_effects::{Monotonic, Tick};
 use rtdb_effects::HeldSince;
 
-use crate::error::{Error, LeaseCutoff, Result};
+use rtdb_unit_contract::error::{Error, LeaseCutoff, Result};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join;

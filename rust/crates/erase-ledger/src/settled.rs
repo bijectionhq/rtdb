@@ -9,18 +9,19 @@
 //! family or does not follow the one before it is refused. Nobody takes it for "nothing is kept".
 //!
 //! It lies in the erase ledger, so its admission announces it, the mark that ends the erases of a database refuses it, and the
-//! disposal lists it ([`rtdb_unit_store::ending::WriterKind::EraseLedger`]). A review that slept past the disposal
+//! disposal lists it ([`rtdb_unit_contract::writer_kind::WriterKind::EraseLedger`]). A review that slept past the disposal
 //! stores nothing.
 //!
 //! Nothing ships a marker to the recovery region. So a database that is opened from a recovery point finds none, and takes
 //! nothing for settled that its older roots may still hold.
 
 use bytes::Bytes;
-use rtdb_blob::{error::Error as BlobError, key::ObjectKey};
+use rtdb_unit_contract::{error::Error as BlobError, key::ObjectKey};
 use rtdb_lineage::Inherits;
 use rtdb_unit_store::lineage;
 use rtdb_store::ObjectRead;
-use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
+use rtdb_unit_contract::scoped_path::ScopedObjectPath;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::format_tag;
 use {rtdb_value::error::Result, rtdb_storage_encoding::ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
 use serde::{Deserialize, Serialize};
@@ -342,13 +343,14 @@ mod tests {
     #[test]
     fn a_review_that_sleeps_past_the_disposal_stores_no_marker() {
         crate::run(async {
-            use rtdb_unit_store::ending::{EndMark, close};
+            use rtdb_unit_contract::writer_kind::EndMark;
+            use rtdb_unit_store::ending::close;
 
             let store = rtdb_unit_store::memory::writer();
             let (ended, other) = (ISSUER, Uuid::from_u128(2));
             close(store.as_ref(), ended, EndMark::Erases).await.unwrap();
             let refused = raise(store.as_ref(), store.as_ref(), DOMAIN, ended, finished(4, 1), Vec::new()).await.unwrap_err();
-            assert_eq!(refused.code, rtdb_unit_store::errors::CLAIMS_CLOSED);
+            assert_eq!(refused.code, rtdb_unit_contract::errors::CLAIMS_CLOSED);
             assert_eq!(frontier(store.as_ref(), DOMAIN, ended).await.unwrap(), None);
             assert!(raise(store.as_ref(), store.as_ref(), DOMAIN, other, finished(4, 1), Vec::new()).await.unwrap().is_some());
         })

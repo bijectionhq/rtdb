@@ -11,7 +11,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
+use rtdb_unit_contract::{error::{Error, Result}, key::ObjectKey};
 use rtdb_crypto::symmetric::hkdf_sha256;
 use crate::{
     keyrings::{Keyring, Leaf, LeafError, PAGE_BITS},
@@ -538,7 +538,7 @@ mod tests {
         assert!(matches!(seal(b"before", b"after!"), Err(Error::Unsent(_))));
     }
 
-    fn read(keys: &Keyring, name: &ObjectKey, sealed: &[u8], range: Range<u64>) -> rtdb_blob::error::Result<Bytes> {
+    fn read(keys: &Keyring, name: &ObjectKey, sealed: &[u8], range: Range<u64>) -> rtdb_unit_contract::error::Result<Bytes> {
         let header = UnitHeader::parse(name, sealed).unwrap();
         let physical = header.physical(&header.covering(name, &range).unwrap());
         open_range(Opening::Fresh(&BareKeyring(keys)), name, &header, range, &sealed[physical.start as usize..physical.end as usize])
@@ -607,7 +607,7 @@ mod tests {
     fn a_tampered_header_another_object_key_another_keyring_or_a_truncation_is_refused() {
         let (keys, name) = (keyring(), object("~objects/a/2"));
         let sealed = sealed(&keys, &name, &plaintext(FIXED_PAGE_BYTES as usize + 3));
-        let refused = |result: rtdb_blob::error::Result<Bytes>| matches!(result, Err(Error::CorruptUnit { .. }));
+        let refused = |result: rtdb_unit_contract::error::Result<Bytes>| matches!(result, Err(Error::CorruptUnit { .. }));
 
         for at in [0, 16, 33, LOCATOR_BYTES, FIXED_BYTES - 9, FIXED_BYTES + 1] {
             let mut tampered = sealed.to_vec();

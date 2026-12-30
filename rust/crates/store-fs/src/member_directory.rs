@@ -3,7 +3,7 @@
 
 use std::{ffi::OsString, path::Path, sync::Weak};
 
-use rtdb_blob::{ObjectKey, error::Result};
+use rtdb_unit_contract::{ObjectKey, error::Result};
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 mod platform {
@@ -17,7 +17,7 @@ mod platform {
         },
     };
 
-    use rtdb_blob::error::Error;
+    use rtdb_unit_contract::error::Error;
     use rustix::fs::{AtFlags, Dir, DirEntry, FileType, Mode, OFlags, openat, statat};
 
     use super::*;
@@ -346,7 +346,7 @@ mod platform {
         os::windows::fs::{MetadataExt, OpenOptionsExt},
     };
 
-    use rtdb_blob::error::Error;
+    use rtdb_unit_contract::error::Error;
 
     use super::*;
     use crate::directory_io::require_read_caller;
@@ -528,7 +528,7 @@ mod platform {
 mod platform {
     use std::{fs, io};
 
-    use rtdb_blob::error::Error;
+    use rtdb_unit_contract::error::Error;
 
     use super::*;
     use crate::directory_io::{inspect_read_path, require_read_caller};

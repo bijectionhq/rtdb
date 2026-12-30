@@ -210,7 +210,7 @@ pub(crate) fn unwrap_wrapped_key(
 pub fn record_key_failure(failure: KeyFailure) -> Anomaly {
     match failure {
         KeyFailure::Destroyed => Anomaly::from_code(
-            rtdb_blob::error::ERASED_UNDER_VIEW,
+            rtdb_unit_contract::error::ERASED_UNDER_VIEW,
             "The view requires an erased key generation",
         ),
         failure => failure.into(),

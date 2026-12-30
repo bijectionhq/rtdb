@@ -12,6 +12,7 @@ verify = true
 
 [features]
 verus = [
+    "rtdb-unit-contract/verus",
     "bijection-effects/verus",
     "bijection-object-store/verus",
     "rtdb-operator-client/verus",
@@ -51,6 +52,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-identity-records.workspace = true
 bijection-object-store = { workspace = true, features = ["s3", "fs", "gcs", "azure"] }
 rtdb-cell-custody = { workspace = true, features = ["keeper"] }

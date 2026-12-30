@@ -1,12 +1,13 @@
 //! What a cut-off writer stored after the disposal of its database swept its names for the last time.
 
 use rtdb_value::error::public;
-use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
+use rtdb_unit_contract::{error::Error as StorageError, key::ObjectKey};
 use rtdb_keys::{keyrings::key_error, names::{KeyringId, UnitSeal}};
 use crate::deadline::Observation;
 use rtdb_reclaim::{Look, NameEvidence, RingClaims};
 use rtdb_store::ObjectRead;
-use rtdb_unit_store::{ending::{self, EndMark}, publication::claims::Claimant};
+use rtdb_unit_contract::writer_kind::EndMark;
+use rtdb_unit_store::{ending, publication::claims::Claimant};
 use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;

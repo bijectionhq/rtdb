@@ -11,6 +11,7 @@ verify = true
 
 [features]
 verus = [
+    "rtdb-unit-contract/verus",
     "bijection-effects/verus",
     "rtdb-adapter-feeds/verus",
     "rtdb-blob/verus",
@@ -49,6 +50,7 @@ sim = ["rtdb-local-log/sim"]
 test-support = ["rtdb-unit-store/test-support", "rtdb-history/replication", "dep:rtdb-tx-contract"]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-changes.workspace = true
 rtdb-submit = { workspace = true, features = ["arrow"] }
 futures.workspace = true

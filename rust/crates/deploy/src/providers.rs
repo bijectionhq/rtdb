@@ -397,7 +397,7 @@ pub async fn register_store(bound: &Bound<'_>) -> Result<rtdb_blob::RegisterSpac
                 .with_apple_sync(apple_sync()?)
                 .open(
                     rtdb_blob::IoRegion::new(Arc::clone(bound.effects().monotonic())), Arc::clone(bound.effects().entropy()),
-                    &rtdb_blob::StorageRoot::root(),
+                    &rtdb_unit_contract::StorageRoot::root(),
                 )
                 .await?;
             Ok(opened.registers)
@@ -444,7 +444,7 @@ pub async fn worker_storage_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, sc
 /// The storage media of the deployment's domain with the handles that `role` holds.
 async fn storage_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &PoolAddress, role: Role) -> Result<StorageMedia> {
     let domain = key_home.domain().clone();
-    let root = rtdb_blob::StorageRoot::parse(&format!("data/{domain}"))?;
+    let root = rtdb_unit_contract::StorageRoot::parse(&format!("data/{domain}"))?;
     let objects = domain_objects(bound, &root, step::holds_retirement(role)).await?;
     Ok(StorageMedia {
         domain,
@@ -457,7 +457,7 @@ async fn storage_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &PoolA
     })
 }
 
-async fn domain_objects(bound: &Bound<'_>, root: &rtdb_blob::StorageRoot, with_retirement: bool) -> Result<OpenedObjects> {
+async fn domain_objects(bound: &Bound<'_>, root: &rtdb_unit_contract::StorageRoot, with_retirement: bool) -> Result<OpenedObjects> {
     match bound.deployment() {
         Deployment::Local(local) => local_objects(&local.directory, root, bound.effects(), with_retirement).await,
         Deployment::Cloud(cloud) => cloud_objects(&cloud.objects, root, bound.effects(), bound.aws()?, with_retirement).await,
@@ -482,7 +482,7 @@ async fn domain_keys(bound: &Bound<'_>, role: Role) -> Result<Keys> {
 /// A local domain's objects through [`rtdb_store_fs::FsConfig`], under the domain's root, together with its
 /// retirement handle when `with_retirement` is true (nodes only; workers never delete).
 async fn local_objects(
-    directory: &Path, root: &rtdb_blob::StorageRoot, effects: &Effects, with_retirement: bool,
+    directory: &Path, root: &rtdb_unit_contract::StorageRoot, effects: &Effects, with_retirement: bool,
 ) -> Result<OpenedObjects> {
     let dir = directory.join("objects");
     std::fs::create_dir_all(&dir).map_err(|error| {
@@ -505,7 +505,7 @@ fn s3_transport(scope: &rtdb_outbound::AwsScope) -> rtdb_s3::open::S3Transport {
 /// A cloud domain's objects at their provider, under the domain's root, together with its retirement handle when
 /// `with_retirement` is true (nodes only; workers never delete). S3 objects use the process's bound AWS composition.
 async fn cloud_objects(
-    objects: &CloudObjects, root: &rtdb_blob::StorageRoot, effects: &Effects, aws: &Aws, with_retirement: bool,
+    objects: &CloudObjects, root: &rtdb_unit_contract::StorageRoot, effects: &Effects, aws: &Aws, with_retirement: bool,
 ) -> Result<OpenedObjects> {
     let io = rtdb_blob::IoRegion::new(Arc::clone(effects.monotonic()));
     let provider = match objects {

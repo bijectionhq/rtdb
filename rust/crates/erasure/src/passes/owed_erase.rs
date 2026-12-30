@@ -389,13 +389,13 @@ impl Collector {
 #[test]
 fn an_owed_erase_is_recorded_without_its_names_only_if_they_are_lost_for_good() {
     let refused = |code| Err::<Option<u8>, _>(Anomaly::from_code(code, "refused"));
-    for lost in [rtdb_blob::error::UNIT_UNREADABLE, rtdb_blob::error::CORRUPT_UNIT, rtdb_blob::error::MISSING_OBJECT] {
+    for lost in [rtdb_unit_contract::error::UNIT_UNREADABLE, rtdb_unit_contract::error::CORRUPT_UNIT, rtdb_unit_contract::error::MISSING_OBJECT] {
         assert_eq!(still_opens(refused(lost)).unwrap(), None);
     }
     // A stopped task, a key home that an operator can repair and a ledger object that a newer build reads are faults too.
     for passes in [
-        rtdb_erase_ledger::errors::ERASE_LEDGER, crate::errors::SEAL_UNAVAILABLE, rtdb_blob::error::TASK,
-        rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY, rtdb_blob::error::PERMISSION_DENIED,
+        rtdb_erase_ledger::errors::ERASE_LEDGER, crate::errors::SEAL_UNAVAILABLE, rtdb_unit_contract::error::TASK,
+        rtdb_unit_contract::error::KEY_HOME_DAMAGED, rtdb_unit_contract::error::INVALID_INVENTORY, rtdb_unit_contract::error::PERMISSION_DENIED,
     ] {
         assert_eq!(still_opens(refused(passes.clone())).unwrap_err().code, passes);
     }

@@ -19,18 +19,14 @@ use std::{
 };
 
 use bytes::Bytes;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange};
 use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_store::ObjectRead;
-use rtdb_unit_store::{
-    cache::BufferPool,
-    page_view::PageView,
-    unit_name::UnitName,
-    unit_store::UnitStore,
-};
+use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
+use rtdb_unit_contract::{page_view::PageView, unit_name::UnitName};
 use rtdb_storage_encoding::{
     budget::ByteBudget,
     coord::Version,
@@ -134,7 +130,7 @@ impl CatalogTrie {
 
     fn cold_entry_source(
         entry: &ColdRunEntry,
-    ) -> Result<(Option<rtdb_unit_store::page_view::PageView>, Option<rtdb_format_keys::DataFormat>)> {
+    ) -> Result<(Option<rtdb_unit_contract::page_view::PageView>, Option<rtdb_format_keys::DataFormat>)> {
         match &entry.source {
             Some(source) => {
                 let trie = Self::published(&source.file()?)?;
@@ -146,7 +142,7 @@ impl CatalogTrie {
 
     fn cold_entry_data_object(
         entry: &ColdRunEntry,
-        view: Option<rtdb_unit_store::page_view::PageView>,
+        view: Option<rtdb_unit_contract::page_view::PageView>,
     ) -> Result<PublishedObject> {
         let name = ColdRunEntry::synthetic_object_name(
             &entry.data_key,

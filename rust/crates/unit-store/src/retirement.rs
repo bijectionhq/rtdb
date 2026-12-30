@@ -9,7 +9,8 @@ mod retirement_step;
 mod retirement_w50_step;
 
 use bytes::Bytes;
-use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, error::{Error, Result as StorageResult}};
+use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
+use rtdb_unit_contract::error::{Error, Result as StorageResult};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission;
@@ -24,7 +25,7 @@ mod gate;
 mod pay_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_run;
-use crate::permanent;
+use rtdb_unit_contract::permanent;
 pub use gate::RetirementState;
 use admission::{Admission, Change, Request};
 use gate::{Barred, Job};
@@ -32,12 +33,14 @@ use gate::{Barred, Job};
 use crate::unit_store::UnitStore;
 use std::{convert::Infallible, sync::Arc};
 
-use rtdb_blob::{Dated, EraseOutcome, RetirementHandle, key::ObjectKey};
+use rtdb_blob::{Dated, EraseOutcome, RetirementHandle};
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_reclaim::{Abandoned, Unneeded, decide_abandoned};
 use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result, UnavailableKind};
 
-use crate::{ephemeral::EphemeralCustody, ending::require_open_name_owner, unit_name::{Custody, KeyFamily}};
+use crate::{ephemeral::EphemeralCustody, ending::require_open_name_owner};
+use rtdb_unit_contract::unit_name::{Custody, KeyFamily};
 
 /// A validated, closed or settled register permanently excludes this name.
 /// No other storage conflict licenses selection of a replacement name.
@@ -208,7 +211,7 @@ pub(crate) fn mutation_family(key: &ObjectKey) -> StorageResult<KeyFamily> {
 /// root digests and retirement records. Never remove it, even after completion.
 /// Changing the bytes on every admission also fences content-derived provider tags.
 fn admission_key(object: &ObjectKey) -> StorageResult<ObjectKey> {
-    if crate::page_view::PageView::parse(object)?.is_some() {
+    if rtdb_unit_contract::page_view::PageView::parse(object)?.is_some() {
         return Err(Error::InvalidKey(object.to_string()));
     }
     match permanent::gated(object) {
@@ -517,7 +520,8 @@ pub(crate) fn held_send() -> (
 mod tests {
     use super::{*, admission::{Payment, RecoveryTarget}};
     use crate::ephemeral::{WitnessChange, WitnessFence};
-    use rtdb_blob::{BlobStore as _, StorageRoot, memory::MemoryBlobStore};
+    use rtdb_blob::{BlobStore as _, memory::MemoryBlobStore};
+    use rtdb_unit_contract::StorageRoot;
 
     #[test]
     fn listing_recovers_only_names_in_the_gate_and_the_requested_subtree() {
@@ -555,7 +559,7 @@ mod tests {
 
     #[tokio::test]
     async fn rejected_names_leave_neither_claim_nor_permanent_admission() {
-        use crate::page_view::{PageView, PatchPage};
+        use rtdb_unit_contract::page_view::{PageView, PatchPage};
         use crate::publication::claims::{ClaimName, Claimant};
 
         let store = crate::memory::units();
@@ -759,11 +763,11 @@ mod tests {
         let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let retirement = ObjectRetirement::new(Arc::new(deletion));
         store.change_witness_fence(db, WitnessChange::Purge).await.unwrap();
-        leaf.create(&crate::unit_name::stored_key(&object).unwrap(), Bytes::from_static(b"sealed")).await.unwrap();
+        leaf.create(&rtdb_unit_contract::unit_name::stored_key(&object).unwrap(), Bytes::from_static(b"sealed")).await.unwrap();
         store.admit_object(&object).await.unwrap();
         assert!(RetirementProbe::begin(&store, &object).await.unwrap().close(&store).await.unwrap());
         // The provider applies the erase. No caller records the response.
-        retirement.0.erase(rtdb_blob::FamilySpace::Unit, &object).await.unwrap();
+        retirement.0.erase(rtdb_unit_contract::FamilySpace::Unit, &object).await.unwrap();
         let reopened = open();
         for key in [admission_key(&object).unwrap(), WitnessFence::key(db).unwrap()] {
             let (bytes, tag) = reopened.get_tagged(&key).await.unwrap().unwrap();

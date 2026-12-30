@@ -8,7 +8,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod collection_kind_step;
 
-use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
+use crate::{error::{Error, Result}, key::ObjectKey};
 use rtdb_storage_encoding::ordered_hex::parse_simple_uuid;
 use uuid::Uuid;
 
@@ -62,7 +62,7 @@ collection_kinds! {
     ErasesClosed = "erases-closed" => Kept { because: "an erase job that wakes after the disposal has to find it" };
     /// How far the log is given up, and what of that is still owed.
     LogRetirement = "log-retirement" => Kept { because: "a node that slept through the disposal has to find the log given up" };
-    /// The key custody of a staged page.
+    /// The keys held for a staged page.
     StagedPayload = "staged-payload" => Settled { by: "retire_staged_payload, once both regions hold the puncture" };
     /// The mark of a disposal under way.
     Tombstone = "tombstone" => Settled { by: "forget_tombstones, once the disposal is ready" };
@@ -108,14 +108,23 @@ impl CollectionKind {
 }
 
 /// Refuses to delete a record that its declaration keeps, and one of no declared kind. The two register deletions of
-/// [`UnitStore`](crate::unit_store::UnitStore) ask this themselves, so no caller can forget it. It says that such a record can
+/// `UnitStore` ask this themselves, so no caller can forget it. It says that such a record can
 /// be deleted at all. Why this one goes now is for its owner to decide.
-pub(crate) fn require_removable(family: KeyFamily, key: &ObjectKey) -> Result<()> {
+pub fn require_removable(family: KeyFamily, key: &ObjectKey) -> Result<()> {
     if family != KeyFamily::CollectionOfNames { return Ok(()); }
     match CollectionKind::read(key).map(|(kind, ..)| kind.on_disposal()) {
         Some(Swept | Settled { .. }) => Ok(()),
         Some(Kept { because }) => Err(Error::Unsupported(format!("The record {key} is never deleted: {because}"))),
         None => Err(Error::Unsupported(format!("The record {key} is of no declared kind, so it is kept"))),
+    }
+}
+
+impl crate::writer_kind::EndMark {
+    pub fn record(self) -> CollectionKind {
+        match self {
+            Self::Writers => CollectionKind::ClaimsClosed,
+            Self::Erases => CollectionKind::ErasesClosed,
+        }
     }
 }
 
@@ -145,27 +154,6 @@ mod tests {
             format!("collection/roots/{OWN}"), "collection/roots".into(), format!("collections/roots/{own}")] {
             assert_eq!(CollectionKind::read(&ObjectKey::new(key.as_str()).unwrap()), None, "{key}");
         }
-    }
-
-    #[tokio::test]
-    async fn the_store_deletes_no_record_that_its_kind_keeps_and_none_of_an_unknown_kind() {
-        let store = crate::memory::units();
-        for &kind in CollectionKind::ALL {
-            if kind == CollectionKind::HeldAnswerFloor { continue; }
-            let key = kind.of(OWN).unwrap().into_key();
-            store.put(&key, bytes::Bytes::from_static(b"record")).await.unwrap();
-            let (_, tag) = store.get_tagged(&key).await.unwrap().unwrap();
-            if matches!(kind.on_disposal(), Kept { .. }) {
-                assert!(matches!(store.delete(&key).await, Err(Error::Unsupported(_))), "{key}");
-                assert!(matches!(store.delete_tagged(&key, &tag).await, Err(Error::Unsupported(_))), "{key}");
-                assert!(store.get_tagged(&key).await.unwrap().is_some(), "{key}");
-            } else {
-                assert!(store.delete_tagged(&key, &tag).await.unwrap().is_deleted(), "{key}");
-            }
-        }
-        let unknown = ObjectKey::new(format!("collection/unknown/{}", OWN.simple())).unwrap();
-        store.put(&unknown, bytes::Bytes::from_static(b"record")).await.unwrap();
-        assert!(matches!(store.delete(&unknown).await, Err(Error::Unsupported(_))));
     }
 
     #[test]

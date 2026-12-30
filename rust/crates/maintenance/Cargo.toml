@@ -11,6 +11,7 @@ verify = true
 
 [features]
 verus = [
+    "rtdb-unit-contract/verus",
     "rtdb-schema/verus",
     "rtdb-format-keys/verus",
     "bijection-effects/verus",
@@ -43,6 +44,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-schema.workspace = true
 rtdb-format-keys.workspace = true
 rtdb-buggify.workspace = true

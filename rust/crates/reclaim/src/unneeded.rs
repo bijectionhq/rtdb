@@ -5,7 +5,8 @@
 //! closes no name (`ObjectRetirement::retire_ungated`), as [`Abandoned`]. `verification/verus/reclaim_kernel_step` mounts this file.
 #![allow(unexpected_cfgs)]
 
-use rtdb_blob::{Observed, ReadSince, key::ObjectKey};
+use rtdb_blob::{Observed, ReadSince};
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_storage_encoding::coord::DatabaseId;
 
 use crate::kernel_step::{Removal, removal_step};

@@ -5241,7 +5241,7 @@ async fn a_section_beside_a_version_that_a_fork_ended_before_its_mask_is_punctur
         .flat_map(|file| file.index_backfills.iter().flat_map(|backfill| backfill.objects()))
         .map(|object| {
             let name: rtdb_storage_encoding::object::ObjectName = object.name.clone().unwrap().try_into().unwrap();
-            rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap()
+            rtdb_unit_contract::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap()
         })
         .collect();
     assert!(!late.is_empty(), "a section stands beside the file that only ends the version");
@@ -5256,7 +5256,7 @@ async fn a_section_beside_a_version_that_a_fork_ended_before_its_mask_is_punctur
     assert!(outcomes[&position].audit.as_ref().is_some_and(|audit| !audit.failed()), "{:?}", outcomes[&position]);
     for object in &late {
         let read = cell.store.read_object(object, rtdb_store::ObjectRead::Range(0..1)).await;
-        assert!(matches!(read, Err(rtdb_blob::error::Error::KeyPunctured { .. })), "{object:?} still opens: {read:?}");
+        assert!(matches!(read, Err(rtdb_unit_contract::error::Error::KeyPunctured { .. })), "{object:?} still opens: {read:?}");
     }
 }
 
@@ -6642,7 +6642,7 @@ async fn section_entries(cell: &Cell, writer: &WriterCore) -> Vec<rtdb_index::se
     for file in writer.head().catalog().erasure_tries(&adapter_table().table_ref()).await.unwrap().files() {
         for held in &file.descriptor.sections {
             let name = held.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
-            let key = rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap();
+            let key = rtdb_unit_contract::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap();
             let bytes = cell.units().read_object(&key, rtdb_store::ObjectRead::Whole).await.unwrap();
             named.extend(rtdb_index::section::Section::decode(&bytes).unwrap().entries().iter().cloned());
         }
@@ -6709,7 +6709,7 @@ async fn the_audit_of_the_stored_rows_alone_finds_a_key_whose_row_holds_no_image
             let key = SectionKey { table: table.clone(), identity, generation: held.generation.unwrap() };
             if rtdb_index::occupancy::is_occupancy(&key) { continue; }
             let name = held.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
-            let object = rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap();
+            let object = rtdb_unit_contract::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap();
             let bytes = cell.units().read_object(&object, rtdb_store::ObjectRead::Whole).await.unwrap();
             let section = Section::decode(&bytes).unwrap();
             if let Some(entry) = section.entries().iter().find(|entry| entry.version.version == undone) {

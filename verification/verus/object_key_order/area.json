@@ -4,30 +4,30 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::path::ObjectKey::eq": "rust/crates/blob/src/key/order.rs",
-    "proof::path::ObjectKey::partial_cmp": "rust/crates/blob/src/key/order.rs",
-    "proof::path::ObjectKey::cmp": "rust/crates/blob/src/key/order.rs",
-    "proof::order::object_keys_are_ordered": "rust/crates/blob/src/key/order.rs",
+    "proof::path::ObjectKey::eq": "rust/crates/unit-contract/src/key/order.rs",
+    "proof::path::ObjectKey::partial_cmp": "rust/crates/unit-contract/src/key/order.rs",
+    "proof::path::ObjectKey::cmp": "rust/crates/unit-contract/src/key/order.rs",
+    "proof::order::object_keys_are_ordered": "rust/crates/unit-contract/src/key/order.rs",
     "proof::laws::one_object_is_found_and_no_other": "verification/verus/object_key_order/laws.rs"
   },
   "controls": {
     "equal_length_paths_tie": {
       "defect": "Distinct object paths of equal byte length compare equal.",
-      "mutate": [{"file": "rust/crates/blob/src/key/order.rs", "find": "        assert(shown(a) == a.raw() && shown(b) == b.raw());", "replace": "        assert(shown(a) == a.raw() && shown(b) == b.raw());\n        assert(shown(a).len() == shown(b).len() ==> a.raw() == b.raw());"}],
-      "expect": [{"file": "rust/crates/blob/src/key/order.rs", "function": "object_keys_are_ordered", "category": "assertion failed"}]
+      "mutate": [{"file": "rust/crates/unit-contract/src/key/order.rs", "find": "        assert(shown(a) == a.raw() && shown(b) == b.raw());", "replace": "        assert(shown(a) == a.raw() && shown(b) == b.raw());\n        assert(shown(a).len() == shown(b).len() ==> a.raw() == b.raw());"}],
+      "expect": [{"file": "rust/crates/unit-contract/src/key/order.rs", "function": "object_keys_are_ordered", "category": "assertion failed"}]
     },
     "two_keys_compare_backwards": {
       "defect": "The order of two keys is turned round.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/order.rs",
+          "file": "rust/crates/unit-contract/src/key/order.rs",
           "find": "{ Some(self.cmp(other)) }",
           "replace": "{ Some(other.cmp(self)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/order.rs",
+          "file": "rust/crates/unit-contract/src/key/order.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -37,14 +37,14 @@
       "defect": "Any two object keys are equal.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/order.rs",
+          "file": "rust/crates/unit-contract/src/key/order.rs",
           "find": "        left == right\n",
           "replace": "        true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/order.rs",
+          "file": "rust/crates/unit-contract/src/key/order.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "Object keys sort from the last to the first.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/order.rs",
+          "file": "rust/crates/unit-contract/src/key/order.rs",
           "find": "left.cmp(right)",
           "replace": "right.cmp(left)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/key/order.rs",
+          "file": "rust/crates/unit-contract/src/key/order.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -71,7 +71,7 @@
       "defect": "The rule does not say that keys that compare equal are one text.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/key/order.rs",
+          "file": "rust/crates/unit-contract/src/key/order.rs",
           "find": "        forall|a: ObjectKey, b: ObjectKey| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a.raw() == b.raw(),\n{",
           "replace": "{"
         }

@@ -1,4 +1,4 @@
-use rtdb_blob::StorageRoot;
+use rtdb_unit_contract::StorageRoot;
 use rtdb_s3::S3Config;
 
 #[test]

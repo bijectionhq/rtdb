@@ -1,8 +1,8 @@
 use rtdb_catalog::proto::publication;
 use rtdb_storage_encoding::object::PhysicalObjectName;
 use rtdb_storage_encoding::page_layout::Paging;
-use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::unit_name::UnitName;
+use rtdb_unit_contract::key::ObjectKey;
+use rtdb_unit_contract::unit_name::UnitName;
 use rtdb_scratch::ScratchFile;
 use rtdb_value::error::Result;
 

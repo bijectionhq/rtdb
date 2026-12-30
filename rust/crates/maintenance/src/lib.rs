@@ -66,7 +66,7 @@ impl SnapshotSource for rtdb_fold_persisted::PartitionState {
     fn snapshot(&self) -> std::sync::Arc<rtdb_fold_persisted::PartitionValue> { self.value() }
 }
 
-use rtdb_unit_store::errors::{INVALID_STATE, MAINTENANCE_CLOSED};
+use rtdb_unit_contract::errors::{INVALID_STATE, MAINTENANCE_CLOSED};
 use rtdb_value::error::{Anomaly, Code};
 
 fn anomaly(notice: maintenance_step::Notice<Code, String>) -> Anomaly {

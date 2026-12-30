@@ -1236,7 +1236,7 @@ class ProtocolsShellTests(ShellCase):
             ("a single cut reads one packet and rejects an empty page",
              "page.pop().ok_or_else(malformed).map(Some)", "Ok(page.pop())"),
             ("only a missing object turns an archive read error into absence",
-             "error.code.is(&rtdb_blob::error::MISSING_OBJECT), error", "true, error"),
+             "error.code.is(&rtdb_unit_contract::error::MISSING_OBJECT), error", "true, error"),
             ("every decoded packet fits its slot and passes verification before delivery",
              "self.verified(&packet)?;", ""),
             ("every decoded packet fits its slot and passes verification before delivery",

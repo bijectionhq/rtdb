@@ -169,7 +169,7 @@ pub async fn cold_section_tries(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_blob::key::ObjectKey;
+    use rtdb_unit_contract::key::ObjectKey;
     use rtdb_catalog::{TableCatalog, TrieCatalog, publish::ForkEdge, put_cold_manifest};
     use rtdb_format::trie::TrieConfig;
     use rtdb_format_keys::table_keys::TrieKey;

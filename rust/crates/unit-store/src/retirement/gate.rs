@@ -4,7 +4,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::unit_name::KeyFamily;
+use rtdb_unit_contract::unit_name::KeyFamily;
 use super::admission::{Admission, Change, LateSend, RecoveryTarget};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

@@ -7,7 +7,7 @@ use std::sync::{Arc, RwLock, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
 use {rtdb_keys::database_keys::DatabaseKeys, rtdb_token_issuer::{TokenKey, WrappedTokenKeys}};
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_store::passthrough::Passthrough;
 use {rtdb_value::{error::{Anomaly, Result}}, rtdb_storage_encoding::coord::SpaceId, rtdb_keys::names::KeyName};
 
@@ -87,7 +87,7 @@ impl WrappedTokenKeys for StoredTokenKeys {
         let read = self.store.read_object(&self.path(number)?, ObjectRead::Fresh).await;
         let bytes = match read {
             Ok(bytes) => bytes,
-            Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(None),
+            Err(rtdb_unit_contract::error::Error::MissingObject(_)) => return Ok(None),
             Err(error) => return Err(error.into()),
         };
         let key = self.decode(number, &bytes)?;

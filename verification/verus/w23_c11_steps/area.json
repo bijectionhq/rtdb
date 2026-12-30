@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for descendant grants, collection keys, quarantine evidence, stored event positions, kept totals and point reads.",
   "caller_sources": [
-    "rust/crates/unit-store/src/collection_kind.rs",
+    "rust/crates/unit-contract/src/collection_kind.rs",
     "rust/crates/cell-registers/src/records/quarantine.rs",
     "rust/crates/fold-persisted/src/persisted/section_read/derive.rs",
     "rust/crates/index/src/kept_total.rs",
@@ -15,14 +15,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::collection_kind_step::slash": "rust/crates/unit-store/src/collection_kind_step.rs",
-    "proof::collection_kind_step::boundary": "rust/crates/unit-store/src/collection_kind_step.rs",
-    "proof::collection_kind_step::after": "rust/crates/unit-store/src/collection_kind_step.rs",
-    "proof::collection_kind_step::kind_start": "rust/crates/unit-store/src/collection_kind_step.rs",
-    "proof::collection_kind_step::database_start": "rust/crates/unit-store/src/collection_kind_step.rs",
-    "proof::collection_kind_step::database_width": "rust/crates/unit-store/src/collection_kind_step.rs",
-    "proof::collection_kind_step::record_offset": "rust/crates/unit-store/src/collection_kind_step.rs",
-    "proof::collection_kind_step::record": "rust/crates/unit-store/src/collection_kind_step.rs",
+    "proof::collection_kind_step::slash": "rust/crates/unit-contract/src/collection_kind_step.rs",
+    "proof::collection_kind_step::boundary": "rust/crates/unit-contract/src/collection_kind_step.rs",
+    "proof::collection_kind_step::after": "rust/crates/unit-contract/src/collection_kind_step.rs",
+    "proof::collection_kind_step::kind_start": "rust/crates/unit-contract/src/collection_kind_step.rs",
+    "proof::collection_kind_step::database_start": "rust/crates/unit-contract/src/collection_kind_step.rs",
+    "proof::collection_kind_step::database_width": "rust/crates/unit-contract/src/collection_kind_step.rs",
+    "proof::collection_kind_step::record_offset": "rust/crates/unit-contract/src/collection_kind_step.rs",
+    "proof::collection_kind_step::record": "rust/crates/unit-contract/src/collection_kind_step.rs",
     "proof::quarantine_step::evidence_suffix": "rust/crates/cell-registers/src/records/quarantine_step.rs",
     "proof::quarantine_step::clear": "rust/crates/cell-registers/src/records/quarantine_step.rs",
     "proof::quarantine_step::recorded": "rust/crates/cell-registers/src/records/quarantine_step.rs",
@@ -116,14 +116,14 @@
       "defect": "Treats non-separators as slashes.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "find": "    byte == b'/'\n",
           "replace": "    byte != b'/'\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "function": "slash",
           "category": "postcondition not satisfied"
         }
@@ -133,14 +133,14 @@
       "defect": "Skips the first slash in a component.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "find": "        if slash(bytes[at]) { return at; }\n",
           "replace": "        if slash(bytes[at]) { return bytes.len(); }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "function": "boundary",
           "category": "postcondition not satisfied"
         }
@@ -150,14 +150,14 @@
       "defect": "Leaves the separator in the following component.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "find": "    if at < len { Some(at + 1) } else { None }\n",
           "replace": "    if at < len { Some(at) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "function": "after",
           "category": "postcondition not satisfied"
         }
@@ -167,14 +167,14 @@
       "defect": "Includes the root delimiter in the declared kind.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "find": "    if !tail.is_empty() && slash(tail[0]) { Some(1) } else { None }\n",
           "replace": "    if !tail.is_empty() && slash(tail[0]) { Some(0) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "function": "kind_start",
           "category": "postcondition not satisfied"
         }
@@ -184,14 +184,14 @@
       "defect": "Rejects a nonempty kind with a database.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "find": "    if end == 0 { None } else { after(end, len) }\n",
           "replace": "    if end != 0 { None } else { after(end, len) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "function": "database_start",
           "category": "postcondition not satisfied"
         }
@@ -201,14 +201,14 @@
       "defect": "Accepts a short database identifier.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "find": "    end <= len && end == 32\n",
           "replace": "    end <= len && end == 31\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "function": "database_width",
           "category": "postcondition not satisfied"
         }
@@ -218,14 +218,14 @@
       "defect": "Loses a name following the database.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "find": "    if database_width(end, len) { Some(after(end, len)) } else { None }\n",
           "replace": "    if database_width(end, len) { Some(None) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "function": "record_offset",
           "category": "postcondition not satisfied"
         }
@@ -235,14 +235,14 @@
       "defect": "Forgets the record name when assembling a valid key.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "find": "    match (kind, database) {\n        (Some(k), Some(db)) => Some((k, db, name)),\n",
           "replace": "    match (kind, database) {\n        (Some(k), Some(db)) => Some((k, db, None)),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
           "function": "record",
           "category": "postcondition not satisfied"
         }

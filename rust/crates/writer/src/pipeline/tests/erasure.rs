@@ -2,7 +2,7 @@ use super::*;
 
 /// Loses the masking mark at `key`, as a fault of the provider would. No code can delete one through the register store.
 async fn lose_mark(store: &rtdb_store::register::RegisterStore, key: &str) {
-    let key = rtdb_blob::key::ObjectKey::new(key).unwrap();
+    let key = rtdb_unit_contract::key::ObjectKey::new(key).unwrap();
     let current = store.space().get_tagged(&key, &rtdb_blob::ReadContext::foreground()).await.unwrap().unwrap().1;
     assert!(store.space().delete_tagged(&key, &current).await.unwrap().is_deleted());
 }
@@ -116,7 +116,7 @@ async fn a_descendants_root_is_told_to_its_ancestors_erase_and_the_job_is_armed_
     let (cell, _parent, mut child) = erased_in_a_family().await;
     let due = Arc::new(DueItems::default());
     child.options.due_reporter = Some(due.clone());
-    let ledger = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}", DATABASE.simple())).unwrap();
+    let ledger = rtdb_unit_contract::key::ObjectKey::new(format!("data/test/erase-ledger/{}", DATABASE.simple())).unwrap();
     for entry in cell.store.list(Some(&ledger)).await.unwrap() {
         cell.plant(&entry.key, bytes::Bytes::from_static(b"not a ledger entry")).await;
     }
@@ -215,7 +215,7 @@ async fn the_jobs_of_a_sketch_drop_are_armed_and_run_here_only_when_they_cannot_
         // The drop reads the ledger, so the ledger breaks after it: a job that runs here fails.
         let epoch = child.authority().unwrap();
         child.flush_writer().drop_inherited_sketches(epoch).await.unwrap();
-        let ledger = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}", DATABASE.simple())).unwrap();
+        let ledger = rtdb_unit_contract::key::ObjectKey::new(format!("data/test/erase-ledger/{}", DATABASE.simple())).unwrap();
         for entry in cell.store.list(Some(&ledger)).await.unwrap() {
             cell.plant(&entry.key, bytes::Bytes::from_static(b"not a ledger entry")).await;
         }
@@ -386,7 +386,7 @@ async fn a_closed_erase_that_lost_its_mark_and_its_entry_is_never_passed_over() 
     assert_eq!((owed.after(), owed.before().map(|at| at.0)), (None, Some(second)));
     assert_eq!(writer.state().transactions.head().meta.own_erases(u64::MAX), [second, third], "the third erase closed the others");
 
-    let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{second:016x}", DATABASE.simple())).unwrap();
+    let entry = rtdb_unit_contract::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{second:016x}", DATABASE.simple())).unwrap();
     let kept = cell.raw(&entry).await.unwrap();
     let mark = MaskingMarkRegisters::masking_mark_key("test", Db(DATABASE)).unwrap();
     cell.lose(&entry).await;
@@ -406,7 +406,7 @@ async fn a_closed_erase_that_lost_its_mark_and_its_entry_is_never_passed_over() 
 /// Opens a database with one erase below its root, and takes the entry and the mark of that erase away. A ledger that was lost
 /// looks like this, and so does the ledger of an older build that stopped between the erase and its entry. Returns the
 /// position, the key and the bytes of the entry.
-async fn an_erase_that_only_the_head_names(cell: &Cell) -> (u64, rtdb_blob::key::ObjectKey, bytes::Bytes) {
+async fn an_erase_that_only_the_head_names(cell: &Cell) -> (u64, rtdb_unit_contract::key::ObjectKey, bytes::Bytes) {
     use rtdb_erase_ledger::{erase_ledger, masking_mark::MaskingMarkRegisters};
 
     cell.at(1_000);
@@ -420,7 +420,7 @@ async fn an_erase_that_only_the_head_names(cell: &Cell) -> (u64, rtdb_blob::key:
     assert!(writer.state().newest_root().unwrap().root_publish.frontier.0 >= only);
     drop(writer);
 
-    let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{only:016x}", DATABASE.simple())).unwrap();
+    let entry = rtdb_unit_contract::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{only:016x}", DATABASE.simple())).unwrap();
     let kept = cell.raw(&entry).await.unwrap();
     let mark = MaskingMarkRegisters::masking_mark_key("test", rtdb_store::register::Db(DATABASE)).unwrap();
     cell.lose(&entry).await;
@@ -474,7 +474,7 @@ async fn a_database_whose_old_erase_never_had_an_entry_opens_reads_and_erases() 
 
 /// Takes every entry and the mark of the ledger of `database` away.
 pub(super) async fn lose_ledger(cell: &Cell, database: Uuid) {
-    let entries = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}", database.simple())).unwrap();
+    let entries = rtdb_unit_contract::key::ObjectKey::new(format!("data/test/erase-ledger/{}", database.simple())).unwrap();
     for entry in cell.store.list(Some(&entries)).await.unwrap() { cell.lose(&entry.key).await; }
     let mark = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::masking_mark_key("test", rtdb_store::register::Db(database)).unwrap();
     lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), mark.as_str()).await;
@@ -582,12 +582,12 @@ async fn an_overdue_erase_stays_in_the_due_report_after_its_entry_closed() {
     let due = async |disposition| writer.erasure().due_report(false, disposition).await.unwrap().1.by_key().get(&DueKey::Erase).cloned();
     assert_eq!(due(Disposition::Serving).await, Some(DuePurpose::Erase { due_at_micros: Some(first.0) }));
     let entries = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
-    let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", DATABASE.simple(), entries[0])).unwrap();
+    let entry = rtdb_unit_contract::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", DATABASE.simple(), entries[0])).unwrap();
     cell.lose(&entry).await;
     let Some(DuePurpose::Erase { due_at_micros: Some(at) }) = due(Disposition::Parked).await else { panic!("a damaged ledger hides no due") };
     assert!(at <= head.cut().system_time.0, "it is due at once");
 
-    let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", DATABASE.simple(), entries[1])).unwrap();
+    let entry = rtdb_unit_contract::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", DATABASE.simple(), entries[1])).unwrap();
     cell.lose(&entry).await;
     let mark = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::masking_mark_key("test", rtdb_store::register::Db(DATABASE)).unwrap();
     lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), mark.as_str()).await;
@@ -613,7 +613,7 @@ async fn a_loss_that_no_writer_can_decide_is_counted_once_and_ends_when_the_entr
     cell.erase(&mut writer, &erase(4, 2)).await.unwrap();
     let entries = erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     let [first, second] = entries[..] else { panic!("each erase has its entry: {entries:?}") };
-    let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{first:016x}", DATABASE.simple())).unwrap();
+    let entry = rtdb_unit_contract::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{first:016x}", DATABASE.simple())).unwrap();
     let kept = cell.raw(&entry).await.unwrap();
     let mark = MaskingMarkRegisters::masking_mark_key("test", Db(DATABASE)).unwrap();
     cell.lose(&entry).await;

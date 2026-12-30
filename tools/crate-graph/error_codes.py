@@ -53,6 +53,8 @@ VOCABULARY = {
         'the cut, fork and installation refusals that the persisted fold reports'),
     'rtdb-fold-core': (('rtdb-fold-persisted',),
         'the erasure rule that the persisted fold applies to its reads'),
+    'rtdb-format-keys': (('rtdb-unit-contract',),
+        'the negative storage position refused by the partition layout'),
     'rtdb-gc': (('rtdb-erasure',),
         'the disposal and coverage decisions that the erasure executor applies'),
     'rtdb-head-look': (('rtdb-cell', 'rtdb-cell-registers'),

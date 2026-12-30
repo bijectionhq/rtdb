@@ -20,7 +20,7 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc bounds budget buggify clock codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-section index-witness ipc observe read-token recovery-proof register-schema run-plan scalar schema schema-vocab seal series sql-syntax storage-encoding text text-epochs typed-plan value wire-build',
+    'Foundation': 'arrow-ipc bounds budget buggify clock codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-section index-witness ipc observe read-token recovery-proof register-schema run-plan scalar schema schema-vocab seal series sql-syntax storage-encoding text text-epochs typed-plan unit-contract value wire-build',
     'Data models and wire contracts': 'changes client-api read submit tx-contract wire',
     'Transport and security': 'auth identity identity-records net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger scratch served store token-issuer unit-store',
@@ -61,7 +61,7 @@ EMBEDDED_USES = {
     'rtdb-arrow-ipc', 'rtdb-format',
     'rtdb-adapter-feeds', 'rtdb-blob', 'rtdb-budget', 'rtdb-catalog', 'rtdb-crypto', 'rtdb-effects',
     'rtdb-fold-core', 'rtdb-fold-persisted', 'rtdb-index', 'rtdb-index-witness', 'rtdb-keys', 'rtdb-reclaim-ledger',
-    'rtdb-tx', 'rtdb-tx-contract', 'rtdb-unit-store',
+    'rtdb-tx', 'rtdb-tx-contract', 'rtdb-unit-contract', 'rtdb-unit-store',
 }
 # The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.
 LOCAL_LOG_USES = {
@@ -119,8 +119,9 @@ USES = {
     'dr-recovery': 'keys log',  # A pool witness proves its tenure by the log.
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob identity identity-records net',  # The peer cache serves over the member channels of the cell.
+    'unit-contract': 'format-keys scalar storage-encoding value',
     'unit-store': 'blob dr-recovery keys lineage read-tiers reclaim scratch store',
-    'token-issuer': 'blob keys',
+    'token-issuer': 'keys',
     'lineage': '',
     'served': 'log',
     'reclaim-ledger': 'blob keys log reclaim store unit-store',
@@ -135,7 +136,7 @@ USES = {
     'plan': 'lang',
     'eval': 'lang plan',
     'query-operators': 'eval lang scratch plan',
-    'query-scan': 'blob unit-store plan',
+    'query-scan': 'unit-store plan',
     'tx': 'query tx-derive',  # The ordered predecessor supplies the write judge in query.
     'adapter-feeds': 'query',  # It supplies captured sections and change windows over persisted pages.
     'database': 'query adapter-feeds',
@@ -159,6 +160,9 @@ USES = {
     'ffi-core': 'engine engine-memory',
 }
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}
+UNIT_CONTRACT_INPUTS = {f'rtdb-{name}' for name in USES['unit-contract']} | {
+    'base64', 'serde', 'serde_json', 'thiserror', 'uuid',
+}
 # A crate that only these crates may depend on, under every dependency kind. It holds functions that make a value which its
 # consumer trusts, so an edge from any other crate would let that crate make one too.
 EXCLUSIVE = {
@@ -209,6 +213,18 @@ FORBIDDEN = {
     ('rtdb-maintenance', 'rtdb-tx'): 'Maintenance derives typed sections through tx-derive without linking transaction admission or the query engine.',
     ('rtdb-deploy', 'rtdb-host'): 'Deployment builds process specifications and providers without linking host execution.',
     ('rtdb-deploy', 'rtdb-adapter-services'): 'Deployment dials Control through the operator client without linking server dispatch.',
+    ('rtdb-dr-export', 'rtdb-unit-store'): 'Recovery export names sealed units without opening the unit store.',
+    **{(src, 'rtdb-blob'): 'Storage names and refusals come from the unit contract without the provider port.'
+       for src in ('rtdb-catalog', 'rtdb-dr-export', 'rtdb-file-rewrite', 'rtdb-query-scan', 'rtdb-token-issuer', 'rtdb-writer-index')},
+    **{(src, 'rtdb-unit-contract'): 'Storage names and refusals stay behind the database and storage ports.'
+       for src in ('rtdb-cell-custody', 'rtdb-cell-records', 'rtdb-fold-contract', 'rtdb-native-api', 'rtdb-pgwire')},
+    **{('rtdb-unit-contract', dst): 'Unit names and collection decisions require no runtime, storage implementation or columnar codec.'
+       for dst in (
+           'rtdb-arrow-ipc', 'rtdb-blob', 'rtdb-budget', 'rtdb-columnar', 'rtdb-effects', 'rtdb-fold-persisted',
+           'rtdb-format', 'rtdb-index', 'rtdb-index-section', 'rtdb-ipc', 'rtdb-keys', 'rtdb-log', 'rtdb-observe',
+           'rtdb-read-tiers', 'rtdb-reclaim', 'rtdb-scratch', 'rtdb-store', 'rtdb-unit-store',
+           'arrow', 'arrow-array', 'arrow-buffer', 'arrow-ipc', 'arrow-schema', 'memmap2', 'parquet', 'rustix', 'tokio', 'tokio-util',
+       )},
     ('rtdb-unit-store', 'rtdb-index'): 'The decoded cache stores section runs and outlines without linking projection or routing.',
     ('rtdb-trust', 'rtdb-effects'): 'Certificate expiry uses the shared clock bound.',
     ('rtdb-served', 'rtdb-effects'): 'The clock library owns suspend-aware lease timing.',
@@ -437,6 +453,8 @@ def points_upward(src, dst):
 
 
 def permits(src_crate, dst_crate, kind):
+    if src_crate == 'rtdb-unit-contract':
+        return kind == 'normal' and dst_crate in UNIT_CONTRACT_INPUTS
     if src_crate == 'rtdb-fold-contract':
         return kind == 'normal' and dst_crate.removeprefix('rtdb-') in USES['fold-contract']
     if dst_crate == 'keyhome' or engine_package(dst_crate):
@@ -621,6 +639,7 @@ def inversions(packages):
             for dep in package['dependencies']
             if (dep['name'] in packages and dep['name'] in MAP
                 or dep['name'] == 'keyhome' or engine_package(dep['name'])
+                or src == 'rtdb-unit-contract'
                 or src in {'rtdb-embedded', 'rtdb-local-log'} and from_logkeeper(dep))
             if not own_feature_toggle(src, dep) and not permits(src, dep['name'], dep['kind'] or 'normal')}
 
@@ -690,8 +709,8 @@ def forbidden_edges(packages, meta=None):
              for src, package in packages.items()
              for dep in package['dependencies'] if (src, dep['name']) in FORBIDDEN
              if dep['kind'] != 'dev' or (src, dep['name']) not in PRODUCTION_ONLY_BANS}
-    # The embedded artifacts, client API, fold contract and production-only bans also exclude transitive workspace crates.
-    transitive = {*EMBEDDED_ARTIFACTS, 'rtdb-client-api', 'rtdb-fold-contract', *(src for src, _ in PRODUCTION_ONLY_BANS)}
+    # The embedded artifacts, client API, fold and unit contracts and production-only bans also exclude transitive workspace crates.
+    transitive = {*EMBEDDED_ARTIFACTS, 'rtdb-client-api', 'rtdb-fold-contract', 'rtdb-unit-contract', *(src for src, _ in PRODUCTION_ONLY_BANS)}
     roots = transitive | {src for src, dst in FORBIDDEN if dst not in MAP}
     linked = {src: production_features.closure(packages, src).reached for src in roots & packages.keys()}
     found |= {('normal', src, dst) for src, reached in linked.items() for dst in reached
@@ -776,9 +795,9 @@ MODULE_INPUTS = {
     'rtdb-embedded': {'journal/contract': 'rtdb-scalar'},
     'rtdb-writer': {
         'restore_plan': 'rtdb-run-plan',
-        'record_payload': 'bijection-effects bytes lz4_flex parking_lot rtdb-blob rtdb-effects rtdb-frame-evidence '
+        'record_payload': 'bijection-effects bytes lz4_flex parking_lot rtdb-unit-contract rtdb-effects rtdb-frame-evidence '
                           'rtdb-keys rtdb-storage-encoding rtdb-value tokio uuid zeroize',
-        'flush_cut': 'arrow-array bytes futures rtdb-blob rtdb-budget rtdb-buggify rtdb-catalog rtdb-domain '
+        'flush_cut': 'arrow-array bytes futures rtdb-unit-contract rtdb-budget rtdb-buggify rtdb-catalog rtdb-domain '
                      'rtdb-fold-core rtdb-fold-persisted rtdb-format rtdb-format-keys rtdb-index rtdb-ipc rtdb-keys '
                      'rtdb-scratch rtdb-storage-encoding rtdb-store rtdb-unit-store rtdb-value tokio tokio-util tracing uuid',
     },

@@ -935,9 +935,9 @@ mod tests {
         use bytes::Bytes;
         use rtdb_blob::{
             BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
-            StagePayload, StorageRoot, Tag, UploadToken, error::{Error, Result as BlobResult}, key::ObjectKey,
-            memory::MemoryBlobStore,
+            StagePayload, Tag, UploadToken, memory::MemoryBlobStore,
         };
+        use rtdb_unit_contract::{StorageRoot, error::{Error, Result as BlobResult}, key::ObjectKey};
 
         /// A provider leaf that, once armed, applies the next write and loses its reply.
         struct LostReplyStore {

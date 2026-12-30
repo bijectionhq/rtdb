@@ -1012,8 +1012,8 @@ mod tests {
 
     #[test]
     fn renewal_preserves_definite_refusals() {
-        let unsupported = Anomaly::from_code(crate::errors::LINEAGE_MANIFEST_FORMAT, "unknown format");
-        let denied = Anomaly::from_code(rtdb_blob::error::PERMISSION_DENIED, "permission denied");
+        let unsupported = Anomaly::from_code(rtdb_unit_contract::errors::LINEAGE_MANIFEST_FORMAT, "unknown format");
+        let denied = Anomaly::from_code(rtdb_unit_contract::error::PERMISSION_DENIED, "permission denied");
         let corrupt = malformed();
         for error in [unsupported, denied, corrupt] {
             let code = error.code.clone();

@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use rtdb_blob::{Dated, key::ObjectKey};
+use rtdb_blob::Dated;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
 use rtdb_store::register::{CasOutcome, Expected};
 use rtdb_fold_core::erasure::ErasedSubjects;
@@ -560,7 +561,8 @@ pub(crate) mod tests {
     fn an_entry_read_racing_publication_refuses_while_the_object_is_still_present() {
         crate::run(async {
             use std::{ops::Range, sync::{Arc, Mutex}};
-            use rtdb_blob::{BlobMeta, BlobStore, ListContinuation, ListPage, NamespaceId, ReadContext, StagePayload, UploadToken, error::Result as BlobResult};
+            use rtdb_blob::{BlobMeta, BlobStore, ListContinuation, ListPage, NamespaceId, ReadContext, StagePayload, UploadToken};
+            use rtdb_unit_contract::error::Result as BlobResult;
 
             struct RetireDuringRead {
                 inner: Arc<dyn BlobStore>,
@@ -616,7 +618,7 @@ pub(crate) mod tests {
                 issuer, previous: None, record,
                 windows: WINDOWS, keeper_lower: Timestamp(100),
             };
-            let target = ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(&key).unwrap();
+            let target = ObjectKey::new(rtdb_unit_contract::FamilySpace::Unit.prefix()).unwrap().join(&key).unwrap();
             let reader = memory.reader(|inner| Arc::new(RetireDuringRead {
                 inner, store: Arc::clone(store), target, retirement: Mutex::new(Some(retirement)),
             }));

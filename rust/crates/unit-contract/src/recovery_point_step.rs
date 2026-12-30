@@ -45,7 +45,7 @@ pub open spec fn filled(held: usize, most: usize) -> bool { held >= most }
 
 /// The byte that keeps apart two records of one digest.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == numbered(*recorded)))]
-pub(crate) fn kind_of(recorded: &Recorded) -> u8 {
+pub fn kind_of(recorded: &Recorded) -> u8 {
     match recorded {
         Recorded::Stored(_) => 0,
         Recorded::Opened(_) => 1,
@@ -56,7 +56,7 @@ pub(crate) fn kind_of(recorded: &Recorded) -> u8 {
 
 /// The recorded digest, and `none` where only the seal is checked.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == digested(*recorded, none)))]
-pub(crate) fn digest_or(recorded: &Recorded, none: [u8; 32]) -> [u8; 32] {
+pub fn digest_or(recorded: &Recorded, none: [u8; 32]) -> [u8; 32] {
     match recorded {
         Recorded::Stored(digest) => *digest,
         Recorded::Opened(digest) => *digest,
@@ -67,6 +67,6 @@ pub(crate) fn digest_or(recorded: &Recorded, none: [u8; 32]) -> [u8; 32] {
 
 /// Whether the remembered copies are at their bound, so that all are forgotten before the next one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> filled(held, most)))]
-pub(crate) fn is_full(held: usize, most: usize) -> bool {
+pub fn is_full(held: usize, most: usize) -> bool {
     held >= most
 }

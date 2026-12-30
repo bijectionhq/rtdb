@@ -390,7 +390,7 @@ fn floor_of(standing: &DatabaseStanding) -> RestorableFloor {
 /// A census snapshot the writer stored before the log record that names it.
 pub(in crate::pipeline) struct StoredCensus {
     pub(in crate::pipeline) digest: rtdb_storage_encoding::hash::Digest,
-    keys: Vec<rtdb_blob::key::ObjectKey>,
+    keys: Vec<rtdb_unit_contract::key::ObjectKey>,
     ring: rtdb_keys::names::KeyringId,
     at: Lsn,
 }
@@ -748,7 +748,7 @@ impl WriterCore {
         let state = self.follower_state(owner)?;
         let target_head = state.head;
         let mut catalogs = self.catalogs.clone();
-        catalogs.roots.store = Arc::new(catalogs.store.with_read_context(&rtdb_unit_store::ReadContext::new(rtdb_unit_store::IoClass::Replay)));
+        catalogs.roots.store = Arc::new(catalogs.store.with_read_context(&rtdb_blob::ReadContext::new(rtdb_blob::IoClass::Replay)));
         let (log, codec) = (Arc::clone(self.log()), Arc::new(self.db_log.codec().clone()));
         let mut follower = match &self.seat.opening_root {
             Some(opening) => rtdb_tx::follower::Follower::from_cold(

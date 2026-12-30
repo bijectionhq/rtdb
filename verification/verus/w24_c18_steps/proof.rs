@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/unit-store/src/layout_step.rs"]
+#[path = "../../../rust/crates/unit-contract/src/layout_step.rs"]
 mod layout_step;
 #[path = "../../../rust/crates/gc/src/late_erase_step.rs"]
 mod late_erase_step;

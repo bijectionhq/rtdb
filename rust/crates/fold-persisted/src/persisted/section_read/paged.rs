@@ -11,7 +11,7 @@ use std::{
 };
 
 use futures::{StreamExt, TryStreamExt, stream};
-use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
+use rtdb_unit_contract::{error::Error as StorageError, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
 use rtdb_index::section::{Section, SignedEntry, front::{Front, RangeFront, Reading}, part::{RestartKey, SectionDirectory, SectionEnds, SectionOutline, SectionPart, restart_key}};

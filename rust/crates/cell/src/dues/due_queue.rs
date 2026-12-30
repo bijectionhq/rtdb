@@ -1726,8 +1726,9 @@ mod tests {
     use rtdb_cell_registers::records::MoveGuard;
     use rtdb_blob::{
         BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
-        StagePayload, StorageRoot, Tag, UploadToken, key::ObjectKey, error::Result as StoreResult, memory::MemoryBlobStore,
+        StagePayload, Tag, UploadToken, memory::MemoryBlobStore,
     };
+    use rtdb_unit_contract::{StorageRoot, key::ObjectKey, error::Result as StoreResult};
     use bytes::Bytes;
 
     fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }

@@ -23,7 +23,7 @@ use rtdb_scratch::{ScratchFile, ScratchRegion};
 
 use rtdb_read_tiers::cache_step::{Brought, Found, keeps, serves};
 use rtdb_store::sha256;
-use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
+use rtdb_unit_contract::{error::Error, key::ObjectKey, error::Result};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plaintext_cache_step;

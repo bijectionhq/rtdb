@@ -126,6 +126,7 @@ default-members = [
     "rust/crates/tx-derive",
     "rust/crates/typed-index",
     "rust/crates/typed-plan",
+    "rust/crates/unit-contract",
     "rust/crates/unit-store",
     "rust/crates/value",
     "rust/crates/wire",
@@ -201,6 +202,7 @@ rtdb-keys-fs = { path = "rust/crates/keys-fs" }
 rtdb-dr-recovery = { path = "rust/crates/dr-recovery" }
 rtdb-recovery-proof = { path = "rust/crates/recovery-proof" }
 rtdb-run-plan = { path = "rust/crates/run-plan" }
+rtdb-unit-contract = { path = "rust/crates/unit-contract" }
 rtdb-unit-store = { path = "rust/crates/unit-store" }
 rtdb-reclaim-ledger = { path = "rust/crates/reclaim-ledger" }
 rtdb-lineage = { path = "rust/crates/lineage" }

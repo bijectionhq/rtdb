@@ -72,8 +72,10 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_catalog::proto::publication;
 use rtdb_storage_encoding::object::published_object_key;
 use rtdb_catalog::CatalogTrie;
-use rtdb_blob::{Walked, key::ObjectKey};
-use rtdb_unit_store::{recovery_point::{Reached, Recorded}, scoped_path::ScopedObjectPath, unit_store::UnitStore};
+use rtdb_blob::Walked;
+use rtdb_unit_contract::key::ObjectKey;
+use rtdb_unit_contract::{recovery_point::{Reached, Recorded}, scoped_path::ScopedObjectPath};
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_keys::keyrings::{PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
 use rtdb_unit_store::retirement::RetirementState;
@@ -245,7 +247,7 @@ async fn follow_successors(
         gap: None,
     };
     while let Some(key) = walk.pending.pop() {
-        if !rtdb_unit_store::unit_name::is_unit(&key) { continue; }
+        if !rtdb_unit_contract::unit_name::is_unit(&key) { continue; }
         let Some((seal, pages)) = walk.header(store, units, scope, &key).await? else { continue };
         let Some(ring) = walk.primary(store, units, scope, &key, seal).await? else { continue };
         for (_, successor) in ring.object_successors(pages) {
@@ -274,7 +276,7 @@ impl SuccessorInventory {
     ) -> Result<Option<(UnitSeal, u32)>> {
         match units.header_of(key).await {
             Ok(header) => Ok(Some((header.seal, header.page_count()))),
-            Err(missing @ rtdb_blob::error::Error::MissingObject(_)) => {
+            Err(missing @ rtdb_unit_contract::error::Error::MissingObject(_)) => {
                 if scope.accounts_for(store, key).await? { return Ok(None); }
                 let Some(seal) = scope.recorded_seal(key) else {
                     self.missed(key, missing.into());
@@ -283,7 +285,7 @@ impl SuccessorInventory {
                 // Without a header ask for every possible page.
                 Ok(Some((seal, 1 << rtdb_keys::keyrings::PAGE_BITS)))
             }
-            Err(damaged @ (rtdb_blob::error::Error::CorruptUnit { .. } | rtdb_blob::error::Error::InvalidRange { .. })) if scope.passes_damage() => {
+            Err(damaged @ (rtdb_unit_contract::error::Error::CorruptUnit { .. } | rtdb_unit_contract::error::Error::InvalidRange { .. })) if scope.passes_damage() => {
                 self.missed(key, damaged.into());
                 Ok(None)
             }
@@ -295,7 +297,7 @@ impl SuccessorInventory {
         &mut self, store: &UnitStore, units: &UnitStore, scope: SuccessorWalk<'_>, key: &ObjectKey, seal: UnitSeal,
     ) -> Result<Option<rtdb_keys::keyrings::PrimaryKeyring>> {
         match units.keys().primary_keyring(key, seal).await {
-            Err(missing @ rtdb_blob::error::Error::UnitKeyMissing { .. }) => {
+            Err(missing @ rtdb_unit_contract::error::Error::UnitKeyMissing { .. }) => {
                 if !scope.removed(store, key).await? { self.missed(key, missing.into()); }
                 Ok(None)
             }
@@ -331,7 +333,7 @@ impl SuccessorInventory {
     ) -> Result<Option<patch::Replacement>> {
         match read_metadata_patch(store, successor).await {
             Err(error) if erasure_step::patch_lost(
-                error.is(&rtdb_blob::error::MISSING_OBJECT.kind), error.has_detail(public::KEY_LOST),
+                error.is(&rtdb_unit_contract::error::MISSING_OBJECT.kind), error.has_detail(public::KEY_LOST),
                 error.is(&rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing)),
             ) => {
                 if !scope.removed(store, patch).await? { self.missed(patch, error); }
@@ -1809,7 +1811,7 @@ impl Collector {
 
     async fn issuer_lineage_resolved(&self, issuer: Uuid) -> Result<bool> {
         match rtdb_unit_store::birth_records::lineage_of(self.storage.store().as_ref(), issuer).await {
-            Err(error) if error.code == rtdb_unit_store::errors::LINEAGE_UNRESOLVED => Ok(false),
+            Err(error) if error.code == rtdb_unit_contract::errors::LINEAGE_UNRESOLVED => Ok(false),
             founder => { founder?; Ok(true) }
         }
     }

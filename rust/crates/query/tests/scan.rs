@@ -20,7 +20,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_storage_encoding::{coord::Version, position::{TransactionKey, TxId}, id::Iid};
@@ -204,7 +204,7 @@ async fn a_delegated_scan_preserves_definite_refusals() {
     assert_eq!(run(Answer::Unavailable).await.unwrap(), local);
     assert_eq!(run(Answer::Late(rtdb_query_scan::errors::FRAGMENT_BASIS)).await.unwrap(), local);
     assert!(run(Answer::Empty).await.unwrap().is_empty());
-    for code in [rtdb_blob::error::ERASED_UNDER_VIEW, rtdb_fold_persisted::errors::BASIS_RETIRED] {
+    for code in [rtdb_unit_contract::error::ERASED_UNDER_VIEW, rtdb_fold_persisted::errors::BASIS_RETIRED] {
         assert_eq!(run(Answer::Late(code.clone())).await.unwrap_err().code.name, code.name);
     }
     for code in ["rtdb/erased-under-view", "rtdb/basis-retired"] {
@@ -436,7 +436,8 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
     use rtdb_query_scan::{ScanFragment, TriePrefix};
     use rtdb_query::evaluate_fragment;
     use rtdb_blob::BlobStore;
-    use rtdb_unit_store::{IoRegion, ReadContext, memory::MemoryUnits};
+    use rtdb_blob::{IoRegion, ReadContext};
+    use rtdb_unit_store::memory::MemoryUnits;
     use std::{sync::{Mutex, mpsc}, time::Duration};
     use tokio::sync::oneshot;
 
@@ -452,10 +453,10 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
     #[async_trait::async_trait]
     impl BlobStore for Paused {
         fn namespace(&self) -> &rtdb_blob::NamespaceId { self.inner.namespace() }
-        async fn create(&self, key: &ObjectKey, bytes: bytes::Bytes) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> { self.inner.create(key, bytes).await }
-        async fn replace(&self, key: &ObjectKey, tag: &rtdb_blob::Tag, bytes: bytes::Bytes) -> rtdb_blob::Result<rtdb_blob::ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
-        async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
-        async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> rtdb_blob::Result<bytes::Bytes> {
+        async fn create(&self, key: &ObjectKey, bytes: bytes::Bytes) -> rtdb_unit_contract::Result<rtdb_blob::CreateOutcome> { self.inner.create(key, bytes).await }
+        async fn replace(&self, key: &ObjectKey, tag: &rtdb_blob::Tag, bytes: bytes::Bytes) -> rtdb_unit_contract::Result<rtdb_blob::ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_unit_contract::Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
+        async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> rtdb_unit_contract::Result<bytes::Bytes> {
             let ranged = range.is_some();
             let bytes = self.inner.read(key, range, ctx).await?;
             let gate = if ranged { self.gate.lock().unwrap().take() } else { None };
@@ -466,15 +467,15 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
                 Ok(bytes)
             }).await
         }
-        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<rtdb_blob::BlobMeta> { self.inner.head(key, ctx).await }
-        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<Option<(bytes::Bytes, rtdb_blob::Tag)>> { self.inner.get_tagged(key, ctx).await }
-        async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &ReadContext) -> rtdb_blob::Result<rtdb_blob::ListPage> {
+        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_unit_contract::Result<rtdb_blob::BlobMeta> { self.inner.head(key, ctx).await }
+        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_unit_contract::Result<Option<(bytes::Bytes, rtdb_blob::Tag)>> { self.inner.get_tagged(key, ctx).await }
+        async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &ReadContext) -> rtdb_unit_contract::Result<rtdb_blob::ListPage> {
             self.inner.list_page(prefix, continuation, limit, ctx).await
         }
-        async fn stage(&self, key: &ObjectKey, payload: rtdb_blob::StagePayload) -> rtdb_blob::Result<rtdb_blob::UploadToken> { self.inner.stage(key, payload).await }
-        async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
-        async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
-        async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+        async fn stage(&self, key: &ObjectKey, payload: rtdb_blob::StagePayload) -> rtdb_unit_contract::Result<rtdb_blob::UploadToken> { self.inner.stage(key, payload).await }
+        async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_unit_contract::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
+        async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_unit_contract::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
+        async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_unit_contract::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
         fn certifies_tagged_absence(&self) -> bool { true }
     }
 

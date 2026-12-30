@@ -441,7 +441,7 @@ impl CloudObjects {
     fn validate(&self) -> Result<()> {
         self.reached()?;
         if let Some(prefix) = self.prefix() {
-            rtdb_blob::ObjectKey::new(prefix).map_err(|_| invalid(format!(
+            rtdb_unit_contract::ObjectKey::new(prefix).map_err(|_| invalid(format!(
                 "The object prefix {prefix} must be a key without a slash at either end")))?;
         }
         Ok(())

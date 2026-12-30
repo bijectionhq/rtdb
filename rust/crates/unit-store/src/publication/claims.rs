@@ -5,13 +5,14 @@
 mod claims_step;
 
 use bytes::Bytes;
-use rtdb_blob::{ObjectKey, error::{Error, Result}};
+use rtdb_unit_contract::{ObjectKey, error::{Error, Result}};
 use rtdb_keys::names::{KeyringId, LineageId};
 use rtdb_storage_encoding::coord::{Version, WriterEpoch};
 use {rtdb_scalar::decimal20, rtdb_storage_encoding::ordered_hex::{Hex16, hex_bytes as hex, parse_hex_bytes, parse_simple_uuid, parse_u64_hex16}};
 use uuid::Uuid;
 
-use crate::{collection_kind::CollectionKind, ending::{self, WriterKind}, unit_name::exclusive_database, unit_store::UnitStore};
+use rtdb_unit_contract::{collection_kind::CollectionKind, writer_kind::WriterKind, unit_name::exclusive_database};
+use crate::{ending, unit_store::UnitStore};
 
 /// What holds an uploaded object against collection while no current root reaches it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -186,7 +187,8 @@ mod tests {
     use rtdb_value::error::Anomaly;
 
     use super::*;
-    use crate::ending::{EndMark, close};
+    use rtdb_unit_contract::writer_kind::EndMark;
+    use crate::ending::close;
 
     #[tokio::test]
     async fn closed_claims_refuse_every_writer_of_that_database_and_its_erase_jobs_only_by_their_own_mark() {
@@ -205,14 +207,14 @@ mod tests {
         for _ in 0..2 { close(&store, closed, EndMark::Writers).await.unwrap(); }
         for writer in writers {
             let refused = claim(closed, writer).await.unwrap_err();
-            assert_eq!(Anomaly::from(refused).code, crate::errors::CLAIMS_CLOSED, "{writer:?}");
+            assert_eq!(Anomaly::from(refused).code, rtdb_unit_contract::errors::CLAIMS_CLOSED, "{writer:?}");
             claim(other, writer).await.unwrap();
         }
         claim(closed, job).await.unwrap();
 
         close(&store, closed, EndMark::Erases).await.unwrap();
         let refused = claim(closed, job).await.unwrap_err();
-        assert_eq!(Anomaly::from(refused).code, crate::errors::CLAIMS_CLOSED);
+        assert_eq!(Anomaly::from(refused).code, rtdb_unit_contract::errors::CLAIMS_CLOSED);
         claim(other, job).await.unwrap();
     }
 }

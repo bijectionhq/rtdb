@@ -12,14 +12,16 @@ use std::sync::Arc;
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
-use rtdb_blob::error::Result;
+use rtdb_unit_contract::error::Result;
 use rtdb_storage_encoding::page_layout::Paging;
 
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_blob::{BlobStore, RetirementHandle};
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 #[cfg(feature = "key-home")]
-use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+use rtdb_unit_contract::StorageRoot;
+#[cfg(feature = "key-home")]
+use rtdb_blob::memory::MemoryBlobStore;
 #[cfg(feature = "key-home")]
 use crate::unit_store::{PlaintextTier, RecoveryDigest};
 use rtdb_keys::names::LineageId;
@@ -28,13 +30,11 @@ use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_storage_encoding::coord::WriterEpoch;
 
 #[cfg(any(test, feature = "test-support"))]
-use crate::{retirement::ObjectRetirement, unit_name::KeyFamily};
-use crate::{
-    StoredUnit,
-    publication::UploadTag,
-    unit_name::UnitName,
-    unit_store::UnitStore,
-};
+use crate::retirement::ObjectRetirement;
+#[cfg(any(test, feature = "test-support"))]
+use rtdb_unit_contract::unit_name::KeyFamily;
+use crate::{StoredUnit, publication::UploadTag, unit_store::UnitStore};
+use rtdb_unit_contract::unit_name::UnitName;
 
 #[cfg(any(test, feature = "test-support"))]
 /// The units of a fresh memory leaf, under keyrings in memory on the boot clock, with no plaintext tier.
@@ -201,7 +201,7 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_reads_require_both_the_certified_source_seal_and_the_staged_seal() {
-        use rtdb_blob::error::Error;
+        use rtdb_unit_contract::error::Error;
         use rtdb_store::ExpectedObject;
 
         let store = writer();
@@ -225,7 +225,7 @@ mod tests {
     #[cfg(feature = "key-home")]
     #[tokio::test]
     async fn stage_recovery_image_seals_units_on_an_isolated_leaf_under_source_digests() {
-        use rtdb_blob::error::Error;
+        use rtdb_unit_contract::error::Error;
         use rtdb_store::ExpectedObject;
 
         let destination = units();
@@ -248,7 +248,7 @@ mod tests {
     #[tokio::test]
     async fn a_memory_writer_reads_back_the_plaintext_of_the_units_it_wrote() {
         let store = writer();
-        let name = UnitName::new(rtdb_blob::key::ObjectKey::new("~objects/a/0").unwrap()).unwrap();
+        let name = UnitName::new(rtdb_unit_contract::key::ObjectKey::new("~objects/a/0").unwrap()).unwrap();
         let bytes = Bytes::from_static(b"unit body");
         let stored = store.put_unit(&name, &FIXED, bytes.clone()).await.unwrap();
         assert_eq!(stored.sealed.map(|sealed| sealed.seal.lineage), Some(WRITER_LINEAGE));
@@ -260,11 +260,11 @@ mod tests {
         let leaf = MemoryBlobStore::new("memory-units-test");
         let keyrings = rtdb_keys::memory::boot_clock_keyrings();
         let units = units_of(&leaf, Arc::clone(&keyrings));
-        let name = UnitName::new(rtdb_blob::key::ObjectKey::new("~objects/a/0").unwrap()).unwrap();
+        let name = UnitName::new(rtdb_unit_contract::key::ObjectKey::new("~objects/a/0").unwrap()).unwrap();
         let bytes = Bytes::from_static(b"unit body");
         let stored = publisher(&units, LineageId([3; 16])).put_unit(&name, &FIXED, bytes.clone()).await.unwrap();
         assert!(stored.sealed.is_some());
-        let at_rest = crate::unit_name::stored_key(name.key()).unwrap();
+        let at_rest = rtdb_unit_contract::unit_name::stored_key(name.key()).unwrap();
         let sealed = rtdb_blob::BlobStore::read(leaf.as_ref(), &at_rest, None, &rtdb_blob::ReadContext::foreground()).await.unwrap();
         assert_ne!(sealed, bytes);
         assert_eq!(stored.sha256, rtdb_store::sha256(&sealed), "a unit's digest is that of the bytes stored, not of its plaintext");

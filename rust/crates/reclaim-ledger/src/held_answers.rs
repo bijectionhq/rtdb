@@ -3,7 +3,7 @@
 //! Hosted readers issue only self-contained whole records. No writer can publish a part, a manifest or
 //! an adopted copy via a separate path. Purge removes any unrecognised fragment in the scanned scope.
 //! Publication uses a payload-free reservation followed by validation and an exact-tag replacement.
-//! Every body is a read witness in ephemeral custody (`rtdb_unit_store::unit_name::Custody::Ephemeral`): an instance of
+//! Every body is a read witness in ephemeral custody (`rtdb_unit_contract::unit_name::Custody::Ephemeral`): an instance of
 //! Logkeeper's `Lease` (`Logkeeper.Lease`, Lean `Logkeeper.Lease`) fenced just past its cut. The floor advance ends
 //! it (`Lease::expire`). Loss rules out redemption independently, whether from a crash that drops an unsynced body,
 //! a torn body that no longer hashes to its address, or a purge that retired it. An ended witness is never usable
@@ -13,7 +13,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 
-use rtdb_blob::{error::Error, key::ObjectKey};
+use rtdb_unit_contract::{error::Error, key::ObjectKey};
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_storage_encoding::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_store::StoredObject;
@@ -37,7 +37,8 @@ pub use recording::{WitnessAdmission, WitnessBatch};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held_answers_step;
 use crate::collection::CollectionRecords;
-use rtdb_unit_store::{ephemeral::EphemeralCustody, retirement::ObjectRetirement, scoped_path::ScopedObjectPath};
+use rtdb_unit_store::{ephemeral::EphemeralCustody, retirement::ObjectRetirement};
+use rtdb_unit_contract::scoped_path::ScopedObjectPath;
 
 /// How many ended answers a pass deletes at a time.
 const RETIRED_AT_ONCE: usize = 16;
@@ -242,7 +243,8 @@ mod tests {
     }
 
     fn answer_store() -> (Arc<UnitStore>, ObjectRetirement) {
-        use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+        use rtdb_unit_contract::StorageRoot;
+        use rtdb_blob::memory::MemoryBlobStore;
         use rtdb_unit_store::unit_store::PlaintextTier;
 
         let leaf = MemoryBlobStore::new("held-answer-test");
@@ -254,7 +256,7 @@ mod tests {
     #[tokio::test]
     async fn even_an_exactly_addressed_marker_cannot_be_a_body() {
         use rtdb_blob::{BlobStore, memory::MemoryBlobStore};
-        use rtdb_unit_store::unit_name::stored_key;
+        use rtdb_unit_contract::unit_name::stored_key;
 
         let leaf = MemoryBlobStore::content_tagged("marker-body");
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
@@ -298,7 +300,8 @@ mod tests {
     #[tokio::test]
     async fn fills_do_not_read_the_register_but_redemption_requires_it() {
         use rtdb_blob::{BlobStore, memory::MemoryBlobStore};
-        use rtdb_unit_store::{ephemeral::WitnessFence, unit_name::stored_key};
+        use rtdb_unit_store::ephemeral::WitnessFence;
+        use rtdb_unit_contract::unit_name::stored_key;
 
         let leaf = MemoryBlobStore::new("batch-fence");
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
@@ -318,8 +321,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_torn_witness_is_lost_and_only_its_mount_can_retire_it() {
-        use rtdb_blob::{BlobStore, StorageRoot, memory::MemoryBlobStore};
-        use rtdb_unit_store::unit_name::stored_key;
+        use rtdb_blob::{BlobStore, memory::MemoryBlobStore};
+        use rtdb_unit_contract::StorageRoot;
+        use rtdb_unit_contract::unit_name::stored_key;
 
         let leaf = MemoryBlobStore::new("torn-witness");
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
@@ -347,8 +351,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_noncanonical_alias_cannot_inherit_the_clean_address_decision() {
-        use rtdb_blob::{BlobStore, StorageRoot, memory::MemoryBlobStore};
-        use rtdb_unit_store::unit_name::stored_key;
+        use rtdb_blob::{BlobStore, memory::MemoryBlobStore};
+        use rtdb_unit_contract::StorageRoot;
+        use rtdb_unit_contract::unit_name::stored_key;
 
         let leaf = MemoryBlobStore::new("held-alias");
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
@@ -373,8 +378,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_body_that_was_stored_without_a_key_is_refused_and_leaves_with_the_next_purge() {
-        use rtdb_blob::{BlobStore, StorageRoot, memory::MemoryBlobStore};
-        use rtdb_unit_store::unit_name::stored_key;
+        use rtdb_blob::{BlobStore, memory::MemoryBlobStore};
+        use rtdb_unit_contract::StorageRoot;
+        use rtdb_unit_contract::unit_name::stored_key;
 
         let leaf = MemoryBlobStore::new("plain-answer");
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
@@ -437,7 +443,8 @@ mod tests {
 
     #[tokio::test]
     async fn successor_sweeps_a_delayed_fill_after_an_interrupted_purge() {
-        use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+        use rtdb_unit_contract::StorageRoot;
+        use rtdb_blob::memory::MemoryBlobStore;
 
         let leaf = MemoryBlobStore::content_tagged("interrupted-purge");
         let mount = || rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
@@ -570,8 +577,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_fragment_without_a_cut_stops_no_floor_pass_and_leaves_with_the_next_purge() {
-        use rtdb_blob::{BlobStore, StorageRoot, memory::MemoryBlobStore};
-        use rtdb_unit_store::unit_name::stored_key;
+        use rtdb_blob::{BlobStore, memory::MemoryBlobStore};
+        use rtdb_unit_contract::StorageRoot;
+        use rtdb_unit_contract::unit_name::stored_key;
 
         let leaf = MemoryBlobStore::new("held-fragment");
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());

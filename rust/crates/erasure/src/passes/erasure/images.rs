@@ -16,7 +16,8 @@ use rtdb_catalog::page_names::{database_id, page_directory, root_ref};
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache}, durable_roots::{self}, history::DbHead};
 use rtdb_reclaim::CatalogRoot;
 use rtdb_reclaim_ledger::collection::{Claim, DisposalSettled, FinalRetirement};
-use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
+use rtdb_unit_store::publication::claims::Claimant;
+use rtdb_unit_contract::unit_name::KeyFamily;
 use rtdb_storage_encoding::coord::{Cut as Basis, Lsn, Version};
 
 use super::super::collection::{Covered, MemberRoots, covered_root, current_roots_unbounded, db_root, live_relative_reads, pending_roots, reach_catalogs_in};
@@ -914,7 +915,7 @@ impl Collector {
         match self.storage.store().retirement_state(key).await {
             Ok(state) => Ok(state == rtdb_unit_store::retirement::RetirementState::Settled),
             // Nobody ever closed the name.
-            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(false),
+            Err(rtdb_unit_contract::error::Error::MissingObject(_)) => Ok(false),
             Err(error) => Err(error.into()),
         }
     }
@@ -922,13 +923,13 @@ impl Collector {
     /// Whether `key` is a sealed unit whose publication keyring is confirmed retired in both regions, or that was removed.
     /// Fails closed (`Ok(false)`) for unsealed, corrupt, absent-keyring, live-keyring, or behind-recovery objects.
     async fn retired_sealed_object(&self, key: &ObjectKey) -> Result<bool> {
-        if !rtdb_unit_store::unit_name::is_unit(key) {
+        if !rtdb_unit_contract::unit_name::is_unit(key) {
             return Ok(false);
         }
         let seal = match self.storage.units().seal_of(key).await {
             Ok(seal) => seal,
-            Err(rtdb_blob::error::Error::MissingObject(_)) => return self.removal_settled(key).await,
-            Err(rtdb_blob::error::Error::InvalidRange { .. } | rtdb_blob::error::Error::CorruptUnit { .. }) => return Ok(false),
+            Err(rtdb_unit_contract::error::Error::MissingObject(_)) => return self.removal_settled(key).await,
+            Err(rtdb_unit_contract::error::Error::InvalidRange { .. } | rtdb_unit_contract::error::Error::CorruptUnit { .. }) => return Ok(false),
             Err(error) => return Err(error.into()),
         };
         Ok(self.storage.units().keys().settle(seal.ring()).await? == rtdb_keys::keyrings::KeyringRegions::Retired)
@@ -937,8 +938,8 @@ impl Collector {
     /// Whether the store holds `key`. A deletion takes the recovery region's copy before the serving one.
     async fn stores(&self, key: &ObjectKey) -> Result<bool> {
         match self.storage.store().head_fresh(key).await {
-            Ok(_) | Err(rtdb_blob::error::Error::InvalidRange { .. } | rtdb_blob::error::Error::CorruptUnit { .. }) => Ok(true),
-            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(false),
+            Ok(_) | Err(rtdb_unit_contract::error::Error::InvalidRange { .. } | rtdb_unit_contract::error::Error::CorruptUnit { .. }) => Ok(true),
+            Err(rtdb_unit_contract::error::Error::MissingObject(_)) => Ok(false),
             Err(error) => Err(error.into()),
         }
     }
@@ -947,7 +948,7 @@ impl Collector {
     pub(super) async fn damaged_roots(&self, database: Uuid) -> BTreeSet<ObjectKey> {
         match durable_roots::root_images(self.storage.store().as_ref(), database).await {
             Ok(images) => images.into_iter()
-                .filter_map(|(key, image)| image.is_err_and(|error| error.code != rtdb_blob::error::MISSING_OBJECT).then_some(key))
+                .filter_map(|(key, image)| image.is_err_and(|error| error.code != rtdb_unit_contract::error::MISSING_OBJECT).then_some(key))
                 .collect(),
             // The alert goes out either way.
             Err(error) => {

@@ -17,10 +17,8 @@ use std::{
 
 use rtdb_blob::durable::Synced;
 use parking_lot::{Mutex, MutexGuard};
-use rtdb_blob::{
-    BlobMeta, ObjectKey,
-    error::{Error, Result},
-};
+use rtdb_blob::BlobMeta;
+use rtdb_unit_contract::{ObjectKey, error::{Error, Result}};
 
 use crate::{
     durability::{AppleSync, Publication, sync_entries},

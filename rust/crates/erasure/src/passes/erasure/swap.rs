@@ -14,9 +14,10 @@ use super::plan::{SourceCut, Visited};
 use super::retractions::{Beside, ViewVersions};
 use rtdb_catalog::{CatalogTrie, NoSuccessors};
 use crate::footprint::{PageKind, Reach, Site, footprint};
-use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
-use rtdb_unit_store::{ending::{self, WriterKind}, publication::{LandedSwaps, UploadTag, claims::ClaimName}, unit_store::UnitStore};
-use rtdb_unit_store::page_view::{PageView, PatchPage};
+use rtdb_unit_contract::{key::ObjectKey, error::SUCCESSOR_MOVED};
+use rtdb_unit_contract::writer_kind::WriterKind;
+use rtdb_unit_store::{ending, publication::{LandedSwaps, UploadTag, claims::ClaimName}, unit_store::UnitStore};
+use rtdb_unit_contract::page_view::{PageView, PatchPage};
 use rtdb_keys::keyrings::{KeptRing, KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
@@ -334,7 +335,7 @@ impl ClosedSwap {
     }
 
     fn refusal(self) -> Anomaly {
-        rtdb_blob::error::Error::SwapGenerationClosed { key: self.key, closed_through: self.closed_through }.into()
+        rtdb_unit_contract::error::Error::SwapGenerationClosed { key: self.key, closed_through: self.closed_through }.into()
     }
 }
 
@@ -366,7 +367,7 @@ async fn retire_discarded(
         .map(|claim| (claim.object.to_string(), NameEvidence::GivenUp)).collect();
     match inventory.condemn(others, &given_up) {
         Ok(condemned) => Ok(condemned.retire().await?),
-        Err(KeptRing { kept: RingKept::Unread(_), name: Some(name), .. }) => Err(rtdb_blob::error::Error::ConflictingObject(name).into()),
+        Err(KeptRing { kept: RingKept::Unread(_), name: Some(name), .. }) => Err(rtdb_unit_contract::error::Error::ConflictingObject(name).into()),
         Err(kept) => Err(kept.refusal().into()),
     }
 }
@@ -408,7 +409,7 @@ pub(super) struct EraseSwap<'a> {
     storage: &'a ErasureStorage,
     time: &'a std::sync::Arc<dyn rtdb_log::RtdbLog>,
     /// The lowest swap generation this job may still use: one above the highest closed floor any target keyring
-    /// refused under ([`rtdb_blob::error::Error::SwapGenerationClosed`]). A floor only rises, so it holds for every later
+    /// refused under ([`rtdb_unit_contract::error::Error::SwapGenerationClosed`]). A floor only rises, so it holds for every later
     /// erase of the job: a consecutive erase starts above it instead of spending a refused attempt to learn it again.
     above_closed: SwapFloor,
 }
@@ -541,14 +542,14 @@ impl<'a> EraseSwap<'a> {
         match swap_step::ring_settled_outcome(tag, allow_live) {
             swap_step::RingSettledVerdict::OkRetired => Ok(KeyringRegions::Retired),
             swap_step::RingSettledVerdict::OkLive => Ok(KeyringRegions::Live),
-            swap_step::RingSettledVerdict::KeyMissing => Err(rtdb_blob::error::Error::UnitKeyMissing { key: key() }.into()),
+            swap_step::RingSettledVerdict::KeyMissing => Err(rtdb_unit_contract::error::Error::UnitKeyMissing { key: key() }.into()),
             // Pending: the retirement has not settled in the recovery region yet. Nothing this call wrote is in doubt.
-            swap_step::RingSettledVerdict::HomeBusy => Err(rtdb_blob::error::Error::KeyHomeBusy {
+            swap_step::RingSettledVerdict::HomeBusy => Err(rtdb_unit_contract::error::Error::KeyHomeBusy {
                 key: key(),
                 message: "The recovery region has not settled the erase keyring revision".into(),
             }.into()),
             // Decided: the keyring is live, so its retirement lost to a concurrent write and the discard is retried.
-            swap_step::RingSettledVerdict::HomeConflict => Err(rtdb_blob::error::Error::KeyHomeConflict { key: key() }.into()),
+            swap_step::RingSettledVerdict::HomeConflict => Err(rtdb_unit_contract::error::Error::KeyHomeConflict { key: key() }.into()),
         }
     }
 
@@ -607,13 +608,13 @@ impl<'a> EraseSwap<'a> {
                 self.require_ring_settled(ring, true).await?;
                 Ok(Told::Punctured(object))
             }
-            Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {
+            Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => {
                 self.require_ring_settled(ring, true).await?;
                 Ok(Told::Punctured(object))
             }
             // A missing object sharing a still-live upload keyring keeps its claim until
             // either it lands and is punctured or the keyring retires (X08-3).
-            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(Told::Missing),
+            Err(rtdb_unit_contract::error::Error::MissingObject(_)) => Ok(Told::Missing),
             Err(error) => Err(error.into()),
         }
     }
@@ -820,7 +821,7 @@ impl<'a> EraseSwap<'a> {
                 add_edit(edits, object, seal, ObjectChange::Puncture(LeafPuncture::Whole))?;
                 Ok(true)
             }
-            Err(rtdb_blob::error::Error::KeyPunctured { .. }) => Ok(false),
+            Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => Ok(false),
             Err(error) => Err(error.into()),
         }
     }
@@ -835,7 +836,7 @@ impl<'a> EraseSwap<'a> {
                 if !scope.may_puncture(&object) { continue; }
                 match self.storage.store().read_object(&object, ObjectRead::Range(0..1)).await {
                     Ok(_) => add_edit(edits, object, seal, ObjectChange::Puncture(LeafPuncture::Whole))?,
-                    Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
+                    Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => {}
                     Err(error) => return Err(error.into()),
                 }
             }
@@ -1164,7 +1165,7 @@ impl<'a> EraseSwap<'a> {
                     self.require_publisher(ring).await?;
                 }
             }
-            Err(rtdb_blob::error::Error::SwapGenerationClosed { key, closed_through }) => {
+            Err(rtdb_unit_contract::error::Error::SwapGenerationClosed { key, closed_through }) => {
                 let mut closed = ClosedSwap { key, closed_through };
                 if let Some(peer) = ClosedSwap::highest(self.storage.units(), ring_edits, generation).await {
                     closed.observe(peer.closed_through, || peer.key);
@@ -1179,10 +1180,10 @@ impl<'a> EraseSwap<'a> {
         Ok(None)
     }
 
-    fn keep_ambiguous(error: &rtdb_blob::error::Error, swap: &RingSwap, ambiguous: &mut BTreeSet<ObjectKey>) {
+    fn keep_ambiguous(error: &rtdb_unit_contract::error::Error, swap: &RingSwap, ambiguous: &mut BTreeSet<ObjectKey>) {
         if swap_step::retain_dependencies(
             error.is_unknown_write(),
-            matches!(error, rtdb_blob::error::Error::CorruptUnit { .. } | rtdb_blob::error::Error::KeyHomeDamaged { .. }),
+            matches!(error, rtdb_unit_contract::error::Error::CorruptUnit { .. } | rtdb_unit_contract::error::Error::KeyHomeDamaged { .. }),
         ) {
             // Separate successor reads and a live ring cannot witness this CAS.
             // Keep its entire dependency set until generation closure and follow.
@@ -1333,13 +1334,13 @@ impl<'a> EraseSwap<'a> {
     ) -> Result<()> {
         for object in self.collect_sketch_pages(erased, members).await? {
             let chosen = puncture(scope, &object, BTreeSet::new(), true);
-            if !swap_step::sketch_object_eligible(chosen.is_some(), rtdb_unit_store::unit_name::is_unit(&object)) {
+            if !swap_step::sketch_object_eligible(chosen.is_some(), rtdb_unit_contract::unit_name::is_unit(&object)) {
                 continue;
             }
             let Some(puncture) = chosen else { continue };
             match self.storage.store().read_object(&object, ObjectRead::Whole).await {
                 Ok(_) => {}
-                Err(rtdb_blob::error::Error::KeyPunctured { .. }) => continue,
+                Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => continue,
                 Err(error) => return Err(error.into()),
             }
             let seal = self.storage.units().seal_of(&object).await?;
@@ -1596,9 +1597,9 @@ async fn discard_refuses_a_ring_that_also_covers_another_unit() {
     keys.publish().await.unwrap();
     let claims = |others| RingClaims::read(others, rtdb_blob::Observed::now());
     let refusal = retire_discarded(&store, seal.ring(), &[], claims(false)).await.unwrap_err();
-    assert_eq!(refusal.code, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT);
+    assert_eq!(refusal.code, rtdb_unit_contract::error::IMMUTABLE_OBJECT_CONFLICT);
     let claimed = retire_discarded(&store, seal.ring(), &[], claims(true)).await.unwrap_err();
-    assert_eq!(claimed.code, rtdb_blob::error::KEY_HOME_BUSY);
+    assert_eq!(claimed.code, rtdb_unit_contract::error::KEY_HOME_BUSY);
     assert_eq!(store.keys().settle(seal.ring()).await.unwrap(), KeyringRegions::Live);
 }
 
@@ -1721,7 +1722,7 @@ async fn skewed_rings_rebuild_above_the_highest_floor_and_recheck_a_raced_close(
     let (ring, swap) = &targets[1];
     units.keys().close_swaps(*ring, generation).await.unwrap().unwrap();
     assert!(matches!(landed.commit(&units, *ring, generation, &swap.edits, &unheld).await,
-        Err(rtdb_blob::error::Error::SwapGenerationClosed { closed_through: 26, .. })));
+        Err(rtdb_unit_contract::error::Error::SwapGenerationClosed { closed_through: 26, .. })));
     assert_eq!(landed.objects(), &held, "a refused swap holds nothing");
     let (first, published) = &targets[0];
     let edit = &published.edits[0];
@@ -1729,7 +1730,7 @@ async fn skewed_rings_rebuild_above_the_highest_floor_and_recheck_a_raced_close(
     assert_eq!(units.keys().primary_keyring(&edit.object, edit.seal).await.unwrap().successors(0).cloned().collect::<Vec<_>>(), vec![link]);
     units.keys().close_swaps(*first, generation).await.unwrap().unwrap();
     assert!(matches!(units.erase(*first, generation, &published.edits).await,
-        Err(rtdb_blob::error::Error::SwapGenerationClosed { closed_through: 26, .. })));
+        Err(rtdb_unit_contract::error::Error::SwapGenerationClosed { closed_through: 26, .. })));
     job.advance(ClosedSwap::highest(&units, &targets, generation).await.unwrap(), 1).unwrap();
     for (ring, swap) in &targets {
         units.erase(*ring, NonZeroU64::new(job.lease(12)).unwrap(), &swap.edits).await.unwrap();
@@ -1785,7 +1786,7 @@ async fn an_attempt_for_a_retired_erase_is_refused_after_its_intent() {
 #[cfg(test)]
 #[tokio::test]
 async fn an_attempt_announces_its_swaps_until_the_disposal_ends_the_erases_of_the_issuer() {
-    use rtdb_unit_store::ending::EndMark;
+    use rtdb_unit_contract::writer_kind::EndMark;
 
     let store = Arc::new(rtdb_unit_store::memory::units());
     let issuer = Uuid::from_u128(1);

@@ -13,7 +13,8 @@ use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_catalog::Limits;
 use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
-use rtdb_blob::{BlobStore as _, StorageRoot, memory::MemoryBlobStore, probe::Probe};
+use rtdb_blob::{BlobStore as _, memory::MemoryBlobStore, probe::Probe};
+use rtdb_unit_contract::StorageRoot;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::PlaintextTier};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -53,15 +54,15 @@ impl Marks {
         (marks, opened.registers)
     }
 
-    fn write(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> {
+    fn write(&self, key: &rtdb_unit_contract::key::ObjectKey) -> rtdb_unit_contract::error::Result<()> {
         if self.failing.load(Ordering::SeqCst) {
-            return Err(rtdb_blob::error::Error::Remote { key: key.to_string(), message: "The directory is unavailable".into() });
+            return Err(rtdb_unit_contract::error::Error::Remote { key: key.to_string(), message: "The directory is unavailable".into() });
         }
         Ok(())
     }
 
-    fn observe(&self, key: &rtdb_blob::key::ObjectKey) {
-        let register = key.as_str().strip_prefix(rtdb_blob::FamilySpace::Register.prefix()).and_then(|key| key.strip_prefix('/')).unwrap_or(key.as_str());
+    fn observe(&self, key: &rtdb_unit_contract::key::ObjectKey) {
+        let register = key.as_str().strip_prefix(rtdb_unit_contract::FamilySpace::Register.prefix()).and_then(|key| key.strip_prefix('/')).unwrap_or(key.as_str());
         if register.contains("/rtdb-erase-ledger/masking-mark/") {
             self.reads.fetch_add(1, Ordering::SeqCst);
         }
@@ -74,35 +75,35 @@ impl Marks {
 #[async_trait::async_trait]
 impl rtdb_blob::BlobStore for Marks {
     fn namespace(&self) -> &rtdb_blob::NamespaceId { self.inner.namespace() }
-    async fn create(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> {
+    async fn create(&self, key: &rtdb_unit_contract::key::ObjectKey, bytes: bytes::Bytes) -> rtdb_unit_contract::error::Result<rtdb_blob::CreateOutcome> {
         self.write(key)?;
         self.inner.create(key, bytes).await
     }
-    async fn replace(&self, key: &rtdb_blob::key::ObjectKey, tag: &rtdb_blob::Tag, bytes: bytes::Bytes) -> rtdb_blob::error::Result<rtdb_blob::ReplaceOutcome> {
+    async fn replace(&self, key: &rtdb_unit_contract::key::ObjectKey, tag: &rtdb_blob::Tag, bytes: bytes::Bytes) -> rtdb_unit_contract::error::Result<rtdb_blob::ReplaceOutcome> {
         self.write(key)?;
         self.inner.replace(key, tag, bytes).await
     }
-    async fn delete_tagged(&self, key: &rtdb_blob::key::ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::error::Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
-    async fn read(&self, key: &rtdb_blob::key::ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::error::Result<bytes::Bytes> {
+    async fn delete_tagged(&self, key: &rtdb_unit_contract::key::ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_unit_contract::error::Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
+    async fn read(&self, key: &rtdb_unit_contract::key::ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &rtdb_blob::ReadContext) -> rtdb_unit_contract::error::Result<bytes::Bytes> {
         self.inner.read(key, range, ctx).await
     }
-    async fn head(&self, key: &rtdb_blob::key::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::error::Result<rtdb_blob::BlobMeta> { self.inner.head(key, ctx).await }
-    async fn get_tagged(&self, key: &rtdb_blob::key::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_blob::Tag)>> {
+    async fn head(&self, key: &rtdb_unit_contract::key::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_unit_contract::error::Result<rtdb_blob::BlobMeta> { self.inner.head(key, ctx).await }
+    async fn get_tagged(&self, key: &rtdb_unit_contract::key::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_unit_contract::error::Result<Option<(bytes::Bytes, rtdb_blob::Tag)>> {
         self.observe(key);
         self.inner.get_tagged(key, ctx).await
     }
     async fn list_page(
-        &self, prefix: Option<&rtdb_blob::key::ObjectKey>, continuation: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &rtdb_blob::ReadContext,
-    ) -> rtdb_blob::error::Result<rtdb_blob::ListPage> {
+        &self, prefix: Option<&rtdb_unit_contract::key::ObjectKey>, continuation: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &rtdb_blob::ReadContext,
+    ) -> rtdb_unit_contract::error::Result<rtdb_blob::ListPage> {
         self.inner.list_page(prefix, continuation, limit, ctx).await
     }
-    async fn stage(&self, key: &rtdb_blob::key::ObjectKey, payload: rtdb_blob::StagePayload) -> rtdb_blob::error::Result<rtdb_blob::UploadToken> {
+    async fn stage(&self, key: &rtdb_unit_contract::key::ObjectKey, payload: rtdb_blob::StagePayload) -> rtdb_unit_contract::error::Result<rtdb_blob::UploadToken> {
         self.write(key)?;
         self.inner.stage(key, payload).await
     }
-    async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
-    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
-    async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+    async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_unit_contract::error::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
+    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_unit_contract::error::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
+    async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_unit_contract::error::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
     fn certifies_tagged_absence(&self) -> bool { true }
 }
 
@@ -147,23 +148,23 @@ pub struct RegionCopies(pub Arc<MemoryBlobStore>);
 impl rtdb_unit_store::unit_store::RecoveryCopies for RegionCopies {
     fn bucket_name(&self) -> &str { "recovery" }
 
-    async fn ship(&self, key: &rtdb_blob::key::ObjectKey, sealed: bytes::Bytes) -> rtdb_blob::error::Result<()> {
-        let stored = rtdb_unit_store::unit_name::stored_key(key)?;
+    async fn ship(&self, key: &rtdb_unit_contract::key::ObjectKey, sealed: bytes::Bytes) -> rtdb_unit_contract::error::Result<()> {
+        let stored = rtdb_unit_contract::unit_name::stored_key(key)?;
         if let rtdb_blob::CreateOutcome::Occupied = self.0.create(&stored, sealed.clone()).await?
             && self.read(key).await?.is_some_and(|copy| copy != sealed)
         {
-            return Err(rtdb_blob::error::Error::ConflictingObject(key.to_string()));
+            return Err(rtdb_unit_contract::error::Error::ConflictingObject(key.to_string()));
         }
         Ok(())
     }
 
-    async fn read(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<Option<bytes::Bytes>> {
-        let stored = rtdb_unit_store::unit_name::stored_key(key)?;
+    async fn read(&self, key: &rtdb_unit_contract::key::ObjectKey) -> rtdb_unit_contract::error::Result<Option<bytes::Bytes>> {
+        let stored = rtdb_unit_contract::unit_name::stored_key(key)?;
         Ok(self.0.get_tagged(&stored, &rtdb_blob::ReadContext::foreground()).await?.map(|(copy, _)| copy))
     }
 
-    async fn retire(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> {
-        let stored = rtdb_unit_store::unit_name::stored_key(key)?;
+    async fn retire(&self, key: &rtdb_unit_contract::key::ObjectKey) -> rtdb_unit_contract::error::Result<()> {
+        let stored = rtdb_unit_contract::unit_name::stored_key(key)?;
         if let Some((_, tag)) = self.0.get_tagged(&stored, &rtdb_blob::ReadContext::foreground()).await? {
             self.0.delete_tagged(&stored, &tag).await?;
         }
@@ -185,14 +186,14 @@ fn leased_keyrings(clock: &Arc<ManualLeaseClock>) -> Arc<UnitKeyrings> {
 impl Cell {
     /// How many reads of row units (`~objects/…`) have reached the cell's leaf.
     pub fn row_reads(&self) -> u64 {
-        let rows = format!("{}/~objects", rtdb_blob::FamilySpace::Unit.prefix());
-        self.reads.reads_under(&rtdb_blob::key::ObjectKey::new(rows).expect("the row-unit family is a valid key"))
+        let rows = format!("{}/~objects", rtdb_unit_contract::FamilySpace::Unit.prefix());
+        self.reads.reads_under(&rtdb_unit_contract::key::ObjectKey::new(rows).expect("the row-unit family is a valid key"))
     }
 
     pub fn ledger_lists(&self) -> u64 {
         [DATABASE, CHILD].into_iter().map(|issuer| {
             let [entries, revocations, ..] = rtdb_erase_ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer).unwrap();
-            let directory = |prefix: &rtdb_unit_store::scoped_path::ScopedObjectPath| rtdb_unit_store::unit_name::stored_key(prefix.key())
+            let directory = |prefix: &rtdb_unit_contract::scoped_path::ScopedObjectPath| rtdb_unit_contract::unit_name::stored_key(prefix.key())
                 .expect("an erase-ledger prefix is a unit key");
             self.reads.lists_of(&directory(&entries)) + self.reads.lists_of(&directory(&revocations))
         }).sum()
@@ -207,19 +208,19 @@ impl Cell {
     }
 
     /// `key`'s bytes as the leaf holds them, a unit's sealed: read past every unit store, as a backup would copy them.
-    pub async fn raw(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<bytes::Bytes> {
-        let stored = rtdb_unit_store::unit_name::stored_key(key)?;
+    pub async fn raw(&self, key: &rtdb_unit_contract::key::ObjectKey) -> rtdb_unit_contract::error::Result<bytes::Bytes> {
+        let stored = rtdb_unit_contract::unit_name::stored_key(key)?;
         self.leaf.read(&stored, None, &rtdb_blob::ReadContext::foreground()).await
     }
 
     /// Whether the leaf holds `key`, whatever its keyring entry says.
-    pub async fn stored(&self, key: &rtdb_blob::key::ObjectKey) -> bool {
+    pub async fn stored(&self, key: &rtdb_unit_contract::key::ObjectKey) -> bool {
         self.raw(key).await.is_ok()
     }
 
     /// Writes `bytes` at `key` in the leaf, replacing what is there, past every unit store: a unit's bytes as given.
-    pub async fn plant(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) {
-        let stored = rtdb_unit_store::unit_name::stored_key(key).unwrap();
+    pub async fn plant(&self, key: &rtdb_unit_contract::key::ObjectKey, bytes: bytes::Bytes) {
+        let stored = rtdb_unit_contract::unit_name::stored_key(key).unwrap();
         if let rtdb_blob::CreateOutcome::Occupied = self.leaf.create(&stored, bytes.clone()).await.unwrap() {
             let current = self.leaf.head(&stored, &rtdb_blob::ReadContext::foreground()).await.unwrap();
             assert!(matches!(self.leaf.replace(&stored, &current.tag, bytes).await.unwrap(), rtdb_blob::ReplaceOutcome::Replaced(_)));
@@ -227,18 +228,18 @@ impl Cell {
     }
 
     /// Deletes `key` from the leaf past the domain's retirement, if it is there: an object lost under the cell's readers.
-    pub async fn lose(&self, key: &rtdb_blob::key::ObjectKey) {
-        let stored = rtdb_unit_store::unit_name::stored_key(key).unwrap();
+    pub async fn lose(&self, key: &rtdb_unit_contract::key::ObjectKey) {
+        let stored = rtdb_unit_contract::unit_name::stored_key(key).unwrap();
         if let Ok(current) = self.leaf.head(&stored, &rtdb_blob::ReadContext::foreground()).await {
             assert!(self.leaf.delete_tagged(&stored, &current.tag).await.unwrap().is_deleted(), "{key} is lost");
         }
     }
 
     /// A leaf of its own holding `keys` as this cell's leaf holds them now: what a backup taken now would serve.
-    pub async fn copy_of(&self, keys: &[rtdb_blob::key::ObjectKey]) -> Arc<MemoryBlobStore> {
+    pub async fn copy_of(&self, keys: &[rtdb_unit_contract::key::ObjectKey]) -> Arc<MemoryBlobStore> {
         let copy = MemoryBlobStore::new("copy");
         for key in keys {
-            let stored = rtdb_unit_store::unit_name::stored_key(key).unwrap();
+            let stored = rtdb_unit_contract::unit_name::stored_key(key).unwrap();
             copy.create(&stored, self.raw(key).await.unwrap()).await.unwrap();
         }
         copy

@@ -38,7 +38,7 @@ mod spatial_read_step;
 mod utm_step;
 #[path = "../../../rust/crates/storage-encoding/src/value/opened/opened_step.rs"]
 mod opened_step;
-#[path = "../../../rust/crates/blob/src/error/error_step.rs"]
+#[path = "../../../rust/crates/unit-contract/src/error/error_step.rs"]
 mod error_step;
 #[path = "../../../rust/crates/engine/src/node_assembly/node_assembly_step.rs"]
 mod node_assembly_step;

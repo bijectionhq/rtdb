@@ -11,7 +11,7 @@ impl FailedRead {
     pub fn of(error: &Anomaly) -> Self {
         // Both have the kind of a damaged object, and neither says that the thing is damaged. An operator can repair a key home, and
         // a listing that broke off can be asked for again.
-        let repairable = error.code.is_one_of(&[rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY]);
+        let repairable = error.code.is_one_of(&[rtdb_unit_contract::error::KEY_HOME_DAMAGED, rtdb_unit_contract::error::INVALID_INVENTORY]);
         let evidence = match error.code.detail {
             Some(public::MISSING_OBJECT) => Self::Absent,
             Some(public::CORRUPT_OBJECT | public::KEY_LOST | public::PLAIN_COMMITMENT) => Self::Lost,
@@ -26,7 +26,7 @@ impl FailedRead {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_blob::error as blob;
+    use rtdb_unit_contract::error as blob;
     use rtdb_value::error::Code;
 
     use super::*;

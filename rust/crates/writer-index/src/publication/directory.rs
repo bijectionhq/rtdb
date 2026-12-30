@@ -714,7 +714,7 @@ fn invalid(message: &'static str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_blob::key::ObjectKey;
+    use rtdb_unit_contract::key::ObjectKey;
     use rtdb_cow_tree::PackedPageStore;
     use rtdb_storage_encoding::{coord::{DatabaseId, LogId}};
     use rtdb_tx_derive::publication::PartCell;

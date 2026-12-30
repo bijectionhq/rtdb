@@ -1,6 +1,6 @@
 //! Birth record storage and family origin reads, below `lineage` and `birth_records`.
 
-use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
+use rtdb_unit_contract::{error::Error as StorageError, key::ObjectKey};
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -71,9 +71,9 @@ pub async fn has_birth(store: &UnitStore, database: Uuid) -> Result<bool> {
 pub(crate) async fn read_birth(store: &UnitStore, database: Uuid) -> Result<Option<FamilyBirth>> {
     match store.read_object(&record_key(database)?, ObjectRead::Fresh).await {
         Ok(bytes) => {
-            let body = unframed(&bytes, FAMILY_FORMAT, crate::errors::BIRTH_RECORD_FORMAT, "A family birth record")?;
+            let body = unframed(&bytes, FAMILY_FORMAT, rtdb_unit_contract::errors::BIRTH_RECORD_FORMAT, "A family birth record")?;
             FamilyBirth::decode(body).map(Some)
-                .ok_or_else(|| Anomaly::from_code(crate::errors::BIRTH_RECORD, format!("The birth record of {database} is malformed")))
+                .ok_or_else(|| Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD, format!("The birth record of {database} is malformed")))
         }
         Err(StorageError::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),

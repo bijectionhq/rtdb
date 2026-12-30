@@ -12,6 +12,7 @@ verify = true
 [features]
 provider = ["dep:aws-credential-types", "dep:aws-smithy-runtime-api", "dep:rtdb-storage-encoding", "dep:url"]
 verus = [
+    "rtdb-unit-contract/verus",
     "bijection-object-store/verus",
     "bijection-effects/verus",
     "rtdb-blob/verus",
@@ -20,6 +21,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 bijection-object-store = { workspace = true, features = ["s3"] }
 bijection-effects.workspace = true
 rtdb-blob = { workspace = true, features = ["s3"] }

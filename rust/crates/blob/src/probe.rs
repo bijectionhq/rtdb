@@ -15,11 +15,9 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex;
 
+use rtdb_unit_contract::{error::{Error, Result}, key::ObjectKey};
 use crate::{
-    error::{Error, Result},
-    io_region::ReadContext,
-    key::ObjectKey,
-    namespace::NamespaceId,
+    io_region::ReadContext, namespace::NamespaceId,
     object::{AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome, EraseOutcome, ExpectedObject, ForkReply, ForkUploadId, ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken},
     store::{BlobRetirement, BlobStore},
 };
@@ -285,7 +283,8 @@ impl BlobStore for Probed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{key::StorageRoot, memory::MemoryBlobStore};
+    use rtdb_unit_contract::key::StorageRoot;
+    use crate::memory::MemoryBlobStore;
 
     #[tokio::test]
     async fn probe_faults_cover_completion_and_tagged_delete() {

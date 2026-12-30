@@ -11,6 +11,7 @@ verify = true
 
 [features]
 verus = [
+    "rtdb-unit-contract/verus",
     "rtdb-blob/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
@@ -24,6 +25,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-scalar.workspace = true
 rtdb-blob.workspace = true
 rtdb-domain.workspace = true

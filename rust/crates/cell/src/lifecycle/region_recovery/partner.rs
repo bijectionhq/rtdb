@@ -21,7 +21,8 @@ use rtdb_domain::time::TimeOracle;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_blob::{Dated, ObjectKey, Observed};
+use rtdb_blob::{Dated, Observed};
+use rtdb_unit_contract::ObjectKey;
 use futures::StreamExt as _;
 use rtdb_domain::{names::CellName, write_fence::{CellWriteFence, WriteRefusal}};
 use rtdb_history::attachment::tenant_access::TenantAccess;

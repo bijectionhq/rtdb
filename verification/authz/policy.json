@@ -85,6 +85,7 @@
         "rtdb_tx": [],
         "rtdb_typed_index": [],
         "rtdb_read": [],
+        "rtdb_unit_contract": [],
         "rtdb_unit_store": [],
         "rtdb_value": [],
         "rtdb_wire": [

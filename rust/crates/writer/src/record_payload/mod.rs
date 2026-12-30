@@ -7,7 +7,7 @@ use rtdb_frame_evidence::frame_header::{FrameAddress, FrameHeader, RestoredContr
 use rtdb_keys::names::UnitSeal;
 use rtdb_storage_encoding::page_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_blob::{error::Error, key::ObjectKey};
+use rtdb_unit_contract::{error::Error, key::ObjectKey};
 use zeroize::Zeroizing;
 
 use rtdb_keys::unit::{self, SealingKeyring};

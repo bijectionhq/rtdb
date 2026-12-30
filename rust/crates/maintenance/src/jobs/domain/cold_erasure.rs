@@ -79,7 +79,7 @@ impl DomainJobs {
         let settlement = ColdEraseSettlement::settle(Version(through), lines)?;
         let Some((summary, settled)) = cold_erasure_step::successor(summary, settlement) else { return Ok(None) };
         let loaded = self.cold_predecessor(summary).await?;
-        let successor_key = rtdb_blob::key::ObjectKey::new(store.object_allocator()?.allocate()?.to_string()).map_err(crate::invalid)?;
+        let successor_key = rtdb_unit_contract::key::ObjectKey::new(store.object_allocator()?.allocate()?.to_string()).map_err(crate::invalid)?;
         let oid = catalog.table_catalog().require_entry(table)?.oid;
         let record = PublishRecord::cold_erase_settlement_of(
             oid, catalog.at(), ColdPlan {

@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_log::{MutationError, Operator, OperatorError, SourceId, StorageRefusal, StoreAdmin, StoreId};
 use rtdb_crypto::{Signer, SigningKey};
 use crate::deployment::KeeperBounds;
-use rtdb_blob::StorageRoot;
+use rtdb_unit_contract::StorageRoot;
 use rtdb_cell_registers::records::{ControlRecords, Pool};
 use rtdb_effects::Effects;
 use rtdb_identity_aws::network::{Aws, AwsService};

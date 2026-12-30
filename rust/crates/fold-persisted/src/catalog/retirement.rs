@@ -10,7 +10,7 @@ use retirement_step as step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_keys::{lineage::ObjectNameKey, names::UnitSeal};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::object::{ObjectName, ObjectRef, published_object_key};

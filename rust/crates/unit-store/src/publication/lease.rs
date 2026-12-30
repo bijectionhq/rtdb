@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use futures::{StreamExt as _, TryStreamExt as _};
-use rtdb_blob::error::Result;
+use rtdb_unit_contract::error::Result;
 use rtdb_value::error::Anomaly;
 
 use super::{claims::{ClaimName, Claimant}, lease_step::Lease};
@@ -46,7 +46,7 @@ impl UploadLease {
     pub(super) fn later(&self, to: u64) -> Result<Owed> {
         let mut lease = self.0.lock();
         if !lease.renew(to) {
-            return Err(Anomaly::from_code(crate::errors::LEASE_NOT_LATER, "A renewal needs an end later than the former one").into());
+            return Err(Anomaly::from_code(rtdb_unit_contract::errors::LEASE_NOT_LATER, "A renewal needs an end later than the former one").into());
         }
         Ok(Owed(lease.begun().iter().map(|Claimed { store, claim }| Claimed { store: Arc::clone(store), claim: claim.clone().ending(to) }).collect()))
     }

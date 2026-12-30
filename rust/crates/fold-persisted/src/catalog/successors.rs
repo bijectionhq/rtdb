@@ -6,7 +6,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_lock::OnceCell;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_catalog::{FollowedFile, PatchedBy, Successors, proto::publication};
 use rtdb_keys::{keyrings::{KeyringRead, Successor}, names::UnitSeal};
 use rtdb_storage_encoding::{
@@ -15,7 +15,8 @@ use rtdb_storage_encoding::{
     ordered_hex::{parse_simple_uuid, parse_u64_hex16},
 };
 use rtdb_store::ObjectRead;
-use rtdb_unit_store::{page_view::{PageView, PatchPage}, unit_store::UnitStore};
+use rtdb_unit_contract::page_view::{PageView, PatchPage};
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -215,11 +216,11 @@ impl LineageSuccessors {
     /// `found`, a read of `object`'s keyring. Collection punctures what it deletes, so a reader still on a
     /// collected root meets the puncture first; the object's absence is what lets that read restart. The provider tells
     /// it, since a copy on this node outlives the object.
-    async fn leased<T>(&self, object: &ObjectKey, found: rtdb_blob::error::Result<T>) -> Result<T> {
+    async fn leased<T>(&self, object: &ObjectKey, found: rtdb_unit_contract::error::Result<T>) -> Result<T> {
         match found {
-            Err(punctured @ rtdb_blob::error::Error::KeyPunctured { .. }) => {
+            Err(punctured @ rtdb_unit_contract::error::Error::KeyPunctured { .. }) => {
                 let missing = match self.store.head_fresh(object).await {
-                    Err(error @ rtdb_blob::error::Error::MissingObject(_)) => Some(error),
+                    Err(error @ rtdb_unit_contract::error::Error::MissingObject(_)) => Some(error),
                     _ => None,
                 };
                 Err(step::puncture_error(punctured, missing).into())

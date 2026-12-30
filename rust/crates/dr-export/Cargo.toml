@@ -12,7 +12,7 @@ verify = true
 
 [features]
 verus = [
-    "rtdb-blob/verus",
+    "rtdb-unit-contract/verus",
     "rtdb-catalog/verus",
     "rtdb-dr-recovery/verus",
     "rtdb-erase-ledger/verus",
@@ -22,14 +22,13 @@ verus = [
     "rtdb-log/verus",
     "rtdb-observe/verus",
     "rtdb-recovery-proof/verus",
-    "rtdb-unit-store/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
 futures.workspace = true
-rtdb-blob.workspace = true
+rtdb-unit-contract.workspace = true
 rtdb-catalog.workspace = true
 rtdb-dr-recovery.workspace = true
 rtdb-erase-ledger.workspace = true
@@ -39,7 +38,6 @@ rtdb-history.workspace = true
 rtdb-log.workspace = true
 rtdb-observe.workspace = true
 rtdb-recovery-proof.workspace = true
-rtdb-unit-store.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 tracing.workspace = true

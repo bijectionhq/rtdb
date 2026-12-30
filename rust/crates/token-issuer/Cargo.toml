@@ -10,11 +10,11 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["bijection-effects/verus", "rtdb-blob/verus", "rtdb-domain/verus", "rtdb-index/verus", "rtdb-keys/verus", "rtdb-read-token/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-index-witness/verus"]
+verus = ["bijection-effects/verus", "rtdb-unit-contract/verus", "rtdb-domain/verus", "rtdb-index/verus", "rtdb-keys/verus", "rtdb-read-token/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-index-witness/verus"]
 
 [dependencies]
 bijection-effects.workspace = true
-rtdb-blob.workspace = true
+rtdb-unit-contract.workspace = true
 rtdb-domain.workspace = true
 rtdb-index.workspace = true
 rtdb-index-witness.workspace = true

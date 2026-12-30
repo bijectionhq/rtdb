@@ -14,13 +14,13 @@ pub mod text_order;
 #[path = "../../../rust/crates/storage-encoding/src/object/path.rs"]
 pub mod key_path;
 pub mod object { pub use crate::key_path as path; }
-#[path = "../../../rust/crates/blob/src/key/path.rs"]
+#[path = "../../../rust/crates/unit-contract/src/key/path.rs"]
 mod path;
 pub use path::ObjectKey;
-#[path = "../../../rust/crates/blob/src/key/space.rs"]
+#[path = "../../../rust/crates/unit-contract/src/key/space.rs"]
 mod space;
 pub use space::FamilySpace;
-#[path = "../../../rust/crates/blob/src/key/order.rs"]
+#[path = "../../../rust/crates/unit-contract/src/key/order.rs"]
 mod order;
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 mod comparison;

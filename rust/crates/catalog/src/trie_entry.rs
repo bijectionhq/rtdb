@@ -9,7 +9,7 @@ use crate::TrieCatalog;
 #[cfg(test)]
 use rtdb_storage_encoding::object::published_object_key;
 use rtdb_store::ExpectedObject;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_storage_encoding::{coord::Version, id::Iid};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 #[cfg(test)]

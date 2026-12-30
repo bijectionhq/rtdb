@@ -8,26 +8,17 @@
 //! [`WriterKind`] is the closed list of these writers, and `announcement` says for each [`KeyFamily`] how its writers announce.
 
 use bytes::Bytes;
-use rtdb_blob::{ObjectKey, error::{Error, Result}};
+use rtdb_unit_contract::{ObjectKey, error::{Error, Result}};
 use rtdb_store::ObjectRead;
 use {rtdb_value::error::Anomaly, rtdb_storage_encoding::ordered_hex::parse_simple_uuid};
 use uuid::Uuid;
 
-pub use super::writer_kind::{EndMark, WriterKind};
-use super::writer_kind::{Announcement, announcement};
-use crate::{collection_kind::CollectionKind, unit_name::{KeyFamily, exclusive_database}, unit_store::{UnitStore, found}};
+use rtdb_unit_contract::writer_kind::{Announcement, EndMark, WriterKind, announcement};
+use rtdb_unit_contract::unit_name::{KeyFamily, exclusive_database};
+use crate::unit_store::{UnitStore, found};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ending_step;
-
-impl EndMark {
-    fn record(self) -> CollectionKind {
-        match self {
-            Self::Writers => CollectionKind::ClaimsClosed,
-            Self::Erases => CollectionKind::ErasesClosed,
-        }
-    }
-}
 
 /// The database that a name announced by its admission belongs to.
 fn owner(object: &ObjectKey) -> Result<Uuid> {
@@ -55,7 +46,7 @@ pub async fn is_closed(store: &UnitStore, database: Uuid, mark: EndMark) -> Resu
 /// Refuses where the disposal of `database` ended writers of this `kind`. A caller has announced its write before it asks.
 pub async fn require_open(store: &UnitStore, database: Uuid, kind: WriterKind) -> Result<()> {
     if !is_closed(store, database, kind.ended_by()).await? { return Ok(()); }
-    Err(Anomaly::from_code(crate::errors::CLAIMS_CLOSED,
+    Err(Anomaly::from_code(rtdb_unit_contract::errors::CLAIMS_CLOSED,
         format!("The database {database} is being disposed of, so nothing more is stored for it")).into())
 }
 
@@ -106,14 +97,17 @@ mod tests {
         for mark in [EndMark::Writers, EndMark::Erases] {
             let store = crate::memory::units();
             for _ in 0..2 { close(&store, DATABASE, mark).await.unwrap(); }
-            for kind in WriterKind::ALL {
+            for kind in [
+                WriterKind::Epoch, WriterKind::LogTail, WriterKind::Rewrite, WriterKind::StagedPayload,
+                WriterKind::Root, WriterKind::EraseJob, WriterKind::EraseLedger, WriterKind::EraseProgress,
+            ] {
                 assert_eq!(require_open(&store, DATABASE, kind).await.is_err(), kind.ended_by() == mark, "{kind:?}");
                 require_open(&store, OTHER, kind).await.unwrap();
             }
             for (kind, object) in names(DATABASE) {
                 let sent = store.store_announced(&object, async { Ok(()) }).await;
                 if kind.ended_by() == mark {
-                    assert_eq!(Anomaly::from(sent.unwrap_err()).code, crate::errors::CLAIMS_CLOSED, "{object}");
+                    assert_eq!(Anomaly::from(sent.unwrap_err()).code, rtdb_unit_contract::errors::CLAIMS_CLOSED, "{object}");
                     let probe = crate::retirement::RetirementProbe::begin(&store, &object).await.unwrap();
                     assert!(!probe.has_pending_send(), "{object}");
                 } else {

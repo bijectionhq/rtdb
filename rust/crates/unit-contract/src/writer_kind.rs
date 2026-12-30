@@ -50,7 +50,7 @@ pub enum WriterKind {
 /// How a write to a family of names is announced.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Announcement {
+pub enum Announcement {
     /// The sealer claims the name before its first byte.
     Claim,
     /// The admission of the name tells of this writer.
@@ -72,11 +72,6 @@ pub open spec fn serves_relatives(kind: WriterKind) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl WriterKind {
-    #[cfg(test)]
-    pub(super) const ALL: [Self; 8] = [
-        Self::Epoch, Self::LogTail, Self::Rewrite, Self::StagedPayload, Self::Root, Self::EraseJob, Self::EraseLedger, Self::EraseProgress,
-    ];
-
     /// The mark that ends this kind.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures (out is Erases) == serves_relatives(self)))]
     pub fn ended_by(self) -> EndMark {
@@ -98,7 +93,7 @@ impl WriterKind {
             &&& (kind is EraseProgress) == (family is EraseProgress)
         },
 ))]
-pub(crate) fn announcement(family: KeyFamily) -> Announcement {
+pub fn announcement(family: KeyFamily) -> Announcement {
     match family {
         KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence => Announcement::Claim,
         KeyFamily::RootOfPositions => Announcement::Name(WriterKind::Root),

@@ -522,7 +522,8 @@ async fn listing_members_reads_every_record_beyond_one_batch_of_concurrent_reads
 
 #[test]
 fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
-    use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+    use rtdb_unit_contract::{StorageRoot, key::ObjectKey};
+    use rtdb_blob::memory::MemoryBlobStore;
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
     let (opened, _) = MemoryBlobStore::new("membership-page-progress")
@@ -574,7 +575,8 @@ fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
 
 #[test]
 fn a_complete_listing_does_not_withdraw_an_unresolved_previously_known_member() {
-    use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+    use rtdb_unit_contract::{StorageRoot, key::ObjectKey};
+    use rtdb_blob::memory::MemoryBlobStore;
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
     let (opened, _) = MemoryBlobStore::new("membership-known-point-read")
@@ -604,7 +606,8 @@ fn a_complete_listing_does_not_withdraw_an_unresolved_previously_known_member() 
 
 #[test]
 fn a_listing_timeout_preserves_exact_withdrawal_evidence() {
-    use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+    use rtdb_unit_contract::StorageRoot;
+    use rtdb_blob::memory::MemoryBlobStore;
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
     let (opened, _) = MemoryBlobStore::new("membership-withdrawal").open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
@@ -916,8 +919,9 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
     use bytes::Bytes;
     use rtdb_blob::{
         BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
-        StagePayload, StorageRoot, Tag, UploadToken, error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
+        StagePayload, Tag, UploadToken, memory::MemoryBlobStore,
     };
+    use rtdb_unit_contract::{StorageRoot, error::Result as BlobResult, key::ObjectKey};
 
     /// A provider leaf that, once armed, finishes the receipt right after the first read of it observes it.
     struct FinishBetweenReadAndDeleteStore {
@@ -999,7 +1003,8 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
 
 #[test]
 fn control_records_settle_lost_ack_creates_and_deletes_via_storage_settlement() {
-    use rtdb_blob::{StorageRoot, consulted::Consulted, memory::MemoryBlobStore};
+    use rtdb_unit_contract::StorageRoot;
+    use rtdb_blob::{consulted::Consulted, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{
         CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
     };
@@ -1060,7 +1065,8 @@ fn control_records_settle_lost_ack_creates_and_deletes_via_storage_settlement() 
 
 #[test]
 fn pool_class_drop_and_principal_revocation_settle_lost_acks_via_prepared_write() {
-    use rtdb_blob::{StorageRoot, consulted::Consulted, memory::MemoryBlobStore};
+    use rtdb_unit_contract::StorageRoot;
+    use rtdb_blob::{consulted::Consulted, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{
         CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
     };

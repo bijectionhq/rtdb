@@ -8,7 +8,7 @@ mod appender_step;
 mod unread_step;
 #[path = "../../../rust/crates/tx-derive/src/adapter/fingerprint_step.rs"]
 mod fingerprint_step;
-#[path = "../../../rust/crates/blob/src/key_step.rs"]
+#[path = "../../../rust/crates/unit-contract/src/key_step.rs"]
 mod key_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/scoped_hold_step.rs"]
 mod scoped_hold_step;

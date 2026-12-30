@@ -1,4 +1,4 @@
-//! The error codes this crate raises, each bound to its kind where it is declared.
+//! The error codes of unit storage, each bound to its kind where it is declared.
 
 use rtdb_value::error::public;
 use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, UnsupportedKind};

@@ -76,9 +76,9 @@ pub struct KeptRing {
 
 impl KeptRing {
     /// The refusal for a caller that tries again: nothing was written.
-    pub fn refusal(&self) -> rtdb_blob::error::Error {
+    pub fn refusal(&self) -> rtdb_unit_contract::error::Error {
         let name = self.name.as_deref().unwrap_or_default();
-        rtdb_blob::error::Error::KeyHomeBusy {
+        rtdb_unit_contract::error::Error::KeyHomeBusy {
             key: super::keyring_name(self.ring.keyring).as_str().to_owned(),
             message: match self.kept {
                 RingKept::Claimed => "The keyring waits for the claim of another upload".into(),
@@ -132,7 +132,7 @@ impl CondemnedRing<'_> {
     /// Destroys the keyring: the tombstone lands over exactly the copy that the inventory read. A registration of a new name
     /// since then changed the copy, also from another node, and is refused as a conflict. One of a name that stood there
     /// changed nothing, so [`RingInventory::condemn`] asked for it. A retry after an error reads a new inventory.
-    pub async fn retire(self) -> rtdb_blob::error::Result<()> {
+    pub async fn retire(self) -> rtdb_unit_contract::error::Result<()> {
         let RingInventory { owner, ring, inventory, .. } = self.condemned;
         let slot = owner.leases.slot(ring);
         let _guard = slot.lock().await;
@@ -166,7 +166,7 @@ impl CondemnedRing<'_> {
 impl super::UnitKeyrings {
     /// None means the tombstone has settled in both regions. Never decide
     /// retirement from a lease or a fallback read of the recovery region.
-    pub async fn inventory(&self, ring: super::KeyringId) -> rtdb_blob::error::Result<Option<RingInventory<'_>>> {
+    pub async fn inventory(&self, ring: super::KeyringId) -> rtdb_unit_contract::error::Result<Option<RingInventory<'_>>> {
         let name = super::keyring_name(ring.keyring);
         let failed = |error| super::keyring_error(ring, error);
         let path = path(ring.lineage, &name);

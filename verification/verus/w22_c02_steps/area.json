@@ -4,7 +4,7 @@
     "rust/crates/fold-persisted/src/history/text_sample.rs",
     "rust/crates/fold-persisted/src/timeseries_store/series_masks.rs",
     "rust/crates/query/src/sections/read/held.rs",
-    "rust/crates/unit-store/src/scoped_path.rs"
+    "rust/crates/unit-contract/src/scoped_path.rs"
   ],
   "flags": [
     "--edition",
@@ -24,8 +24,8 @@
     "proof::text_sample_step::stated_cut": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
     "proof::masks_step::last_cut": "rust/crates/fold-persisted/src/timeseries_store/series_masks/masks_step.rs",
     "proof::held_step::last_start": "rust/crates/query/src/sections/read/held/held_step.rs",
-    "proof::scoped_path_step::begins_with": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
-    "proof::scoped_path_step::name_start": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
+    "proof::scoped_path_step::begins_with": "rust/crates/unit-contract/src/scoped_path/scoped_path_step.rs",
+    "proof::scoped_path_step::name_start": "rust/crates/unit-contract/src/scoped_path/scoped_path_step.rs",
     "proof::laws::ordered_corrections_ascend": "verification/verus/w22_c02_steps/laws.rs",
     "proof::laws::ordered_corrections_name_each_once": "verification/verus/w22_c02_steps/laws.rs",
     "proof::laws::what_one_cut_hides_the_last_cut_hides": "verification/verus/w22_c02_steps/laws.rs",
@@ -238,14 +238,14 @@
       "defect": "Takes a key of another directory.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
+          "file": "rust/crates/unit-contract/src/scoped_path/scoped_path_step.rs",
           "find": "            return false;\n",
           "replace": "            return true;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
+          "file": "rust/crates/unit-contract/src/scoped_path/scoped_path_step.rs",
           "function": "begins_with",
           "category": "postcondition not satisfied"
         }
@@ -255,14 +255,14 @@
       "defect": "Leaves the slash in the name.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
+          "file": "rust/crates/unit-contract/src/scoped_path/scoped_path_step.rs",
           "find": "{ Some(directory.len() + 1) }",
           "replace": "{ Some(directory.len()) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
+          "file": "rust/crates/unit-contract/src/scoped_path/scoped_path_step.rs",
           "function": "name_start",
           "category": "postcondition not satisfied"
         }

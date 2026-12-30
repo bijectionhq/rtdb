@@ -173,8 +173,8 @@ mod tests {
         assert_eq!(read(Ok(Key32::new([7; 32]))).unwrap(), SegmentKey::Present(Key32::new([7; 32])));
         assert_eq!(read(Err(Error::NotFound("segment".into()))).unwrap(), SegmentKey::Absent);
         assert_eq!(read(Err(Error::Punctured)).unwrap(), SegmentKey::Retired);
-        assert_eq!(read(Err(Error::Busy("busy".into()))).unwrap_err().code, rtdb_blob::error::KEY_HOME_BUSY);
-        assert_eq!(read(Err(Error::Corrupt("bytes".into()))).unwrap_err().code, rtdb_blob::error::KEY_HOME_DAMAGED);
+        assert_eq!(read(Err(Error::Busy("busy".into()))).unwrap_err().code, rtdb_unit_contract::error::KEY_HOME_BUSY);
+        assert_eq!(read(Err(Error::Corrupt("bytes".into()))).unwrap_err().code, rtdb_unit_contract::error::KEY_HOME_DAMAGED);
         let lost = read(Err(Error::Unsettled("lost".into()))).unwrap_err();
         assert!(lost.has_detail(rtdb_value::error::public::OUTCOME_UNKNOWN));
     }

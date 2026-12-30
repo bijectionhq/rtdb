@@ -297,7 +297,7 @@ async fn unreferenced_birth_root(store: &UnitStore, db: Uuid, birth: &lineage::L
     let replaced = CollectionRecords::new(store).has_published_root(birth.child).await?;
     let named = birth.catalog.map(|root| (root.owner == db, (root.at, root.digest)));
     root_objects_step::unreferenced_root(replaced, named).map_err(|Unnamed| Anomaly::from_code(
-        rtdb_unit_store::errors::LINEAGE_REGISTER_LOST, format!("No record names the catalog that {} was born on", birth.child),
+        rtdb_unit_contract::errors::LINEAGE_REGISTER_LOST, format!("No record names the catalog that {} was born on", birth.child),
     ))
 }
 

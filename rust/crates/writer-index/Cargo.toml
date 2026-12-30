@@ -14,7 +14,7 @@ verify = true
 storage = [
     "dep:async-trait",
     "dep:bytes",
-    "dep:rtdb-blob",
+    "dep:rtdb-unit-contract",
     "dep:rtdb-budget",
     "dep:rtdb-cow-tree",
     "dep:rtdb-domain",
@@ -45,7 +45,7 @@ verus = [
     "rtdb-submit?/verus",
     "rtdb-storage-encoding?/verus",
     "rtdb-value/verus",
-    "rtdb-blob?/verus",
+    "rtdb-unit-contract?/verus",
     "rtdb-cow-tree?/verus",
     "rtdb-keys?/verus",
     "rtdb-unit-store?/verus",
@@ -54,7 +54,7 @@ verus = [
 [dependencies]
 async-trait = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
-rtdb-blob = { workspace = true, optional = true }
+rtdb-unit-contract = { workspace = true, optional = true }
 rtdb-budget = { workspace = true, optional = true }
 rtdb-cow-tree = { workspace = true, optional = true }
 rtdb-domain = { workspace = true, optional = true }

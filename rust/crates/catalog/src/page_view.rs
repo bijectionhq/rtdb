@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::proto::publication;
-use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
-use rtdb_unit_store::page_view::{PageView, PatchPage};
+use rtdb_unit_contract::{error::Error, key::ObjectKey, error::Result};
+use rtdb_unit_contract::page_view::{PageView, PatchPage};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_view_step;

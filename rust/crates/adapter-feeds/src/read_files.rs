@@ -89,12 +89,12 @@ impl Drop for FeedObservation {
 
 impl DatabaseFiles {
     /// Returns a view of these database files whose reads run under `ctx` (Pass G §3.2).
-    pub fn with_read_context(&self, ctx: &rtdb_unit_store::ReadContext) -> Self {
+    pub fn with_read_context(&self, ctx: &rtdb_blob::ReadContext) -> Self {
         Self::from(self.engine_files().with_read_context(ctx))
     }
 
     /// Returns a view of these database files bound to `source` (Pass G §3.2).
-    pub fn with_read_context_source(&self, source: &rtdb_unit_store::ReadContextSource) -> Self {
+    pub fn with_read_context_source(&self, source: &rtdb_blob::ReadContextSource) -> Self {
         Self::from(self.engine_files().with_read_context_source(source.clone()))
     }
 

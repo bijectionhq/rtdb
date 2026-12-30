@@ -12,6 +12,7 @@ description = "One SQL database in the memory of its process, over a log whose k
 sim = ["rtdb-engine/sim", "rtdb-local-log/sim"]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-submit.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-store.workspace = true

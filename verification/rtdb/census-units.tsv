@@ -9,7 +9,7 @@ rust/crates/adapter-server	kernel	18	0	0	3	0	0	1	13	1	0	17.65	0	0.00	0
 rust/crates/adapter-services	kernel	3111	596	30	110	0	0	26	1221	969	159	37.12	625	31.52	0
 rust/crates/arrow-ipc	trusted	1106	0	0	0	825	0	0	0	234	47	0.00	0	0.00	0
 rust/crates/auth	kernel	460	105	0	24	0	0	6	169	133	23	42.43	105	34.54	0
-rust/crates/blob	kernel	980	212	1	89	0	0	4	425	190	59	41.31	213	29.14	0
+rust/crates/blob	kernel	880	172	1	84	0	0	4	394	174	51	39.24	173	26.41	0
 rust/crates/bounds	kernel	279	147	9	7	0	0	0	61	37	18	72.77	156	69.64	0
 rust/crates/budget	kernel	651	177	11	108	0	0	1	207	124	23	58.73	185	36.71	0
 rust/crates/buggify	kernel	13	0	0	1	0	0	0	9	3	0	10.00	0	0.00	0
@@ -129,7 +129,9 @@ rust/crates/tx-contract	kernel	334	119	13	29	0	0	0	89	47	37	64.40	132	52.80	0
 rust/crates/tx-derive	kernel	1188	278	50	129	0	0	0	506	178	47	47.46	328	34.06	0
 rust/crates/typed-index	kernel	97	27	10	6	0	0	0	39	12	3	52.44	37	45.12	0
 rust/crates/typed-plan	kernel	115	56	0	5	0	0	0	21	6	27	74.39	56	68.29	0
-rust/crates/unit-store	kernel	2087	408	23	130	0	0	7	938	432	149	37.25	427	28.35	0
+rust/crates/unit-contract	kernel	236	97	0	15	0	0	0	69	34	21	61.88	97	53.59	0
+
+rust/crates/unit-store	kernel	1951	351	23	120	0	0	7	900	414	136	35.26	370	26.41	0
 rust/crates/value	kernel	474	239	25	32	0	0	0	73	63	42	80.22	243	65.85	0
 rust/crates/wire	kernel	261	74	10	8	0	0	4	94	43	28	48.42	84	44.21	0
 rust/crates/wire-build	kernel	3	0	0	0	0	0	0	0	3	0	-	0	-	0

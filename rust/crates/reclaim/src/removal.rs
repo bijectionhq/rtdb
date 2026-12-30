@@ -10,7 +10,8 @@ mod removal_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_blob::{Dated, Listing, ReadSince, key::ObjectKey};
+use rtdb_blob::{Dated, Listing, ReadSince};
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_storage_encoding::coord::{Lsn, Version};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;

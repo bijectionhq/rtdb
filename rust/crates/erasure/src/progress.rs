@@ -6,12 +6,13 @@
 //! key name, and decodes the canonical CBOR body. Any malformed key, opening error, digest mismatch,
 //! or decode failure aborts the pass.
 
-use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
+use rtdb_unit_contract::scoped_path::ScopedObjectPath;
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 
 use bytes::Bytes;
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_keys::names::KeyringId;
 use rtdb_erase_ledger::erase_ledger;
 use rtdb_index::generation::RouterRetirement;
@@ -881,7 +882,7 @@ mod tests {
     struct Raw(Arc<rtdb_blob::memory::MemoryBlobStore>);
 
     impl Raw {
-        fn at(key: &ObjectKey) -> ObjectKey { ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(key).unwrap() }
+        fn at(key: &ObjectKey) -> ObjectKey { ObjectKey::new(rtdb_unit_contract::FamilySpace::Unit.prefix()).unwrap().join(key).unwrap() }
 
         async fn read(&self, key: &ObjectKey) -> Bytes {
             use rtdb_blob::BlobStore as _;
@@ -897,7 +898,7 @@ mod tests {
 
     async fn sealed_store() -> (Raw, Arc<UnitStore>) {
         let blob = rtdb_blob::memory::MemoryBlobStore::new("ns-erase-progress");
-        let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root()).unwrap();
+        let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_unit_contract::StorageRoot::root()).unwrap();
         let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).unwrap();
         let (units, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
         (Raw(blob), Arc::new(units))

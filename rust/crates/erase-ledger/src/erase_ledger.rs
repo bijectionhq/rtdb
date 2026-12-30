@@ -13,7 +13,8 @@
 //! What the erase job records of its own progress beside the ledger is `erase_progress`'s.
 
 use rtdb_storage_encoding::coord::HOME_OWNER;
-use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
+use rtdb_unit_contract::scoped_path::ScopedObjectPath;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
@@ -38,7 +39,7 @@ use rtdb_dr_recovery::family_head::{
     erase_seal::{AppendGroup, EraseActivation, FamilyErase, SealMaterial, SealPreparation, SealRefusal, SourceIssuance},
     recovery::{family_state::{FamilyEraseEffect, FamilyHeads}, image::AppliedClosure},
 };
-use rtdb_blob::key::ObjectKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_storage_encoding::{coord::{DatabaseId, Version}, id::Iid};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{id::TableRef, ordered_hex}};
@@ -520,7 +521,7 @@ pub async fn puncture_left(
         match store.read_object(&key, ObjectRead::Fresh).await {
             Ok(bytes) if bytes.is_empty() => Ok(true),
             Ok(_) => Err(corrupt(format!("Puncture marker {} carries unexpected body bytes", key.as_str()))),
-            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(false),
+            Err(rtdb_unit_contract::error::Error::MissingObject(_)) => Ok(false),
             Err(error) => Err(error.into()),
         }
     }
@@ -578,7 +579,7 @@ async fn read_empty_puncture_marker(store: &UnitStore, key: &ObjectKey, label: &
     match store.read_object(key, ObjectRead::Whole).await {
         Ok(bytes) if bytes.is_empty() => Ok(true),
         Ok(_) => Err(corrupt(format!("{label} {} carries unexpected body bytes", key.as_str()))),
-        Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(false),
+        Err(rtdb_unit_contract::error::Error::MissingObject(_)) => Ok(false),
         Err(error) => Err(error.into()),
     }
 }
@@ -965,8 +966,8 @@ async fn page(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, set:
 }
 
 /// A page that is lost or damaged is a fault of the ledger, which no retry ends. Any other error keeps its own code.
-fn unopened_page(error: rtdb_blob::error::Error) -> Anomaly {
-    use rtdb_blob::error::Error;
+fn unopened_page(error: rtdb_unit_contract::error::Error) -> Anomaly {
+    use rtdb_unit_contract::error::Error;
     match error {
         Error::MissingObject(_) | Error::CorruptUnit { .. } | Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } => {
             corrupt(format!("A page of the sealed erase does not open: {error}"))
@@ -1142,7 +1143,7 @@ async fn write_entry(
     }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
-        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_unit_contract::error::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -1292,7 +1293,7 @@ impl EraseLedger {
                 let key = page_key(&self.domain, self.database, position, standing.page_set, table, page)?;
                 match self.store.read_object(&key, ObjectRead::Fresh).await {
                     Ok(_) => {}
-                    Err(rtdb_blob::error::Error::MissingObject(_)) => {
+                    Err(rtdb_unit_contract::error::Error::MissingObject(_)) => {
                         let back = self.store.restore_from_recovery(&key).await.map_err(unopened_page)?;
                         if back { tracing::warn!(database = %self.database, position, page = %key, "A page of an erase that is not marked yet was lost and came back from its recovery copy"); }
                         without_copy |= !back;
@@ -1316,7 +1317,7 @@ impl EraseLedger {
             match self.store.read_object(&key, ObjectRead::Fresh).await {
                 Ok(stored) if stored == bytes => {}
                 Ok(_) => return Ok(()),
-                Err(rtdb_blob::error::Error::MissingObject(_)) => lost.push((key, bytes)),
+                Err(rtdb_unit_contract::error::Error::MissingObject(_)) => lost.push((key, bytes)),
                 Err(error) => return Err(unopened_page(error)),
             }
         }
@@ -2308,7 +2309,7 @@ mod tests {
     struct Raw(Arc<rtdb_blob::memory::MemoryBlobStore>);
 
     impl Raw {
-        fn at(key: &ObjectKey) -> ObjectKey { ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(key).unwrap() }
+        fn at(key: &ObjectKey) -> ObjectKey { ObjectKey::new(rtdb_unit_contract::FamilySpace::Unit.prefix()).unwrap().join(key).unwrap() }
 
         async fn read(&self, key: &ObjectKey) -> Bytes {
             use rtdb_blob::BlobStore as _;
@@ -2330,7 +2331,7 @@ mod tests {
 
     async fn sealed_store() -> (Raw, Arc<rtdb_unit_store::unit_store::UnitStore>) {
         let blob = rtdb_blob::memory::MemoryBlobStore::new("ns-erase-ledger");
-        let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root()).unwrap();
+        let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_unit_contract::StorageRoot::root()).unwrap();
         let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).unwrap();
         let (units, _) = rtdb_unit_store::unit_store::UnitStore::open_provider(&std::env::temp_dir(), opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
         (Raw(blob), Arc::new(units))
@@ -2552,14 +2553,14 @@ mod tests {
     impl rtdb_unit_store::unit_store::RecoveryCopies for Copies {
         fn bucket_name(&self) -> &str { "copies" }
 
-        async fn ship(&self, key: &ObjectKey, sealed: Bytes) -> rtdb_blob::error::Result<()> {
+        async fn ship(&self, key: &ObjectKey, sealed: Bytes) -> rtdb_unit_contract::error::Result<()> {
             if *self.0.lock().unwrap().entry(key.clone()).or_insert_with(|| sealed.clone()) == sealed { return Ok(()); }
-            Err(rtdb_blob::error::Error::ConflictingObject(key.to_string()))
+            Err(rtdb_unit_contract::error::Error::ConflictingObject(key.to_string()))
         }
 
-        async fn read(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<Bytes>> { Ok(self.0.lock().unwrap().get(key).cloned()) }
+        async fn read(&self, key: &ObjectKey) -> rtdb_unit_contract::error::Result<Option<Bytes>> { Ok(self.0.lock().unwrap().get(key).cloned()) }
 
-        async fn retire(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
+        async fn retire(&self, key: &ObjectKey) -> rtdb_unit_contract::error::Result<()> {
             self.0.lock().unwrap().remove(key);
             Ok(())
         }
@@ -2626,7 +2627,7 @@ mod tests {
                 let reader = memory.reader(|leaf| probe.decorate(leaf));
                 EraseLedger::new(Arc::new(reader.clone()), reader, "test".into(), issuer, Some(marks.clone()))
             };
-            let history = ObjectKey::new(format!("{}/lineage/{}/history", rtdb_blob::FamilySpace::Register.prefix(), issuer.simple())).unwrap();
+            let history = ObjectKey::new(format!("{}/lineage/{}/history", rtdb_unit_contract::FamilySpace::Register.prefix(), issuer.simple())).unwrap();
             rtdb_unit_store::lineage::hold_disposing_child(&store, issuer, child).await.unwrap();
             let scope = ledger().scope_to_seal(5).await.unwrap().unwrap();
             assert_eq!(scope, [issuer, child]);
@@ -3030,7 +3031,7 @@ mod tests {
             assert_eq!(reader.reading().unwrap().mark(), &initial_mark);
             let new_key = Raw::at(&entry_key("test", parent, 4).unwrap());
             let new_page = Raw::at(&page_key("test", parent, 4, 0, 0, 0).unwrap());
-            let parent_head = ObjectKey::new(format!("{}/rtdb/domain/test/domain-mutable/rtdb-erase-ledger/erase-retirement-head/{}", rtdb_blob::FamilySpace::Register.prefix(), parent.simple())).unwrap();
+            let parent_head = ObjectKey::new(format!("{}/rtdb/domain/test/domain-mutable/rtdb-erase-ledger/erase-retirement-head/{}", rtdb_unit_contract::FamilySpace::Register.prefix(), parent.simple())).unwrap();
             let (new_entry_reads, new_page_reads) = (probe.reads_under(&new_key), probe.reads_under(&new_page));
             let head_reads = probe.reads_under(&parent_head);
             let refreshed = reader.refresh(line(&chain), AncestorMarks::Fresh).await.unwrap();
@@ -3559,7 +3560,7 @@ mod tests {
     #[test]
     fn a_lost_mark_is_not_taken_for_a_first_entry_while_the_entry_cannot_be_read() {
         crate::run(async {
-            use rtdb_blob::error::Error;
+            use rtdb_unit_contract::error::Error;
 
             let memory = rtdb_unit_store::memory::MemoryUnits::new();
             let probe = rtdb_blob::probe::Probe::new();
@@ -3570,16 +3571,16 @@ mod tests {
             enter_units(memory.writer(), "test", issuer, 40, 7, &[[4; 32]]).await.unwrap();
             let entry = entry_key("test", issuer, 40).unwrap().to_string();
             for (error, code) in [
-                (Error::Task("stopped".into()), rtdb_blob::error::TASK),
-                (Error::PermissionDenied { key: entry.clone(), message: "denied".into() }, rtdb_blob::error::PERMISSION_DENIED),
-                (Error::KeyHomeDamaged { key: entry.clone(), reason: "test".into() }, rtdb_blob::error::KEY_HOME_DAMAGED),
-                (Error::CorruptUnit { key: entry.clone(), reason: "test".into() }, rtdb_blob::error::CORRUPT_UNIT),
+                (Error::Task("stopped".into()), rtdb_unit_contract::error::TASK),
+                (Error::PermissionDenied { key: entry.clone(), message: "denied".into() }, rtdb_unit_contract::error::PERMISSION_DENIED),
+                (Error::KeyHomeDamaged { key: entry.clone(), reason: "test".into() }, rtdb_unit_contract::error::KEY_HOME_DAMAGED),
+                (Error::CorruptUnit { key: entry.clone(), reason: "test".into() }, rtdb_unit_contract::error::CORRUPT_UNIT),
             ] {
                 probe.fail_next_read(&entry, error);
                 let refused = marks.had_a_mark(&store, issuer, &[40]).await.unwrap_err();
                 assert_eq!(refused.code, code);
                 probe.fail_next_read(&entry, match code {
-                    rtdb_blob::error::CORRUPT_UNIT => Error::CorruptUnit { key: entry.clone(), reason: "test".into() },
+                    rtdb_unit_contract::error::CORRUPT_UNIT => Error::CorruptUnit { key: entry.clone(), reason: "test".into() },
                     _ => Error::Task("stopped".into()),
                 });
                 assert!(unread_entry(&store, "test", &marks, issuer).await.unwrap().is_some(), "no writer opens over it, for now or for good");
@@ -3588,7 +3589,7 @@ mod tests {
                     probe.fail_next_read(&entry, Error::Task("stopped".into()));
                     let ended = crate::masking_mark::ended(issuer);
                     let refused = if closes { marks.close(&store, ended).await.map(drop) } else { marks.standing(&store, ended).await.map(drop) };
-                    assert_eq!(refused.unwrap_err().code, rtdb_blob::error::TASK);
+                    assert_eq!(refused.unwrap_err().code, rtdb_unit_contract::error::TASK);
                 }
                 assert!(marks.closed(issuer).await.unwrap().is_none());
             }
@@ -3597,7 +3598,7 @@ mod tests {
             assert!(unread_entry(&store, "test", &marks, issuer).await.unwrap().is_none(), "the entry opens again");
             probe.fail_next_read(&entry, Error::CorruptUnit { key: entry.clone(), reason: "test".into() });
             let short = active_erases(&store, "test", Some(&marks), issuer).await.unwrap().short.expect("a deletion holds, and is told why");
-            assert_eq!(short.code, rtdb_blob::error::CORRUPT_UNIT);
+            assert_eq!(short.code, rtdb_unit_contract::error::CORRUPT_UNIT);
         })
     }
 
@@ -3978,7 +3979,7 @@ mod tests {
                 write(memory.writer(), "test", member, at, Timestamp(20), Timestamp(30), &[], &[], &[], resolves,
                     &[member], EraseInflight::default()).await.unwrap();
             }
-            let head = ObjectKey::new(format!("{}/rtdb/domain/test/domain-mutable/rtdb-erase-ledger/erase-retirement-head/{}", rtdb_blob::FamilySpace::Register.prefix(), member.simple())).unwrap();
+            let head = ObjectKey::new(format!("{}/rtdb/domain/test/domain-mutable/rtdb-erase-ledger/erase-retirement-head/{}", rtdb_unit_contract::FamilySpace::Register.prefix(), member.simple())).unwrap();
             assert_eq!(resolution(&store, "test", member, issuer, 3).await.unwrap().last, Some(4));
             assert_eq!(probe.reads_under(&head), 2);
             for at in [1, 4] {

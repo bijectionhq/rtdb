@@ -3,7 +3,8 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+use rtdb_unit_contract::StorageRoot;
+use rtdb_blob::memory::MemoryBlobStore;
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_catalog::Limits;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};

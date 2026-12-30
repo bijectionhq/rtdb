@@ -14140,10 +14140,6 @@
         "rtdb_blob::contract_step::first_abort_holds": "rust/crates/blob/src/contract_step.rs",
         "rtdb_blob::contract_step::second_abort_holds": "rust/crates/blob/src/contract_step.rs",
         "rtdb_blob::digest_step::digest_is": "rust/crates/blob/src/digest_step.rs",
-        "rtdb_blob::error::error_step::either_is_unknown": "rust/crates/blob/src/error/error_step.rs",
-        "rtdb_blob::error::error_step::is_unknown": "rust/crates/blob/src/error/error_step.rs",
-        "rtdb_blob::error::error_step::local_fault": "rust/crates/blob/src/error/error_step.rs",
-        "rtdb_blob::error::error_step::local_is_unknown": "rust/crates/blob/src/error/error_step.rs",
         "rtdb_blob::io_lane::io_lane_step::Capacity::after_reservation": "rust/crates/blob/src/io_lane_step.rs",
         "rtdb_blob::io_lane::io_lane_step::Capacity::default": "rust/crates/blob/src/io_lane_step.rs",
         "rtdb_blob::io_lane::io_lane_step::Capacity::new": "rust/crates/blob/src/io_lane_step.rs",
@@ -14181,47 +14177,6 @@
         "rtdb_blob::io_region::shared::is_held": "rust/crates/blob/src/io_region/shared.rs",
         "rtdb_blob::io_region::shared::joined": "rust/crates/blob/src/io_region/shared.rs",
         "rtdb_blob::io_region::shared::one_more": "rust/crates/blob/src/io_region/shared.rs",
-        "rtdb_blob::key::key_step::add_extent": "rust/crates/blob/src/key_step.rs",
-        "rtdb_blob::key::key_step::directory": "rust/crates/blob/src/key_step.rs",
-        "rtdb_blob::key::key_step::directory_extent": "rust/crates/blob/src/key_step.rs",
-        "rtdb_blob::key::key_step::is_root": "rust/crates/blob/src/key_step.rs",
-        "rtdb_blob::key::key_step::is_separator": "rust/crates/blob/src/key_step.rs",
-        "rtdb_blob::key::key_step::join_extent": "rust/crates/blob/src/key_step.rs",
-        "rtdb_blob::key::key_step::listed_directory": "rust/crates/blob/src/key_step.rs",
-        "rtdb_blob::key::key_step::qualify": "rust/crates/blob/src/key_step.rs",
-        "rtdb_blob::key::order::object_keys_are_ordered": "rust/crates/blob/src/key/order.rs",
-        "rtdb_blob::key::path::ObjectKey::as_str": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::ObjectKey::child_listing_name": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::ObjectKey::clone": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::ObjectKey::cmp": "rust/crates/blob/src/key/order.rs",
-        "rtdb_blob::key::path::ObjectKey::directory_bounds": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::ObjectKey::eq": "rust/crates/blob/src/key/order.rs",
-        "rtdb_blob::key::path::ObjectKey::is_under": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::ObjectKey::joined": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::ObjectKey::listed": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::ObjectKey::listed_child": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::ObjectKey::listing": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::ObjectKey::located": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::ObjectKey::partial_cmp": "rust/crates/blob/src/key/order.rs",
-        "rtdb_blob::key::path::ObjectKey::strip_prefix": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::ObjectKey::suffix": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::ObjectKey::valid_component": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::ObjectKey::validated": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::after_separator": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::combine": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::delimited": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::path::relative": "rust/crates/blob/src/key/path.rs",
-        "rtdb_blob::key::prefix_step::configured": "rust/crates/blob/src/key/prefix_step.rs",
-        "rtdb_blob::key::prefix_step::has_text": "rust/crates/blob/src/key/prefix_step.rs",
-        "rtdb_blob::key::prefix_step::parsed": "rust/crates/blob/src/key/prefix_step.rs",
-        "rtdb_blob::key::prefix_step::plan": "rust/crates/blob/src/key/prefix_step.rs",
-        "rtdb_blob::key::prefix_step::present": "rust/crates/blob/src/key/prefix_step.rs",
-        "rtdb_blob::key::prefix_step::with_base": "rust/crates/blob/src/key/prefix_step.rs",
-        "rtdb_blob::key::prefix_step::without_base": "rust/crates/blob/src/key/prefix_step.rs",
-        "rtdb_blob::key::space::FamilySpace::covers": "rust/crates/blob/src/key/space.rs",
-        "rtdb_blob::key::space::FamilySpace::extent": "rust/crates/blob/src/key/space.rs",
-        "rtdb_blob::key::space::FamilySpace::prefix": "rust/crates/blob/src/key/space.rs",
-        "rtdb_blob::key::space::FamilySpace::spelling": "rust/crates/blob/src/key/space.rs",
         "rtdb_blob::memory::memory_step::active_hold": "rust/crates/blob/src/memory_step.rs",
         "rtdb_blob::memory::memory_step::completion": "rust/crates/blob/src/memory_step.rs",
         "rtdb_blob::memory::memory_step::fits": "rust/crates/blob/src/memory_step.rs",
@@ -14380,55 +14335,6 @@
           "replace": "final(self).gap() != old(self).gap()",
           "defect": "Change the recorded gap when editing collected names."
         },
-        "blob_key_empty_text": {
-          "function": "rtdb_blob::key::path::ObjectKey::as_str",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "self.0.as_str()",
-          "replace": "\"\"",
-          "defect": "Expose an empty name for a validated object key."
-        },
-        "blob_key_reverses_order": {
-          "function": "rtdb_blob::key::path::ObjectKey::cmp",
-          "file": "rust/crates/blob/src/key/order.rs",
-          "find": "left.cmp(right)",
-          "replace": "right.cmp(left)",
-          "defect": "Order distinct object names by descending bytes."
-        },
-        "blob_key_equal_length": {
-          "function": "rtdb_blob::key::path::ObjectKey::eq",
-          "file": "rust/crates/blob/src/key/order.rs",
-          "find": "left == right",
-          "replace": "left.as_bytes().len() == right.as_bytes().len()",
-          "defect": "Treat different names of equal byte length as the same object."
-        },
-        "blob_location_repeats_family": {
-          "function": "rtdb_blob::key::path::ObjectKey::located",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "path.push_str(name);",
-          "replace": "path.push_str(label);",
-          "defect": "Append the family label again in place of the requested object name."
-        },
-        "blob_extent_skips_root_separator": {
-          "function": "rtdb_blob::key::space::FamilySpace::extent",
-          "file": "rust/crates/blob/src/key/space.rs",
-          "find": "base.as_str().as_bytes().len().saturating_add(1).saturating_add(n)",
-          "replace": "base.as_str().as_bytes().len().saturating_add(n)",
-          "defect": "Omit the slash between a mount root and its family from the address size."
-        },
-        "blob_units_use_lease_prefix": {
-          "function": "rtdb_blob::key::space::FamilySpace::prefix",
-          "file": "rust/crates/blob/src/key/space.rs",
-          "find": "Self::Unit => \"units\",",
-          "replace": "Self::Unit => \"leases\",",
-          "defect": "Route unit objects into the lease directory."
-        },
-        "leases_are_stored_among_registers": {
-          "function": "rtdb_blob::key::space::FamilySpace::prefix",
-          "file": "rust/crates/blob/src/key/space.rs",
-          "find": "Self::Lease => \"leases\",",
-          "replace": "Self::Lease => \"registers\",",
-          "defect": "Store leases under the prefix of registers."
-        },
         "blob_digest_skips_last_byte": {
           "function": "rtdb_blob::digest_step::digest_is",
           "file": "rust/crates/blob/src/digest_step.rs",
@@ -14449,62 +14355,6 @@
           "find": "if !is_held(&out, &more[read], &same)",
           "replace": "if is_held(&out, &more[read], &same)",
           "defect": "Append only handles already present in the joined list."
-        },
-        "blob_key_rejects_valid_name": {
-          "function": "rtdb_blob::key::path::ObjectKey::validated",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "if !is_name(key.as_str())",
-          "replace": "if is_name(key.as_str())",
-          "defect": "Reject canonical object names during validation."
-        },
-        "blob_component_allows_path": {
-          "function": "rtdb_blob::key::path::ObjectKey::valid_component",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "allowed(component.as_bytes(), false)",
-          "replace": "allowed(component.as_bytes(), true)",
-          "defect": "Accept a multi-component path as one component."
-        },
-        "blob_key_excludes_directory": {
-          "function": "rtdb_blob::key::path::ObjectKey::is_under",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "same || below(self.as_str(), directory.as_str())",
-          "replace": "!same && below(self.as_str(), directory.as_str())",
-          "defect": "Exclude the directory itself from its own subtree."
-        },
-        "a_directory_holds_only_itself": {
-          "function": "rtdb_blob::key::path::ObjectKey::is_under",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "same || below(self.as_str(), directory.as_str())",
-          "replace": "same",
-          "defect": "Deny that a child key lies under its directory."
-        },
-        "blob_suffix_returns_full_path": {
-          "function": "rtdb_blob::key::path::ObjectKey::suffix",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "        Some(rest)\n",
-          "replace": "        Some(path)\n",
-          "defect": "Keep the base directory in the relative path."
-        },
-        "blob_strip_keeps_prefix": {
-          "function": "rtdb_blob::key::path::ObjectKey::strip_prefix",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "Some(Self(rest.to_owned()))",
-          "replace": "Some(self.clone())",
-          "defect": "Return the original key after stripping a valid prefix."
-        },
-        "blob_listing_omits_separator": {
-          "function": "rtdb_blob::key::path::ObjectKey::listing",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "Some(delimited(self.0))",
-          "replace": "Some(self.0)",
-          "defect": "Omit the trailing slash from the provider directory."
-        },
-        "blob_listing_skips_missing_input": {
-          "function": "rtdb_blob::key::path::ObjectKey::listed",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "let Some(raw) = input else { return Err(()); };",
-          "replace": "let Some(raw) = input else { return Ok(None); };",
-          "defect": "Silently skip a provider entry with no name."
         },
         "blob_missing_counts_as_deletion": {
           "function": "rtdb_blob::object::delete_outcome::DeleteOutcome::is_deleted",
@@ -14723,27 +14573,6 @@
           "replace": "!matches!(self.as_str().cmp(name), std::cmp::Ordering::Greater)",
           "defect": "Includes the cursor itself on the next ordered page."
         },
-        "blob_objectkey_child_listing_name": {
-          "function": "rtdb_blob::key::path::ObjectKey::child_listing_name",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "if !below(text, directory.as_str()) { return None; }",
-          "replace": "if !below(text, directory.as_str()) { return Some(text); }",
-          "defect": "Leaks a key from outside the requested directory into the page."
-        },
-        "blob_objectkey_directory_bounds": {
-          "function": "rtdb_blob::key::path::ObjectKey::directory_bounds",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "raw[end] != b'/' || !allowed(&raw[start..end], false)",
-          "replace": "raw[end] != b'/' || !allowed(&raw[start..end], true)",
-          "defect": "Admits multiple path components as one direct child directory."
-        },
-        "a_directory_needs_no_final_slash": {
-          "function": "rtdb_blob::key::path::ObjectKey::directory_bounds",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "raw[end] != b'/' || !allowed(&raw[start..end], false)",
-          "replace": "!allowed(&raw[start..end], false)",
-          "defect": "Take a listed name without its final slash for a directory."
-        },
         "blob_fork_allocated": {
           "function": "rtdb_blob::provider::provider_w47_step::fork_allocated",
           "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
@@ -14855,12 +14684,6 @@
           "find": "let spare = reserved.remaining(used);",
           "replace": "let spare = reserved;",
           "defect": "Lets an already spent class reservation pay for another request."
-        },
-        "a_directory_ends_with_two_slashes": {
-          "function": "rtdb_blob::key::path::delimited",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "    path\n}",
-          "replace": "    path.push('/');\n    path\n}"
         },
         "a_gap_reads_as_whole": {
           "function": "rtdb_blob::object::walked::Walked::whole",
@@ -15057,12 +14880,6 @@
           "find": "current.checked_add(1)",
           "replace": "Some(current)"
         },
-        "false_coverage": {
-          "function": "rtdb_blob::key::space::FamilySpace::covers",
-          "file": "rust/crates/blob/src/key/space.rs",
-          "find": "        same\n    }",
-          "replace": "        true\n    }"
-        },
         "the_later_lease_stays": {
           "function": "rtdb_blob::read_lease::join::join",
           "file": "rust/crates/blob/src/read_lease/join.rs",
@@ -15074,12 +14891,6 @@
           "file": "rust/crates/blob/src/object/gathering.rs",
           "find": "{ Self(later(self.0, other.0)) }",
           "replace": "{ let _ = other; self }"
-        },
-        "two_keys_compare_backwards": {
-          "function": "rtdb_blob::key::path::ObjectKey::partial_cmp",
-          "file": "rust/crates/blob/src/key/order.rs",
-          "find": "{ Some(self.cmp(other)) }",
-          "replace": "{ Some(other.cmp(self)) }"
         },
         "w13_c03_io_region_admission_parent": {
           "function": "rtdb_blob::io_region::io_region_step::admission_parent",
@@ -15356,61 +15167,6 @@
           "find": "    if window <= u128::MAX - from { from + window } else { u128::MAX }\n",
           "replace": "    from\n"
         },
-        "w22_c13_key_add_extent": {
-          "function": "rtdb_blob::key::key_step::add_extent",
-          "file": "rust/crates/blob/src/key_step.rs",
-          "find": "    if extra > usize::MAX - bytes { usize::MAX } else { bytes + extra }\n",
-          "replace": "    if extra > usize::MAX - bytes { bytes } else { bytes + extra }\n"
-        },
-        "w22_c13_key_directory": {
-          "function": "rtdb_blob::key::key_step::directory",
-          "file": "rust/crates/blob/src/key_step.rs",
-          "find": "            Some(root) => Some(Path::Single(root)),\n",
-          "replace": "            Some(root) => None,\n"
-        },
-        "a_listed_directory_loses_its_base": {
-          "function": "rtdb_blob::key::key_step::directory",
-          "file": "rust/crates/blob/src/key_step.rs",
-          "find": "Some(key) => Some(qualify(base, key)),",
-          "replace": "Some(key) => Some(Path::Single(key)),",
-          "defect": "List a directory without the root that qualifies it."
-        },
-        "w22_c13_key_directory_extent": {
-          "function": "rtdb_blob::key::key_step::directory_extent",
-          "file": "rust/crates/blob/src/key_step.rs",
-          "find": "    add_extent(bytes, 1)\n",
-          "replace": "    add_extent(bytes, 0)\n"
-        },
-        "w22_c13_key_is_root": {
-          "function": "rtdb_blob::key::key_step::is_root",
-          "file": "rust/crates/blob/src/key_step.rs",
-          "find": "    trimmed_bytes == 0\n",
-          "replace": "    trimmed_bytes <= 1\n"
-        },
-        "w22_c13_key_is_separator": {
-          "function": "rtdb_blob::key::key_step::is_separator",
-          "file": "rust/crates/blob/src/key_step.rs",
-          "find": "    character == '/'\n",
-          "replace": "    character == '\\\\'\n"
-        },
-        "w22_c13_key_join_extent": {
-          "function": "rtdb_blob::key::key_step::join_extent",
-          "file": "rust/crates/blob/src/key_step.rs",
-          "find": "    add_extent(directory_extent(base), suffix)\n",
-          "replace": "    add_extent(base, suffix)\n"
-        },
-        "w22_c13_key_listed_directory": {
-          "function": "rtdb_blob::key::key_step::listed_directory",
-          "file": "rust/crates/blob/src/key_step.rs",
-          "find": "        None => Err(directory_extent(maximum)),\n",
-          "replace": "        None => Err(maximum),\n"
-        },
-        "w22_c13_key_qualify": {
-          "function": "rtdb_blob::key::key_step::qualify",
-          "file": "rust/crates/blob/src/key_step.rs",
-          "find": "        None => Path::Single(key),\n        Some(root) => Path::Join(root, key),\n",
-          "replace": "        None => Path::Single(key),\n        Some(root) => Path::Join(key, root),\n"
-        },
         "w22_c14_publish_ended_facts": {
           "function": "rtdb_blob::publish::publish_step::ended_facts",
           "file": "rust/crates/blob/src/publish_step.rs",
@@ -15465,30 +15221,6 @@
           "file": "rust/crates/blob/src/publish_step.rs",
           "find": "    if same_tag { Some(bytes) } else { None }\n",
           "replace": "    if !same_tag { Some(bytes) } else { None }\n"
-        },
-        "w23_c05_error_either_is_unknown": {
-          "function": "rtdb_blob::error::error_step::either_is_unknown",
-          "file": "rust/crates/blob/src/error/error_step.rs",
-          "find": "    upload || abort\n",
-          "replace": "    upload && abort\n"
-        },
-        "w23_c05_error_is_unknown": {
-          "function": "rtdb_blob::error::error_step::is_unknown",
-          "file": "rust/crates/blob/src/error/error_step.rs",
-          "find": "        WriteEnd::Unanswered => true,\n        WriteEnd::Refused => false,\n        WriteEnd::Local { denied } => local_is_unknown",
-          "replace": "        WriteEnd::Unanswered => false,\n        WriteEnd::Refused => false,\n        WriteEnd::Local { denied } => local_is_unknown"
-        },
-        "w23_c05_error_local_fault": {
-          "function": "rtdb_blob::error::error_step::local_fault",
-          "file": "rust/crates/blob/src/error/error_step.rs",
-          "find": "{ LocalFault::Denied } else { LocalFault::Unavailable }",
-          "replace": "{ LocalFault::Denied } else { LocalFault::Denied }"
-        },
-        "w23_c05_error_local_is_unknown": {
-          "function": "rtdb_blob::error::error_step::local_is_unknown",
-          "file": "rust/crates/blob/src/error/error_step.rs",
-          "find": "-> bool {\n    !denied\n",
-          "replace": "-> bool {\n    denied\n"
         },
         "w24_c03_read_reservation_is_whole": {
           "function": "rtdb_blob::read_reservation::read_reservation_step::is_whole",
@@ -15617,48 +15349,6 @@
           "find": "    bytes > 0\n",
           "replace": "    true\n",
           "defect": "Takes an identity without a byte."
-        },
-        "w27_c15_prefix_configured": {
-          "function": "rtdb_blob::key::prefix_step::configured",
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
-          "find": "    if has_text(bytes) { Some(prefix) } else { None }\n",
-          "replace": "    if has_text(bytes) { None } else { Some(prefix) }\n"
-        },
-        "w27_c15_prefix_has_text": {
-          "function": "rtdb_blob::key::prefix_step::has_text",
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
-          "find": "    bytes > 0\n",
-          "replace": "    bytes > 1\n"
-        },
-        "w27_c15_prefix_parsed": {
-          "function": "rtdb_blob::key::prefix_step::parsed",
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
-          "find": "    match key { Some(k) => present(k), None => Ok(None) }\n",
-          "replace": "    match key { Some(_) => Ok(None), None => Ok(None) }\n"
-        },
-        "w27_c15_prefix_plan": {
-          "function": "rtdb_blob::key::prefix_step::plan",
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
-          "find": "    match base { Some(b) => with_base(b, root), None => without_base(root) }\n",
-          "replace": "    match base { Some(b) => with_base(b, None), None => without_base(root) }\n"
-        },
-        "w27_c15_prefix_present": {
-          "function": "rtdb_blob::key::prefix_step::present",
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
-          "find": "    match key { Ok(value) => Ok(Some(value)), Err(error) => Err(error) }\n",
-          "replace": "    match key { Ok(_) => Ok(None), Err(error) => Err(error) }\n"
-        },
-        "w27_c15_prefix_with_base": {
-          "function": "rtdb_blob::key::prefix_step::with_base",
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
-          "find": "    match root { Some(r) => Prefix::Join(base, r), None => Prefix::Base(base) }\n",
-          "replace": "    match root { Some(_) => Prefix::Base(base), None => Prefix::Base(base) }\n"
-        },
-        "w27_c15_prefix_without_base": {
-          "function": "rtdb_blob::key::prefix_step::without_base",
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
-          "find": "    match root { Some(r) => Prefix::Root(r), None => Prefix::Bare }\n",
-          "replace": "    match root { Some(_) => Prefix::Bare, None => Prefix::Bare }\n"
         },
         "w28_c06_blob_contract_first_abort_holds": {
           "function": "rtdb_blob::contract_step::first_abort_holds",
@@ -15891,20 +15581,6 @@
           "replace": "        Some(expected) => bytes_len >= expected,",
           "defect": "Accepts markers longer than marker_len + nonce_len."
         },
-        "blob_grandchild_as_child": {
-          "function": "rtdb_blob::key::path::ObjectKey::listed_child",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "if Self::valid_component(component) { Some(key) }",
-          "replace": "if !component.as_bytes().is_empty() { Some(key) }",
-          "defect": "Reports a deeper descendant as a direct child in a delimiter listing."
-        },
-        "blob_child_ignores_range": {
-          "function": "rtdb_blob::key::path::ObjectKey::listed_child",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "let Ok(Some(key)) = Self::listed(input, base, Some(physical_prefix))",
-          "replace": "let Ok(Some(key)) = Self::listed(input, base, None)",
-          "defect": "Credits a direct child outside the requested physical range."
-        },
         "blob_marker_drops_nonce": {
           "function": "rtdb_blob::spaces_step::pending_marker",
           "file": "rust/crates/blob/src/spaces_step.rs",
@@ -15961,20 +15637,6 @@
           "replace": "    !has_prefix\n}",
           "defect": "Inverts upload token mount prefix check."
         },
-        "a_cloned_key_names_another_object": {
-          "function": "rtdb_blob::key::path::ObjectKey::clone",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "        Self(self.0.clone())\n",
-          "replace": "        Self(\"x\".to_owned())\n",
-          "defect": "Copies a key as the key of another object."
-        },
-        "a_join_counts_two_separators": {
-          "function": "rtdb_blob::key::path::ObjectKey::joined",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "base.checked_add(1)?",
-          "replace": "base.checked_add(2)?",
-          "defect": "Refuses a key that is exactly as long as a key may be."
-        },
         "another_object_wins_an_immutable_name": {
           "function": "rtdb_blob::mutation::mutation_step::settle_immutable",
           "file": "rust/crates/blob/src/mutation/mutation_step.rs",
@@ -16027,47 +15689,12 @@
           "replace": "incoming <= limit",
           "defect": "Compare the incoming bytes with the whole limit, beside what is kept."
         },
-        "blob_one_key_is_less_than_itself": {
-          "function": "rtdb_blob::key::order::object_keys_are_ordered",
-          "file": "rust/crates/blob/src/key/order.rs",
-          "find": "ensures\n        obeys_cmp::<ObjectKey>(),\n        forall|a: ObjectKey, b: ObjectKey| (#[trigger] a.cmp_spec(&b) == Ordering::Equal)",
-          "replace": "ensures\n        obeys_cmp::<ObjectKey>(),\n        forall|a: ObjectKey, b: ObjectKey| (#[trigger] a.cmp_spec(&b) == Ordering::Less)",
-          "defect": "Orders a key before another key with the same bytes."
-        },
         "blob_added_region_is_not_held": {
           "function": "rtdb_blob::io_region::shared::one_more",
           "file": "rust/crates/blob/src/io_region/shared.rs",
           "find": "(holds(list, thing) || thing == one.leads_to()),",
           "replace": "holds(list, thing),",
           "defect": "Leaves the thing that was just added out of the list."
-        },
-        "blob_path_may_end_with_a_separator": {
-          "function": "rtdb_blob::key::path::combine",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "ensures name(dir.push(47u8) + suffix),",
-          "replace": "ensures name(dir.push(47u8)),",
-          "defect": "Takes a path that ends with its separator for a name."
-        },
-        "blob_relative_path_keeps_its_separator": {
-          "function": "rtdb_blob::key::path::relative",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "ensures normal(raw.skip(skip), true),",
-          "replace": "ensures normal(raw.skip(skip - 1), true),",
-          "defect": "Leaves the separator at the front of a relative path."
-        },
-        "blob_lease_label_is_too_long": {
-          "function": "rtdb_blob::key::space::FamilySpace::spelling",
-          "file": "rust/crates/blob/src/key/space.rs",
-          "find": "Self::Lease => 6nat",
-          "replace": "Self::Lease => 7nat",
-          "defect": "Counts one byte too many in the label of the leases."
-        },
-        "blob_separator_ends_inside_a_character": {
-          "function": "rtdb_blob::key::path::after_separator",
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "ensures utf8::is_char_boundary(raw, slash + 1),",
-          "replace": "ensures !utf8::is_char_boundary(raw, slash + 1),",
-          "defect": "Says that a separator is followed by the middle of a character."
         },
         "converged_content_is_a_conflict": {
           "function": "rtdb_blob::upload::staged_upload_content",
@@ -211998,6 +211625,865 @@
         }
       }
     },
+    "rust/crates/unit-contract": {
+      "required": {
+        "rtdb_unit_contract::error::error_step::either_is_unknown": "rust/crates/unit-contract/src/error/error_step.rs",
+        "rtdb_unit_contract::error::error_step::is_unknown": "rust/crates/unit-contract/src/error/error_step.rs",
+        "rtdb_unit_contract::error::error_step::local_fault": "rust/crates/unit-contract/src/error/error_step.rs",
+        "rtdb_unit_contract::error::error_step::local_is_unknown": "rust/crates/unit-contract/src/error/error_step.rs",
+        "rtdb_unit_contract::key::key_step::add_extent": "rust/crates/unit-contract/src/key_step.rs",
+        "rtdb_unit_contract::key::key_step::directory": "rust/crates/unit-contract/src/key_step.rs",
+        "rtdb_unit_contract::key::key_step::directory_extent": "rust/crates/unit-contract/src/key_step.rs",
+        "rtdb_unit_contract::key::key_step::is_root": "rust/crates/unit-contract/src/key_step.rs",
+        "rtdb_unit_contract::key::key_step::is_separator": "rust/crates/unit-contract/src/key_step.rs",
+        "rtdb_unit_contract::key::key_step::join_extent": "rust/crates/unit-contract/src/key_step.rs",
+        "rtdb_unit_contract::key::key_step::listed_directory": "rust/crates/unit-contract/src/key_step.rs",
+        "rtdb_unit_contract::key::key_step::qualify": "rust/crates/unit-contract/src/key_step.rs",
+        "rtdb_unit_contract::key::order::object_keys_are_ordered": "rust/crates/unit-contract/src/key/order.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::as_str": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::child_listing_name": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::clone": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::cmp": "rust/crates/unit-contract/src/key/order.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::directory_bounds": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::eq": "rust/crates/unit-contract/src/key/order.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::is_under": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::joined": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::listed": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::listed_child": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::listing": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::located": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::partial_cmp": "rust/crates/unit-contract/src/key/order.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::strip_prefix": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::suffix": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::valid_component": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::ObjectKey::validated": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::after_separator": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::combine": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::delimited": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::path::relative": "rust/crates/unit-contract/src/key/path.rs",
+        "rtdb_unit_contract::key::prefix_step::configured": "rust/crates/unit-contract/src/key/prefix_step.rs",
+        "rtdb_unit_contract::key::prefix_step::has_text": "rust/crates/unit-contract/src/key/prefix_step.rs",
+        "rtdb_unit_contract::key::prefix_step::parsed": "rust/crates/unit-contract/src/key/prefix_step.rs",
+        "rtdb_unit_contract::key::prefix_step::plan": "rust/crates/unit-contract/src/key/prefix_step.rs",
+        "rtdb_unit_contract::key::prefix_step::present": "rust/crates/unit-contract/src/key/prefix_step.rs",
+        "rtdb_unit_contract::key::prefix_step::with_base": "rust/crates/unit-contract/src/key/prefix_step.rs",
+        "rtdb_unit_contract::key::prefix_step::without_base": "rust/crates/unit-contract/src/key/prefix_step.rs",
+        "rtdb_unit_contract::key::space::FamilySpace::covers": "rust/crates/unit-contract/src/key/space.rs",
+        "rtdb_unit_contract::key::space::FamilySpace::extent": "rust/crates/unit-contract/src/key/space.rs",
+        "rtdb_unit_contract::key::space::FamilySpace::prefix": "rust/crates/unit-contract/src/key/space.rs",
+        "rtdb_unit_contract::key::space::FamilySpace::spelling": "rust/crates/unit-contract/src/key/space.rs",
+        "rtdb_unit_contract::collection_kind::collection_kind_step::after": "rust/crates/unit-contract/src/collection_kind_step.rs",
+        "rtdb_unit_contract::collection_kind::collection_kind_step::boundary": "rust/crates/unit-contract/src/collection_kind_step.rs",
+        "rtdb_unit_contract::collection_kind::collection_kind_step::database_start": "rust/crates/unit-contract/src/collection_kind_step.rs",
+        "rtdb_unit_contract::collection_kind::collection_kind_step::database_width": "rust/crates/unit-contract/src/collection_kind_step.rs",
+        "rtdb_unit_contract::collection_kind::collection_kind_step::kind_start": "rust/crates/unit-contract/src/collection_kind_step.rs",
+        "rtdb_unit_contract::collection_kind::collection_kind_step::record": "rust/crates/unit-contract/src/collection_kind_step.rs",
+        "rtdb_unit_contract::collection_kind::collection_kind_step::record_offset": "rust/crates/unit-contract/src/collection_kind_step.rs",
+        "rtdb_unit_contract::collection_kind::collection_kind_step::slash": "rust/crates/unit-contract/src/collection_kind_step.rs",
+        "rtdb_unit_contract::layout::layout_step::epoch_suffix": "rust/crates/unit-contract/src/layout_step.rs",
+        "rtdb_unit_contract::layout::layout_step::has_partitions": "rust/crates/unit-contract/src/layout_step.rs",
+        "rtdb_unit_contract::layout::layout_step::in_range": "rust/crates/unit-contract/src/layout_step.rs",
+        "rtdb_unit_contract::layout::layout_step::partition_directory": "rust/crates/unit-contract/src/layout_step.rs",
+        "rtdb_unit_contract::layout::layout_step::single_partition": "rust/crates/unit-contract/src/layout_step.rs",
+        "rtdb_unit_contract::layout::layout_step::storage_position": "rust/crates/unit-contract/src/layout_step.rs",
+        "rtdb_unit_contract::layout::layout_step::unsigned_position": "rust/crates/unit-contract/src/layout_step.rs",
+        "rtdb_unit_contract::layout::layout_step::use_prefix": "rust/crates/unit-contract/src/layout_step.rs",
+        "rtdb_unit_contract::page_view::overlay::Entry::read": "rust/crates/unit-contract/src/page_view/overlay.rs",
+        "rtdb_unit_contract::page_view::overlay::Entry::write": "rust/crates/unit-contract/src/page_view/overlay.rs",
+        "rtdb_unit_contract::page_view::overlay::all_distinct": "rust/crates/unit-contract/src/page_view/overlay.rs",
+        "rtdb_unit_contract::page_view::overlay::in_order": "rust/crates/unit-contract/src/page_view/overlay.rs",
+        "rtdb_unit_contract::page_view::overlay::names_one_more": "rust/crates/unit-contract/src/page_view/overlay.rs",
+        "rtdb_unit_contract::page_view::overlay::one_entry": "rust/crates/unit-contract/src/page_view/overlay.rs",
+        "rtdb_unit_contract::page_view::overlay::one_more_key": "rust/crates/unit-contract/src/page_view/overlay.rs",
+        "rtdb_unit_contract::page_view::overlay::one_more_page": "rust/crates/unit-contract/src/page_view/overlay.rs",
+        "rtdb_unit_contract::page_view::overlay::read": "rust/crates/unit-contract/src/page_view/overlay.rs",
+        "rtdb_unit_contract::page_view::overlay::read_entries": "rust/crates/unit-contract/src/page_view/overlay.rs",
+        "rtdb_unit_contract::page_view::overlay::read_patches": "rust/crates/unit-contract/src/page_view/overlay.rs",
+        "rtdb_unit_contract::page_view::overlay::write": "rust/crates/unit-contract/src/page_view/overlay.rs",
+        "rtdb_unit_contract::page_view::page_view_step::is_empty_overlay": "rust/crates/unit-contract/src/page_view_step.rs",
+        "rtdb_unit_contract::page_view::page_view_step::named_patch": "rust/crates/unit-contract/src/page_view_step.rs",
+        "rtdb_unit_contract::page_view::page_view_step::patch_number": "rust/crates/unit-contract/src/page_view_step.rs",
+        "rtdb_unit_contract::page_view::page_view_step::patch_slot": "rust/crates/unit-contract/src/page_view_step.rs",
+        "rtdb_unit_contract::permanent::gated": "rust/crates/unit-contract/src/permanent.rs",
+        "rtdb_unit_contract::permanent::labels": "rust/crates/unit-contract/src/permanent.rs",
+        "rtdb_unit_contract::permanent::mutation": "rust/crates/unit-contract/src/permanent.rs",
+        "rtdb_unit_contract::permanent::object": "rust/crates/unit-contract/src/permanent.rs",
+        "rtdb_unit_contract::permanent::project": "rust/crates/unit-contract/src/permanent.rs",
+        "rtdb_unit_contract::permanent::protected": "rust/crates/unit-contract/src/permanent.rs",
+        "rtdb_unit_contract::recovery_point::recovery_point_step::digest_or": "rust/crates/unit-contract/src/recovery_point_step.rs",
+        "rtdb_unit_contract::recovery_point::recovery_point_step::is_full": "rust/crates/unit-contract/src/recovery_point_step.rs",
+        "rtdb_unit_contract::recovery_point::recovery_point_step::kind_of": "rust/crates/unit-contract/src/recovery_point_step.rs",
+        "rtdb_unit_contract::scoped_path::scoped_path_step::begins_with": "rust/crates/unit-contract/src/scoped_path/scoped_path_step.rs",
+        "rtdb_unit_contract::scoped_path::scoped_path_step::name_start": "rust/crates/unit-contract/src/scoped_path/scoped_path_step.rs",
+        "rtdb_unit_contract::unit_name::family::KeyFamily::classify": "rust/crates/unit-contract/src/unit_name/family.rs",
+        "rtdb_unit_contract::unit_name::family::KeyFamily::custody": "rust/crates/unit-contract/src/unit_name/family.rs",
+        "rtdb_unit_contract::unit_name::family::KeyFamily::requires_close": "rust/crates/unit-contract/src/unit_name/family.rs",
+        "rtdb_unit_contract::unit_name::family::KeyFamily::sealed": "rust/crates/unit-contract/src/unit_name/family.rs",
+        "rtdb_unit_contract::unit_name::family::KeyFamily::ships_to_recovery": "rust/crates/unit-contract/src/unit_name/family.rs",
+        "rtdb_unit_contract::unit_name::family::KeyFamily::space": "rust/crates/unit-contract/src/unit_name/family.rs",
+        "rtdb_unit_contract::unit_name::family::component": "rust/crates/unit-contract/src/unit_name/family.rs",
+        "rtdb_unit_contract::unit_name::family::named": "rust/crates/unit-contract/src/unit_name/family.rs",
+        "rtdb_unit_contract::unit_name::unit_name_step::closed_part": "rust/crates/unit-contract/src/unit_name_step.rs",
+        "rtdb_unit_contract::unit_name::unit_name_step::family_part": "rust/crates/unit-contract/src/unit_name_step.rs",
+        "rtdb_unit_contract::unit_name::unit_name_step::is_archive": "rust/crates/unit-contract/src/unit_name_step.rs",
+        "rtdb_unit_contract::unit_name::unit_name_step::lies_in": "rust/crates/unit-contract/src/unit_name_step.rs",
+        "rtdb_unit_contract::unit_name::unit_name_step::next_part": "rust/crates/unit-contract/src/unit_name_step.rs",
+        "rtdb_unit_contract::unit_name::unit_name_step::open_part": "rust/crates/unit-contract/src/unit_name_step.rs",
+        "rtdb_unit_contract::unit_name::unit_name_step::part_between": "rust/crates/unit-contract/src/unit_name_step.rs",
+        "rtdb_unit_contract::unit_name::unit_name_step::slash": "rust/crates/unit-contract/src/unit_name_step.rs",
+        "rtdb_unit_contract::unit_name::unit_name_step::word_end": "rust/crates/unit-contract/src/unit_name_step.rs",
+        "rtdb_unit_contract::writer_kind::WriterKind::ended_by": "rust/crates/unit-contract/src/writer_kind.rs",
+        "rtdb_unit_contract::writer_kind::announcement": "rust/crates/unit-contract/src/writer_kind.rs"
+      },
+      "controls": {
+        "blob_key_empty_text": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::as_str",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "self.0.as_str()",
+          "replace": "\"\"",
+          "defect": "Expose an empty name for a validated object key."
+        },
+        "blob_key_reverses_order": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::cmp",
+          "file": "rust/crates/unit-contract/src/key/order.rs",
+          "find": "left.cmp(right)",
+          "replace": "right.cmp(left)",
+          "defect": "Order distinct object names by descending bytes."
+        },
+        "blob_key_equal_length": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::eq",
+          "file": "rust/crates/unit-contract/src/key/order.rs",
+          "find": "left == right",
+          "replace": "left.as_bytes().len() == right.as_bytes().len()",
+          "defect": "Treat different names of equal byte length as the same object."
+        },
+        "blob_location_repeats_family": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::located",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "path.push_str(name);",
+          "replace": "path.push_str(label);",
+          "defect": "Append the family label again in place of the requested object name."
+        },
+        "blob_extent_skips_root_separator": {
+          "function": "rtdb_unit_contract::key::space::FamilySpace::extent",
+          "file": "rust/crates/unit-contract/src/key/space.rs",
+          "find": "base.as_str().as_bytes().len().saturating_add(1).saturating_add(n)",
+          "replace": "base.as_str().as_bytes().len().saturating_add(n)",
+          "defect": "Omit the slash between a mount root and its family from the address size."
+        },
+        "blob_units_use_lease_prefix": {
+          "function": "rtdb_unit_contract::key::space::FamilySpace::prefix",
+          "file": "rust/crates/unit-contract/src/key/space.rs",
+          "find": "Self::Unit => \"units\",",
+          "replace": "Self::Unit => \"leases\",",
+          "defect": "Route unit objects into the lease directory."
+        },
+        "leases_are_stored_among_registers": {
+          "function": "rtdb_unit_contract::key::space::FamilySpace::prefix",
+          "file": "rust/crates/unit-contract/src/key/space.rs",
+          "find": "Self::Lease => \"leases\",",
+          "replace": "Self::Lease => \"registers\",",
+          "defect": "Store leases under the prefix of registers."
+        },
+        "blob_key_rejects_valid_name": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::validated",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "if !is_name(key.as_str())",
+          "replace": "if is_name(key.as_str())",
+          "defect": "Reject canonical object names during validation."
+        },
+        "blob_component_allows_path": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::valid_component",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "allowed(component.as_bytes(), false)",
+          "replace": "allowed(component.as_bytes(), true)",
+          "defect": "Accept a multi-component path as one component."
+        },
+        "blob_key_excludes_directory": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::is_under",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "same || below(self.as_str(), directory.as_str())",
+          "replace": "!same && below(self.as_str(), directory.as_str())",
+          "defect": "Exclude the directory itself from its own subtree."
+        },
+        "a_directory_holds_only_itself": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::is_under",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "same || below(self.as_str(), directory.as_str())",
+          "replace": "same",
+          "defect": "Deny that a child key lies under its directory."
+        },
+        "blob_suffix_returns_full_path": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::suffix",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "        Some(rest)\n",
+          "replace": "        Some(path)\n",
+          "defect": "Keep the base directory in the relative path."
+        },
+        "blob_strip_keeps_prefix": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::strip_prefix",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "Some(Self(rest.to_owned()))",
+          "replace": "Some(self.clone())",
+          "defect": "Return the original key after stripping a valid prefix."
+        },
+        "blob_listing_omits_separator": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::listing",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "Some(delimited(self.0))",
+          "replace": "Some(self.0)",
+          "defect": "Omit the trailing slash from the provider directory."
+        },
+        "blob_listing_skips_missing_input": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::listed",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "let Some(raw) = input else { return Err(()); };",
+          "replace": "let Some(raw) = input else { return Ok(None); };",
+          "defect": "Silently skip a provider entry with no name."
+        },
+        "blob_objectkey_child_listing_name": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::child_listing_name",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "if !below(text, directory.as_str()) { return None; }",
+          "replace": "if !below(text, directory.as_str()) { return Some(text); }",
+          "defect": "Leaks a key from outside the requested directory into the page."
+        },
+        "blob_objectkey_directory_bounds": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::directory_bounds",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "raw[end] != b'/' || !allowed(&raw[start..end], false)",
+          "replace": "raw[end] != b'/' || !allowed(&raw[start..end], true)",
+          "defect": "Admits multiple path components as one direct child directory."
+        },
+        "a_directory_needs_no_final_slash": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::directory_bounds",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "raw[end] != b'/' || !allowed(&raw[start..end], false)",
+          "replace": "!allowed(&raw[start..end], false)",
+          "defect": "Take a listed name without its final slash for a directory."
+        },
+        "a_directory_ends_with_two_slashes": {
+          "function": "rtdb_unit_contract::key::path::delimited",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "    path\n}",
+          "replace": "    path.push('/');\n    path\n}"
+        },
+        "false_coverage": {
+          "function": "rtdb_unit_contract::key::space::FamilySpace::covers",
+          "file": "rust/crates/unit-contract/src/key/space.rs",
+          "find": "        same\n    }",
+          "replace": "        true\n    }"
+        },
+        "two_keys_compare_backwards": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::partial_cmp",
+          "file": "rust/crates/unit-contract/src/key/order.rs",
+          "find": "{ Some(self.cmp(other)) }",
+          "replace": "{ Some(other.cmp(self)) }"
+        },
+        "w22_c13_key_add_extent": {
+          "function": "rtdb_unit_contract::key::key_step::add_extent",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
+          "find": "    if extra > usize::MAX - bytes { usize::MAX } else { bytes + extra }\n",
+          "replace": "    if extra > usize::MAX - bytes { bytes } else { bytes + extra }\n"
+        },
+        "w22_c13_key_directory": {
+          "function": "rtdb_unit_contract::key::key_step::directory",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
+          "find": "            Some(root) => Some(Path::Single(root)),\n",
+          "replace": "            Some(root) => None,\n"
+        },
+        "a_listed_directory_loses_its_base": {
+          "function": "rtdb_unit_contract::key::key_step::directory",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
+          "find": "Some(key) => Some(qualify(base, key)),",
+          "replace": "Some(key) => Some(Path::Single(key)),",
+          "defect": "List a directory without the root that qualifies it."
+        },
+        "w22_c13_key_directory_extent": {
+          "function": "rtdb_unit_contract::key::key_step::directory_extent",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
+          "find": "    add_extent(bytes, 1)\n",
+          "replace": "    add_extent(bytes, 0)\n"
+        },
+        "w22_c13_key_is_root": {
+          "function": "rtdb_unit_contract::key::key_step::is_root",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
+          "find": "    trimmed_bytes == 0\n",
+          "replace": "    trimmed_bytes <= 1\n"
+        },
+        "w22_c13_key_is_separator": {
+          "function": "rtdb_unit_contract::key::key_step::is_separator",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
+          "find": "    character == '/'\n",
+          "replace": "    character == '\\\\'\n"
+        },
+        "w22_c13_key_join_extent": {
+          "function": "rtdb_unit_contract::key::key_step::join_extent",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
+          "find": "    add_extent(directory_extent(base), suffix)\n",
+          "replace": "    add_extent(base, suffix)\n"
+        },
+        "w22_c13_key_listed_directory": {
+          "function": "rtdb_unit_contract::key::key_step::listed_directory",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
+          "find": "        None => Err(directory_extent(maximum)),\n",
+          "replace": "        None => Err(maximum),\n"
+        },
+        "w22_c13_key_qualify": {
+          "function": "rtdb_unit_contract::key::key_step::qualify",
+          "file": "rust/crates/unit-contract/src/key_step.rs",
+          "find": "        None => Path::Single(key),\n        Some(root) => Path::Join(root, key),\n",
+          "replace": "        None => Path::Single(key),\n        Some(root) => Path::Join(key, root),\n"
+        },
+        "w23_c05_error_either_is_unknown": {
+          "function": "rtdb_unit_contract::error::error_step::either_is_unknown",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
+          "find": "    upload || abort\n",
+          "replace": "    upload && abort\n"
+        },
+        "w23_c05_error_is_unknown": {
+          "function": "rtdb_unit_contract::error::error_step::is_unknown",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
+          "find": "        WriteEnd::Unanswered => true,\n        WriteEnd::Refused => false,\n        WriteEnd::Local { denied } => local_is_unknown",
+          "replace": "        WriteEnd::Unanswered => false,\n        WriteEnd::Refused => false,\n        WriteEnd::Local { denied } => local_is_unknown"
+        },
+        "w23_c05_error_local_fault": {
+          "function": "rtdb_unit_contract::error::error_step::local_fault",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
+          "find": "{ LocalFault::Denied } else { LocalFault::Unavailable }",
+          "replace": "{ LocalFault::Denied } else { LocalFault::Denied }"
+        },
+        "w23_c05_error_local_is_unknown": {
+          "function": "rtdb_unit_contract::error::error_step::local_is_unknown",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
+          "find": "-> bool {\n    !denied\n",
+          "replace": "-> bool {\n    denied\n"
+        },
+        "w27_c15_prefix_configured": {
+          "function": "rtdb_unit_contract::key::prefix_step::configured",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
+          "find": "    if has_text(bytes) { Some(prefix) } else { None }\n",
+          "replace": "    if has_text(bytes) { None } else { Some(prefix) }\n"
+        },
+        "w27_c15_prefix_has_text": {
+          "function": "rtdb_unit_contract::key::prefix_step::has_text",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
+          "find": "    bytes > 0\n",
+          "replace": "    bytes > 1\n"
+        },
+        "w27_c15_prefix_parsed": {
+          "function": "rtdb_unit_contract::key::prefix_step::parsed",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
+          "find": "    match key { Some(k) => present(k), None => Ok(None) }\n",
+          "replace": "    match key { Some(_) => Ok(None), None => Ok(None) }\n"
+        },
+        "w27_c15_prefix_plan": {
+          "function": "rtdb_unit_contract::key::prefix_step::plan",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
+          "find": "    match base { Some(b) => with_base(b, root), None => without_base(root) }\n",
+          "replace": "    match base { Some(b) => with_base(b, None), None => without_base(root) }\n"
+        },
+        "w27_c15_prefix_present": {
+          "function": "rtdb_unit_contract::key::prefix_step::present",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
+          "find": "    match key { Ok(value) => Ok(Some(value)), Err(error) => Err(error) }\n",
+          "replace": "    match key { Ok(_) => Ok(None), Err(error) => Err(error) }\n"
+        },
+        "w27_c15_prefix_with_base": {
+          "function": "rtdb_unit_contract::key::prefix_step::with_base",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
+          "find": "    match root { Some(r) => Prefix::Join(base, r), None => Prefix::Base(base) }\n",
+          "replace": "    match root { Some(_) => Prefix::Base(base), None => Prefix::Base(base) }\n"
+        },
+        "w27_c15_prefix_without_base": {
+          "function": "rtdb_unit_contract::key::prefix_step::without_base",
+          "file": "rust/crates/unit-contract/src/key/prefix_step.rs",
+          "find": "    match root { Some(r) => Prefix::Root(r), None => Prefix::Bare }\n",
+          "replace": "    match root { Some(_) => Prefix::Bare, None => Prefix::Bare }\n"
+        },
+        "blob_grandchild_as_child": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::listed_child",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "if Self::valid_component(component) { Some(key) }",
+          "replace": "if !component.as_bytes().is_empty() { Some(key) }",
+          "defect": "Reports a deeper descendant as a direct child in a delimiter listing."
+        },
+        "blob_child_ignores_range": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::listed_child",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "let Ok(Some(key)) = Self::listed(input, base, Some(physical_prefix))",
+          "replace": "let Ok(Some(key)) = Self::listed(input, base, None)",
+          "defect": "Credits a direct child outside the requested physical range."
+        },
+        "a_cloned_key_names_another_object": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::clone",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "        Self(self.0.clone())\n",
+          "replace": "        Self(\"x\".to_owned())\n",
+          "defect": "Copies a key as the key of another object."
+        },
+        "a_join_counts_two_separators": {
+          "function": "rtdb_unit_contract::key::path::ObjectKey::joined",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "base.checked_add(1)?",
+          "replace": "base.checked_add(2)?",
+          "defect": "Refuses a key that is exactly as long as a key may be."
+        },
+        "blob_one_key_is_less_than_itself": {
+          "function": "rtdb_unit_contract::key::order::object_keys_are_ordered",
+          "file": "rust/crates/unit-contract/src/key/order.rs",
+          "find": "ensures\n        obeys_cmp::<ObjectKey>(),\n        forall|a: ObjectKey, b: ObjectKey| (#[trigger] a.cmp_spec(&b) == Ordering::Equal)",
+          "replace": "ensures\n        obeys_cmp::<ObjectKey>(),\n        forall|a: ObjectKey, b: ObjectKey| (#[trigger] a.cmp_spec(&b) == Ordering::Less)",
+          "defect": "Orders a key before another key with the same bytes."
+        },
+        "blob_path_may_end_with_a_separator": {
+          "function": "rtdb_unit_contract::key::path::combine",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "ensures name(dir.push(47u8) + suffix),",
+          "replace": "ensures name(dir.push(47u8)),",
+          "defect": "Takes a path that ends with its separator for a name."
+        },
+        "blob_relative_path_keeps_its_separator": {
+          "function": "rtdb_unit_contract::key::path::relative",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "ensures normal(raw.skip(skip), true),",
+          "replace": "ensures normal(raw.skip(skip - 1), true),",
+          "defect": "Leaves the separator at the front of a relative path."
+        },
+        "blob_lease_label_is_too_long": {
+          "function": "rtdb_unit_contract::key::space::FamilySpace::spelling",
+          "file": "rust/crates/unit-contract/src/key/space.rs",
+          "find": "Self::Lease => 6nat",
+          "replace": "Self::Lease => 7nat",
+          "defect": "Counts one byte too many in the label of the leases."
+        },
+        "blob_separator_ends_inside_a_character": {
+          "function": "rtdb_unit_contract::key::path::after_separator",
+          "file": "rust/crates/unit-contract/src/key/path.rs",
+          "find": "ensures utf8::is_char_boundary(raw, slash + 1),",
+          "replace": "ensures !utf8::is_char_boundary(raw, slash + 1),",
+          "defect": "Says that a separator is followed by the middle of a character."
+        },
+        "lone_seal_is_numbered_as_opened": {
+          "function": "rtdb_unit_contract::recovery_point::recovery_point_step::kind_of",
+          "file": "rust/crates/unit-contract/src/recovery_point_step.rs",
+          "find": "Recorded::SealAlone => 3,\n    }\n}\n\n/// The recorded digest",
+          "replace": "Recorded::SealAlone => 2,\n    }\n}\n\n/// The recorded digest",
+          "defect": "Number a seal that stands alone as a point that is open until an erase."
+        },
+        "digest_until_erased_is_lost": {
+          "function": "rtdb_unit_contract::recovery_point::recovery_point_step::digest_or",
+          "file": "rust/crates/unit-contract/src/recovery_point_step.rs",
+          "find": "Recorded::OpenedUntilErased(digest) => *digest,",
+          "replace": "Recorded::OpenedUntilErased(_) => none,",
+          "defect": "Lose the digest of a point that is open until an erase."
+        },
+        "floor_uses_admission_label": {
+          "function": "rtdb_unit_contract::permanent::labels",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
+          "find": "ensures ADMISSION == \"collection/object-admission\", FLOOR == \"collection/held-answer-floor\",",
+          "replace": "ensures ADMISSION == \"collection/object-admission\", FLOOR == \"collection/object-admission\",",
+          "defect": "Assign the admission label to the held answer floor."
+        },
+        "overlay_rejects_maximum_patch_count": {
+          "function": "rtdb_unit_contract::page_view::overlay::write",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
+          "find": "if patches.len() > u16::MAX as usize { return Err(Excess::Patches); }",
+          "replace": "if patches.len() >= u16::MAX as usize { return Err(Excess::Patches); }",
+          "defect": "Reject the largest patch count representable in the overlay header."
+        },
+        "announcement_confuses_erase_progress_with_ledger": {
+          "function": "rtdb_unit_contract::writer_kind::announcement",
+          "file": "rust/crates/unit-contract/src/writer_kind.rs",
+          "find": "KeyFamily::EraseProgress => Announcement::Name(WriterKind::EraseProgress),",
+          "replace": "KeyFamily::EraseProgress => Announcement::Name(WriterKind::EraseLedger),",
+          "defect": "Announce erasure progress under the ledger writer kind."
+        },
+        "family_tail_keeps_separator": {
+          "function": "rtdb_unit_contract::unit_name::family::component",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
+          "find": "return (&raw[..i], &raw[i + 1..]);",
+          "replace": "return (&raw[..i], &raw[i..]);",
+          "defect": "Keep the first slash at the start of the remaining path."
+        },
+        "family_name_matches_length": {
+          "function": "rtdb_unit_contract::unit_name::family::named",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
+          "find": "\n    same\n",
+          "replace": "\n    same || part.len() == label.as_bytes().len()\n",
+          "defect": "Accept a different label of equal byte length."
+        },
+        "family_progress_as_ledger": {
+          "function": "rtdb_unit_contract::unit_name::family::KeyFamily::classify",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
+          "find": "if named(group, \"erase-progress\") { return Some(Self::EraseProgress); }",
+          "replace": "if named(group, \"erase-progress\") { return Some(Self::EraseLedger); }",
+          "defect": "Classify erase progress as the erase ledger."
+        },
+        "family_close_skips_roots": {
+          "function": "rtdb_unit_contract::unit_name::family::KeyFamily::requires_close",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
+          "find": "self.sealed() || self.ships_to_recovery()",
+          "replace": "self.sealed()",
+          "defect": "Exempt position roots from the retirement gate."
+        },
+        "family_recovery_omits_patch": {
+          "function": "rtdb_unit_contract::unit_name::family::KeyFamily::ships_to_recovery",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
+          "find": "Self::EraseLedger | Self::ErasurePatch | Self::RootOfPositions",
+          "replace": "Self::EraseLedger | Self::RootOfPositions",
+          "defect": "Omit erasure patches from recovery transfers."
+        },
+        "family_seals_immutable": {
+          "function": "rtdb_unit_contract::unit_name::family::KeyFamily::sealed",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
+          "find": "matches!(self.space(), FamilySpace::Unit)",
+          "replace": "matches!(self.space(), FamilySpace::Unit | FamilySpace::Immutable)",
+          "defect": "Treat immutable objects as sealed units."
+        },
+        "family_answer_in_register": {
+          "function": "rtdb_unit_contract::unit_name::family::KeyFamily::space",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
+          "find": "\n            Self::HeldAnswer => FamilySpace::Lease,",
+          "replace": "\n            Self::HeldAnswer => FamilySpace::Register,",
+          "defect": "Place held answers in register storage instead of leases."
+        },
+        "family_answer_durable": {
+          "function": "rtdb_unit_contract::unit_name::family::KeyFamily::custody",
+          "file": "rust/crates/unit-contract/src/unit_name/family.rs",
+          "find": "FamilySpace::Lease => Custody::Ephemeral",
+          "replace": "FamilySpace::Lease => Custody::Durable",
+          "defect": "Require a durable write barrier for held answers."
+        },
+        "w22_c02_scoped_path_begins_with": {
+          "function": "rtdb_unit_contract::scoped_path::scoped_path_step::begins_with",
+          "file": "rust/crates/unit-contract/src/scoped_path/scoped_path_step.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        },
+        "w22_c02_scoped_path_name_start": {
+          "function": "rtdb_unit_contract::scoped_path::scoped_path_step::name_start",
+          "file": "rust/crates/unit-contract/src/scoped_path/scoped_path_step.rs",
+          "find": "{ Some(directory.len() + 1) }",
+          "replace": "{ Some(directory.len()) }"
+        },
+        "w23_c09_unit_name_closed_part": {
+          "function": "rtdb_unit_contract::unit_name::unit_name_step::closed_part",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
+          "find": "        Some(to) => Some((from, to)),\n",
+          "replace": "        Some(_) => Some((from, from)),\n"
+        },
+        "w23_c09_unit_name_family_part": {
+          "function": "rtdb_unit_contract::unit_name::unit_name_step::family_part",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
+          "find": "        Some((_, to)) => Some(to + 1 + family.len()),\n",
+          "replace": "        Some((_, to)) => Some(to),\n"
+        },
+        "w23_c09_unit_name_is_archive": {
+          "function": "rtdb_unit_contract::unit_name::unit_name_step::is_archive",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
+          "find": "        Some(from) => slash(raw, from).is_none(),\n",
+          "replace": "        Some(_) => true,\n"
+        },
+        "w23_c09_unit_name_lies_in": {
+          "function": "rtdb_unit_contract::unit_name::unit_name_step::lies_in",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
+          "find": "        Some(end) => end == raw.len() || raw[end] == 47,\n",
+          "replace": "        Some(_) => true,\n"
+        },
+        "w23_c09_unit_name_next_part": {
+          "function": "rtdb_unit_contract::unit_name::unit_name_step::next_part",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
+          "find": "if end < raw.len() { Some(open_part(raw, end + 1)) } else { None }",
+          "replace": "None"
+        },
+        "w23_c09_unit_name_open_part": {
+          "function": "rtdb_unit_contract::unit_name::unit_name_step::open_part",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
+          "find": "        None => (from, raw.len()),\n",
+          "replace": "        None => (from, from),\n"
+        },
+        "w23_c09_unit_name_part_between": {
+          "function": "rtdb_unit_contract::unit_name::unit_name_step::part_between",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
+          "find": "                None => None,\n                Some(_) => Some((from, to)),\n",
+          "replace": "                None => Some((from, to)),\n                Some(_) => Some((from, to)),\n"
+        },
+        "w23_c09_unit_name_slash": {
+          "function": "rtdb_unit_contract::unit_name::unit_name_step::slash",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
+          "find": "            return Some(at);\n",
+          "replace": "            return Some(from);\n"
+        },
+        "w23_c09_unit_name_word_end": {
+          "function": "rtdb_unit_contract::unit_name::unit_name_step::word_end",
+          "file": "rust/crates/unit-contract/src/unit_name_step.rs",
+          "find": "    Some(from + word.len())\n",
+          "replace": "    Some(from)\n"
+        },
+        "w23_c11_collection_kind_after": {
+          "function": "rtdb_unit_contract::collection_kind::collection_kind_step::after",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
+          "find": "    if at < len { Some(at + 1) } else { None }\n",
+          "replace": "    if at < len { Some(at) } else { None }\n"
+        },
+        "w23_c11_collection_kind_boundary": {
+          "function": "rtdb_unit_contract::collection_kind::collection_kind_step::boundary",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
+          "find": "        if slash(bytes[at]) { return at; }\n",
+          "replace": "        if slash(bytes[at]) { return bytes.len(); }\n"
+        },
+        "w23_c11_collection_kind_database_start": {
+          "function": "rtdb_unit_contract::collection_kind::collection_kind_step::database_start",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
+          "find": "    if end == 0 { None } else { after(end, len) }\n",
+          "replace": "    if end != 0 { None } else { after(end, len) }\n"
+        },
+        "w23_c11_collection_kind_database_width": {
+          "function": "rtdb_unit_contract::collection_kind::collection_kind_step::database_width",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
+          "find": "    end <= len && end == 32\n",
+          "replace": "    end <= len && end == 31\n"
+        },
+        "w23_c11_collection_kind_kind_start": {
+          "function": "rtdb_unit_contract::collection_kind::collection_kind_step::kind_start",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
+          "find": "    if !tail.is_empty() && slash(tail[0]) { Some(1) } else { None }\n",
+          "replace": "    if !tail.is_empty() && slash(tail[0]) { Some(0) } else { None }\n"
+        },
+        "w23_c11_collection_kind_record": {
+          "function": "rtdb_unit_contract::collection_kind::collection_kind_step::record",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
+          "find": "    match (kind, database) {\n        (Some(k), Some(db)) => Some((k, db, name)),\n",
+          "replace": "    match (kind, database) {\n        (Some(k), Some(db)) => Some((k, db, None)),\n"
+        },
+        "w23_c11_collection_kind_record_offset": {
+          "function": "rtdb_unit_contract::collection_kind::collection_kind_step::record_offset",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
+          "find": "    if database_width(end, len) { Some(after(end, len)) } else { None }\n",
+          "replace": "    if database_width(end, len) { Some(None) } else { None }\n"
+        },
+        "w23_c11_collection_kind_slash": {
+          "function": "rtdb_unit_contract::collection_kind::collection_kind_step::slash",
+          "file": "rust/crates/unit-contract/src/collection_kind_step.rs",
+          "find": "    byte == b'/'\n",
+          "replace": "    byte != b'/'\n"
+        },
+        "w24_c18_layout_epoch_suffix": {
+          "function": "rtdb_unit_contract::layout::layout_step::epoch_suffix",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
+          "find": "    if epoch > 0 { Some(epoch) } else { None }\n",
+          "replace": "    Some(epoch)\n"
+        },
+        "w24_c18_layout_has_partitions": {
+          "function": "rtdb_unit_contract::layout::layout_step::has_partitions",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
+          "find": "    count != 0\n",
+          "replace": "    count > 1\n"
+        },
+        "w24_c18_layout_in_range": {
+          "function": "rtdb_unit_contract::layout::layout_step::in_range",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
+          "find": "    part < count\n",
+          "replace": "    part <= count\n"
+        },
+        "w24_c18_layout_partition_directory": {
+          "function": "rtdb_unit_contract::layout::layout_step::partition_directory",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
+          "find": "    if count == 1 { None } else { Some(part) }\n",
+          "replace": "    Some(part)\n"
+        },
+        "w24_c18_layout_single_partition": {
+          "function": "rtdb_unit_contract::layout::layout_step::single_partition",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
+          "find": "    (0, 1)\n",
+          "replace": "    (1, 1)\n"
+        },
+        "w24_c18_layout_storage_position": {
+          "function": "rtdb_unit_contract::layout::layout_step::storage_position",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
+          "find": "    if value < 0 { None } else { Some(unsigned_position(value)) }\n",
+          "replace": "    if value <= 0 { None } else { Some(unsigned_position(value)) }\n"
+        },
+        "w24_c18_layout_unsigned_position": {
+          "function": "rtdb_unit_contract::layout::layout_step::unsigned_position",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
+          "find": "    value as u64\n",
+          "replace": "    0\n"
+        },
+        "w24_c18_layout_use_prefix": {
+          "function": "rtdb_unit_contract::layout::layout_step::use_prefix",
+          "file": "rust/crates/unit-contract/src/layout_step.rs",
+          "find": "    length != 0\n",
+          "replace": "    length > 1\n"
+        },
+        "w25_c08_page_view_is_empty_overlay": {
+          "function": "rtdb_unit_contract::page_view::page_view_step::is_empty_overlay",
+          "file": "rust/crates/unit-contract/src/page_view_step.rs",
+          "find": "    pages == 0\n",
+          "replace": "    pages <= 1\n"
+        },
+        "w25_c08_page_view_named_patch": {
+          "function": "rtdb_unit_contract::page_view::page_view_step::named_patch",
+          "file": "rust/crates/unit-contract/src/page_view_step.rs",
+          "find": "if at < held { Some(at) } else { None }",
+          "replace": "if at < held { None } else { None }"
+        },
+        "w25_c08_page_view_patch_number": {
+          "function": "rtdb_unit_contract::page_view::page_view_step::patch_number",
+          "file": "rust/crates/unit-contract/src/page_view_step.rs",
+          "find": "if at <= 65_535 {",
+          "replace": "if at < 65_535 {"
+        },
+        "w25_c08_page_view_patch_slot": {
+          "function": "rtdb_unit_contract::page_view::page_view_step::patch_slot",
+          "file": "rust/crates/unit-contract/src/page_view_step.rs",
+          "find": "        Some(at) => Slot::Known(at),\n        None => Slot::Next(held),\n    }\n}\n",
+          "replace": "        Some(at) => Slot::Next(at),\n        None => Slot::Next(held),\n    }\n}\n"
+        },
+        "w26_c03_recovery_point_digest_or": {
+          "function": "rtdb_unit_contract::recovery_point::recovery_point_step::digest_or",
+          "file": "rust/crates/unit-contract/src/recovery_point_step.rs",
+          "find": "        Recorded::Opened(digest) => *digest,\n",
+          "replace": "        Recorded::Opened(_) => none,\n"
+        },
+        "w26_c03_recovery_point_is_full": {
+          "function": "rtdb_unit_contract::recovery_point::recovery_point_step::is_full",
+          "file": "rust/crates/unit-contract/src/recovery_point_step.rs",
+          "find": "    held >= most\n}\n",
+          "replace": "    held > most\n}\n"
+        },
+        "w26_c03_recovery_point_kind_of": {
+          "function": "rtdb_unit_contract::recovery_point::recovery_point_step::kind_of",
+          "file": "rust/crates/unit-contract/src/recovery_point_step.rs",
+          "find": "        Recorded::Opened(_) => 1,\n        Recorded::OpenedUntilErased(_) => 2,\n        Recorded::SealAlone => 3,\n    }\n}\n\n/// The recorded digest",
+          "replace": "        Recorded::Opened(_) => 0,\n        Recorded::OpenedUntilErased(_) => 2,\n        Recorded::SealAlone => 3,\n    }\n}\n\n/// The recorded digest"
+        },
+        "a_page_entry_has_trailing_bytes": {
+          "function": "rtdb_unit_contract::page_view::overlay::Entry::write",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
+          "find": "proof! { assert(out@ =~= old(out)@ + entry_bytes(self)); }\n",
+          "replace": "proof! { assert(out@ =~= old(out)@ + entry_bytes(self)); }\n        field::put_u16(out, self.patch);\n",
+          "defect": "Writes the patch of an entry a second time behind it."
+        },
+        "a_page_entry_loses_its_patch_page": {
+          "function": "rtdb_unit_contract::page_view::overlay::Entry::read",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
+          "find": "        Ok(entry)\n",
+          "replace": "        Ok(Self { page, patch, patch_page: 0 })\n",
+          "defect": "Reads every overlaid page from the first page of its patch."
+        },
+        "only_one_patch_key_is_read": {
+          "function": "rtdb_unit_contract::page_view::overlay::read_patches",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
+          "find": "while patches.len() < count as usize {",
+          "replace": "while patches.len() < count as usize && patches.len() < 1 {",
+          "defect": "Reads one patch key, whatever the count says."
+        },
+        "only_one_page_entry_is_read": {
+          "function": "rtdb_unit_contract::page_view::overlay::read_entries",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
+          "find": "while entries.len() < count as usize {",
+          "replace": "while entries.len() < count as usize && entries.len() < 1 {",
+          "defect": "Reads one overlaid page, whatever the count says."
+        },
+        "distinct_patches_are_repeated": {
+          "function": "rtdb_unit_contract::page_view::overlay::all_distinct",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
+          "find": "        at += 1;\n    }\n    true\n",
+          "replace": "        at += 1;\n    }\n    false\n",
+          "defect": "Reports a repeated patch where all differ."
+        },
+        "an_unnamed_patch_is_accepted": {
+          "function": "rtdb_unit_contract::page_view::overlay::in_order",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
+          "find": "    if named == count {",
+          "replace": "    if named <= count {",
+          "defect": "Accepts patches that no entry names."
+        },
+        "entries_out_of_order_are_read": {
+          "function": "rtdb_unit_contract::page_view::overlay::read",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
+          "find": "    if let Err(why) = in_order(entries.as_slice(), patches.len()) { return Err(why); }\n",
+          "replace": "",
+          "defect": "Accepts an overlay whose entries are not in the one order."
+        },
+        "permanent_mutation_allows_protected": {
+          "function": "rtdb_unit_contract::permanent::mutation",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
+          "find": "if protected(key) { return Err(()); }",
+          "replace": "if !protected(key) { return Err(()); }"
+        },
+        "permanent_project_admits_ungated": {
+          "function": "rtdb_unit_contract::permanent::project",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
+          "find": "if required { Ok(Some(key)) } else { Ok(None) }",
+          "replace": "if required { Ok(Some(key)) } else { Ok(Some(key)) }"
+        },
+        "permanent_protected_ignores_floor": {
+          "function": "rtdb_unit_contract::permanent::protected",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
+          "find": "below(key.as_str(), ADMISSION) || below(key.as_str(), FLOOR)",
+          "replace": "below(key.as_str(), ADMISSION)"
+        },
+        "an_erase_ends_with_the_writers": {
+          "function": "rtdb_unit_contract::writer_kind::WriterKind::ended_by",
+          "file": "rust/crates/unit-contract/src/writer_kind.rs",
+          "find": "Self::EraseProgress => EndMark::Erases,",
+          "replace": "Self::EraseProgress => EndMark::Writers,",
+          "defect": "Ends the claims of erases at the mark of the writers."
+        },
+        "only_shipped_families_are_gated": {
+          "function": "rtdb_unit_contract::permanent::gated",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
+          "find": "?.requires_close())",
+          "replace": "?.ships_to_recovery())",
+          "defect": "Leaves sealed families without a recovery copy ungated."
+        },
+        "a_row_of_the_subtree_is_passed_over": {
+          "function": "rtdb_unit_contract::permanent::object",
+          "file": "rust/crates/unit-contract/src/permanent.rs",
+          "find": "if key.is_under(directory) { Some(key) } else { None }",
+          "replace": "if key.is_under(directory) { None } else { Some(key) }",
+          "defect": "Returns the rows outside the requested subtree."
+        },
+        "overlay_counts_a_patch_again": {
+          "function": "rtdb_unit_contract::page_view::overlay::names_one_more",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
+          "find": "if entries[at].patch == used(entries.take(at)) {",
+          "replace": "if entries[at].patch <= used(entries.take(at)) {",
+          "defect": "Counts a patch that was named before as a new one."
+        },
+        "overlay_entry_loses_its_patch_number": {
+          "function": "rtdb_unit_contract::page_view::overlay::one_entry",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
+          "find": "entry_bytes(a).len() == 10,",
+          "replace": "entry_bytes(a).len() == 8,",
+          "defect": "Leaves two bytes out of the width of an entry."
+        },
+        "overlay_new_key_is_written_first": {
+          "function": "rtdb_unit_contract::page_view::overlay::one_more_key",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
+          "find": "== keys_written(keys) + named(next),",
+          "replace": "== named(next) + keys_written(keys),",
+          "defect": "Writes a new key before the keys that were there."
+        },
+        "overlay_new_page_is_written_first": {
+          "function": "rtdb_unit_contract::page_view::overlay::one_more_page",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
+          "find": "== entries_written(entries) + entry_bytes(next),",
+          "replace": "== entry_bytes(next) + entries_written(entries),",
+          "defect": "Writes a new entry before the entries that were there."
+        },
+        "a_page_entry_swaps_its_pages": {
+          "function": "rtdb_unit_contract::page_view::overlay::Entry::read",
+          "file": "rust/crates/unit-contract/src/page_view/overlay.rs",
+          "find": "        Ok(entry)\n    }\n}",
+          "replace": "        Ok(Self { page: entry.patch_page, patch: entry.patch, patch_page: entry.page })\n    }\n}",
+          "defect": "Exchange the page and the patch page of an entry."
+        }
+      }
+    },
     "rust/crates/unit-store": {
       "features": [
         "arrow"
@@ -212058,14 +212544,6 @@
         "rtdb_unit_store::cache::cache_step::subslice_bounds": "rust/crates/unit-store/src/cache/cache_step.rs",
         "rtdb_unit_store::cache_budget::budget_step::decoded_share": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
         "rtdb_unit_store::cache_budget::budget_step::tries_again": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
-        "rtdb_unit_store::collection_kind::collection_kind_step::after": "rust/crates/unit-store/src/collection_kind_step.rs",
-        "rtdb_unit_store::collection_kind::collection_kind_step::boundary": "rust/crates/unit-store/src/collection_kind_step.rs",
-        "rtdb_unit_store::collection_kind::collection_kind_step::database_start": "rust/crates/unit-store/src/collection_kind_step.rs",
-        "rtdb_unit_store::collection_kind::collection_kind_step::database_width": "rust/crates/unit-store/src/collection_kind_step.rs",
-        "rtdb_unit_store::collection_kind::collection_kind_step::kind_start": "rust/crates/unit-store/src/collection_kind_step.rs",
-        "rtdb_unit_store::collection_kind::collection_kind_step::record": "rust/crates/unit-store/src/collection_kind_step.rs",
-        "rtdb_unit_store::collection_kind::collection_kind_step::record_offset": "rust/crates/unit-store/src/collection_kind_step.rs",
-        "rtdb_unit_store::collection_kind::collection_kind_step::slash": "rust/crates/unit-store/src/collection_kind_step.rs",
         "rtdb_unit_store::copy_trust::stands": "rust/crates/unit-store/src/copy_trust.rs",
         "rtdb_unit_store::damaged::damaged_step::names_object": "rust/crates/unit-store/src/damaged_step.rs",
         "rtdb_unit_store::damaged::damaged_step::remembering": "rust/crates/unit-store/src/damaged_step.rs",
@@ -212102,14 +212580,6 @@
         "rtdb_unit_store::input_io::input_step::retained_bytes": "rust/crates/unit-store/src/input_io/input_step.rs",
         "rtdb_unit_store::input_io::input_step::scratch_request": "rust/crates/unit-store/src/input_io/input_step.rs",
         "rtdb_unit_store::input_io::input_step::sealed_read": "rust/crates/unit-store/src/input_io/input_step.rs",
-        "rtdb_unit_store::layout::layout_step::epoch_suffix": "rust/crates/unit-store/src/layout_step.rs",
-        "rtdb_unit_store::layout::layout_step::has_partitions": "rust/crates/unit-store/src/layout_step.rs",
-        "rtdb_unit_store::layout::layout_step::in_range": "rust/crates/unit-store/src/layout_step.rs",
-        "rtdb_unit_store::layout::layout_step::partition_directory": "rust/crates/unit-store/src/layout_step.rs",
-        "rtdb_unit_store::layout::layout_step::single_partition": "rust/crates/unit-store/src/layout_step.rs",
-        "rtdb_unit_store::layout::layout_step::storage_position": "rust/crates/unit-store/src/layout_step.rs",
-        "rtdb_unit_store::layout::layout_step::unsigned_position": "rust/crates/unit-store/src/layout_step.rs",
-        "rtdb_unit_store::layout::layout_step::use_prefix": "rust/crates/unit-store/src/layout_step.rs",
         "rtdb_unit_store::lineage::beside_loss::has_other_reader": "rust/crates/unit-store/src/lineage/beside_loss.rs",
         "rtdb_unit_store::lineage::birth_edge::above": "rust/crates/unit-store/src/lineage/birth_edge.rs",
         "rtdb_unit_store::lineage::birth_edge::below": "rust/crates/unit-store/src/lineage/birth_edge.rs",
@@ -212288,22 +212758,6 @@
         "rtdb_unit_store::memory::memory_step::retired": "rust/crates/unit-store/src/memory_step.rs",
         "rtdb_unit_store::memory::memory_step::writer_database": "rust/crates/unit-store/src/memory_step.rs",
         "rtdb_unit_store::memory::memory_step::writer_lineage": "rust/crates/unit-store/src/memory_step.rs",
-        "rtdb_unit_store::page_view::overlay::Entry::read": "rust/crates/unit-store/src/page_view/overlay.rs",
-        "rtdb_unit_store::page_view::overlay::Entry::write": "rust/crates/unit-store/src/page_view/overlay.rs",
-        "rtdb_unit_store::page_view::overlay::all_distinct": "rust/crates/unit-store/src/page_view/overlay.rs",
-        "rtdb_unit_store::page_view::overlay::in_order": "rust/crates/unit-store/src/page_view/overlay.rs",
-        "rtdb_unit_store::page_view::overlay::names_one_more": "rust/crates/unit-store/src/page_view/overlay.rs",
-        "rtdb_unit_store::page_view::overlay::one_entry": "rust/crates/unit-store/src/page_view/overlay.rs",
-        "rtdb_unit_store::page_view::overlay::one_more_key": "rust/crates/unit-store/src/page_view/overlay.rs",
-        "rtdb_unit_store::page_view::overlay::one_more_page": "rust/crates/unit-store/src/page_view/overlay.rs",
-        "rtdb_unit_store::page_view::overlay::read": "rust/crates/unit-store/src/page_view/overlay.rs",
-        "rtdb_unit_store::page_view::overlay::read_entries": "rust/crates/unit-store/src/page_view/overlay.rs",
-        "rtdb_unit_store::page_view::overlay::read_patches": "rust/crates/unit-store/src/page_view/overlay.rs",
-        "rtdb_unit_store::page_view::overlay::write": "rust/crates/unit-store/src/page_view/overlay.rs",
-        "rtdb_unit_store::page_view::page_view_step::is_empty_overlay": "rust/crates/unit-store/src/page_view_step.rs",
-        "rtdb_unit_store::page_view::page_view_step::named_patch": "rust/crates/unit-store/src/page_view_step.rs",
-        "rtdb_unit_store::page_view::page_view_step::patch_number": "rust/crates/unit-store/src/page_view_step.rs",
-        "rtdb_unit_store::page_view::page_view_step::patch_slot": "rust/crates/unit-store/src/page_view_step.rs",
         "rtdb_unit_store::passthrough::passthrough_step::advance_seed": "rust/crates/unit-store/src/passthrough_step.rs",
         "rtdb_unit_store::passthrough::passthrough_step::delay_ms": "rust/crates/unit-store/src/passthrough_step.rs",
         "rtdb_unit_store::passthrough::passthrough_step::mix_first": "rust/crates/unit-store/src/passthrough_step.rs",
@@ -212322,12 +212776,6 @@
         "rtdb_unit_store::passthrough::root_name::read": "rust/crates/unit-store/src/passthrough/root_name.rs",
         "rtdb_unit_store::passthrough::root_name::write": "rust/crates/unit-store/src/passthrough/root_name.rs",
         "rtdb_unit_store::passthrough::root_name::write_place": "rust/crates/unit-store/src/passthrough/root_name.rs",
-        "rtdb_unit_store::permanent::gated": "rust/crates/unit-store/src/permanent.rs",
-        "rtdb_unit_store::permanent::labels": "rust/crates/unit-store/src/permanent.rs",
-        "rtdb_unit_store::permanent::mutation": "rust/crates/unit-store/src/permanent.rs",
-        "rtdb_unit_store::permanent::object": "rust/crates/unit-store/src/permanent.rs",
-        "rtdb_unit_store::permanent::project": "rust/crates/unit-store/src/permanent.rs",
-        "rtdb_unit_store::permanent::protected": "rust/crates/unit-store/src/permanent.rs",
         "rtdb_unit_store::plaintext_cache::plaintext_cache_step::charged": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
         "rtdb_unit_store::plaintext_cache::plaintext_cache_step::crowded": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
         "rtdb_unit_store::plaintext_cache::plaintext_cache_step::held": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
@@ -212359,9 +212807,6 @@
         "rtdb_unit_store::publication::publication_step::claim_end": "rust/crates/unit-store/src/publication/publication_step.rs",
         "rtdb_unit_store::publication::publication_step::claimed_under": "rust/crates/unit-store/src/publication/publication_step.rs",
         "rtdb_unit_store::publication::publication_step::keeps_claims": "rust/crates/unit-store/src/publication/publication_step.rs",
-        "rtdb_unit_store::recovery_point::recovery_point_step::digest_or": "rust/crates/unit-store/src/recovery_point_step.rs",
-        "rtdb_unit_store::recovery_point::recovery_point_step::is_full": "rust/crates/unit-store/src/recovery_point_step.rs",
-        "rtdb_unit_store::recovery_point::recovery_point_step::kind_of": "rust/crates/unit-store/src/recovery_point_step.rs",
         "rtdb_unit_store::remembered_rows::remembered_rows_step::forgets_all": "rust/crates/unit-store/src/remembered_rows_step.rs",
         "rtdb_unit_store::retirement::admission::Admission::admitted": "rust/crates/unit-store/src/retirement/gate.rs",
         "rtdb_unit_store::retirement::admission::Admission::changed": "rust/crates/unit-store/src/retirement/admission.rs",
@@ -212406,25 +212851,6 @@
         "rtdb_unit_store::retirement::retirement_w50_step::write": "rust/crates/unit-store/src/retirement/retirement_w50_step.rs",
         "rtdb_unit_store::retirement::send_run::SendRun::step": "rust/crates/unit-store/src/retirement/send_run.rs",
         "rtdb_unit_store::retirement::send_run::begin": "rust/crates/unit-store/src/retirement/send_run.rs",
-        "rtdb_unit_store::scoped_path::scoped_path_step::begins_with": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
-        "rtdb_unit_store::scoped_path::scoped_path_step::name_start": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
-        "rtdb_unit_store::unit_name::family::KeyFamily::classify": "rust/crates/unit-store/src/unit_name/family.rs",
-        "rtdb_unit_store::unit_name::family::KeyFamily::custody": "rust/crates/unit-store/src/unit_name/family.rs",
-        "rtdb_unit_store::unit_name::family::KeyFamily::requires_close": "rust/crates/unit-store/src/unit_name/family.rs",
-        "rtdb_unit_store::unit_name::family::KeyFamily::sealed": "rust/crates/unit-store/src/unit_name/family.rs",
-        "rtdb_unit_store::unit_name::family::KeyFamily::ships_to_recovery": "rust/crates/unit-store/src/unit_name/family.rs",
-        "rtdb_unit_store::unit_name::family::KeyFamily::space": "rust/crates/unit-store/src/unit_name/family.rs",
-        "rtdb_unit_store::unit_name::family::component": "rust/crates/unit-store/src/unit_name/family.rs",
-        "rtdb_unit_store::unit_name::family::named": "rust/crates/unit-store/src/unit_name/family.rs",
-        "rtdb_unit_store::unit_name::unit_name_step::closed_part": "rust/crates/unit-store/src/unit_name_step.rs",
-        "rtdb_unit_store::unit_name::unit_name_step::family_part": "rust/crates/unit-store/src/unit_name_step.rs",
-        "rtdb_unit_store::unit_name::unit_name_step::is_archive": "rust/crates/unit-store/src/unit_name_step.rs",
-        "rtdb_unit_store::unit_name::unit_name_step::lies_in": "rust/crates/unit-store/src/unit_name_step.rs",
-        "rtdb_unit_store::unit_name::unit_name_step::next_part": "rust/crates/unit-store/src/unit_name_step.rs",
-        "rtdb_unit_store::unit_name::unit_name_step::open_part": "rust/crates/unit-store/src/unit_name_step.rs",
-        "rtdb_unit_store::unit_name::unit_name_step::part_between": "rust/crates/unit-store/src/unit_name_step.rs",
-        "rtdb_unit_store::unit_name::unit_name_step::slash": "rust/crates/unit-store/src/unit_name_step.rs",
-        "rtdb_unit_store::unit_name::unit_name_step::word_end": "rust/crates/unit-store/src/unit_name_step.rs",
         "rtdb_unit_store::unit_store::unit_store_w35_step::part_end": "rust/crates/unit-store/src/unit_store/unit_store_w35_step.rs",
         "rtdb_unit_store::unit_store_step::chunk_open_continues": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::list_appends_manifest": "rust/crates/unit-store/src/unit_store_step.rs",
@@ -212448,9 +212874,7 @@
         "rtdb_unit_store::unit_store_step::valid_byte_range": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::valid_register_slice": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::verify_read_outcome": "rust/crates/unit-store/src/unit_store_step.rs",
-        "rtdb_unit_store::unit_store_step::view_needs_header_check": "rust/crates/unit-store/src/unit_store_step.rs",
-        "rtdb_unit_store::writer_kind::WriterKind::ended_by": "rust/crates/unit-store/src/writer_kind.rs",
-        "rtdb_unit_store::writer_kind::announcement": "rust/crates/unit-store/src/writer_kind.rs"
+        "rtdb_unit_store::unit_store_step::view_needs_header_check": "rust/crates/unit-store/src/unit_store_step.rs"
       },
       "controls": {
         "nvme_refuses_fragment": {
@@ -212775,20 +213199,6 @@
           "replace": "} else if same_tag(tag, rewrite_tag()) {\n        Some(Segment::Tail)",
           "defect": "Read the claim of a rewrite as one of the log tail."
         },
-        "lone_seal_is_numbered_as_opened": {
-          "function": "rtdb_unit_store::recovery_point::recovery_point_step::kind_of",
-          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
-          "find": "Recorded::SealAlone => 3,\n    }\n}\n\n/// The recorded digest",
-          "replace": "Recorded::SealAlone => 2,\n    }\n}\n\n/// The recorded digest",
-          "defect": "Number a seal that stands alone as a point that is open until an erase."
-        },
-        "digest_until_erased_is_lost": {
-          "function": "rtdb_unit_store::recovery_point::recovery_point_step::digest_or",
-          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
-          "find": "Recorded::OpenedUntilErased(digest) => *digest,",
-          "replace": "Recorded::OpenedUntilErased(_) => none,",
-          "defect": "Lose the digest of a point that is open until an erase."
-        },
         "local_history_is_an_invalid_family": {
           "function": "rtdb_unit_store::unit_store_step::recovery_ship_gate",
           "file": "rust/crates/unit-store/src/unit_store_step.rs",
@@ -212894,13 +213304,6 @@
           "replace": "born_of_none && found_present && still_unrecorded\n",
           "defect": "A child that has a root but no register is not told as lost."
         },
-        "floor_uses_admission_label": {
-          "function": "rtdb_unit_store::permanent::labels",
-          "file": "rust/crates/unit-store/src/permanent.rs",
-          "find": "ensures ADMISSION == \"collection/object-admission\", FLOOR == \"collection/held-answer-floor\",",
-          "replace": "ensures ADMISSION == \"collection/object-admission\", FLOOR == \"collection/object-admission\",",
-          "defect": "Assign the admission label to the held answer floor."
-        },
         "read_back_ignores_listed_size": {
           "function": "rtdb_unit_store::answer_step::read_back",
           "file": "rust/crates/unit-store/src/answer_step.rs",
@@ -212949,13 +213352,6 @@
           "find": "(Stage::Reading, Told::Elsewhere) => return Next::Done(Ok(Finished::Elsewhere)),",
           "replace": "(Stage::Reading, Told::Elsewhere) => return Next::Done(Err(Unfinished::Unsettled)),",
           "defect": "Report an edit finished elsewhere as unsettled."
-        },
-        "overlay_rejects_maximum_patch_count": {
-          "function": "rtdb_unit_store::page_view::overlay::write",
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "find": "if patches.len() > u16::MAX as usize { return Err(Excess::Patches); }",
-          "replace": "if patches.len() >= u16::MAX as usize { return Err(Excess::Patches); }",
-          "defect": "Reject the largest patch count representable in the overlay header."
         },
         "record_read_keeps_format_byte": {
           "function": "rtdb_unit_store::passthrough::record_frame::read",
@@ -213026,13 +213422,6 @@
           "find": "(SendRun::Sending, Told::Stored(receipt)) => Next::Ask(Ask::CountOff, SendRun::CountingOff(Ok(receipt))),",
           "replace": "(SendRun::Sending, Told::Stored(receipt)) => Next::Done(Ok(receipt)),",
           "defect": "Return the provider receipt while the register still counts the send."
-        },
-        "announcement_confuses_erase_progress_with_ledger": {
-          "function": "rtdb_unit_store::writer_kind::announcement",
-          "file": "rust/crates/unit-store/src/writer_kind.rs",
-          "find": "KeyFamily::EraseProgress => Announcement::Name(WriterKind::EraseProgress),",
-          "replace": "KeyFamily::EraseProgress => Announcement::Name(WriterKind::EraseLedger),",
-          "defect": "Announce erasure progress under the ledger writer kind."
         },
         "lost_reader_ignores_fork_edge": {
           "function": "rtdb_unit_store::lineage::beside_loss::has_other_reader",
@@ -213201,62 +213590,6 @@
           "find": "Change::Send => (sends.checked_add(1)?, target)",
           "replace": "Change::Send => (sends, target)",
           "defect": "Advance the revision without counting the outstanding send."
-        },
-        "family_tail_keeps_separator": {
-          "function": "rtdb_unit_store::unit_name::family::component",
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
-          "find": "return (&raw[..i], &raw[i + 1..]);",
-          "replace": "return (&raw[..i], &raw[i..]);",
-          "defect": "Keep the first slash at the start of the remaining path."
-        },
-        "family_name_matches_length": {
-          "function": "rtdb_unit_store::unit_name::family::named",
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
-          "find": "\n    same\n",
-          "replace": "\n    same || part.len() == label.as_bytes().len()\n",
-          "defect": "Accept a different label of equal byte length."
-        },
-        "family_progress_as_ledger": {
-          "function": "rtdb_unit_store::unit_name::family::KeyFamily::classify",
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
-          "find": "if named(group, \"erase-progress\") { return Some(Self::EraseProgress); }",
-          "replace": "if named(group, \"erase-progress\") { return Some(Self::EraseLedger); }",
-          "defect": "Classify erase progress as the erase ledger."
-        },
-        "family_close_skips_roots": {
-          "function": "rtdb_unit_store::unit_name::family::KeyFamily::requires_close",
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
-          "find": "self.sealed() || self.ships_to_recovery()",
-          "replace": "self.sealed()",
-          "defect": "Exempt position roots from the retirement gate."
-        },
-        "family_recovery_omits_patch": {
-          "function": "rtdb_unit_store::unit_name::family::KeyFamily::ships_to_recovery",
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
-          "find": "Self::EraseLedger | Self::ErasurePatch | Self::RootOfPositions",
-          "replace": "Self::EraseLedger | Self::RootOfPositions",
-          "defect": "Omit erasure patches from recovery transfers."
-        },
-        "family_seals_immutable": {
-          "function": "rtdb_unit_store::unit_name::family::KeyFamily::sealed",
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
-          "find": "matches!(self.space(), FamilySpace::Unit)",
-          "replace": "matches!(self.space(), FamilySpace::Unit | FamilySpace::Immutable)",
-          "defect": "Treat immutable objects as sealed units."
-        },
-        "family_answer_in_register": {
-          "function": "rtdb_unit_store::unit_name::family::KeyFamily::space",
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
-          "find": "\n            Self::HeldAnswer => FamilySpace::Lease,",
-          "replace": "\n            Self::HeldAnswer => FamilySpace::Register,",
-          "defect": "Place held answers in register storage instead of leases."
-        },
-        "family_answer_durable": {
-          "function": "rtdb_unit_store::unit_name::family::KeyFamily::custody",
-          "file": "rust/crates/unit-store/src/unit_name/family.rs",
-          "find": "FamilySpace::Lease => Custody::Ephemeral",
-          "replace": "FamilySpace::Lease => Custody::Durable",
-          "defect": "Require a durable write barrier for held answers."
         },
         "lineage_same_body_changes_wholeness": {
           "function": "rtdb_unit_store::lineage::body::stored::same_edges",
@@ -214290,18 +214623,6 @@
           "find": "    [0x5a; 16]\n",
           "replace": "    [0; 16]\n"
         },
-        "w22_c02_scoped_path_begins_with": {
-          "function": "rtdb_unit_store::scoped_path::scoped_path_step::begins_with",
-          "file": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
-          "find": "            return false;\n",
-          "replace": "            return true;\n"
-        },
-        "w22_c02_scoped_path_name_start": {
-          "function": "rtdb_unit_store::scoped_path::scoped_path_step::name_start",
-          "file": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
-          "find": "{ Some(directory.len() + 1) }",
-          "replace": "{ Some(directory.len()) }"
-        },
         "w22_c13_unread_carries_loss": {
           "function": "rtdb_unit_store::lineage::unread::unread_step::carries_loss",
           "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
@@ -214391,108 +214712,6 @@
           "file": "rust/crates/unit-store/src/publication/claims_step.rs",
           "find": "    \"-\"\n",
           "replace": "    \"epoch\"\n"
-        },
-        "w23_c09_unit_name_closed_part": {
-          "function": "rtdb_unit_store::unit_name::unit_name_step::closed_part",
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
-          "find": "        Some(to) => Some((from, to)),\n",
-          "replace": "        Some(_) => Some((from, from)),\n"
-        },
-        "w23_c09_unit_name_family_part": {
-          "function": "rtdb_unit_store::unit_name::unit_name_step::family_part",
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
-          "find": "        Some((_, to)) => Some(to + 1 + family.len()),\n",
-          "replace": "        Some((_, to)) => Some(to),\n"
-        },
-        "w23_c09_unit_name_is_archive": {
-          "function": "rtdb_unit_store::unit_name::unit_name_step::is_archive",
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
-          "find": "        Some(from) => slash(raw, from).is_none(),\n",
-          "replace": "        Some(_) => true,\n"
-        },
-        "w23_c09_unit_name_lies_in": {
-          "function": "rtdb_unit_store::unit_name::unit_name_step::lies_in",
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
-          "find": "        Some(end) => end == raw.len() || raw[end] == 47,\n",
-          "replace": "        Some(_) => true,\n"
-        },
-        "w23_c09_unit_name_next_part": {
-          "function": "rtdb_unit_store::unit_name::unit_name_step::next_part",
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
-          "find": "if end < raw.len() { Some(open_part(raw, end + 1)) } else { None }",
-          "replace": "None"
-        },
-        "w23_c09_unit_name_open_part": {
-          "function": "rtdb_unit_store::unit_name::unit_name_step::open_part",
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
-          "find": "        None => (from, raw.len()),\n",
-          "replace": "        None => (from, from),\n"
-        },
-        "w23_c09_unit_name_part_between": {
-          "function": "rtdb_unit_store::unit_name::unit_name_step::part_between",
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
-          "find": "                None => None,\n                Some(_) => Some((from, to)),\n",
-          "replace": "                None => Some((from, to)),\n                Some(_) => Some((from, to)),\n"
-        },
-        "w23_c09_unit_name_slash": {
-          "function": "rtdb_unit_store::unit_name::unit_name_step::slash",
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
-          "find": "            return Some(at);\n",
-          "replace": "            return Some(from);\n"
-        },
-        "w23_c09_unit_name_word_end": {
-          "function": "rtdb_unit_store::unit_name::unit_name_step::word_end",
-          "file": "rust/crates/unit-store/src/unit_name_step.rs",
-          "find": "    Some(from + word.len())\n",
-          "replace": "    Some(from)\n"
-        },
-        "w23_c11_collection_kind_after": {
-          "function": "rtdb_unit_store::collection_kind::collection_kind_step::after",
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
-          "find": "    if at < len { Some(at + 1) } else { None }\n",
-          "replace": "    if at < len { Some(at) } else { None }\n"
-        },
-        "w23_c11_collection_kind_boundary": {
-          "function": "rtdb_unit_store::collection_kind::collection_kind_step::boundary",
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
-          "find": "        if slash(bytes[at]) { return at; }\n",
-          "replace": "        if slash(bytes[at]) { return bytes.len(); }\n"
-        },
-        "w23_c11_collection_kind_database_start": {
-          "function": "rtdb_unit_store::collection_kind::collection_kind_step::database_start",
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
-          "find": "    if end == 0 { None } else { after(end, len) }\n",
-          "replace": "    if end != 0 { None } else { after(end, len) }\n"
-        },
-        "w23_c11_collection_kind_database_width": {
-          "function": "rtdb_unit_store::collection_kind::collection_kind_step::database_width",
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
-          "find": "    end <= len && end == 32\n",
-          "replace": "    end <= len && end == 31\n"
-        },
-        "w23_c11_collection_kind_kind_start": {
-          "function": "rtdb_unit_store::collection_kind::collection_kind_step::kind_start",
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
-          "find": "    if !tail.is_empty() && slash(tail[0]) { Some(1) } else { None }\n",
-          "replace": "    if !tail.is_empty() && slash(tail[0]) { Some(0) } else { None }\n"
-        },
-        "w23_c11_collection_kind_record": {
-          "function": "rtdb_unit_store::collection_kind::collection_kind_step::record",
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
-          "find": "    match (kind, database) {\n        (Some(k), Some(db)) => Some((k, db, name)),\n",
-          "replace": "    match (kind, database) {\n        (Some(k), Some(db)) => Some((k, db, None)),\n"
-        },
-        "w23_c11_collection_kind_record_offset": {
-          "function": "rtdb_unit_store::collection_kind::collection_kind_step::record_offset",
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
-          "find": "    if database_width(end, len) { Some(after(end, len)) } else { None }\n",
-          "replace": "    if database_width(end, len) { Some(None) } else { None }\n"
-        },
-        "w23_c11_collection_kind_slash": {
-          "function": "rtdb_unit_store::collection_kind::collection_kind_step::slash",
-          "file": "rust/crates/unit-store/src/collection_kind_step.rs",
-          "find": "    byte == b'/'\n",
-          "replace": "    byte != b'/'\n"
         },
         "w23_c15_body_combine": {
           "function": "rtdb_unit_store::lineage::body::body_step::combine",
@@ -214590,78 +214809,6 @@
           "find": "    match read { Some((record, _)) => Some(record), None => None }\n",
           "replace": "    None\n"
         },
-        "w24_c18_layout_epoch_suffix": {
-          "function": "rtdb_unit_store::layout::layout_step::epoch_suffix",
-          "file": "rust/crates/unit-store/src/layout_step.rs",
-          "find": "    if epoch > 0 { Some(epoch) } else { None }\n",
-          "replace": "    Some(epoch)\n"
-        },
-        "w24_c18_layout_has_partitions": {
-          "function": "rtdb_unit_store::layout::layout_step::has_partitions",
-          "file": "rust/crates/unit-store/src/layout_step.rs",
-          "find": "    count != 0\n",
-          "replace": "    count > 1\n"
-        },
-        "w24_c18_layout_in_range": {
-          "function": "rtdb_unit_store::layout::layout_step::in_range",
-          "file": "rust/crates/unit-store/src/layout_step.rs",
-          "find": "    part < count\n",
-          "replace": "    part <= count\n"
-        },
-        "w24_c18_layout_partition_directory": {
-          "function": "rtdb_unit_store::layout::layout_step::partition_directory",
-          "file": "rust/crates/unit-store/src/layout_step.rs",
-          "find": "    if count == 1 { None } else { Some(part) }\n",
-          "replace": "    Some(part)\n"
-        },
-        "w24_c18_layout_single_partition": {
-          "function": "rtdb_unit_store::layout::layout_step::single_partition",
-          "file": "rust/crates/unit-store/src/layout_step.rs",
-          "find": "    (0, 1)\n",
-          "replace": "    (1, 1)\n"
-        },
-        "w24_c18_layout_storage_position": {
-          "function": "rtdb_unit_store::layout::layout_step::storage_position",
-          "file": "rust/crates/unit-store/src/layout_step.rs",
-          "find": "    if value < 0 { None } else { Some(unsigned_position(value)) }\n",
-          "replace": "    if value <= 0 { None } else { Some(unsigned_position(value)) }\n"
-        },
-        "w24_c18_layout_unsigned_position": {
-          "function": "rtdb_unit_store::layout::layout_step::unsigned_position",
-          "file": "rust/crates/unit-store/src/layout_step.rs",
-          "find": "    value as u64\n",
-          "replace": "    0\n"
-        },
-        "w24_c18_layout_use_prefix": {
-          "function": "rtdb_unit_store::layout::layout_step::use_prefix",
-          "file": "rust/crates/unit-store/src/layout_step.rs",
-          "find": "    length != 0\n",
-          "replace": "    length > 1\n"
-        },
-        "w25_c08_page_view_is_empty_overlay": {
-          "function": "rtdb_unit_store::page_view::page_view_step::is_empty_overlay",
-          "file": "rust/crates/unit-store/src/page_view_step.rs",
-          "find": "    pages == 0\n",
-          "replace": "    pages <= 1\n"
-        },
-        "w25_c08_page_view_named_patch": {
-          "function": "rtdb_unit_store::page_view::page_view_step::named_patch",
-          "file": "rust/crates/unit-store/src/page_view_step.rs",
-          "find": "if at < held { Some(at) } else { None }",
-          "replace": "if at < held { None } else { None }"
-        },
-        "w25_c08_page_view_patch_number": {
-          "function": "rtdb_unit_store::page_view::page_view_step::patch_number",
-          "file": "rust/crates/unit-store/src/page_view_step.rs",
-          "find": "if at <= 65_535 {",
-          "replace": "if at < 65_535 {"
-        },
-        "w25_c08_page_view_patch_slot": {
-          "function": "rtdb_unit_store::page_view::page_view_step::patch_slot",
-          "file": "rust/crates/unit-store/src/page_view_step.rs",
-          "find": "        Some(at) => Slot::Known(at),\n        None => Slot::Next(held),\n    }\n}\n",
-          "replace": "        Some(at) => Slot::Next(at),\n        None => Slot::Next(held),\n    }\n}\n"
-        },
         "w25_c18_lost_mark_belongs_to": {
           "function": "rtdb_unit_store::lineage::lost_mark::lost_mark_step::belongs_to",
           "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
@@ -214709,24 +214856,6 @@
           "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "find": "    if undecided { silent } else { None }\n",
           "replace": "    silent\n"
-        },
-        "w26_c03_recovery_point_digest_or": {
-          "function": "rtdb_unit_store::recovery_point::recovery_point_step::digest_or",
-          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
-          "find": "        Recorded::Opened(digest) => *digest,\n",
-          "replace": "        Recorded::Opened(_) => none,\n"
-        },
-        "w26_c03_recovery_point_is_full": {
-          "function": "rtdb_unit_store::recovery_point::recovery_point_step::is_full",
-          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
-          "find": "    held >= most\n}\n",
-          "replace": "    held > most\n}\n"
-        },
-        "w26_c03_recovery_point_kind_of": {
-          "function": "rtdb_unit_store::recovery_point::recovery_point_step::kind_of",
-          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
-          "find": "        Recorded::Opened(_) => 1,\n        Recorded::OpenedUntilErased(_) => 2,\n        Recorded::SealAlone => 3,\n    }\n}\n\n/// The recorded digest",
-          "replace": "        Recorded::Opened(_) => 0,\n        Recorded::OpenedUntilErased(_) => 2,\n        Recorded::SealAlone => 3,\n    }\n}\n\n/// The recorded digest"
         },
         "w26_c04_damaged_names_object": {
           "function": "rtdb_unit_store::damaged::damaged_step::names_object",
@@ -215519,55 +215648,6 @@
           "replace": "Next::Ask(Act::Joins, ChildEditRun { link,",
           "defect": "Asks for the join before the manifest of the parent is read."
         },
-        "a_page_entry_has_trailing_bytes": {
-          "function": "rtdb_unit_store::page_view::overlay::Entry::write",
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "find": "proof! { assert(out@ =~= old(out)@ + entry_bytes(self)); }\n",
-          "replace": "proof! { assert(out@ =~= old(out)@ + entry_bytes(self)); }\n        field::put_u16(out, self.patch);\n",
-          "defect": "Writes the patch of an entry a second time behind it."
-        },
-        "a_page_entry_loses_its_patch_page": {
-          "function": "rtdb_unit_store::page_view::overlay::Entry::read",
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "find": "        Ok(entry)\n",
-          "replace": "        Ok(Self { page, patch, patch_page: 0 })\n",
-          "defect": "Reads every overlaid page from the first page of its patch."
-        },
-        "only_one_patch_key_is_read": {
-          "function": "rtdb_unit_store::page_view::overlay::read_patches",
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "find": "while patches.len() < count as usize {",
-          "replace": "while patches.len() < count as usize && patches.len() < 1 {",
-          "defect": "Reads one patch key, whatever the count says."
-        },
-        "only_one_page_entry_is_read": {
-          "function": "rtdb_unit_store::page_view::overlay::read_entries",
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "find": "while entries.len() < count as usize {",
-          "replace": "while entries.len() < count as usize && entries.len() < 1 {",
-          "defect": "Reads one overlaid page, whatever the count says."
-        },
-        "distinct_patches_are_repeated": {
-          "function": "rtdb_unit_store::page_view::overlay::all_distinct",
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "find": "        at += 1;\n    }\n    true\n",
-          "replace": "        at += 1;\n    }\n    false\n",
-          "defect": "Reports a repeated patch where all differ."
-        },
-        "an_unnamed_patch_is_accepted": {
-          "function": "rtdb_unit_store::page_view::overlay::in_order",
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "find": "    if named == count {",
-          "replace": "    if named <= count {",
-          "defect": "Accepts patches that no entry names."
-        },
-        "entries_out_of_order_are_read": {
-          "function": "rtdb_unit_store::page_view::overlay::read",
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "find": "    if let Err(why) = in_order(entries.as_slice(), patches.len()) { return Err(why); }\n",
-          "replace": "",
-          "defect": "Accepts an overlay whose entries are not in the one order."
-        },
         "missing_fence_refuses_genesis": {
           "function": "rtdb_unit_store::ephemeral::fence_step::WitnessFence::default",
           "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
@@ -215595,24 +215675,6 @@
           "find": "        Some(image(self))\n",
           "replace": "        None\n",
           "defect": "Writes nothing for a whole manifest."
-        },
-        "permanent_mutation_allows_protected": {
-          "function": "rtdb_unit_store::permanent::mutation",
-          "file": "rust/crates/unit-store/src/permanent.rs",
-          "find": "if protected(key) { return Err(()); }",
-          "replace": "if !protected(key) { return Err(()); }"
-        },
-        "permanent_project_admits_ungated": {
-          "function": "rtdb_unit_store::permanent::project",
-          "file": "rust/crates/unit-store/src/permanent.rs",
-          "find": "if required { Ok(Some(key)) } else { Ok(None) }",
-          "replace": "if required { Ok(Some(key)) } else { Ok(Some(key)) }"
-        },
-        "permanent_protected_ignores_floor": {
-          "function": "rtdb_unit_store::permanent::protected",
-          "file": "rust/crates/unit-store/src/permanent.rs",
-          "find": "below(key.as_str(), ADMISSION) || below(key.as_str(), FLOOR)",
-          "replace": "below(key.as_str(), ADMISSION)"
         },
         "w23_c12_after_part": {
           "function": "rtdb_unit_store::input_io::input_step::after_part",
@@ -215717,61 +215779,12 @@
           "find": "if key[i] == 47 { return Some(i); }",
           "replace": "if key[i] == 47 { return None; }"
         },
-        "an_erase_ends_with_the_writers": {
-          "function": "rtdb_unit_store::writer_kind::WriterKind::ended_by",
-          "file": "rust/crates/unit-store/src/writer_kind.rs",
-          "find": "Self::EraseProgress => EndMark::Erases,",
-          "replace": "Self::EraseProgress => EndMark::Writers,",
-          "defect": "Ends the claims of erases at the mark of the writers."
-        },
-        "only_shipped_families_are_gated": {
-          "function": "rtdb_unit_store::permanent::gated",
-          "file": "rust/crates/unit-store/src/permanent.rs",
-          "find": "?.requires_close())",
-          "replace": "?.ships_to_recovery())",
-          "defect": "Leaves sealed families without a recovery copy ungated."
-        },
-        "a_row_of_the_subtree_is_passed_over": {
-          "function": "rtdb_unit_store::permanent::object",
-          "file": "rust/crates/unit-store/src/permanent.rs",
-          "find": "if key.is_under(directory) { Some(key) } else { None }",
-          "replace": "if key.is_under(directory) { None } else { Some(key) }",
-          "defect": "Returns the rows outside the requested subtree."
-        },
         "unit_store_removed_link_is_still_there": {
           "function": "rtdb_unit_store::lineage::chain::removed",
           "file": "rust/crates/unit-store/src/lineage/chain.rs",
           "find": "==> link == rest[at] || rest.remove(at).contains(link),",
           "replace": "==> rest.remove(at).contains(link),",
           "defect": "Finds the link that was removed in what is left."
-        },
-        "overlay_counts_a_patch_again": {
-          "function": "rtdb_unit_store::page_view::overlay::names_one_more",
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "find": "if entries[at].patch == used(entries.take(at)) {",
-          "replace": "if entries[at].patch <= used(entries.take(at)) {",
-          "defect": "Counts a patch that was named before as a new one."
-        },
-        "overlay_entry_loses_its_patch_number": {
-          "function": "rtdb_unit_store::page_view::overlay::one_entry",
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "find": "entry_bytes(a).len() == 10,",
-          "replace": "entry_bytes(a).len() == 8,",
-          "defect": "Leaves two bytes out of the width of an entry."
-        },
-        "overlay_new_key_is_written_first": {
-          "function": "rtdb_unit_store::page_view::overlay::one_more_key",
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "find": "== keys_written(keys) + named(next),",
-          "replace": "== named(next) + keys_written(keys),",
-          "defect": "Writes a new key before the keys that were there."
-        },
-        "overlay_new_page_is_written_first": {
-          "function": "rtdb_unit_store::page_view::overlay::one_more_page",
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "find": "== entries_written(entries) + entry_bytes(next),",
-          "replace": "== entry_bytes(next) + entries_written(entries),",
-          "defect": "Writes a new entry before the entries that were there."
         },
         "root_name_repeats_the_first_number": {
           "function": "rtdb_unit_store::passthrough::root_name::a_place_is_two_numbers",
@@ -215807,13 +215820,6 @@
           "find": "least % page <= least,",
           "replace": "least % page < least,",
           "defect": "Require a whole page below the least size, also where there is none."
-        },
-        "a_page_entry_swaps_its_pages": {
-          "function": "rtdb_unit_store::page_view::overlay::Entry::read",
-          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "find": "        Ok(entry)\n    }\n}",
-          "replace": "        Ok(Self { page: entry.patch_page, patch: entry.patch, patch_page: entry.page })\n    }\n}",
-          "defect": "Exchange the page and the patch page of an entry."
         }
       },
       "left_out": {

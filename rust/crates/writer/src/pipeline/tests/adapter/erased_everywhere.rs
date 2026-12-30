@@ -181,7 +181,7 @@ impl World {
             for (home, keys) in &homes {
                 let units = open_leaf(leaf, Arc::clone(keys), PlaintextTier::Off);
                 for unit in units.list(None).await.unwrap() {
-                    if !rtdb_unit_store::unit_name::is_unit(&unit.key) { continue; }
+                    if !rtdb_unit_contract::unit_name::is_unit(&unit.key) { continue; }
                     let place = format!("{region} unit {} {UNDER} {home} keys", unit.key);
                     stored.extend(opened(&units, &unit.key).await.into_iter().map(|part| (place.clone(), part)));
                 }
@@ -361,8 +361,8 @@ impl World {
 }
 
 /// The parts of `unit` that its keys still open. A value can cross a page, so pages that follow each other are one part.
-async fn opened(units: &UnitStore, unit: &rtdb_blob::key::ObjectKey) -> Vec<Vec<u8>> {
-    use rtdb_blob::error::Error;
+async fn opened(units: &UnitStore, unit: &rtdb_unit_contract::key::ObjectKey) -> Vec<Vec<u8>> {
+    use rtdb_unit_contract::error::Error;
 
     // Any other error would make the search blind without a word.
     let gone = |error: &Error| matches!(error, Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } | Error::ErasedUnderView);
@@ -773,7 +773,8 @@ async fn a_fork_from_before_a_settled_erase_of_a_model_still_loads_its_models() 
 #[tokio::test(start_paused = true)]
 async fn an_index_section_that_was_not_repaired_is_found() {
     use rtdb_index::section::{Section, Sign};
-    use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
+    use rtdb_unit_store::publication::UploadTag;
+    use rtdb_unit_contract::unit_name::UnitName;
 
     let mut written = Box::pin(write(Schedule { seed: 10, fork: None, archive: false, restore: false, compacted: false })).await;
     let mut entries = section_entries(&written.world.cell, &written.root).await;
@@ -790,7 +791,7 @@ async fn an_index_section_that_was_not_repaired_is_found() {
     let writer = world.cell.writer(DATABASE, 1).await;
     let epoch = writer.authority().unwrap().epoch;
     let (keys, sealing) = writer.options.units.publication(UploadTag::writer(world.cell.store.clone(), DATABASE, epoch));
-    let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
+    let object = rtdb_unit_contract::key::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
     sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, Bytes::from(section)).await.unwrap();
     keys.publish().await.unwrap();
     let found = Box::pin(world.found(&needles)).await;

@@ -10,9 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["bijection-effects/verus", "bijection-object-store/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+verus = ["rtdb-unit-contract/verus", "bijection-effects/verus", "bijection-object-store/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-unit-contract.workspace = true
 rtdb-buggify.workspace = true
 rtdb-blob.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }

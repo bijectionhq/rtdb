@@ -6,7 +6,7 @@ mod operator_cases_step;
 mod assembly_step;
 #[path = "../../../rust/crates/effects/src/cancel_step.rs"]
 mod cancel_step;
-#[path = "../../../rust/crates/blob/src/key/prefix_step.rs"]
+#[path = "../../../rust/crates/unit-contract/src/key/prefix_step.rs"]
 mod prefix_step;
 
 mod laws;

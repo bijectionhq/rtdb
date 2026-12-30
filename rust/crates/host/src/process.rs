@@ -433,7 +433,7 @@ fn open_domain(
         ),
     };
     let (mut units, spaces) = UnitStore::open_provider(&configuration.scratch_parent, opened, Arc::clone(&keyrings), plaintext_tier)?;
-    let namespace = || rtdb_blob::key::ObjectKey::new(format!("domain/{}", domain.as_str()));
+    let namespace = || rtdb_unit_contract::key::ObjectKey::new(format!("domain/{}", domain.as_str()));
     if let Some(nvme) = configuration.nvme_cache.as_ref().and_then(node_nvme) {
         units = units.with_nvme_cache(nvme, namespace()?);
     }

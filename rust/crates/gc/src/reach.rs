@@ -12,7 +12,8 @@ mod reach_step;
 
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
-use rtdb_blob::{Dated, key::ObjectKey};
+use rtdb_blob::Dated;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_store::lineage::{BirthWalk, MAX_CLOSURE_MEMBERS, REACH_ENTRIES, reach_limit};
 use rtdb_reclaim::CatalogRoot;
 use rtdb_reclaim::{

@@ -7,7 +7,7 @@
 //!
 //! ```compile_fail
 //! use bytes::Bytes;
-//! use rtdb_blob::ObjectKey;
+//! use rtdb_unit_contract::ObjectKey;
 //! use rtdb_unit_store::ephemeral::EphemeralCustody;
 //!
 //! // A read's witness custody cannot publish a durable record: there is no barrier-synced write to name.
@@ -24,17 +24,18 @@
 //! fn durable_from_ephemeral(custody: EphemeralCustody) -> UnitStore { custody.into() }
 //! ```
 //!
-//! [`Custody`]: crate::unit_name::Custody
+//! [`Custody`]: rtdb_unit_contract::unit_name::Custody
 //! [`UnitStore`]: crate::unit_store::UnitStore
 
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
 
 use bytes::Bytes;
-use rtdb_blob::{CreateOutcome, FamilySpace, ReplaceOutcome, ListContinuation, ListPage, ReadContextSource, error::Error, error::Result, key::ObjectKey};
+use rtdb_blob::{CreateOutcome, ReplaceOutcome, ListContinuation, ListPage, ReadContextSource};
+use rtdb_unit_contract::{FamilySpace, error::Error, error::Result, key::ObjectKey};
 use rtdb_store::{ObjectRead, StoredObject};
 
-use crate::unit_name::{Custody, KeyFamily};
+use rtdb_unit_contract::unit_name::{Custody, KeyFamily};
 use crate::unit_store::ProviderBackend;
 use rtdb_value::codec::{image, read_image};
 
@@ -72,7 +73,7 @@ const WITNESS_FENCE: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/wit
 
 impl WitnessFence {
     pub fn key(database: Uuid) -> Result<ObjectKey> {
-        Ok(crate::collection_kind::CollectionKind::HeldAnswerFloor.of(database)?.into_key())
+        Ok(rtdb_unit_contract::collection_kind::CollectionKind::HeldAnswerFloor.of(database)?.into_key())
     }
 
     pub fn decode(key: &ObjectKey, bytes: Option<&[u8]>) -> Result<Self> {

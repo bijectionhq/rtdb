@@ -395,7 +395,7 @@ impl AskedLedger {
 }
 
 fn missing_page(table: &TableRef) -> Anomaly {
-    Anomaly::from_code(rtdb_blob::error::UNIT_UNREADABLE, format!("A page of {table} lost its key and its erases do not mask every version it may hold"))
+    Anomaly::from_code(rtdb_unit_contract::error::UNIT_UNREADABLE, format!("A page of {table} lost its key and its erases do not mask every version it may hold"))
 }
 
 /// Refuses `rtdb/history-window` for a cut below `floor`, the oldest system time from which the files still hold

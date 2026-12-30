@@ -659,7 +659,8 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
 #[tokio::test]
 async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_watermark_race() {
     use rtdb_cell_registers::receipt_watermark::advance_after_write;
-    use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+    use rtdb_unit_contract::StorageRoot;
+    use rtdb_blob::memory::MemoryBlobStore;
 
     let blob = MemoryBlobStore::new("ns-desk");
     let (plain, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();

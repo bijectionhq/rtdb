@@ -1372,7 +1372,7 @@ async fn erase_and_puncture(cell: &HostedCell, writer: &Attachment, id: i64) {
 
 /// A read that has delivered the row of one table and has yet to read the notes 2 and 3, and the units of the notes. A union
 /// pulls its second input only after its first one has ended, so no read-ahead of a scan reaches the notes before that.
-async fn half_delivered() -> (HostedCell, Attachment, Seat, rtdb_session::ResultCursor, std::collections::BTreeSet<rtdb_blob::ObjectKey>) {
+async fn half_delivered() -> (HostedCell, Attachment, Seat, rtdb_session::ResultCursor, std::collections::BTreeSet<rtdb_unit_contract::ObjectKey>) {
     let (cell, _clock, writer, seat) = clocked_writer().await;
     let cancellation = CancellationToken::new();
     let mut first = note(1, 1, "first");

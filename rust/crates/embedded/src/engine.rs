@@ -7,7 +7,8 @@ use rtdb_adapter_feeds::{
     feeds::{AdapterRows, TypedReadOptions, read_typed_at},
     read_capture::CapturedHead, read_files::DatabaseFiles, read_tokens::ReadTokens,
 };
-use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+use rtdb_unit_contract::StorageRoot;
+use rtdb_blob::memory::MemoryBlobStore;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
 use rtdb_domain::{

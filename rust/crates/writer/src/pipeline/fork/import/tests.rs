@@ -176,7 +176,7 @@ async fn stored_puts(database: &WriterCore, table: &TableRef) -> usize {
 }
 
 /// The keys of every file that the catalog of `imported` reaches.
-async fn imported_files(cell: &Cell, imported: &rtdb_fold_persisted::durable_roots::ImportedRoot) -> Vec<rtdb_blob::key::ObjectKey> {
+async fn imported_files(cell: &Cell, imported: &rtdb_fold_persisted::durable_roots::ImportedRoot) -> Vec<rtdb_unit_contract::key::ObjectKey> {
     let names = cell.storage.object_names(REPLACEMENT).await.unwrap();
     let files = rtdb_fold_persisted::catalog::BoundedCatalog::reachable_files(
         imported.catalog_root(), Arc::clone(&cell.store), names, Arc::clone(cell.storage.page_cache()), cell.storage.head_codec(),
@@ -185,7 +185,7 @@ async fn imported_files(cell: &Cell, imported: &rtdb_fold_persisted::durable_roo
     let mut keys = Vec::new();
     while let Some(descriptor) = files.next().await {
         for name in descriptor.unwrap().object_names() {
-            keys.push(rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap());
+            keys.push(rtdb_unit_contract::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap());
         }
     }
     keys
@@ -931,7 +931,7 @@ async fn a_replacement_imported_into_a_partner_domain_reads_equal_the_image_and_
     let mut replacement = partner.writer(REPLACEMENT, 1).await;
     assert_eq!(rows_at(&replacement, docs(), replacement.head().cut()).await, expected);
     for name in &source_units {
-        let key = rtdb_blob::key::ObjectKey::new(name.as_str()).unwrap();
+        let key = rtdb_unit_contract::key::ObjectKey::new(name.as_str()).unwrap();
         assert!(!partner.stored(&key).await, "{name} is a source object in the partner domain");
     }
     let last = receipts.last().unwrap();

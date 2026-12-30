@@ -1,6 +1,7 @@
 //! Immutable packs of committed packets and their per-database manifest.
 
-use rtdb_unit_store::{passthrough::unframed, scoped_path::ScopedObjectPath, unit_store::UnitStore};
+use rtdb_unit_store::{passthrough::unframed, unit_store::UnitStore};
+use rtdb_unit_contract::scoped_path::ScopedObjectPath;
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
@@ -10,7 +11,7 @@ use {
     rtdb_value::{codec::{image, read_image}, error::Result, timestamp::Timestamp}, rtdb_domain::{lapse, retry_identity::RECEIPT_RETENTION},
     rtdb_log::{CommittedPacket, Frame, RtdbLog, StorageRefusal},
     rtdb_keys::names::UnitSeal,
-    rtdb_blob::key::ObjectKey,
+    rtdb_unit_contract::key::ObjectKey,
 };
 use rtdb_frame_evidence::{frame_header::FrameHeader, stored_frame::StoredFrame};
 use uuid::Uuid;
@@ -229,10 +230,10 @@ impl<'a> Archive<'a> {
         let (range, bytes) = pack::encode(packets)?;
         let birth = packets.first().and_then(|packet| packet.frames().first()).map(header).transpose()?
             .is_some_and(|header| header.is_genesis());
-        let name = rtdb_unit_store::unit_name::UnitName::new(self.key(range)?)?;
+        let name = rtdb_unit_contract::unit_name::UnitName::new(self.key(range)?)?;
         let mut length = bytes.len() as u64;
         let stored = match sealing.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes).await {
-            Err(rtdb_blob::error::Error::ConflictingObject(_)) => {
+            Err(rtdb_unit_contract::error::Error::ConflictingObject(_)) => {
                 let kept = self.kept_pack(sealing, range, packets).await?;
                 length = kept.len() as u64;
                 sealing.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, kept).await?
@@ -440,7 +441,7 @@ impl<'a> Archive<'a> {
 
     async fn page(&self, range: PackRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize) -> Result<Option<Vec<CommittedPacket>>> {
         let read = self.read_page(range, key, at, through, max).await;
-        step::archive_page_step(read.map_err(|error| (error.code.is(&rtdb_blob::error::MISSING_OBJECT), error)))
+        step::archive_page_step(read.map_err(|error| (error.code.is(&rtdb_unit_contract::error::MISSING_OBJECT), error)))
     }
 
     /// At most `max` packets of one pack, from the one that holds `at` up to the one that holds `through`. The log proves each.

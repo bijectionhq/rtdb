@@ -10,10 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-blob/verus", "rtdb-budget/verus", "rtdb-catalog/verus", "rtdb-columnar/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-ipc/verus", "rtdb-unit-store/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-observe/verus"]
+verus = ["rtdb-unit-contract/verus", "rtdb-budget/verus", "rtdb-catalog/verus", "rtdb-columnar/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-ipc/verus", "rtdb-unit-store/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-observe/verus"]
 
 [dependencies]
-rtdb-blob.workspace = true
+rtdb-unit-contract.workspace = true
 rtdb-budget.workspace = true
 rtdb-catalog.workspace = true
 rtdb-columnar.workspace = true

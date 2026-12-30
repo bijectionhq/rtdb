@@ -4,20 +4,16 @@ use std::{ops::Range, sync::Arc};
 
 use bytes::Bytes;
 
+use rtdb_unit_contract::{error::{Error, Result}, key::{FamilySpace, ObjectKey, StorageRoot}};
 use crate::{
-    error::{Error, Result},
-    io_region::ReadContext,
-    key::{FamilySpace, ObjectKey, StorageRoot},
-    namespace::NamespaceId,
+    io_region::ReadContext, namespace::NamespaceId,
     object::{
         AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome, EraseOutcome,
         ExpectedObject, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
         ReplaceOutcome, StagePayload, UploadToken,
     },
-    profile::ProviderProfile,
-    publish::{Published, publish, publish_staged, verify_occupied},
-    read_back::{ByHead, by_head, holds, matches_transfer},
-    spaces_step::{self, Resume},
+    profile::ProviderProfile, publish::{Published, publish, publish_staged, verify_occupied},
+    read_back::{ByHead, by_head, holds, matches_transfer}, spaces_step::{self, Resume},
     store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all},
 };
 
@@ -800,7 +796,8 @@ pub struct ProviderSpaces {
 ///
 /// ```compile_fail
 /// use bytes::Bytes;
-/// use rtdb_blob::{ObjectKey, OpenedProvider};
+/// use rtdb_unit_contract::ObjectKey;
+/// use rtdb_blob::OpenedProvider;
 ///
 /// async fn raw_unit_write(opened: OpenedProvider, key: &ObjectKey) {
 ///     let _ = opened.units.publish(key, Bytes::from_static(b"unsealed")).await;
@@ -809,7 +806,8 @@ pub struct ProviderSpaces {
 ///
 /// ```compile_fail
 /// use bytes::Bytes;
-/// use rtdb_blob::{ObjectKey, OpenedProvider};
+/// use rtdb_unit_contract::ObjectKey;
+/// use rtdb_blob::OpenedProvider;
 ///
 /// async fn unbarriered_write(opened: OpenedProvider, key: &ObjectKey) {
 ///     let _ = opened.leases.reserve(key, [0; 32]).await;

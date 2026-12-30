@@ -4,7 +4,7 @@
     "rust/crates/columnar/src/gather.rs",
     "rust/crates/cell/src/dues/due_runner/limits.rs",
     "rust/crates/resolve/src/resolver/transaction_writes.rs",
-    "rust/crates/unit-store/src/page_view.rs",
+    "rust/crates/unit-contract/src/page_view.rs",
     "datum/geometry/src/construction.rs",
     "datum/geometry/src/arcs.rs",
     "datum/geometry/src/planar.rs",
@@ -66,10 +66,10 @@
     "proof::transaction_writes_step::placing": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
     "proof::transaction_writes_step::states_place": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
     "proof::transaction_writes_step::locality_id": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
-    "proof::page_view_step::is_empty_overlay": "rust/crates/unit-store/src/page_view_step.rs",
-    "proof::page_view_step::patch_slot": "rust/crates/unit-store/src/page_view_step.rs",
-    "proof::page_view_step::patch_number": "rust/crates/unit-store/src/page_view_step.rs",
-    "proof::page_view_step::named_patch": "rust/crates/unit-store/src/page_view_step.rs",
+    "proof::page_view_step::is_empty_overlay": "rust/crates/unit-contract/src/page_view_step.rs",
+    "proof::page_view_step::patch_slot": "rust/crates/unit-contract/src/page_view_step.rs",
+    "proof::page_view_step::patch_number": "rust/crates/unit-contract/src/page_view_step.rs",
+    "proof::page_view_step::named_patch": "rust/crates/unit-contract/src/page_view_step.rs",
     "proof::vector::cross": "datum/geometry/src/vector.rs",
     "proof::vector::dot": "datum/geometry/src/vector.rs",
     "proof::vector::minor": "datum/geometry/src/vector.rs",
@@ -420,14 +420,14 @@
       "defect": "Takes an overlay of one page for none.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "file": "rust/crates/unit-contract/src/page_view_step.rs",
           "find": "    pages == 0\n",
           "replace": "    pages <= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "file": "rust/crates/unit-contract/src/page_view_step.rs",
           "function": "is_empty_overlay",
           "category": "postcondition not satisfied"
         }
@@ -437,14 +437,14 @@
       "defect": "Lists a known patch again.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "file": "rust/crates/unit-contract/src/page_view_step.rs",
           "find": "        Some(at) => Slot::Known(at),\n        None => Slot::Next(held),\n    }\n}\n",
           "replace": "        Some(at) => Slot::Next(at),\n        None => Slot::Next(held),\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "file": "rust/crates/unit-contract/src/page_view_step.rs",
           "function": "patch_slot",
           "category": "postcondition not satisfied"
         }
@@ -454,14 +454,14 @@
       "defect": "Refuses the last number.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "file": "rust/crates/unit-contract/src/page_view_step.rs",
           "find": "if at <= 65_535 {",
           "replace": "if at < 65_535 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "file": "rust/crates/unit-contract/src/page_view_step.rs",
           "function": "patch_number",
           "category": "postcondition not satisfied"
         }
@@ -471,14 +471,14 @@
       "defect": "Finds no patch for a number that names one.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "file": "rust/crates/unit-contract/src/page_view_step.rs",
           "find": "if at < held { Some(at) } else { None }",
           "replace": "if at < held { None } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "file": "rust/crates/unit-contract/src/page_view_step.rs",
           "function": "named_patch",
           "category": "postcondition not satisfied"
         }

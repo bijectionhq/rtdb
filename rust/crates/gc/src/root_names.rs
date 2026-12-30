@@ -6,7 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use number_set::NumberSet;
-use rtdb_blob::{Walked, key::ObjectKey};
+use rtdb_blob::Walked;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_reclaim::CatalogRoot;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

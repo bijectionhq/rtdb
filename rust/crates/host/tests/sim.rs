@@ -1088,7 +1088,8 @@ where
 }
 
 async fn exercise_local_cache_faults(node: &HostHandle, seed: u64) {
-    use rtdb_blob::{BlobStore as _, IoRegion, ObjectKey, ReadContext, memory::MemoryBlobStore};
+    use rtdb_blob::{BlobStore as _, IoRegion, ReadContext, memory::MemoryBlobStore};
+    use rtdb_unit_contract::ObjectKey;
     use rtdb_read_tiers::{ReadTiers, disk_cache::CacheIo};
 
     let cache = node.server().unwrap().disk_cache().expect("node disk cache");
@@ -1118,7 +1119,7 @@ async fn exercise_local_cache_faults(node: &HostHandle, seed: u64) {
     assert!(cache.traffic().misses > misses);
 
     cache.fail_next_io(&local, CacheIo::Sync);
-    assert!(matches!(cache.invalidate(&local).await, Err(rtdb_blob::Error::Io { .. })));
+    assert!(matches!(cache.invalidate(&local).await, Err(rtdb_unit_contract::Error::Io { .. })));
     assert!(!tiers.holds(&key));
     cache.invalidate(&local).await.unwrap();
 }

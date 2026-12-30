@@ -16,7 +16,8 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rtdb_blob::{ScopedKey, key::ObjectKey};
+use rtdb_blob::ScopedKey;
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -39,7 +40,7 @@ pub struct PoolId(pub(crate) u64);
 /// A unit without its pool names no entry:
 ///
 /// ```compile_fail,E0308
-/// use rtdb_blob::ObjectKey;
+/// use rtdb_unit_contract::ObjectKey;
 /// use rtdb_unit_store::decoded_cache::DecodedCacheKey;
 /// DecodedCacheKey::new(ObjectKey::new("~objects/a/1").unwrap(), 0, 0);
 /// ```

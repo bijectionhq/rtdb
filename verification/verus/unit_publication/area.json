@@ -19,8 +19,8 @@
     "proof::answer_step::compared": "rust/crates/unit-store/src/answer_step.rs",
     "proof::answer_step::read_back": "rust/crates/unit-store/src/answer_step.rs",
     "proof::digest_step::digest_is": "rust/crates/blob/src/digest_step.rs",
-    "proof::writer_kind::announcement": "rust/crates/unit-store/src/writer_kind.rs",
-    "proof::writer_kind::WriterKind::ended_by": "rust/crates/unit-store/src/writer_kind.rs",
+    "proof::writer_kind::announcement": "rust/crates/unit-contract/src/writer_kind.rs",
+    "proof::writer_kind::WriterKind::ended_by": "rust/crates/unit-contract/src/writer_kind.rs",
     "proof::laws::a_failed_read_says_nothing_of_the_object": "verification/verus/unit_publication/laws.rs",
     "proof::laws::other_bytes_never_count_as_the_unit": "verification/verus/unit_publication/laws.rs",
     "proof::laws::nothing_is_stored_unannounced": "verification/verus/unit_publication/laws.rs",
@@ -131,14 +131,14 @@
       "defect": "The writers of a relative are refused while they still owe what they record.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/writer_kind.rs",
+          "file": "rust/crates/unit-contract/src/writer_kind.rs",
           "find": "| Self::StagedPayload | Self::Root => EndMark::Writers,\n            Self::EraseJob | Self::EraseLedger | Self::EraseProgress",
           "replace": "| Self::StagedPayload | Self::Root | Self::EraseLedger => EndMark::Writers,\n            Self::EraseJob | Self::EraseProgress"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/writer_kind.rs",
+          "file": "rust/crates/unit-contract/src/writer_kind.rs",
           "function": "ended_by",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "A sealed file is stored without a claim.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/writer_kind.rs",
+          "file": "rust/crates/unit-contract/src/writer_kind.rs",
           "find": "| KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence => Announcement::Claim,",
           "replace": "| KeyFamily::ErasurePatch => Announcement::Claim,\n        KeyFamily::AdapterEvidence => Announcement::Nothing,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/writer_kind.rs",
+          "file": "rust/crates/unit-contract/src/writer_kind.rs",
           "function": "announcement",
           "category": "postcondition not satisfied"
         }
@@ -214,12 +214,12 @@
       "defect": "Code and contract store a progress record that no disposal lists.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/writer_kind.rs",
+          "file": "rust/crates/unit-contract/src/writer_kind.rs",
           "find": "        KeyFamily::EraseProgress => Announcement::Name(WriterKind::EraseProgress),\n        KeyFamily::WrappedTokenKey |",
           "replace": "        KeyFamily::EraseProgress | KeyFamily::WrappedTokenKey |"
         },
         {
-          "file": "rust/crates/unit-store/src/writer_kind.rs",
+          "file": "rust/crates/unit-contract/src/writer_kind.rs",
           "find": "(out is Nothing) == !(family.storage() is Unit || family is RootOfPositions),",
           "replace": "(out is Nothing) == (family is EraseProgress || !(family.storage() is Unit || family is RootOfPositions)),"
         }
@@ -236,12 +236,12 @@
       "defect": "Code and contract end the progress records of erases with the first mark.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/writer_kind.rs",
+          "file": "rust/crates/unit-contract/src/writer_kind.rs",
           "find": "| Self::StagedPayload | Self::Root => EndMark::Writers,\n            Self::EraseJob | Self::EraseLedger | Self::EraseProgress",
           "replace": "| Self::StagedPayload | Self::Root | Self::EraseProgress => EndMark::Writers,\n            Self::EraseJob | Self::EraseLedger"
         },
         {
-          "file": "rust/crates/unit-store/src/writer_kind.rs",
+          "file": "rust/crates/unit-contract/src/writer_kind.rs",
           "find": "kind is EraseJob || kind is EraseLedger || kind is EraseProgress",
           "replace": "kind is EraseJob || kind is EraseLedger"
         }

@@ -4,7 +4,7 @@
     "datum/geometry/src/spatial_read.rs",
     "datum/geometry/src/utm.rs",
     "rust/crates/storage-encoding/src/value/opened.rs",
-    "rust/crates/blob/src/error.rs",
+    "rust/crates/unit-contract/src/error.rs",
     "rust/crates/engine/src/node_assembly.rs",
     "rust/crates/resolve/src/resolver/mutation_plans.rs"
   ],
@@ -46,10 +46,10 @@
     "proof::opened_step::float_16": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
     "proof::opened_step::float_32": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
     "proof::opened_step::float_64": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
-    "proof::error_step::local_is_unknown": "rust/crates/blob/src/error/error_step.rs",
-    "proof::error_step::either_is_unknown": "rust/crates/blob/src/error/error_step.rs",
-    "proof::error_step::is_unknown": "rust/crates/blob/src/error/error_step.rs",
-    "proof::error_step::local_fault": "rust/crates/blob/src/error/error_step.rs",
+    "proof::error_step::local_is_unknown": "rust/crates/unit-contract/src/error/error_step.rs",
+    "proof::error_step::either_is_unknown": "rust/crates/unit-contract/src/error/error_step.rs",
+    "proof::error_step::is_unknown": "rust/crates/unit-contract/src/error/error_step.rs",
+    "proof::error_step::local_fault": "rust/crates/unit-contract/src/error/error_step.rs",
     "proof::node_assembly_step::plugin_at": "rust/crates/engine/src/node_assembly/node_assembly_step.rs",
     "proof::node_assembly_step::scalars_at": "rust/crates/engine/src/node_assembly/node_assembly_step.rs",
     "proof::mutation_plans_step::is_keyable": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
@@ -543,14 +543,14 @@
       "defect": "Takes a denied call for one that may have changed something.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/error/error_step.rs",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
           "find": "-> bool {\n    !denied\n",
           "replace": "-> bool {\n    denied\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/error/error_step.rs",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
           "function": "local_is_unknown",
           "category": "postcondition not satisfied"
         }
@@ -560,14 +560,14 @@
       "defect": "Drops the doubt of a half where the other is decided.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/error/error_step.rs",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
           "find": "    upload || abort\n",
           "replace": "    upload && abort\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/error/error_step.rs",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
           "function": "either_is_unknown",
           "category": "postcondition not satisfied"
         }
@@ -577,14 +577,14 @@
       "defect": "Takes a request without an answer for a refused one.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/error/error_step.rs",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
           "find": "        WriteEnd::Unanswered => true,\n        WriteEnd::Refused => false,\n        WriteEnd::Local { denied } => local_is_unknown",
           "replace": "        WriteEnd::Unanswered => false,\n        WriteEnd::Refused => false,\n        WriteEnd::Local { denied } => local_is_unknown"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/error/error_step.rs",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
           "function": "is_unknown",
           "category": "postcondition not satisfied"
         }
@@ -594,14 +594,14 @@
       "defect": "Tells every failure of the file system as a denial.",
       "mutate": [
         {
-          "file": "rust/crates/blob/src/error/error_step.rs",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
           "find": "{ LocalFault::Denied } else { LocalFault::Unavailable }",
           "replace": "{ LocalFault::Denied } else { LocalFault::Denied }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/blob/src/error/error_step.rs",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
           "function": "local_fault",
           "category": "postcondition not satisfied"
         }
