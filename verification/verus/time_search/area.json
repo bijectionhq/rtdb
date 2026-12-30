@@ -23,6 +23,76 @@
     "proof::laws::one_version_counts_at_an_instant": "verification/verus/time_search/laws.rs"
   },
   "controls": {
+    "probe_singleton": {
+      "defect": "The search asks for the sole remaining version again.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "if self.last <= self.first { return None; }", "replace": "if self.last <= self.first { return Some(self.first); }"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "far", "category": "postcondition not satisfied"}]
+    },
+    "hint_before_start": {
+      "defect": "A hint below the surviving stretch counts as a candidate.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "self.first <= version && version <= self.last", "replace": "version <= self.last"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "holds", "category": "postcondition not satisfied"}]
+    },
+    "head_outside_stretch": {
+      "defect": "A visible head makes the search skip to the end of an earlier stretch.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "let saw_head = last.0 == head.0 && match head_time", "replace": "let saw_head = match head_time"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "begin", "category": "postcondition not satisfied"}]
+    },
+    "repeat_seen_endpoint": {
+      "defect": "A new probe returns the version already known to be visible.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "match self.left.far() { Some(at) => Some(Version(at)), None => None }", "replace": "match self.left.far() { Some(_) => Some(Version(self.left.first)), None => None }"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "next", "category": "postcondition not satisfied"}]
+    },
+    "exclude_equal_record": {
+      "defect": "A read overlooks a version recorded exactly at the requested time.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "let seen = match time { Some(time) => time.0 <= self.asked.0, None => true };", "replace": "let seen = match time { Some(time) => time.0 < self.asked.0, None => true };"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "told", "category": "postcondition not satisfied"}]
+    },
+    "exclude_untimed_record": {
+      "defect": "A version with no data time counts as a future version.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "let seen = match time { Some(time) => time.0 <= self.asked.0, None => true };", "replace": "let seen = match time { Some(time) => time.0 <= self.asked.0, None => false };"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "told", "category": "postcondition not satisfied"}]
+    },
+    "keep_seen_prefix": {
+      "defect": "A visible probe leaves the lower bound unchanged.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "Candidates { first: at.0, last: self.left.last }", "replace": "Candidates { first: self.left.first, last: self.left.last }"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "told", "category": "postcondition not satisfied"}]
+    },
+    "lose_marker_at_commit": {
+      "defect": "A search at the restore commit finishes without its marker.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "if at_marker { return Self { asked, hint, open: None, found: Some(first.0) }; }", "replace": "if at_marker { return Self { asked, hint, open: None, found: None }; }"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "begin", "category": "postcondition not satisfied"}]
+    },
+    "hint_after_completion": {
+      "defect": "A completed floor search requests a stale hint.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "let Some(open) = self.open else { return None };", "replace": "let Some(open) = self.open else { return Some(Version(self.hint)) };"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "next", "category": "postcondition not satisfied"}]
+    },
+    "skip_exact_floor": {
+      "defect": "A version recorded exactly at the requested floor fails to reach it.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "let reached = match time { Some(time) => time.0 >= self.asked.0, None => false };", "replace": "let reached = match time { Some(time) => time.0 > self.asked.0, None => false };"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "told", "category": "postcondition not satisfied"}]
+    },
+    "untimed_reaches_floor": {
+      "defect": "An untimed version satisfies a time floor.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "let reached = match time { Some(time) => time.0 >= self.asked.0, None => false };", "replace": "let reached = match time { Some(time) => time.0 >= self.asked.0, None => true };"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "told", "category": "postcondition not satisfied"}]
+    },
+    "retain_reached_probe": {
+      "defect": "A successful floor probe stays in the interval still to search.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "Some(Candidates { first: open.first, last: at.0 - 1 })", "replace": "Some(Candidates { first: open.first, last: at.0 })"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "told", "category": "postcondition not satisfied"}]
+    },
+    "forget_later_witness": {
+      "defect": "A probe below the floor discards a previously found version.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "open: above, found: self.found", "replace": "open: above, found: None"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "told", "category": "postcondition not satisfied"}]
+    },
+    "hint_replaces_witness": {
+      "defect": "The previous search hint replaces the version that reached the floor.",
+      "mutate": [{"file": "rust/crates/history/src/basis/time_search.rs", "find": "match self.found { Some(at) => Some(Version(at)), None => None }\n    }", "replace": "match self.found { Some(_) => Some(Version(self.hint)), None => None }\n    }"}],
+      "expect": [{"file": "rust/crates/history/src/basis/time_search.rs", "function": "answer", "category": "postcondition not satisfied"}]
+    },
     "a_probe_asks_the_first_again": {
       "defect": "A search asks for a version that it already knows, and never ends.",
       "mutate": [

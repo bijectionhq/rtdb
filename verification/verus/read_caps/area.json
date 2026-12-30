@@ -20,6 +20,66 @@
     "proof::laws::a_cut_hides_what_came_after_it_and_no_erase": "verification/verus/read_caps/laws.rs"
   },
   "controls": {
+    "exclude_position_at_cap": {
+      "defect": "A change exactly at the position cap needs a staged write.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "find": "let positioned = match (self.position, change.position) {\n            (Some(cap), Some(position)) => position <= cap.0,", "replace": "let positioned = match (self.position, change.position) {\n            (Some(cap), Some(position)) => position < cap.0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "function": "admits", "category": "postcondition not satisfied"}]
+    },
+    "exclude_time_at_cap": {
+      "defect": "A change exactly at the time cap needs a staged write.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "find": "let timed = match (self.time, change.time) {\n            (Some(cap), Some(time)) => time.0 <= cap.0,", "replace": "let timed = match (self.time, change.time) {\n            (Some(cap), Some(time)) => time.0 < cap.0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "function": "admits", "category": "postcondition not satisfied"}]
+    },
+    "either_cap_suffices": {
+      "defect": "A change beyond one cap shows when it passes the other.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "find": "if change.erase || (positioned && timed)", "replace": "if change.erase || (positioned || timed)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "function": "admits", "category": "postcondition not satisfied"}]
+    },
+    "hide_staged_write": {
+      "defect": "A read loses its own staged write above a cap.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "find": "{ true } else { staged() }", "replace": "{ true } else { false }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "function": "admits", "category": "postcondition not satisfied"}]
+    },
+    "clear_time_on_lowering": {
+      "defect": "Lowering the position removes the time cap.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "find": "Self { position: Some(position), time: self.time }", "replace": "Self { position: Some(position), time: None }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "function": "lowered", "category": "postcondition not satisfied"}]
+    },
+    "reject_uncapped_read": {
+      "defect": "A read without a time cap requires a recorded head.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "find": "let Some(cap) = cap else { return Ok(()) };", "replace": "let Some(cap) = cap else { return Err(OutOfHistory::PastHead) };"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "function": "check_time", "category": "postcondition not satisfied"}]
+    },
+    "wrong_floor_refusal": {
+      "defect": "An expired cap receives the refusal for a future time.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "find": "if cap.0 < floor.0 { return Err(OutOfHistory::BelowFloor); }", "replace": "if cap.0 < floor.0 { return Err(OutOfHistory::PastHead); }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "function": "check_time", "category": "postcondition not satisfied"}]
+    },
+    "reject_at_head": {
+      "defect": "A read at the latest timestamp is refused.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "find": "if cap.0 <= head.0 { Ok(()) }", "replace": "if cap.0 < head.0 { Ok(()) }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "function": "check_time", "category": "postcondition not satisfied"}]
+    },
+    "allow_missing_head": {
+      "defect": "A capped read succeeds without a recorded head.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "find": "None => Err(OutOfHistory::PastHead),", "replace": "None => Ok(()),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs", "function": "check_time", "category": "postcondition not satisfied"}]
+    },
+    "lose_whole_history": {
+      "defect": "A read with unknown time fails even when the entire history remains.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/read/floor_step.rs", "find": "None => floor != i64::MIN,", "replace": "None => true,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/read/floor_step.rs", "function": "has_passed", "category": "postcondition not satisfied"}]
+    },
+    "drop_unordered_hit": {
+      "defect": "A row known to be inside the range also needs an ordered key.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs", "find": "if inside { Asked::Row }", "replace": "if inside && ordered { Asked::Row }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs", "function": "asked", "category": "postcondition not satisfied"}]
+    },
+    "unknown_reaches_empty_scope": {
+      "defect": "An unknown batch label concerns even a reader with an empty scope.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs", "find": "if unknown { reads_some }", "replace": "if unknown { true }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs", "function": "concerns", "category": "postcondition not satisfied"}]
+    },
     "the_least_floor_has_passed": {
       "defect": "Refuse a read without a time in a history that lost nothing.",
       "mutate": [{"file": "verification/verus/read_caps/laws.rs", "find": "assert(unknown <==> floor.0 > i64::MIN);", "replace": "assert(unknown <==> floor.0 >= i64::MIN);"}],

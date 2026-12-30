@@ -22,6 +22,56 @@
     "proof::laws::a_raise_keeps_no_more": "verification/verus/history_floor/laws.rs"
   },
   "controls": {
+    "reject_first_floor": {
+      "defect": "A history without a floor refuses its first one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "find": "None => Ok(self),", "replace": "None => Err(NotRaised),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "function": "above", "category": "postcondition not satisfied"}]
+    },
+    "require_later_time": {
+      "defect": "A higher position cannot advance the floor at the same timestamp.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "find": "self.time.0 < held.time.0 { Err(NotRaised) }", "replace": "self.time.0 <= held.time.0 { Err(NotRaised) }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "function": "above", "category": "postcondition not satisfied"}]
+    },
+    "return_previous_floor": {
+      "defect": "A successful raise returns the previous floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "find": "{ Err(NotRaised) } else { Ok(self) }", "replace": "{ Err(NotRaised) } else { Ok(held) }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "function": "above", "category": "postcondition not satisfied"}]
+    },
+    "reject_new_pin": {
+      "defect": "A fresh pin requires an earlier origin.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "find": "None => Ok(position),", "replace": "None => Err(BadOrigin),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "function": "pin_origin", "category": "postcondition not satisfied"}]
+    },
+    "cursor_bound_to_feed": {
+      "defect": "A cursor cannot move past its original position.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "find": "if !cursor && at <= after {", "replace": "if at <= after {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "function": "pin_origin", "category": "postcondition not satisfied"}]
+    },
+    "feed_at_origin": {
+      "defect": "A feed can start at its own renewal origin.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "find": "if !cursor && at <= after {", "replace": "if !cursor && at < after {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "function": "pin_origin", "category": "postcondition not satisfied"}]
+    },
+    "renewal_resets_origin": {
+      "defect": "A renewal replaces the original position with the current one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "find": "            Ok(at)\n", "replace": "            Ok(position)\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "function": "pin_origin", "category": "postcondition not satisfied"}]
+    },
+    "reverse_passage": {
+      "defect": "An earlier timestamp counts as an advance.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "find": "fn floor_passes(held: Timestamp, next: Timestamp) -> bool { held.0 < next.0 }", "replace": "fn floor_passes(held: Timestamp, next: Timestamp) -> bool { next.0 < held.0 }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/retention/floor.rs", "function": "floor_passes", "category": "postcondition not satisfied"}]
+    },
+    "position_pin_uses_time": {
+      "defect": "A positioned pin survives by timestamp even when its position was undone.",
+      "mutate": [{"file": "rust/crates/history/src/restored_claims.rs", "find": "fn pin_stays(after: Option<u64>, time: Timestamp, position: u64, cap: Timestamp) -> bool {\n    match after {\n        Some(after) => after <= position,", "replace": "fn pin_stays(after: Option<u64>, time: Timestamp, position: u64, cap: Timestamp) -> bool {\n    match after {\n        Some(_) => time.0 <= cap.0,"}],
+      "expect": [{"file": "rust/crates/history/src/restored_claims.rs", "function": "pin_stays", "category": "postcondition not satisfied"}]
+    },
+    "keep_undone_local_hold": {
+      "defect": "A local hold survives even when its basis is above the restore position.",
+      "mutate": [{"file": "rust/crates/history/src/restored_claims.rs", "find": "{ foreign || basis <= position }", "replace": "{ foreign || basis >= position }"}],
+      "expect": [{"file": "rust/crates/history/src/restored_claims.rs", "function": "hold_stays", "category": "postcondition not satisfied"}]
+    },
     "a_composed_raise_goes_back": {
       "defect": "Let a floor that was raised twice be raised to the first one.",
       "mutate": [{"file": "verification/verus/history_floor/laws.rs", "find": "!raises(Some(third), first),", "replace": "raises(Some(third), first),"}],
