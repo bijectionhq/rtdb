@@ -14017,7 +14017,6 @@ rust/crates/fold-persisted/src/history.rs	snapshot	shell	hands on the section an
 rust/crates/fold-persisted/src/history.rs	snapshot_families	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	snapshots	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	table	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
-rust/crates/fold-persisted/src/history.rs	table_version_view	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	table_versions_at	shell	gives back what `require_at`, `into_owned` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	tables	shell	gives back what `tables`, `lookup_basis` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	validate_checkpoint_history	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
@@ -17424,7 +17423,6 @@ rust/crates/format/src/segment_bitmap.rs	encode_into	shell	appends chunk gaps, h
 rust/crates/format/src/segment_bitmap.rs	extend	shell	inserts each supplied identifier
 rust/crates/format/src/segment_bitmap.rs	from_iter	shell	builds a bitmap by extending an empty set
 rust/crates/format/src/segment_bitmap.rs	intersects	shell	tests whether the intersection has any chunks
-rust/crates/format/src/segment_bitmap.rs	is_empty	shell	Forwards the empty-slice query to the held chunks.
 rust/crates/format/src/segment_bitmap.rs	iter	shell	expands chunk words and maps each bit to a segment identifier
 rust/crates/format/src/segment_bitmap.rs	len	shell	sums literal populations and verified fill sizes
 rust/crates/format/src/segment_bitmap.rs	next	shell	reads the lowest bit and commits the cleared word
@@ -17869,7 +17867,6 @@ rust/crates/gc/src/root_names.rs	recall	shell	Looks up the catalog and its assig
 rust/crates/geometry/src/errors.rs	geometry_error	shell	Translates Datum's error kind into a typed spatial code and transfers the original message.
 rust/crates/geometry/src/spatial_read.rs	decode_location	shell	Delegates tagged location admission to Datum and translates its error.
 rust/crates/geometry/src/spatial_read.rs	encode_geometry	shell	Frames canonical WKB with the stored geometry tag.
-rust/crates/geometry/src/spatial_read.rs	invalid	shell	Constructs the typed invalid geometry anomaly with the supplied wording.
 rust/crates/geometry/src/spatial_read.rs	parse_predicate	shell	Delegates predicate admission to Datum and translates its error.
 rust/crates/geometry/src/spatial_read.rs	prepare_geometry	shell	Passes reservations to the caller and returns its original refusal with the recovered geometry.
 rust/crates/grpc-flight/src/arrow.rs	add	shell	maps checked Flight addition to the allocation status
@@ -21973,7 +21970,6 @@ rust/crates/plan/src/catalog.rs	from	shell	thin planner catalog/schema/lookup sh
 rust/crates/plan/src/catalog.rs	get	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	ids	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	into_anomaly	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
-rust/crates/plan/src/catalog.rs	is_empty	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	is_external	shell	reads the External discriminant of the table source
 rust/crates/plan/src/catalog.rs	is_stored	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	is_system	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
@@ -26116,7 +26112,6 @@ rust/crates/session/src/admission.rs	interrupted	shell	constructs the error
 rust/crates/session/src/admission.rs	query	shell	passes the read to the query of its coordinates
 rust/crates/session/src/admission.rs	recorded	shell	authorizes a repeated write and reads its receipt
 rust/crates/session/src/admission.rs	release_page	shell	releases under the current attachment of the catalog
-rust/crates/session/src/admission.rs	session_rights	shell	Projects SQL row effects into row_rights.
 rust/crates/session/src/admission.rs	resolve_and_check	shell	Checks lookup_gate and the named request before catalog_answer conceals lookup, grant and attachment failures.
 rust/crates/session/src/admission.rs	transact	shell	admitted_write, transact and confirm_transact_reply in order
 rust/crates/session/src/admission.rs	transaction_writer	shell	puts each value in the writer of its coordinates
@@ -26531,7 +26526,6 @@ rust/crates/session/src/session/state.rs	abandon	shell	delegates pure session tr
 rust/crates/session/src/session/state.rs	admit_submission	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	allocation_overflow	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	append	shell	Reserves buffered_bytes before merging or appending the operation.
-rust/crates/session/src/session/state.rs	application_name	shell	Supplies XTDB as the default to setting_or.
 rust/crates/session/src/session/state.rs	apply_characteristics_txn	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	apply_settings	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	apply_staged_once	shell	Dispatches staged_application to the open writer or reports its refusal.
@@ -26560,8 +26554,6 @@ rust/crates/session/src/session/state.rs	copy	shell	Reserves the charge from bas
 rust/crates/session/src/session/state.rs	declaration	shell	Projects the access settings and key presence into Declares for shape, scope_access and refusal_key.
 rust/crates/session/src/session/state.rs	drop	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	effective_await_token	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/session/state.rs	effective_read_floor	shell	Projects the value selected by read_floor from transaction and session floors.
-rust/crates/session/src/session/state.rs	effective_timezone	shell	Projects the scoped zone and supplies the session zone to setting_or.
 rust/crates/session/src/session/state.rs	end_by_commit	shell	Revalidates and takes the transaction, then executes commit_plan with the saved settings.
 rust/crates/session/src/session/state.rs	end_unit	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	ensure_open	shell	Checks connection_gate before asking the placement whether it is open.
@@ -26586,8 +26578,6 @@ rust/crates/session/src/session/state.rs	inspection_basis	shell	delegates pure s
 rust/crates/session/src/session/state.rs	install_sql_preparation	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	judge_held_read	shell	Awaits the held read judgement when present and fails the transaction on snapshot_refused.
 rust/crates/session/src/session/state.rs	key_left_by	shell	Passes the declaration and unresolved key to refusal_key.
-rust/crates/session/src/session/state.rs	key_open	shell	Projects the optional key flag for unresolved_key.
-rust/crates/session/src/session/state.rs	key_unasked	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	lone_access	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	matches	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	names_own_user	shell	Projects the setting name and connected user comparison into own_identity.
@@ -26935,7 +26925,6 @@ rust/crates/session/src/statement_time.rs	run_retold	shell	supplies the session 
 rust/crates/session/src/statement_time.rs	run_retold_with	shell	Invokes the protocol translator only when settle_step returns Retell.
 rust/crates/session/src/statement_time.rs	timed_out	shell	constructs the fixed StatementTime stop with NotSent and STATEMENT_TIMEOUT
 rust/crates/session/src/txn.rs	admit	shell	Samples clocks and cancellation and translates Budget::send_gate into the corresponding refusal or admission.
-rust/crates/session/src/txn.rs	backoff	shell	Converts the microseconds returned by Budget::backoff to a Duration.
 rust/crates/session/src/txn.rs	execute_action	shell	Executes RetryAction and charges elapsed time only after wait_completed accepts the sleep result.
 rust/crates/session/src/txn.rs	finish	shell	Formats terminal_reply with ending_code and ending_message and attaches its selected hint.
 rust/crates/session/src/txn.rs	finish_budget_lapsed	shell	passes a spent budget to finish
@@ -26943,7 +26932,6 @@ rust/crates/session/src/txn.rs	finish_cancelled	shell	passes a cancellation to f
 rust/crates/session/src/txn.rs	for_commit	shell	Keeps supplied_key or mints a fresh identity under minted_window and minted_horizon.
 rust/crates/session/src/txn.rs	in_doubt	shell	on_in_doubt decides; execute_action carries it out; open callees: execute_action (this file)
 rust/crates/session/src/txn.rs	ledger_key	shell	Selects the submission namespace with ledger_kind and hashes the kind and key bytes under the horizon.
-rust/crates/session/src/txn.rs	missed	shell	Restores the saved standing after a lookup found no receipt.
 rust/crates/session/src/txn.rs	native_ledger_key	shell	passes the kind of a native call to ledger_key
 rust/crates/session/src/txn.rs	new	shell	Builds retry keys through client_identity and initializes submission state with statement_budget_ns and budget::start.
 rust/crates/session/src/txn.rs	not_decided	shell	on_not_decided decides; execute_action carries it out; open callees: execute_action (this file)
@@ -26955,8 +26943,6 @@ rust/crates/session/src/txn.rs	on_wait_completed	shell	Passes elapsed time and w
 rust/crates/session/src/txn.rs	plan_pause	shell	Supplies the retry hint to planned_delay and executes the retry_wait verdict.
 rust/crates/session/src/txn.rs	sample	shell	Replaces the clock sample and passes the checked interval to elapsed_or_max.
 rust/crates/session/src/txn.rs	send	shell	Races cancellation against the send and uses Standing transitions and send_result to report the outcome.
-rust/crates/session/src/txn.rs	settle	shell	Forwards the error to Standing::settle with the prior-use marker through the submission machine.
-rust/crates/session/src/txn.rs	unasked	shell	SubmissionKey delegates to unasked_step and Submitting records the prior standing through mark_uncertain.
 rust/crates/session/src/txn.rs	until	shell	BoundedIdentity::new decides; constructs the refusal
 rust/crates/sim/src/clock.rs	advance	shell	Adds the supplied duration with the standard saturating clock operation and passes the target to advance_to.
 rust/crates/sim/src/clock.rs	advance_to	shell	Installs the time from step::wake_boundary, splits the ordered sleeper map at that key and wakes the due tasks after unlocking.
