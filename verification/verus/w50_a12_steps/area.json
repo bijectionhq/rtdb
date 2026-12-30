@@ -32,6 +32,61 @@
     "proof::laws::an_overlaid_patch_uses_the_published_target": "verification/verus/w50_a12_steps/laws.rs"
   },
   "controls": {
+    "w50-a12-live-departure-is-reviewed": {
+      "defect": "A named departure is reviewed although nothing retires.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs", "find": "    retiring && named\n}", "replace": "    named\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs", "function": "reviews_named_departure", "category": "postcondition not satisfied"}]
+    },
+    "w50-a12-live-unit-is-checked": {
+      "defect": "A closed unit is checked although nothing retires.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs", "find": "    closed && retiring\n}", "replace": "    closed\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs", "function": "check_unit_survival", "category": "postcondition not satisfied"}]
+    },
+    "w50-a12-newer-record-is-fenced": {
+      "defect": "A head recorded after the root counts as fenced.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w50_step.rs", "find": "    !is_open && recorded <= root\n}", "replace": "    !is_open\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w50_step.rs", "function": "is_fenced", "category": "postcondition not satisfied"}]
+    },
+    "w50-a12-equal-record-is-not-fenced": {
+      "defect": "A head recorded at the root does not count as fenced.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w50_step.rs", "find": "    !is_open && recorded <= root\n}", "replace": "    !is_open && recorded < root\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w50_step.rs", "function": "is_fenced", "category": "postcondition not satisfied"}]
+    },
+    "w50-a12-own-birth-is-replaced": {
+      "defect": "A birth that was not inherited is replaced.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w50_step.rs", "find": "    !has_edge && inherited\n}", "replace": "    !has_edge\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w50_step.rs", "function": "replaces_birth", "category": "postcondition not satisfied"}]
+    },
+    "w50-a12-older-epoch-asks": {
+      "defect": "An epoch before the registered one asks for the fence.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_uploads_w50_step.rs", "find": "    epoch != 0 && epoch >= registered\n}", "replace": "    epoch != 0\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_uploads_w50_step.rs", "function": "asks_fence", "category": "postcondition not satisfied"}]
+    },
+    "w50-a12-epoch-zero-asks": {
+      "defect": "Epoch zero asks for the fence.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_uploads_w50_step.rs", "find": "    epoch != 0 && epoch >= registered\n}", "replace": "    epoch >= registered\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_uploads_w50_step.rs", "function": "asks_fence", "category": "postcondition not satisfied"}]
+    },
+    "w50-a12-asking-needs-no-tenure": {
+      "defect": "A sweep that asks for the fence needs no tenure.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_uploads_w50_step.rs", "find": "    asks || waits\n}", "replace": "    waits\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_uploads_w50_step.rs", "function": "needs_tenure", "category": "postcondition not satisfied"}]
+    },
+    "w50-a12-seen-sketch-is-read": {
+      "defect": "A sketch that was seen is read again.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/audit/audit_w50_step.rs", "find": "    may_puncture && !seen\n}", "replace": "    may_puncture\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/audit/audit_w50_step.rs", "function": "read_sketch", "category": "postcondition not satisfied"}]
+    },
+    "w50-a12-longer-object-is-exact": {
+      "defect": "An object longer than its published length counts as exact.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/patch/patch_w50_step.rs", "find": "    observed == published\n}", "replace": "    observed >= published\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/patch/patch_w50_step.rs", "function": "exact_length", "category": "postcondition not satisfied"}]
+    },
+    "w50-a12-overlay-keeps-the-old-page": {
+      "defect": "An overlaid leaf is read at the page of the base.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/patch/patch_w50_step.rs", "find": "Some(target) => target,", "replace": "Some(target) => (target.0, page),"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/patch/patch_w50_step.rs", "function": "resolve_leaf", "category": "postcondition not satisfied"}]
+    },
     "skip_closure": {
       "defect": "Use the presence of a name as proof of closure.",
       "mutate": [{"file": "verification/verus/w50_a12_steps/laws.rs", "find": "check_unit_survival_spec(closed, retiring)", "replace": "check_unit_survival_spec(named, retiring)"}],

@@ -105,6 +105,11 @@
     "proof::laws::a_published_coordinate_ignores_the_listing": "verification/verus/w23_c06_steps/laws.rs"
   },
   "controls": {
+    "comparison_favours_first": {
+      "defect": "Require the first number to be the smaller one or tied.",
+      "mutate": [{"file": "datum/geometry/src/float.rs", "find": "    ensures x.ieee_le(y) || y.ieee_le(x),\n", "replace": "    ensures x.ieee_le(y),\n"}],
+      "expect": [{"file": "datum/geometry/src/float.rs", "function": "one_is_at_most", "category": "postcondition not satisfied"}]
+    },
     "w23_c06_counts_can_center": {
       "defect": "Centers on documents that hold no text.",
       "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "documents > 0 && length > 0 && valid_counts", "replace": "documents > 0 && length >= 0 && valid_counts"}],

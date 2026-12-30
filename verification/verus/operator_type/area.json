@@ -27,6 +27,181 @@
     "proof::operator_type::scaled": "rust/crates/lang/src/operator_type.rs"
   },
   "controls": {
+    "an_integer_has_as_many_digits_as_a_long_decimal": {
+      "defect": "An integer counts with 64 digits beside a decimal.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "=> Some((32, 0)),", "replace": "=> Some((64, 0)),"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "exact_operand", "category": "postcondition not satisfied"}]
+    },
+    "a_half_float_is_exact": {
+      "defect": "A half float is taken for an exact number.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "        Number::Half | Number::Real | Number::Double => None,", "replace": "        Number::Half => Some((32, 0)),\n        Number::Real | Number::Double => None,"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "exact_operand", "category": "postcondition not satisfied"}]
+    },
+    "a_rest_by_a_decimal_takes_the_digits_of_an_integer": {
+      "defect": "What a decimal leaves of an integer is planned with the digits of the integer.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "        (Number::Signed(_) | Number::Unsigned(_), Number::Decimal { precision, scale, bit_width }) => match op {\n            Arithmetic::Remainder => return rest_type(precision,", "replace": "        (Number::Signed(_) | Number::Unsigned(_), Number::Decimal { precision, scale, bit_width }) => match op {\n            Arithmetic::Remainder => return rest_type(32,"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "number_type", "category": "postcondition not satisfied"}]
+    },
+    "two_short_integers_give_a_long_one": {
+      "defect": "Two signed integers of any width give a BIGINT.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "(Number::Signed(_), Number::Signed(_)) => return common_number(left, right),", "replace": "(Number::Signed(_), Number::Signed(_)) => return Some(Number::Signed(Width::W64)),"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "number_type", "category": "postcondition not satisfied"}]
+    },
+    "an_unsigned_number_gives_a_short_integer": {
+      "defect": "An operator over an unsigned number is planned as an INTEGER.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "_ => return Some(Number::Signed(Width::W64)),", "replace": "_ => return Some(Number::Signed(Width::W32)),"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "number_type", "category": "postcondition not satisfied"}]
+    },
+    "a_sum_is_planned_as_a_product": {
+      "defect": "A sum of decimals is planned with the scale of their product.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "Arithmetic::Add | Arithmetic::Subtract => arithmetic_shape(DecimalOp::Sum,", "replace": "Arithmetic::Add | Arithmetic::Subtract => arithmetic_shape(DecimalOp::Product,"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "number_type", "category": "postcondition not satisfied"}]
+    },
+    "a_quotient_is_planned_as_a_product": {
+      "defect": "A quotient of decimals is planned with the scale of their product.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "arithmetic_shape(DecimalOp::Quotient,", "replace": "arithmetic_shape(DecimalOp::Product,"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "number_type", "category": "postcondition not satisfied"}]
+    },
+    "a_rest_of_two_decimals_has_no_type": {
+      "defect": "The rest of one decimal by another is refused.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "Arithmetic::Remainder => return common_number(left, right),", "replace": "Arithmetic::Remainder => return None,"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "number_type", "category": "postcondition not satisfied"}]
+    },
+    "months_need_a_finer_unit": {
+      "defect": "Months raise the unit of what they move to milliseconds.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "fn held_unit(span: Span, unit: TimeUnit) -> TimeUnit {\n    match span {\n        Span::Months => unit,\n", "replace": "fn held_unit(span: Span, unit: TimeUnit) -> TimeUnit {\n    match span {\n        Span::Months => TimeUnit::Millisecond,\n"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "held_unit", "category": "postcondition not satisfied"}]
+    },
+    "days_keep_the_unit": {
+      "defect": "The milliseconds beside days are held in the unit of the moved time.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "fn held_unit(span: Span, unit: TimeUnit) -> TimeUnit {\n    match span {\n        Span::Months => unit,\n        Span::Days => TimeUnit::Millisecond,\n", "replace": "fn held_unit(span: Span, unit: TimeUnit) -> TimeUnit {\n    match span {\n        Span::Months => unit,\n        Span::Days => unit,\n"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "held_unit", "category": "postcondition not satisfied"}]
+    },
+    "nanoseconds_are_held_as_microseconds": {
+      "defect": "The nanoseconds of an interval are held in microseconds.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "fn held_unit(span: Span, unit: TimeUnit) -> TimeUnit {\n    match span {\n        Span::Months => unit,\n        Span::Days => TimeUnit::Millisecond,\n        Span::Micro => TimeUnit::Microsecond,\n        Span::Nano => TimeUnit::Nanosecond,\n", "replace": "fn held_unit(span: Span, unit: TimeUnit) -> TimeUnit {\n    match span {\n        Span::Months => unit,\n        Span::Days => TimeUnit::Millisecond,\n        Span::Micro => TimeUnit::Microsecond,\n        Span::Nano => TimeUnit::Microsecond,\n"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "held_unit", "category": "postcondition not satisfied"}]
+    },
+    "months_beside_nanoseconds_are_cut": {
+      "defect": "A right interval in nanoseconds gives one in microseconds.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "(_, Span::Nano) => Span::Nano,", "replace": "(_, Span::Nano) => Span::Micro,"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "joined_span", "category": "postcondition not satisfied"}]
+    },
+    "months_beside_months_get_microseconds": {
+      "defect": "Two intervals of months give one with a part below a day.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "(Span::Months, Span::Months) => Span::Months,", "replace": "(Span::Months, Span::Months) => Span::Micro,"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "joined_span", "category": "postcondition not satisfied"}]
+    },
+    "a_moved_instant_loses_its_zone": {
+      "defect": "A timestamp moved by a duration becomes a local one.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "unit: finer_unit(unit, by), zoned })", "replace": "unit: finer_unit(unit, by), zoned: false })"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "moved", "category": "postcondition not satisfied"}]
+    },
+    "an_interval_keeps_the_coarse_unit": {
+      "defect": "A timestamp moved by an interval keeps its own unit.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "unit: finer_unit(unit, held_unit(span, unit)), zoned", "replace": "unit, zoned"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "moved", "category": "postcondition not satisfied"}]
+    },
+    "a_moved_date_has_a_zone": {
+      "defect": "A date moved by a duration becomes an instant.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "finer_unit(TimeUnit::Microsecond, by), zoned: false", "replace": "finer_unit(TimeUnit::Microsecond, by), zoned: true"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "moved", "category": "postcondition not satisfied"}]
+    },
+    "a_date_moved_by_an_interval_is_cut": {
+      "defect": "A date moved by an interval always counts in microseconds.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "unit: finer_unit(TimeUnit::Microsecond, held_unit(span, TimeUnit::Microsecond)),", "replace": "unit: TimeUnit::Microsecond,"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "moved", "category": "postcondition not satisfied"}]
+    },
+    "a_sum_of_durations_takes_the_left_unit": {
+      "defect": "A sum of two durations has the unit of the left one.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "(Kind::Duration(one), Kind::Duration(other)) => Some(Kind::Duration(finer_unit(one, other))),", "replace": "(Kind::Duration(one), Kind::Duration(_)) => Some(Kind::Duration(one)),"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "moved", "category": "postcondition not satisfied"}]
+    },
+    "a_sum_of_intervals_takes_the_left_parts": {
+      "defect": "A sum of two intervals has only the parts of the left one.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "(Kind::Interval(one), Kind::Interval(other)) => Some(Kind::Interval(joined_span(one, other))),", "replace": "(Kind::Interval(one), Kind::Interval(_)) => Some(Kind::Interval(one)),"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "moved", "category": "postcondition not satisfied"}]
+    },
+    "a_timestamp_is_moved_as_a_date": {
+      "defect": "A moved timestamp is computed as a moved date.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "=> Some(Computation::MovedTimestamp),", "replace": "=> Some(Computation::MovedDate),"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "moving", "category": "postcondition not satisfied"}]
+    },
+    "durations_are_added_as_intervals": {
+      "defect": "Two durations are added as intervals.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "=> Some(Computation::Durations),", "replace": "=> Some(Computation::Intervals),"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "moving", "category": "postcondition not satisfied"}]
+    },
+    "intervals_are_added_as_durations": {
+      "defect": "Two intervals are added as durations.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "=> Some(Computation::Intervals),", "replace": "=> Some(Computation::Durations),"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "moving", "category": "postcondition not satisfied"}]
+    },
+    "an_unsigned_number_is_not_whole": {
+      "defect": "An unsigned number does not count as a whole one.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "        Number::Signed(_) | Number::Unsigned(_) => true,", "replace": "        Number::Signed(_) => true,"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "whole", "category": "postcondition not satisfied"}]
+    },
+    "a_float_is_computed_as_a_decimal": {
+      "defect": "Two numbers with a float among them are computed as decimals.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "        _ => Computation::Floats,", "replace": "        _ => Computation::Decimals,"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "over_numbers", "category": "postcondition not satisfied"}]
+    },
+    "any_number_scales": {
+      "defect": "A duration times a float has a type.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "if whole(by) { Some(Operator { computation, gives }) } else { None },", "replace": "Some(Operator { computation, gives }),"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "scaled", "category": "postcondition not satisfied"}]
+    },
+    "an_instant_and_a_local_time_have_a_difference": {
+      "defect": "An instant less a local time gets a computation.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "if zoned == beside {", "replace": "if true {"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "operator_of", "category": "postcondition not satisfied"}]
+    },
+    "a_difference_of_timestamps_takes_the_left_unit": {
+      "defect": "The duration between two timestamps has the unit of the left one.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "Computation::BetweenTimestamps, gives: Kind::Duration(finer_unit(one, other))", "replace": "Computation::BetweenTimestamps, gives: Kind::Duration(one)"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "operator_of", "category": "postcondition not satisfied"}]
+    },
+    "a_difference_of_times_takes_the_left_unit": {
+      "defect": "The duration between two times of a day has the unit of the left one.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "Computation::BetweenTimes, gives: Kind::Duration(finer_unit(one, other))", "replace": "Computation::BetweenTimes, gives: Kind::Duration(one)"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "operator_of", "category": "postcondition not satisfied"}]
+    },
+    "days_between_dates_are_a_long_integer": {
+      "defect": "The days between two dates are planned as a BIGINT.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "Computation::BetweenDates, gives: Kind::Number(Number::Signed(Width::W32))", "replace": "Computation::BetweenDates, gives: Kind::Number(Number::Signed(Width::W64))"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "operator_of", "category": "postcondition not satisfied"}]
+    },
+    "an_offset_moves_nothing_from_the_left": {
+      "defect": "A sum with its offset on the left is refused.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "None => both(moving(right, left), moved(right, left)),", "replace": "None => None,"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "operator_of", "category": "postcondition not satisfied"}]
+    },
+    "nothing_moves_back": {
+      "defect": "An offset taken from a time is refused.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "_ => both(moving(left, right), moved(left, right)),", "replace": "_ => None,"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "operator_of", "category": "postcondition not satisfied"}]
+    },
+    "a_duration_is_scaled_as_an_interval": {
+      "defect": "A duration times a whole number is computed as an interval.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "scaled(op, by, Computation::ScaledDuration, left)", "replace": "scaled(op, by, Computation::ScaledInterval, left)"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "operator_of", "category": "postcondition not satisfied"}]
+    },
+    "an_interval_is_scaled_as_a_duration": {
+      "defect": "An interval times a whole number is computed as a duration.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "scaled(op, by, Computation::ScaledInterval, left)", "replace": "scaled(op, by, Computation::ScaledDuration, left)"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "operator_of", "category": "postcondition not satisfied"}]
+    },
+    "a_whole_number_times_a_duration_is_a_number": {
+      "defect": "A whole number times a duration has the type of the number.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "scaled(op, by, Computation::ScaledDuration, right)", "replace": "scaled(op, by, Computation::ScaledDuration, left)"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "operator_of", "category": "postcondition not satisfied"}]
+    },
+    "a_whole_number_times_an_interval_is_a_number": {
+      "defect": "A whole number times an interval has the type of the number.",
+      "mutate": [{"file": "rust/crates/lang/src/operator_type.rs", "find": "scaled(op, by, Computation::ScaledInterval, right)", "replace": "scaled(op, by, Computation::ScaledInterval, left)"}],
+      "expect": [{"file": "rust/crates/lang/src/operator_type.rs", "function": "operator_of", "category": "postcondition not satisfied"}]
+    },
     "precision_follows_left": {
       "defect": "Drops precision when the right operand has a finer unit.",
       "mutate": [

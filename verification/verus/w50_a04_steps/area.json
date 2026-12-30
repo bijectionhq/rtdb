@@ -34,6 +34,121 @@
     "proof::judgment_step::incarnation_admitted": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs"
   },
   "controls": {
+    "w50-a04-known-start-reopens-the-head": {
+      "defect": "A known start is reported as one that the head supplied.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_w50_step.rs", "find": "    match next { Some(at) => (None, at), None => (Some(head), head) }\n}", "replace": "    match next { Some(at) => (Some(at), at), None => (Some(head), head) }\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_w50_step.rs", "function": "warm_start", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-published-basis-is-missing": {
+      "defect": "A published basis is reported as missing.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_w50_step.rs", "find": "    !published && !forked && floor != 1\n}", "replace": "    !forked && floor != 1\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_w50_step.rs", "function": "missing_basis", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-forked-basis-is-missing": {
+      "defect": "The basis of a fork is reported as missing.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_w50_step.rs", "find": "    !published && !forked && floor != 1\n}", "replace": "    !published && floor != 1\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_w50_step.rs", "function": "missing_basis", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-rooted-birth-is-unwritten": {
+      "defect": "A rooted log still owes its birth.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_w50_step.rs", "find": "    !rooted && at == floor\n}", "replace": "    at == floor\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_w50_step.rs", "function": "unwritten_birth", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-late-opening-is-kept": {
+      "defect": "An opening is kept after its place has passed.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_w50_step.rs", "find": "    !rooted && before && opening\n}", "replace": "    !rooted && opening\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_w50_step.rs", "function": "keep_opening", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-any-record-is-an-opening": {
+      "defect": "A record that opens nothing is kept as an opening.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_w50_step.rs", "find": "    !rooted && before && opening\n}", "replace": "    !rooted && before\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_w50_step.rs", "function": "keep_opening", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-correction-without-an-erase": {
+      "defect": "A correction is joined where nothing was erased.",
+      "mutate": [{"file": "rust/crates/tx/src/index_derive/index_derive_w50_step.rs", "find": "    (shared || rows) && erased\n}", "replace": "    shared || rows\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/index_derive/index_derive_w50_step.rs", "function": "joins_correction", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-erased-rows-join-no-correction": {
+      "defect": "Erased rows join no correction without a shared part.",
+      "mutate": [{"file": "rust/crates/tx/src/index_derive/index_derive_w50_step.rs", "find": "    (shared || rows) && erased\n}", "replace": "    shared && erased\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/index_derive/index_derive_w50_step.rs", "function": "joins_correction", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-shared-part-joins-no-correction": {
+      "defect": "An erased shared part joins no correction without rows.",
+      "mutate": [{"file": "rust/crates/tx/src/index_derive/index_derive_w50_step.rs", "find": "    (shared || rows) && erased\n}", "replace": "    rows && erased\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/index_derive/index_derive_w50_step.rs", "function": "joins_correction", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-unbound-request-is-refused": {
+      "defect": "A request that names no incarnation is refused.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs", "find": "        None => true,\n        Some((same_database, same_marker))", "replace": "        None => false,\n        Some((same_database, same_marker))"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs", "function": "incarnation_admitted", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-foreign-database-is-admitted": {
+      "defect": "A matching marker admits the incarnation of another database.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs", "find": "Some((same_database, same_marker)) => same_database && same_marker,", "replace": "Some((_, same_marker)) => same_marker,"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs", "function": "incarnation_admitted", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-receipt-needs-no-frame": {
+      "defect": "A receipt alone requires no frame.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs", "find": "    receipt || globals || counter || (settlement && !release)\n}", "replace": "    globals || counter || (settlement && !release)\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs", "function": "requires_frame", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-globals-need-no-frame": {
+      "defect": "Changed globals alone require no frame.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs", "find": "    receipt || globals || counter || (settlement && !release)\n}", "replace": "    receipt || counter || (settlement && !release)\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs", "function": "requires_frame", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-counter-needs-no-frame": {
+      "defect": "A counter alone requires no frame.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs", "find": "    receipt || globals || counter || (settlement && !release)\n}", "replace": "    receipt || globals || (settlement && !release)\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs", "function": "requires_frame", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-settlement-needs-no-frame": {
+      "defect": "A settlement alone requires no frame.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs", "find": "    receipt || globals || counter || (settlement && !release)\n}", "replace": "    receipt || globals || counter\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs", "function": "requires_frame", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-extra-add-is-complete": {
+      "defect": "An addition without an ordinal counts as complete.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs", "find": "    !extra_add && remaining_erases == 0\n}", "replace": "    remaining_erases == 0\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs", "function": "ordinals_complete", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-left-erases-are-complete": {
+      "defect": "Erases without an ordinal count as complete.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs", "find": "    !extra_add && remaining_erases == 0\n}", "replace": "    !extra_add\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs", "function": "ordinals_complete", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-row-scope-reads-no-image": {
+      "defect": "A row scope alone reads no image.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs", "find": "    selection || row_scope\n}", "replace": "    selection\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs", "function": "reads_images", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-selection-reads-no-image": {
+      "defect": "A selection alone reads no image.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs", "find": "    selection || row_scope\n}", "replace": "    row_scope\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs", "function": "reads_images", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-dropped-group-is-rechecked": {
+      "defect": "A group that is not kept is checked again.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs", "find": "    moving && kept\n}", "replace": "    moving\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs", "function": "recheck_group", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-still-group-is-rechecked": {
+      "defect": "A group that does not move is checked again.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs", "find": "    moving && kept\n}", "replace": "    kept\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs", "function": "recheck_group", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-unowed-signature-is-missing": {
+      "defect": "A signature that nobody owes is reported as missing.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/db_writer/db_writer_w50_step.rs", "find": "    owed && after == before\n}", "replace": "    after == before\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/db_writer/db_writer_w50_step.rs", "function": "missing_signature", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-written-signature-is-missing": {
+      "defect": "A signature that was written is reported as missing.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/db_writer/db_writer_w50_step.rs", "find": "    owed && after == before\n}", "replace": "    owed\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/db_writer/db_writer_w50_step.rs", "function": "missing_signature", "category": "postcondition not satisfied"}]
+    },
     "w50-a04-skip-birth": {
       "defect": "Start replay one version after birth.",
       "mutate": [{"file": "verification/verus/w50_a04_steps/laws.rs", "find": "warm_start_spec(floor, None) == (Some(1u64), 1u64)", "replace": "warm_start_spec(floor, None) == (Some(1u64), 2u64)"}],

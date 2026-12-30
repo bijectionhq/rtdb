@@ -70,6 +70,11 @@
     "proof::laws::halving_ends": "verification/verus/w22_c08_steps/laws.rs"
   },
   "controls": {
+    "comparison_favours_first": {
+      "defect": "Require the first number to be the smaller one or tied.",
+      "mutate": [{"file": "datum/geometry/src/float.rs", "find": "    ensures x.ieee_le(y) || y.ieee_le(x),\n", "replace": "    ensures x.ieee_le(y),\n"}],
+      "expect": [{"file": "datum/geometry/src/float.rs", "function": "one_is_at_most", "category": "postcondition not satisfied"}]
+    },
     "reverse_endpoint_order": {
       "defect": "Reverse the comparison that decides whether encounter pieces overlap.",
       "mutate": [{"file": "datum/geometry/src/float.rs", "find": "    x <= y\n", "replace": "    y <= x\n"}],

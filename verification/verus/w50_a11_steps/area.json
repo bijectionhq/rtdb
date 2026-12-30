@@ -28,6 +28,61 @@
     "proof::receipt_reclamation_step::visit_claimed": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs"
   },
   "controls": {
+    "w50-a11-invalid-birth-binds": {
+      "defect": "An invalid birth binds its key.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs", "find": "    valid && same_feed && member\n}", "replace": "    same_feed && member\n}"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs", "function": "may_bind", "category": "postcondition not satisfied"}]
+    },
+    "w50-a11-stranger-binds": {
+      "defect": "A caller outside the audience binds the key.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs", "find": "    valid && same_feed && member\n}", "replace": "    valid && same_feed\n}"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs", "function": "may_bind", "category": "postcondition not satisfied"}]
+    },
+    "w50-a11-foreign-row-answers": {
+      "defect": "A valid row of another owner answers for the key.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs", "find": "    same_owner_key && valid\n}", "replace": "    valid\n}"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs", "function": "answers_for", "category": "postcondition not satisfied"}]
+    },
+    "w50-a11-first-watermark-is-dropped": {
+      "defect": "The first watermark of a pool is never published.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs", "find": "        None => true,\n        Some(at) => at < through,", "replace": "        None => false,\n        Some(at) => at < through,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs", "function": "raises_watermark", "category": "postcondition not satisfied"}]
+    },
+    "w50-a11-required-visit-is-skipped": {
+      "defect": "A visit that may not be skipped is skipped without work.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs", "find": "    !skip_if_idle || has_work\n}", "replace": "    has_work\n}"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs", "function": "visit_claimed", "category": "postcondition not satisfied"}]
+    },
+    "w50-a11-watermark-is-forgotten": {
+      "defect": "A recorded watermark sets no expiry floor.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/terminal_evidence_cutover/terminal_evidence_cutover_w50_step.rs", "find": "    match watermark { None => i64::MIN, Some(through) => through }\n}", "replace": "    match watermark { None => i64::MIN, Some(_) => i64::MIN }\n}"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/terminal_evidence_cutover/terminal_evidence_cutover_w50_step.rs", "function": "expiry_floor", "category": "postcondition not satisfied"}]
+    },
+    "w50-a11-quarantine-blocks-every-end": {
+      "defect": "A quarantine blocks an end that seals nothing.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs", "find": "    seal && quarantined\n}", "replace": "    quarantined\n}"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs", "function": "blocks_end", "category": "postcondition not satisfied"}]
+    },
+    "w50-a11-prior-retirement-is-lost": {
+      "defect": "The replaced epoch overwrites a later retirement.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs", "find": "    if prior < replaced { replaced } else { prior }\n}", "replace": "    replaced\n}"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs", "function": "retire_replaced", "category": "postcondition not satisfied"}]
+    },
+    "w50-a11-another-fence-is-selected": {
+      "defect": "A cut under another fence is selected.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs", "find": "    same_fence && position == expected_position && version == expected_version && verified == held\n}", "replace": "    position == expected_position && version == expected_version && verified == held\n}"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs", "function": "selects", "category": "postcondition not satisfied"}]
+    },
+    "w50-a11-another-position-is-selected": {
+      "defect": "A cut at another position is selected.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs", "find": "    same_fence && position == expected_position && version == expected_version && verified == held\n}", "replace": "    same_fence && version == expected_version && verified == held\n}"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs", "function": "selects", "category": "postcondition not satisfied"}]
+    },
+    "w50-a11-another-version-is-selected": {
+      "defect": "A cut at another version is selected.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs", "find": "    same_fence && position == expected_position && version == expected_version && verified == held\n}", "replace": "    same_fence && position == expected_position && verified == held\n}"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs", "function": "selects", "category": "postcondition not satisfied"}]
+    },
     "w50-a11-reopen-receipt": {
       "defect": "Move an expired receipt above the published floor.",
       "mutate": [{"file": "verification/verus/w50_a11_steps/laws.rs", "find": "issued <= expiry_floor_rule(Some(through))", "replace": "issued > expiry_floor_rule(Some(through))"}],

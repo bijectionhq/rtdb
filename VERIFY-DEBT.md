@@ -890,6 +890,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): challenge 82 untested decisions in six Verus areas (2026-12-30)** Run `python3 verification/rtdb/run_area.py <area>` for `operator_type`, `w50_a04_steps`, `w50_a11_steps`, `w50_a12_steps`, `w22_c08_steps` and `w23_c06_steps`.
+  Confirm that each of the 82 new controls fails with its named diagnostic; the expected categories come from reading the contracts.
+  Least certain are the controls that leave a parameter or a pattern binding unused, which must still compile.
+  Run `python3 -B verification/rtdb/check_verus_bindings.py`.
+
 - [ ] **test(bindings): require replacement evidence and challenge register declarations (2026-12-30)** Central verification remains pending for the bindings gate and the `control_family` and `write_discipline` areas.
   Confirm that `control_family` reports `WriteDiscipline::allows_replace` and that the 45 new controls fail at the named postconditions.
 
