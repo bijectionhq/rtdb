@@ -169,6 +169,22 @@ class Generation(unittest.TestCase):
                                and not function.first_line <= number <= function.last_line]
                     self.assertEqual(outside, [], mutant.identity)
 
+    def test_a_ghost_proof_stops_before_a_unary_tail_and_the_next_method(self):
+        for tail in ("!self.held", "*self.flag", "&self.value == other", "-self.value < 0"):
+            source = Source("a.rs", """
+                impl Gate {
+                    fn read(&self, other: &i32) -> bool {
+                        #[cfg(verus_keep_ghost)]
+                        ::vstd::prelude::proof! { assert(true); }
+                        TAIL
+                    }
+                    fn after(&self) -> bool { self.held }
+                }
+            """.replace("TAIL", tail))
+            methods = source.functions()
+            self.assertEqual([f.key for f in methods], ["Gate::read", "Gate::after"], tail)
+            self.assertNotIn(methods[0].closing - 1, source.ghost(methods[0]), tail)
+
     def test_a_comma_in_a_head_ends_no_item(self):
         hidden = "#[cfg(not(verus_keep_ghost))]\n"
         for item in ("impl<K, V> Table<K, V> for Map<K, V> where K: Ord, V: Clone { fn get(&self) -> u8 { 1 } }",

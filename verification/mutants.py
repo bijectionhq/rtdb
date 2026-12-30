@@ -296,6 +296,9 @@ class Source:
                 after = self.pairs[index] + 1
                 if self.word(after) in (";", ","):
                     return after + 1
+                # A braced proof is a statement even when the next expression starts with a unary operator.
+                if self.word(index - 1) == "!" and self.word(index - 2) in ("proof", "proof_decl"):
+                    return after
                 if after >= end or self.words[after] not in CONTINUES:
                     return after
             if (word in ("(", "[") and self.word(index - 1) == "!" and self.tokens[index - 2].kind == "word"
