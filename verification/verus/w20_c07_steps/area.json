@@ -543,6 +543,76 @@
       }],
       "expect": [{"file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs", "function": "retry_prefix", "category": "postcondition not satisfied"}]
     },
+    "w20_c07_flight_header_expansion": {
+      "defect": "Reserve only half the expansion allowance for each header byte.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "header.checked_mul(64)", "replace": "header.checked_mul(32)"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "header_charge", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_flight_body_overflow": {
+      "defect": "Report a finite charge when alignment padding overflows the body size.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "body.checked_add(63)", "replace": "Some(body.saturating_add(63))"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "body_charge", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_flight_buffer_expansion": {
+      "defect": "Charge only two bytes per decoded byte while retaining the fixed allowance.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "decoded.checked_mul(4)", "replace": "decoded.checked_mul(2)"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "buffer_charge", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_flight_column_expansion": {
+      "defect": "Halve the field-dependent part of the column descriptor charge.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "field.checked_mul(8)", "replace": "field.checked_mul(4)"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "column_charge", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_flight_missing_node": {
+      "defect": "Charge only the children and omit the parent node.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "length.checked_add(1)", "replace": "length.checked_add(0)"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "node_charge", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_flight_old_dictionary": {
+      "defect": "Allow pre-V5 dictionaries to use the single-column bound.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "    v5 && !delta\n}", "replace": "    !delta\n}"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "whole_dictionary", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_flight_other_dictionary": {
+      "defect": "Let a larger dictionary ID match the requested ID.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "Some(id) => id == requested,", "replace": "Some(id) => id >= requested,"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "names_dictionary", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_flight_record_as_dictionary": {
+      "defect": "Use the dictionary column count for every flat record batch.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "        Some(columns) => Some(columns),", "replace": "        Some(_) => Some(1),"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "flat_columns", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_flight_aligned_bitmap": {
+      "defect": "Require an extra bitmap byte when the rows already fill whole bytes.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "if rows % 8 == 0 { whole }", "replace": "if rows % 8 == 0 { whole + 1 }"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "bitmap_bytes", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_flight_bits_without_validity": {
+      "defect": "Skip the validity buffer for a bit-packed column.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "FlatLayout::Bits | FlatLayout::Fixed(_)", "replace": "FlatLayout::Bits => false,\n        FlatLayout::Fixed(_)"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "has_validity", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_flight_empty_offsets": {
+      "defect": "Require an initial offset even for a column with no rows.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "if rows == 0 { return Some(0); }", "replace": "if rows == 0 { return Some(width); }"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "least_offsets", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_flight_zero_width": {
+      "defect": "Accept zero-width offsets even though no offset can be decoded.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "width != 0 && bytes % width == 0", "replace": "width == 0 || bytes % width == 0"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "whole_offsets", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_flight_exact_layout": {
+      "defect": "Reject a buffer whose length exactly meets the layout minimum.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "    length >= least\n", "replace": "    length > least\n"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "holds_layout", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_flight_zero_nulls": {
+      "defect": "Treat a known zero null count as an unknown count.",
+      "mutate": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "find": "    nulls < 0\n}", "replace": "    nulls <= 0\n}"}],
+      "expect": [{"file": "rust/crates/grpc/src/flight/flight_step.rs", "function": "is_uncounted", "category": "postcondition not satisfied"}]
+    },
     "w20_c07_flight_delta_as_whole": {
       "defect": "A delta qualifies for a whole dictionary's one-column bound.",
       "mutate": [{"file":"rust/crates/grpc/src/flight/flight_step.rs","find":"    v5 && !delta\n}","replace":"    v5\n}"}],

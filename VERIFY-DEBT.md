@@ -15107,3 +15107,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   `Cargo.toml` named Datum `9fa0c996` and Logkeeper `7adab900` while the lockfiles held the earlier pins, so `datum_sources.geometry` refused every area that mounts Datum geometry.
   The two pins hold the same `geometry` tree, so no control over it changes.
   - [ ] Fetch the new Datum commit or set `DATUM_OBJECTS`, then run `cargo metadata --locked --format-version 1` in the root and in `bench`, and `python3 -B verification/rtdb/check_verus_bindings.py`.
+- **Flight upload controls in `w20_c07_steps` (2026-12-30, unverified).**
+  Fourteen additional mutations challenge allocation factors and overflow, dictionary version and identity, record width, bitmap sizing, validity buffers, offset handling, exact buffer lengths and zero null counts.
+  Each changes a function body in `flight_step.rs` and expects that function's postcondition to fail.
+  - [ ] Confirm the bindings and the expected failures centrally.
