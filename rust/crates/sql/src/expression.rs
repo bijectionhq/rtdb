@@ -139,6 +139,68 @@ fn mod_value(id: B, args: Vec<Expr>) -> Result<Expr> {
     call(id, call_step::mod_step(args, arithmetic_operands)?)
 }
 
+/// TRIM characters and LIKE_REGEX flags default only when omitted.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        written matches Some(arg) ==> call_requires(bind, (arg,)),
+        written is None ==> call_requires(default_text, ()),
+    ensures match written {
+        Some(arg) => call_ensures(bind, (arg,), out),
+        None => match out {
+            Ok(value) => call_ensures(default_text, (), value),
+            Err(_) => false,
+        },
+    },
+))]
+fn text_argument_step<A, T, E, F: FnOnce(A) -> std::result::Result<T, E>, D: FnOnce() -> T>(
+    written: Option<A>, bind: F, default_text: D,
+) -> std::result::Result<T, E> {
+    match written {
+        Some(arg) => bind(arg),
+        None => Ok(default_text()),
+    }
+}
+
+/// SUBSTRING keeps the two required operands in order and has no implicit length.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires length matches Some(n) ==> call_requires(bind, (n,)),
+    ensures match out {
+        Ok(args) => args@.len() >= 2 && args@[0] == target && args@[1] == start
+            && match length {
+                None => args@.len() == 2,
+                Some(n) => args@.len() == 3 && call_ensures(bind, (n,), Ok::<T, E>(args@[2])),
+            },
+        Err(error) => match length {
+            Some(n) => call_ensures(bind, (n,), Err::<T, E>(error)),
+            None => false,
+        },
+    },
+))]
+fn substring_arguments_step<A, T, E, F: FnOnce(A) -> std::result::Result<T, E>>(
+    target: T, start: T, length: Option<A>, bind: F,
+) -> std::result::Result<Vec<T>, E> {
+    let mut args = Vec::with_capacity(if length.is_some() { 3 } else { 2 });
+    args.push(target);
+    args.push(start);
+    if let Some(n) = length {
+        args.push(bind(n)?);
+    }
+    Ok(args)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn omitted_text_defaults_but_written_arguments_keep_their_errors() {
+    assert_eq!(text_argument_step(None::<u8>, |_| -> std::result::Result<_, u8> { panic!() }, || " "), Ok(" "));
+    assert_eq!(text_argument_step(Some(""), Ok::<_, u8>, || panic!()), Ok(""));
+    assert_eq!(text_argument_step(Some(7), Err, || " "), Err(7));
+    assert_eq!(substring_arguments_step(8, 2, None, Ok::<u8, u8>), Ok(vec![8, 2]));
+    assert_eq!(substring_arguments_step(8, 2, Some(0), Ok::<_, u8>), Ok(vec![8, 2, 0]));
+    assert_eq!(substring_arguments_step(8, 2, Some(7), Err), Err(7));
+}
+
 fn literal_guard(candidate: &Expr) -> Option<bool> {
     match candidate {
         Expr::Literal(Value::Bool(value)) => Some(*value),
@@ -508,10 +570,10 @@ impl ExpressionBinder<'_, '_> {
             K::LikeRegex { expr, pattern, flag, negated } => {
                 let left = self.expr_bound(expr, input, replacements)?;
                 let pat = self.expr_bound(pattern, input, replacements)?;
-                let flags = match flag {
-                    Some(f) => self.expr_bound(f, input, replacements)?,
-                    None => Expr::Literal(Value::Utf8(String::new())),
-                };
+                let flags = text_argument_step(
+                    flag.as_deref(), |f| self.expr_bound(f, input, replacements),
+                    || Expr::Literal(Value::Utf8(String::new())),
+                )?;
                 let matched = call(B::LikeRegex, vec![left, pat, flags])?;
                 with_negation(matched, *negated)
             }
@@ -601,17 +663,17 @@ impl ExpressionBinder<'_, '_> {
     fn trim_value(
         &mut self, side: ast::TrimSide, chars: Option<&ast::Expr>, expr: &ast::Expr, input: &mut ExpressionInput<'_>, replacements: &Replacements,
     ) -> Result<Expr> {
-        let mut args = vec![self.expr_bound(expr, input, replacements)?];
-        args.push(match chars {
-            Some(what) => self.expr_bound(what, input, replacements)?,
-            None => Expr::Literal(Value::Utf8(" ".into())),
-        });
+        let target = self.expr_bound(expr, input, replacements)?;
+        let characters = text_argument_step(
+            chars, |what| self.expr_bound(what, input, replacements),
+            || Expr::Literal(Value::Utf8(" ".into())),
+        )?;
         let name = match side {
             ast::TrimSide::Leading => B::Ltrim,
             ast::TrimSide::Trailing => B::Rtrim,
             ast::TrimSide::Both => B::Trim,
         };
-        call(name, args)
+        call(name, vec![target, characters])
     }
 
     fn substring_value(
@@ -619,10 +681,9 @@ impl ExpressionBinder<'_, '_> {
         input: &mut ExpressionInput<'_>, replacements: &Replacements,
     ) -> Result<Expr> {
         let start = from.ok_or_else(|| grammar_rejected("SUBSTRING without a start position"))?;
-        let mut args = vec![self.expr_bound(expr, input, replacements)?, self.expr_bound(start, input, replacements)?];
-        if let Some(length) = length {
-            args.push(self.expr_bound(length, input, replacements)?);
-        }
+        let target = self.expr_bound(expr, input, replacements)?;
+        let start = self.expr_bound(start, input, replacements)?;
+        let args = substring_arguments_step(target, start, length, |n| self.expr_bound(n, input, replacements))?;
         call(B::Substring, args)
     }
 

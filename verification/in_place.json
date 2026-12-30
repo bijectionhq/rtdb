@@ -165862,6 +165862,8 @@
     },
     "rust/crates/sql": {
       "required": {
+        "rtdb_sql::expression::text_argument_step": "rust/crates/sql/src/expression.rs",
+        "rtdb_sql::expression::substring_arguments_step": "rust/crates/sql/src/expression.rs",
         "rtdb_sql::expression::cast_literal_step": "rust/crates/sql/src/expression.rs",
         "rtdb_sql::expression::bound_target_step": "rust/crates/sql/src/expression.rs",
         "rtdb_sql::expression::temporal_target_step": "rust/crates/sql/src/expression.rs",
@@ -166092,6 +166094,20 @@
         "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs"
       },
       "controls": {
+        "sql_ignores_written_text_operand": {
+          "function": "rtdb_sql::expression::text_argument_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "Some(arg) => bind(arg),\n        None => Ok(default_text()),",
+          "replace": "Some(_) => Ok(default_text()),\n        None => Ok(default_text()),",
+          "defect": "Replace explicit TRIM characters or LIKE_REGEX flags with the default."
+        },
+        "sql_swaps_substring_start_and_target": {
+          "function": "rtdb_sql::expression::substring_arguments_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "args.push(target);\n    args.push(start);",
+          "replace": "args.push(start);\n    args.push(target);",
+          "defect": "Bind the start position in place of the SUBSTRING target."
+        },
         "sql_skips_temporal_literal_cast": {
           "function": "rtdb_sql::expression::cast_literal_step",
           "file": "rust/crates/sql/src/expression.rs",
