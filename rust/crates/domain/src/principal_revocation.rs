@@ -30,7 +30,8 @@ use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 mod revocation_step;
 use revocation_step::News;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize))]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct TerminalPrincipalRevocation {
@@ -57,7 +58,7 @@ mod stored_id {
 }
 
 /// The terminal revocations by principal, each with what its owner keeps beside it.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RevocationRows<At> {
     rows: BTreeMap<Digest, (TerminalPrincipalRevocation, At)>,
@@ -83,7 +84,7 @@ enum DeltaRefusal {
 
 /// A passive fold. A Control snapshot builds one from verified rows; a database
 /// builds one from authenticated log sections at its own predecessor.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PrincipalRevocations {
     cell: String,

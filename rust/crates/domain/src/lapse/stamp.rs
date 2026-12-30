@@ -9,8 +9,8 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 /// An erase stamp is exactly the observed ceiling.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Stamp(Timestamp);
 

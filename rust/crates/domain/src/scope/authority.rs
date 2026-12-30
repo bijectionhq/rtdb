@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use vstd::prelude::*;
 
 /// Database read authority after admission. Table grants are checked before binding a request.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ScopeFilter {
     Denied,
@@ -59,7 +59,7 @@ pub enum RowAccess {
     Hidden,
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct DecisionScope {
     rows: ScopeFilter,
@@ -67,7 +67,7 @@ pub struct DecisionScope {
 }
 
 /// The scope of a statement that may use either kind of read.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[derive(Clone, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum StatementScope {
     Query(ScopeFilter),
