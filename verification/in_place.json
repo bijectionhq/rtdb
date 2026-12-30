@@ -133306,6 +133306,202 @@
         "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs"
       },
       "controls": {
+        "aggregate_failure_clears_types": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::emit_aggregate_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "let (schema, emitted) = emit(input?)?;",
+          "replace": "*types = None;\n    let (schema, emitted) = emit(input?)?;",
+          "defect": "Clear previously installed aggregate types before a failed emission."
+        },
+        "unary_emitted_as_leaf": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::emitted_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "NodeShape::Unary => Some(EmittedNode::Unary(children.pop()?)),",
+          "replace": "NodeShape::Unary => Some(EmittedNode::Leaf),",
+          "defect": "Discard the single child of a unary node."
+        },
+        "first_child_at_wrong_index": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::child_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "EmittedNode::Binary(input, _), 0) => Some(input),",
+          "replace": "EmittedNode::Binary(input, _), 2) => Some(input),",
+          "defect": "Expose the first child at index two instead of zero."
+        },
+        "unbound_declaration_lost": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::parameter_type",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "None => declared(),",
+          "replace": "None => null,",
+          "defect": "Give an unbound typed parameter the null type."
+        },
+        "aggregate_order_refusal_ignored": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::aggregate_modifiers_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "    order()\n}",
+          "replace": "    Ok(())\n}",
+          "defect": "Accept aggregate ordering without checking it after the filter passes."
+        },
+        "ordinary_call_coalesces": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::call_type_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if !regexp { return CallRule::Ordinary; }",
+          "replace": "if !regexp { return CallRule::Coalesce; }",
+          "defect": "Apply coalesce typing to an ordinary call."
+        },
+        "largest_parameter_refused": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::with_parameter",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if retained > (usize::MAX - 512) / 4 {",
+          "replace": "if retained >= (usize::MAX - 512) / 4 {",
+          "defect": "Reject the largest representable parameter charge even with no prior bytes."
+        },
+        "binary_shape_rejected": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::node_shape",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "2 => Some(NodeShape::Binary),",
+          "replace": "2 => None,",
+          "defect": "Reject a physical node with exactly two inputs."
+        },
+        "bit_not_as_operator": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::unary_rule",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "        UnaryRule::Function\n",
+          "replace": "        UnaryRule::Operator\n",
+          "defect": "Type bitwise negation as an ordinary unary operator."
+        },
+        "matched_binary_plan_lost": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::binary_rule",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "        BinaryRule::Planned(plan)\n",
+          "replace": "        BinaryRule::Operator\n",
+          "defect": "Discard a matching binary plan for a non-bitwise operator."
+        },
+        "ordering_only_checks_equality": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::operand_check",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "        OperandCheck::Ordered\n",
+          "replace": "        OperandCheck::Equated\n",
+          "defect": "Require only equality for an ordered comparison."
+        },
+        "null_source_refused": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::source_rule",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "        SourceRule::Null\n",
+          "replace": "        SourceRule::Refused\n",
+          "defect": "Refuse a null source instead of propagating null."
+        },
+        "literal_inventory_half_charge": {
+          "function": "rtdb_query_operators::literals::literals_step::inventory",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "count.checked_mul(256)",
+          "replace": "count.checked_mul(128)",
+          "defect": "Halve the per-item charge in the literal inventory."
+        },
+        "live_table_loses_inventory": {
+          "function": "rtdb_query_operators::literals::literals_step::table_inventory_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Some(bytes) => Ok(Some(bytes)),",
+          "replace": "Some(_) => Ok(None),",
+          "defect": "Skip the reservation for a nonempty table whose inventory fits."
+        },
+        "copy_forgets_held_bytes": {
+          "function": "rtdb_query_operators::literals::literals_step::copy_bound",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Some(n) => plus(held, n),",
+          "replace": "Some(n) => Some(n),",
+          "defect": "Discard the previous charge when adding a copied cell."
+        },
+        "allocation_uses_offset_limit": {
+          "function": "rtdb_query_operators::literals::literals_step::measure_cell",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "MeasureLimit::Allocation => plus(payload, size),",
+          "replace": "MeasureLimit::Allocation => literal_offset(payload, size),",
+          "defect": "Reject a representable allocation when its payload exceeds the signed offset limit."
+        },
+        "utf8_column_copied": {
+          "function": "rtdb_query_operators::literals::literals_step::packing",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "else if utf8 { Packing::Utf8 }",
+          "replace": "else if utf8 { Packing::Copy }",
+          "defect": "Choose copy packing for a non-null UTF-8 column."
+        },
+        "incomplete_column_packed": {
+          "function": "rtdb_query_operators::literals::literals_step::bound_column_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if !rest() { return None; }",
+          "replace": "if !rest() { return Some((Packing::Copy, source)); }",
+          "defect": "Pack a column whose remaining cells failed validation."
+        },
+        "compatible_cell_dropped": {
+          "function": "rtdb_query_operators::literals::literals_step::gather_cell",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Some((cell, true)) => Some(cell),",
+          "replace": "Some((_, true)) => None,",
+          "defect": "Drop a source cell whose type matches."
+        },
+        "variable_payload_zeroed": {
+          "function": "rtdb_query_operators::literals::literals_step::cell_payload_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Some(bytes) => Some(bytes),",
+          "replace": "Some(_) => Some(0),",
+          "defect": "Count a variable-width value as an empty payload."
+        },
+        "incompatible_column_accepted": {
+          "function": "rtdb_query_operators::literals::literals_step::gather_row",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if !compatible(at) { return false; }",
+          "replace": "if !compatible(at) { return true; }",
+          "defect": "Accept a row at its first incompatible column."
+        },
+        "gathered_input_needs_evaluation": {
+          "function": "rtdb_query_operators::literals::literals_step::prepared_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "ColumnInput::Gather { .. } | ColumnInput::Borrow(_) => PreparedCell::Ready,",
+          "replace": "ColumnInput::Gather { .. } => PreparedCell::Evaluate,\n        ColumnInput::Borrow(_) => PreparedCell::Ready,",
+          "defect": "Schedule evaluation for an already gathered column."
+        },
+        "ready_cell_evaluated": {
+          "function": "rtdb_query_operators::literals::literals_step::evaluate_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "PreparedCell::Ready => false,",
+          "replace": "PreparedCell::Ready => true,",
+          "defect": "Request evaluation while leaving the input gathered or borrowed."
+        },
+        "inventory_overflow_declined": {
+          "function": "rtdb_query_operators::literals::literals_step::plan_gather",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "None => Gather::Overflow,",
+          "replace": "None => Gather::Decline,",
+          "defect": "Treat inventory overflow as a recoverable offset decline."
+        },
+        "copy_gather_skipped": {
+          "function": "rtdb_query_operators::literals::literals_step::gather_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Gather::Copy(bytes) => Ok(Some(copy(bytes)?)),",
+          "replace": "Gather::Copy(_) => Ok(None),",
+          "defect": "Decline a planned copy without attempting the allocation."
+        },
+        "memory_refusal_propagated": {
+          "function": "rtdb_query_operators::literals::literals_step::gather_result",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Err((_, true)) => Ok(None),",
+          "replace": "Err((error, true)) => Err(error),",
+          "defect": "Propagate a memory refusal instead of permitting a column retry."
+        },
+        "unsupported_bound_cell_kept": {
+          "function": "rtdb_query_operators::literals::literals_step::bound_cell_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "let valid = validity?;",
+          "replace": "let valid = match validity { Some(valid) => valid, None => return Some(cell) };",
+          "defect": "Keep a cell whose source has no plain validity information."
+        },
+        "pending_column_marked_gathered": {
+          "function": "rtdb_query_operators::literals::literals_step::pending_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "None => ColumnInput::Evaluate,",
+          "replace": "None => ColumnInput::Gather { nulls: 0 },",
+          "defect": "Report an ungathered column as ready with zero nulls."
+        },
         "literal_replay_loses_empty_width": {
           "function": "rtdb_query_operators::literals::literals_step::replay_batch_step",
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
