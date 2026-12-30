@@ -1440,6 +1440,10 @@
       "status": "unproved"
     },
     {
+      "id": "lean/RTDB.Reclaim.RecoveryCopy",
+      "status": "unproved"
+    },
+    {
       "id": "lean/RTDB.Reclaim.ReferenceManifest",
       "status": "unproved"
     },
@@ -4165,6 +4169,10 @@
     },
     {
       "id": "link/recorded_permit",
+      "status": "unproved"
+    },
+    {
+      "id": "link/recovery_copy",
       "status": "unproved"
     },
     {
@@ -7494,6 +7502,10 @@
     {
       "id": "verus/recovery_bucket",
       "status": "unproved"
+    },
+    {
+      "id": "verus/recovery_copy",
+      "status": "pass"
     },
     {
       "id": "verus/recovery_fence",
