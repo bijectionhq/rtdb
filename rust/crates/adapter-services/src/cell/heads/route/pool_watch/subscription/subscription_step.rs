@@ -84,9 +84,12 @@ pub(crate) fn successor(start: &[u8], at: usize) -> Vec<u8> {
 /// The end of the range that holds the key `start` alone, or none where no key of `limit` bytes follows it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        start@.len() < limit ==> (out matches Some(end) && end@.len() == start@.len() + 1
-            && end@[start@.len() as int] == 0
-            && forall|j: int| 0 <= j < start@.len() ==> #[trigger] end@[j] == start@[j]),
+        start@.len() < limit ==> match out {
+            Some(end) => end@.len() == start@.len() + 1
+                && end@[start@.len() as int] == 0
+                && (forall|j: int| 0 <= j < start@.len() ==> #[trigger] end@[j] == start@[j]),
+            None => false,
+        },
         start@.len() >= limit ==> match out {
             Some(end) => end@.len() > 0 && succeeds(start@, end@.len() - 1, end@),
             None => forall|j: int| 0 <= j < start@.len() ==> #[trigger] start@[j] == 255,
