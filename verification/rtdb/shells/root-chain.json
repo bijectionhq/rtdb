@@ -20,7 +20,51 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a restore links its frame to the chain of the root that it parked at": "let chain = rtdb_tx::replay::published_chain\\(&parked\\.root_publish\\)\\s*\\.link\\(at\\.0, digest, rtdb_fold_core::digest::chain_link\\)\\.ok_or_else\\(invalid_restore\\)\\?;"
+        "a restore flushes the current frontier into the registered point": "async fn flush\\(&mut self\\) -> Result<\\(\\)> \\{\\s*let cap = self\\.cap\\(\\)\\.await\\?;\\s*let state = self\\.forks\\.database\\.require_prefix\\(\\)\\?;\\s*let frontier = state\\.transactions\\.head\\(\\)\\.cut\\(\\)\\.basis\\.version\\(\\);\\s*let \\(registered, _\\) = self\\.forks\\.local_retained_root_covering\\(frontier\\)\\.await\\?;\\s*let head = self\\.forks\\.database\\.require_prefix\\(\\)\\?\\.transactions\\.head\\(\\)\\.clone\\(\\);\\s*if !head\\.live\\(\\)\\.last_writes\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::RESTORE_UNFLUSHED,\\s*\"Rows remain above the restore's flush; restore again\"\\)\\);\\s*\\}\\s*self\\.point = Some\\(FlushedPoint \\{ head, registered, cap \\}\\);",
+        "the restore marker carries the registered root into the writer's append": "async fn rewind\\(&mut self, order: Order\\) -> Result<Rewound> \\{[\\s\\S]*?let point = point\\.ok_or_else\\(invalid_restore\\)\\?;[\\s\\S]*?let \\(through, root\\) = point\\.registered\\.identity\\(\\);[\\s\\S]*?let restore = Restore \\{\\s*position, cap: point\\.cap, marker_commit: Some\\(time\\), at: at_version\\.0, through, root, scope_change,[\\s\\S]*?let sections = self\\.awake_sections\\(writer_epoch, at_lsn, &restore, time, &stored_census\\)\\.await\\?;\\s*self\\.arm_restored_maintenance\\(Version\\(restore\\.position\\), restore\\.cap\\)\\.await\\?;\\s*let opening = self\\.database\\.writes\\(\\)\\.append_restore\\(writer_epoch, sections\\)\\.await\\?;[\\s\\S]*?let restored_section = rtdb_history::lineage::Restored \\{\\s*cap: restore\\.cap\\.0, position: Version\\(position\\), at: rtdb_storage_encoding::coord::Lsn\\(restore\\.through\\), root: restore\\.root,[\\s\\S]*?let mut sections = vec!\\[\\s*rtdb_storage_encoding::schema::Framed::encode\\(&restored_section\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "a restore lands its sections in one reserved control record": "async fn append_restore\\(\\s*&mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,\\s*\\) -> Result<Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>> \\{\\s*Box::pin\\(async move \\{\\s*let sections = RecordSections::plain\\(sections\\)\\?;\\s*let mut write = self\\.reserve_control\\(writer_epoch, Record::Beacon\\)\\?;\\s*write\\.carry\\(sections\\);\\s*self\\.land\\(writer_epoch, vec!\\[write\\]\\)\\.await\\.map\\(\\|\\(_, restore_opening\\)\\| restore_opening\\)\\s*\\}\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/append.rs"
+      ],
+      "require": {
+        "landing publishes the accepted group before returning the restore opening": "let Appended \\{ accepted, restore_opening \\} = match authority\\.append\\(writes\\)\\.await \\{\\s*Ok\\(appended\\) => appended,\\s*Err\\(error\\) => return Err\\(self\\.begin_write_recovery\\(error\\)\\),\\s*\\};\\s*let published = self\\.publish_staged\\(writer_epoch, accepted\\)\\s*\\.await\\s*\\.map_err\\(\\|error\\| self\\.begin_write_recovery\\(AttemptError::Unresolved\\(error\\)\\)\\)\\?;\\s*Ok\\(\\(published, restore_opening\\)\\)",
+        "the sent record and the applied frame carry the same sealed digest": "for frame in sealed \\{\\s*if let Some\\(opening\\) = frame\\.restore_opening \\{\\s*restore_opening = Some\\(opening\\);\\s*\\}\\s*let at = frame\\.write\\.at;\\s*frames\\.push\\(Frame::new\\(frame\\.write, frame\\.charge, frame\\.digest\\)\\);\\s*records\\.push\\(SentRecord \\{ at, digest: frame\\.digest, frame: frame\\.frame \\}\\);\\s*\\}",
+        "the applied tail binds its exact frame digest before publication": "for frame in frames \\{\\s*self\\.apply_frame\\(database, state, frame, group_size, fast, &mut receipts\\)\\.await\\?;\\s*\\}[\\s\\S]*?async fn apply_frame\\([\\s\\S]*?let Frame \\{ write: Append \\{ at, entry, \\.\\. \\}, charge, digest: exact \\} = frame;\\s*match append_step::frame_work\\(fast, at\\.0, state\\.head\\.0\\) \\{\\s*FrameWork::Consumed => return Ok\\(\\(\\)\\),\\s*FrameWork::Promoted => \\{\\}\\s*FrameWork::Apply => \\{\\s*let applied = Box::pin\\(state\\.apply_log\\(database\\.db_log\\.log\\(\\)\\.as_ref\\(\\), database\\.db_log\\.codec\\(\\), at, entry, charge\\)\\)\\.await;[\\s\\S]*?if let Some\\(receipt\\) = applied\\? \\{\\s*if receipts\\.is_empty\\(\\) \\{ receipts\\.reserve_exact\\(group_size\\); \\}\\s*receipts\\.push\\(receipt\\);\\s*\\}\\s*\\}\\s*\\}\\s*if append_step::tail_frame\\(at\\.0, self\\.group\\.through\\(\\)\\.0\\) \\{\\s*state\\.read_back\\(self\\.tail, exact\\)\\?;\\s*\\} else \\{\\s*state\\.index_frame\\(at, exact\\)\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "publication applies the accepted frames to the existing prefix before installing it": "async fn publish_staged\\(\\s*&mut self,\\s*writer_epoch: AppendAuthority,\\s*accepted: Accepted,\\s*\\) -> Result<Published> \\{\\s*self\\.publish_accepted\\(writer_epoch, accepted\\)\\.await\\s*\\}[\\s\\S]*?async fn publish_accepted\\(&mut self, writer_epoch: AppendAuthority, accepted: Accepted\\) -> Result<Published> \\{[\\s\\S]*?let Accepted \\{ batch, verified, packet, \\.\\. \\} = accepted;\\s*let group = batch\\.settled\\(\\);\\s*let \\(cut, frames, tail\\) = batch\\.into_parts\\(\\);\\s*let claim = PublicationClaim \\{ group, verified, tail, writer_epoch \\};[\\s\\S]*?let \\(applied, authorized, installing\\) = self\\.install_group\\(&claim, frames, &anchors, packet, &now\\)\\.await\\?;[\\s\\S]*?async fn install_group\\([\\s\\S]*?let \\(state, mut occupant\\) = self\\.database\\.seat\\.phase\\.take_prefix\\(\\);\\s*let mut state = state\\.ok_or_else\\(no_writer\\)\\?;\\s*let applied = claim\\.apply_frames\\(self\\.database, &mut state, occupant\\.as_ref\\(\\), frames, anchors\\)\\.await;\\s*let applied = Self::withdraw_on_failure\\(applied, &mut occupant\\)\\?;\\s*let owned = Self::withdraw_on_failure\\(claim\\.still_owned\\(self\\.database\\), &mut occupant\\)\\?;\\s*let installing = now\\(\\);\\s*self\\.database\\.install_committed\\(state\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay/chain.rs"
+      ],
+      "require": {
+        "a new frame extends only the next position of the existing chain": "pub fn link<F: Fn\\(C, \\[u8; 32\\]\\) -> C>\\(self, at: u64, frame: \\[u8; 32\\], link: F\\) -> Option<Self> \\{\\s*if at == 0 \\|\\| at - 1 != self\\.through \\{ return None; \\}\\s*let digest = link\\(self\\.digest, frame\\);\\s*Some\\(Self \\{ digest, through: at \\}\\)\\s*\\}[\\s\\S]*?pub\\(crate\\) fn read<F: Fn\\(C, \\[u8; 32\\]\\) -> C>\\(self, at: u64, frame: \\[u8; 32\\], link: F\\) -> Option<Self> \\{\\s*if at <= self\\.through \\{ return Some\\(self\\); \\}\\s*let next = self\\.link\\(at, frame, link\\);\\s*next\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "the root requires a chain at its exact physical cut": "let chain = root_chain\\(chain, through\\)\\?;\\s*Ok\\(RootPublish \\{\\s*frontier: Version\\(covered\\.through\\(\\)\\), through: rtdb_storage_encoding::coord::Lsn\\(through\\.0\\), root: self\\.root\\.digest,\\s*chain, fold: self\\.fold,[\\s\\S]*?pub\\(super\\) fn root_chain\\(chain: &FrameChain, through: Lsn\\) -> Result<Digest> \\{\\s*chain\\.covering\\(through\\.0\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::FLUSH_CHAIN, \"The frame chain stands at another position than its root\"\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/park.rs"
+      ],
+      "require": {
+        "a park builds its root from the chain through the parked end": "async fn park_root\\(&mut self, writer_epoch: AppendAuthority, opened: Lsn, end: Lsn\\) -> Result<\\(CutRoot, ParkedEnd, DueSet\\)> \\{\\s*let version = self\\.database\\.require_prefix\\(\\)\\?\\.stream\\.version\\(end\\)\\?;\\s*let chain = self\\.database\\.flush_read\\(\\)\\.chain_at\\(version\\)\\.await\\?;[\\s\\S]*?let root = self\\.database\\.flush_writer\\(\\)\\.cut_root\\(writer_epoch, end, chain, last_masking, history_floor, lane, Vec::new\\(\\)\\)\\.await\\?;"
       }
     },
     {

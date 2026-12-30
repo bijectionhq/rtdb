@@ -4228,3 +4228,15 @@ The scoped log and later extractions moved what these laws read. No law is delet
 | `recovery-certificate` · recorded and read tenure statements pass the same check | REBOUND to the contracted `tenure_holds`. |
 | `standing` · Resume cannot complete using a different held grant or an old epoch | REPLACED. A held seat answers only while the observed record names its tenure at its writer epoch. |
 | `seal-evidence` · a subscription reports an end by its version | REBOUND to `cut`, which converts each reported position. Its part on a held seal is RETIRED: the event carries no seal, which `peer/watch.proto` allows. |
+
+## Restore markers on the writer's frame chain
+
+The former `root-chain` law looked for a restore that linked a single frame directly to a parked root.
+The writer now flushes its current frontier, names the registered root in the restore marker and lands that marker as a control record.
+The intervening frames matter because the registered root can precede the marker by more than one position.
+
+The replacement laws follow the marker from the flush to the accepted group and require the sent record and the applied frame to carry the same digest.
+Publication applies the group to the existing prefix, where the reread law binds the tail's exact digest and passes it to the chain.
+A new position must immediately follow the chain tip to extend it.
+The existing scan laws cover reconstruction from the newest root when a digest window is missing.
+A park computes the chain through its end, and publication requires the chain to cover the root's exact physical position.
