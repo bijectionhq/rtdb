@@ -411,8 +411,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/rights/set.rs",
-          "find": "        Self(0)\n    }\n\n    /// The set that a mask names.",
-          "replace": "        Self(1)\n    }\n\n    /// The set that a mask names."
+          "find": "        Self(0)\n",
+          "replace": "        Self(1)\n"
         }
       ],
       "expect": [

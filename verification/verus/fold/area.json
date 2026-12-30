@@ -2412,8 +2412,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/roots.rs",
-          "find": "    through < applied && version == Some(frontier)\n}\n\n/// Whether the older root",
-          "replace": "    through < applied && version.is_some()\n}\n\n/// Whether the older root"
+          "find": "fn on_stream(through: u64, applied: u64, frontier: u64, version: Option<u64>) -> bool {\n    through < applied && version == Some(frontier)",
+          "replace": "fn on_stream(through: u64, applied: u64, frontier: u64, version: Option<u64>) -> bool {\n    through < applied && version.is_some()"
         }
       ],
       "expect": [

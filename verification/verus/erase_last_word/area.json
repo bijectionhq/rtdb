@@ -324,8 +324,8 @@
         },
         {
           "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
-          "find": "        Some(Receipt::GivenUp) => Ruling::Keep,\n    }\n}\n\n/// Takes back",
-          "replace": "    }\n}\n\n/// Takes back"
+          "find": "        Some(Receipt::GivenUp) => Ruling::Keep,\n",
+          "replace": ""
         }
       ],
       "expect": [

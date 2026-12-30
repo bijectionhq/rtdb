@@ -101,8 +101,8 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/retirement/record.rs",
-          "find": "Some(record) => Some(record.through), None => None }\n}\n\n/// How",
-          "replace": "Some(record) => Some(record.floor), None => None }\n}\n\n/// How"
+          "find": "fn through(retired: Option<Retirement>) -> Option<u64> {\n    match retired { Some(record) => Some(record.through), None => None }",
+          "replace": "fn through(retired: Option<Retirement>) -> Option<u64> {\n    match retired { Some(record) => Some(record.floor), None => None }"
         }
       ],
       "expect": [

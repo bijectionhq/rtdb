@@ -34,8 +34,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/records/history_window.rs",
-          "find": "-> bool {\n    shortest <= window && window <= longest\n}\n\n/// Whether a pool",
-          "replace": "-> bool {\n    0 < window && window <= longest\n}\n\n/// Whether a pool"
+          "find": "fn window_admitted(shortest: u128, longest: u128, window: u128) -> bool {\n    shortest <= window && window <= longest",
+          "replace": "fn window_admitted(shortest: u128, longest: u128, window: u128) -> bool {\n    0 < window && window <= longest"
         }
       ],
       "expect": [

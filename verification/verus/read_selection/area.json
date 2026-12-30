@@ -429,8 +429,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs",
-          "find": "            Self::Inherited\n        }\n    }\n\n    /// The line of a record",
-          "replace": "            Self::Own\n        }\n    }\n\n    /// The line of a record"
+          "find": "            Self::Own\n        } else {\n            Self::Inherited",
+          "replace": "            Self::Own\n        } else {\n            Self::Own"
         }
       ],
       "expect": [

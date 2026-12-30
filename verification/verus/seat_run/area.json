@@ -63,8 +63,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
-          "find": "    Next::Ask(act, SeatRun { expected, stage })\n}\n\n/// Judges",
-          "replace": "    Next::Ask(act, SeatRun { expected, stage: Stage::Holding })\n}\n\n/// Judges"
+          "find": "stage: Stage<P, F>) -> Turn<H, P, L, V, S, A, R, F> {\n    Next::Ask(act, SeatRun { expected, stage })",
+          "replace": "stage: Stage<P, F>) -> Turn<H, P, L, V, S, A, R, F> {\n    Next::Ask(act, SeatRun { expected, stage: Stage::Holding })"
         }
       ],
       "expect": [

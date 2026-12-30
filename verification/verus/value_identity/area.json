@@ -373,8 +373,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/identity.rs",
-          "find": "        Self(bytes)\n    }\n\n    /// Appends one value but",
-          "replace": "        Self(Framing::new(&[0]))\n    }\n\n    /// Appends one value but"
+          "find": "        Self(bytes)\n",
+          "replace": "        Self(Framing::new(&[0]))\n"
         }
       ],
       "expect": [

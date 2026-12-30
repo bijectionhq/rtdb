@@ -72,8 +72,8 @@
       "mutate": [
         {
           "file": "rust/crates/identity-records/src/pool_role.rs",
-          "find": "        PoolRole::Follower | PoolRole::AnalyticalReader => Some(Access::Reader),\n        PoolRole::Control | PoolRole::Ingress => None,\n    }\n}\n\n/// The role a certificate",
-          "replace": "        PoolRole::Follower | PoolRole::AnalyticalReader => Some(Access::Writer),\n        PoolRole::Control | PoolRole::Ingress => None,\n    }\n}\n\n/// The role a certificate"
+          "find": "pub const fn access(role: PoolRole) -> Option<Access> {\n    match role {\n        PoolRole::Member => Some(Access::Writer),\n        PoolRole::Follower | PoolRole::AnalyticalReader => Some(Access::Reader),",
+          "replace": "pub const fn access(role: PoolRole) -> Option<Access> {\n    match role {\n        PoolRole::Member => Some(Access::Writer),\n        PoolRole::Follower | PoolRole::AnalyticalReader => Some(Access::Writer),"
         }
       ],
       "expect": [

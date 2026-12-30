@@ -497,8 +497,8 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
-          "find": "((unit[at + 7] as u64) << 56)\n}\n\n/// How many pages",
-          "replace": "((unit[at + 7] as u64) << 48)\n}\n\n/// How many pages"
+          "find": "fn word(unit: &[u8; 32], at: usize) -> u64 {\n    (unit[at] as u64) | ((unit[at + 1] as u64) << 8) | ((unit[at + 2] as u64) << 16) | ((unit[at + 3] as u64) << 24)\n        | ((unit[at + 4] as u64) << 32) | ((unit[at + 5] as u64) << 40) | ((unit[at + 6] as u64) << 48) | ((unit[at + 7] as u64) << 56)",
+          "replace": "fn word(unit: &[u8; 32], at: usize) -> u64 {\n    (unit[at] as u64) | ((unit[at + 1] as u64) << 8) | ((unit[at + 2] as u64) << 16) | ((unit[at + 3] as u64) << 24)\n        | ((unit[at + 4] as u64) << 32) | ((unit[at + 5] as u64) << 40) | ((unit[at + 6] as u64) << 48) | ((unit[at + 7] as u64) << 48)"
         }
       ],
       "expect": [
@@ -735,8 +735,8 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
-          "find": "bool { now > from && now - from > KEPT_MILLIS }\n\n/// Whether the place",
-          "replace": "bool { now > from }\n\n/// Whether the place"
+          "find": "fn is_over(from: u64, now: u64) -> bool { now > from && now - from > KEPT_MILLIS }",
+          "replace": "fn is_over(from: u64, now: u64) -> bool { now > from }"
         }
       ],
       "expect": [

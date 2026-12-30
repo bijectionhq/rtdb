@@ -45,8 +45,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/erasure/join_step.rs",
-          "find": "-> bool { coming.0 < held.0 }\n\n/// Whether the coming time is after",
-          "replace": "-> bool { coming.0 > held.0 }\n\n/// Whether the coming time is after"
+          "find": "fn sooner(coming: Timestamp, held: Timestamp) -> bool { coming.0 < held.0 }",
+          "replace": "fn sooner(coming: Timestamp, held: Timestamp) -> bool { coming.0 > held.0 }"
         }
       ],
       "expect": [

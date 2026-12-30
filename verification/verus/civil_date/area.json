@@ -119,8 +119,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
-          "find": "(year % 100 != 0 || year % 400 == 0)\n}\n\n/// The days",
-          "replace": "(year % 100 != 0 || year % 100 == 0)\n}\n\n/// The days"
+          "find": "    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)\n",
+          "replace": "    year % 4 == 0 && (year % 100 != 0 || year % 100 == 0)\n"
         }
       ],
       "expect": [
@@ -328,8 +328,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
-          "find": "if leap_year(year) { 366 } else { 365 } }\n\n/// The days",
-          "replace": "if leap_year(year) { 365 } else { 365 } }\n\n/// The days"
+          "find": "fn year_length(year: i32) -> u32 { if leap_year(year) { 366 } else { 365 } }",
+          "replace": "fn year_length(year: i32) -> u32 { if leap_year(year) { 365 } else { 365 } }"
         }
       ],
       "expect": [

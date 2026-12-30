@@ -944,8 +944,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/iid_bounds.rs",
-          "find": "    (lower, upper)\n}\n\n/// The least and the greatest id with the first",
-          "replace": "    (lower, ends.1)\n}\n\n/// The least and the greatest id with the first"
+          "find": "    (lower, upper)\n",
+          "replace": "    (lower, ends.1)\n"
         }
       ],
       "expect": [

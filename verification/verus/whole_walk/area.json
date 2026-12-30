@@ -68,7 +68,7 @@
     },
     "a_continuation_reads_as_empty": {
       "defect": "A continuation token reads as the empty text, so the listing starts again.",
-      "mutate": [{"file": "rust/crates/blob/src/object/listing.rs", "find": "        self.0.as_str()\n    }\n\n    /// Ordered providers", "replace": "        \"\"\n    }\n\n    /// Ordered providers"}],
+      "mutate": [{"file": "rust/crates/blob/src/object/listing.rs", "find": "    pub fn as_str(&self) -> &str {\n        self.0.as_str()", "replace": "    pub fn as_str(&self) -> &str {\n        \"\""}],
       "expect": [{"file": "rust/crates/blob/src/object/listing.rs", "function": "as_str", "category": "postcondition not satisfied"}]
     },
     "a_page_shows_no_item": {
@@ -290,8 +290,8 @@
       "mutate": [
         {
           "file": "rust/crates/blob/src/object/listing_walk.rs",
-          "find": "            Place::Ended => None,\n        }\n    }\n\n    /// Takes",
-          "replace": "            Place::Ended => Some(None),\n        }\n    }\n\n    /// Takes"
+          "find": "            Place::Ended => None,",
+          "replace": "            Place::Ended => Some(None),"
         }
       ],
       "expect": [

@@ -532,8 +532,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/logical/scalar_table.rs",
-          "find": "ColumnKind::Decimal256(..) => true,\n        _ => false,\n    }\n}\n\n/// Whether the values of a column of `kind` have",
-          "replace": "ColumnKind::Decimal256(..) | ColumnKind::LargeUtf8 => true,\n        _ => false,\n    }\n}\n\n/// Whether the values of a column of `kind` have"
+          "find": "ColumnKind::Decimal256(..) => true,",
+          "replace": "ColumnKind::Decimal256(..) | ColumnKind::LargeUtf8 => true,"
         }
       ],
       "expect": [

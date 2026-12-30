@@ -101,8 +101,8 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-          "find": "    match after { Some(after) => at_or_above(mark, after), None => true }\n}\n\n/// Whether a reader that holds a ledger",
-          "replace": "    let _ = (mark, after);\n    true\n}\n\n/// Whether a reader that holds a ledger"
+          "find": "pub fn may_pass(mark: Option<u64>, after: Option<u64>) -> bool {\n    match after { Some(after) => at_or_above(mark, after), None => true }",
+          "replace": "pub fn may_pass(mark: Option<u64>, after: Option<u64>) -> bool {\n    let _ = (mark, after);\n    true"
         }
       ],
       "expect": [

@@ -331,8 +331,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-custody/src/pools/served_watch/served_watch_step.rs",
-          "find": "-> bool { lasted >= after }\n\n/// Whether an operator is told now",
-          "replace": "-> bool { lasted > after }\n\n/// Whether an operator is told now"
+          "find": "fn lasts(lasted: u128, after: u128) -> bool { lasted >= after }",
+          "replace": "fn lasts(lasted: u128, after: u128) -> bool { lasted > after }"
         }
       ],
       "expect": [

@@ -181,8 +181,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
-          "find": "last_rows_at: if wrote_rows { Some(position) } else { mark.last_rows_at } }\n}\n\n/// The mark after each",
-          "replace": "last_rows_at: mark.last_rows_at }\n}\n\n/// The mark after each"
+          "find": "last_rows_at: if wrote_rows { Some(position) } else { mark.last_rows_at }",
+          "replace": "last_rows_at: mark.last_rows_at"
         }
       ],
       "expect": [

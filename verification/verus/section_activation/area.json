@@ -158,8 +158,8 @@
       "mutate": [
         {
           "file": "rust/crates/index/src/activation_step.rs",
-          "find": "    changed && (staged_at < raised || staged_at < reached)\n}\n\n/// Whether a place is trained",
-          "replace": "    changed && staged_at < raised\n}\n\n/// Whether a place is trained"
+          "find": "pub fn outlives_rows(staged_at: u64, raised: u64, reached: u64, changed: bool) -> bool {\n    changed && (staged_at < raised || staged_at < reached)",
+          "replace": "pub fn outlives_rows(staged_at: u64, raised: u64, reached: u64, changed: bool) -> bool {\n    changed && staged_at < raised"
         }
       ],
       "expect": [

@@ -28,8 +28,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/group_admission.rs",
-          "find": "            Self::Closed => Self::Closed,\n        }\n    }\n\n    /// The admission after",
-          "replace": "            Self::Closed => Self::Room(room),\n        }\n    }\n\n    /// The admission after"
+          "find": "            Self::Room(_) => Self::Room(room),\n            Self::Free => Self::Free,\n            Self::Closed => Self::Closed,",
+          "replace": "            Self::Room(_) => Self::Room(room),\n            Self::Free => Self::Free,\n            Self::Closed => Self::Room(room),"
         }
       ],
       "expect": [

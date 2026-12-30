@@ -93,8 +93,8 @@
       "mutate": [
         {
           "file": "rust/crates/served/src/served/breaks.rs",
-          "find": "-> Option<Break<C>> { self.now }\n\n    /// Whether the log took",
-          "replace": "-> Option<Break<C>> { None }\n\n    /// Whether the log took"
+          "find": "fn now(self) -> Option<Break<C>> { self.now }",
+          "replace": "fn now(self) -> Option<Break<C>> { None }"
         }
       ],
       "expect": [

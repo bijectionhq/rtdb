@@ -93,8 +93,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/dues/asked_step.rs",
-          "find": "        Asker::Itself { departed, ended } => departed || ended,\n        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close",
-          "replace": "        Asker::Itself { .. } => true,\n        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close"
+          "find": "pub fn may_ask(asker: Asker) -> bool {\n    match asker {\n        Asker::Itself { departed, ended } => departed || ended,",
+          "replace": "pub fn may_ask(asker: Asker) -> bool {\n    match asker {\n        Asker::Itself { .. } => true,"
         }
       ],
       "expect": [
@@ -110,8 +110,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/dues/asked_step.rs",
-          "find": "        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close",
-          "replace": "        Asker::Relative { held, .. } => held,\n    }\n}\n\n/// Whether the close"
+          "find": "pub fn may_ask(asker: Asker) -> bool {\n    match asker {\n        Asker::Itself { departed, ended } => departed || ended,\n        Asker::Relative { held, family } => held && family,",
+          "replace": "pub fn may_ask(asker: Asker) -> bool {\n    match asker {\n        Asker::Itself { departed, ended } => departed || ended,\n        Asker::Relative { held, .. } => held,"
         }
       ],
       "expect": [
@@ -127,8 +127,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/dues/asked_step.rs",
-          "find": "        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close",
-          "replace": "        Asker::Relative { family, .. } => family,\n    }\n}\n\n/// Whether the close"
+          "find": "pub fn may_ask(asker: Asker) -> bool {\n    match asker {\n        Asker::Itself { departed, ended } => departed || ended,\n        Asker::Relative { held, family } => held && family,",
+          "replace": "pub fn may_ask(asker: Asker) -> bool {\n    match asker {\n        Asker::Itself { departed, ended } => departed || ended,\n        Asker::Relative { family, .. } => family,"
         }
       ],
       "expect": [
