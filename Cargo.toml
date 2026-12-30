@@ -394,6 +394,46 @@ manual_is_multiple_of = "allow"
 [profile.dev]
 debug = "line-tables-only"
 
+# Keep local simulations fast without optimizing the whole workspace on each edit.
+[profile.dev.package.aes]
+opt-level = 3
+
+[profile.dev.package.aes-siv]
+opt-level = 3
+
+[profile.dev.package.aws-lc-rs]
+opt-level = 3
+
+[profile.dev.package.bincode]
+opt-level = 3
+
+[profile.dev.package.crc32fast]
+opt-level = 3
+
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+
+[profile.dev.package.ed25519-dalek]
+opt-level = 3
+
+[profile.dev.package.lz4_flex]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.ring]
+opt-level = 3
+
+[profile.dev.package.serde_json]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.zstd-sys]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
@@ -419,6 +459,70 @@ overflow-checks = true
 [profile.dst.package."*"]
 opt-level = 2
 debug = 0
+
+# Optimize crypto, checksums and codecs during replay, including the keeper's WAL and checkpoint paths.
+[profile.dst.package.aes]
+opt-level = 3
+
+[profile.dst.package.aes-siv]
+opt-level = 3
+
+[profile.dst.package.aws-lc-rs]
+opt-level = 3
+
+[profile.dst.package.bincode]
+opt-level = 3
+
+[profile.dst.package.chacha20]
+opt-level = 3
+
+[profile.dst.package.crc32fast]
+opt-level = 3
+
+[profile.dst.package.curve25519-dalek]
+opt-level = 3
+
+[profile.dst.package.ed25519-dalek]
+opt-level = 3
+
+[profile.dst.package.flate2]
+opt-level = 3
+
+[profile.dst.package.logkeeper-contract]
+opt-level = 3
+
+[profile.dst.package.logkeeper-keeper]
+opt-level = 3
+
+[profile.dst.package.logkeeper-proto]
+opt-level = 3
+
+[profile.dst.package.lz4_flex]
+opt-level = 3
+
+[profile.dst.package.miniz_oxide]
+opt-level = 3
+
+[profile.dst.package.ring]
+opt-level = 3
+
+[profile.dst.package.rtdb-crypto]
+opt-level = 3
+
+[profile.dst.package.rtdb-storage-encoding]
+opt-level = 3
+
+[profile.dst.package.serde_json]
+opt-level = 3
+
+[profile.dst.package.sha2]
+opt-level = 3
+
+[profile.dst.package.zstd]
+opt-level = 3
+
+[profile.dst.package.zstd-sys]
+opt-level = 3
 
 [profile.dst-farm]
 inherits = "release"

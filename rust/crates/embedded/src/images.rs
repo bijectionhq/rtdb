@@ -128,8 +128,8 @@ impl Images {
         ));
         let SealedPayload { id, bytes } = self.seal(Filed::Root, name.is_some(), plain)?;
         let name = name.map_or_else(|| named(&bytes), str::to_owned);
-        self.files.put(&format!("{name}{IMAGE}"), &sealed.bytes)?;
-        self.files.put(&format!("{name}{ROOT}"), &bytes)?;
+        self.files.put(&format!("{name}{IMAGE}"), sealed.bytes)?;
+        self.files.put(&format!("{name}{ROOT}"), bytes.clone())?;
         Ok(Root { incarnation, name, bytes, payloads: [id, sealed.id] })
     }
 
@@ -150,7 +150,7 @@ impl Images {
     }
 
     fn open_root(&self, name: &str, signed: &[u8; 32]) -> io::Result<(Bytes, Manifest)> {
-        let bytes = Bytes::from(self.files.get(&format!("{name}{ROOT}"))?);
+        let bytes = self.files.get(&format!("{name}{ROOT}"))?;
         if root_digest(&bytes) != *signed { return Err(invalid("the log vouches for another root")); }
         let plain = self.unseal(Filed::Root, name == BIRTH, bytes.clone())?;
         let manifest = Manifest::read(&plain).ok_or_else(|| invalid("invalid image root"))?;
@@ -158,7 +158,7 @@ impl Images {
     }
 
     fn sealed_image(&self, name: &str, manifest: &Manifest) -> io::Result<Bytes> {
-        let sealed = Bytes::from(self.files.get(&format!("{name}{IMAGE}"))?);
+        let sealed = self.files.get(&format!("{name}{IMAGE}"))?;
         if <[u8; 32]>::from(Sha256::digest(&sealed)) != manifest.digest { return Err(invalid("the root names another image")); }
         Ok(sealed)
     }
@@ -313,7 +313,7 @@ mod tests {
         assert_eq!(ours.open_root(&next.name, &root_digest(&next.bytes)).unwrap().1.incarnation, birth.incarnation);
         for suffix in [ROOT, IMAGE] {
             let staged = shelf.get(&format!("{}{suffix}", next.name)).unwrap();
-            shelf.put(&format!("{BIRTH}{suffix}"), &staged).unwrap();
+            shelf.put(&format!("{BIRTH}{suffix}"), staged).unwrap();
         }
         assert!(ours.read(&born(&birth)).is_err());
         assert!(ours.read(&born(&next)).is_err());
@@ -330,7 +330,7 @@ mod tests {
         let digest = root_digest(&root.bytes);
         images.read_back(&digest, tip).unwrap();
         assert_eq!(images.read_back(&digest, other).unwrap_err().kind(), io::ErrorKind::InvalidData);
-        shelf.put(&format!("{}{IMAGE}", root.name), b"torn").unwrap();
+        shelf.put(&format!("{}{IMAGE}", root.name), Bytes::from_static(b"torn")).unwrap();
         assert_eq!(images.read_back(&digest, tip).unwrap_err().kind(), io::ErrorKind::InvalidData);
         shelf.remove(&format!("{}{ROOT}", root.name)).unwrap();
         assert_eq!(images.read_back(&digest, tip).unwrap_err().kind(), io::ErrorKind::NotFound);
@@ -368,11 +368,11 @@ mod tests {
         let retirement = images.retirement(&selected, &turn).unwrap();
         retirement.drop_keys().unwrap();
         let later = images.write(&selected, tip, b"later").unwrap();
-        shelf.put("foreign.root", b"unrelated").unwrap();
+        shelf.put("foreign.root", Bytes::from_static(b"unrelated")).unwrap();
         retirement.finish().unwrap();
         let (_, manifest) = images.open_root(&later.name, &root_digest(&later.bytes)).unwrap();
         assert_eq!(images.open_image(&later.name, &manifest).unwrap().1.as_slice(), b"later");
         assert!(images.retirement(&later, &turn).is_err());
-        assert_eq!(shelf.get("foreign.root").unwrap(), b"unrelated");
+        assert_eq!(shelf.get("foreign.root").unwrap().as_ref(), b"unrelated");
     }
 }

@@ -18,6 +18,7 @@
 use std::{fmt, fs::{self, DirBuilder, DirEntry, File, OpenOptions, TryLockError}, io, path::{Path, PathBuf}, sync::Arc};
 
 use bijection_effects::fs::{SyncPolicy, sync_directory};
+use bytes::Bytes;
 use rtdb_local_log::Medium;
 
 mod site_step;
@@ -55,8 +56,8 @@ pub(crate) trait Files: Send + Sync {
     /// Shares the images with other replies, and excludes [`Files::lock_images`]. Never waits.
     fn guard_images(&self) -> io::Result<Session>;
     /// The bytes and the name are durable when this returns.
-    fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()>;
-    fn get(&self, name: &str) -> io::Result<Vec<u8>>;
+    fn put(&self, name: &str, bytes: Bytes) -> io::Result<()>;
+    fn get(&self, name: &str) -> io::Result<Bytes>;
     fn names(&self) -> io::Result<Vec<String>>;
     /// Only the directory backend exposes unfinished files to retirement.
     fn publication_name<'a>(&self, name: &'a str) -> &'a str { name }
@@ -317,15 +318,15 @@ impl Files for ImageDirectory {
         locked(file.try_lock_shared(), file)
     }
 
-    fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+    fn put(&self, name: &str, bytes: Bytes) -> io::Result<()> {
         let staging = self.0.join(format!("{name}{STAGED}"));
         let live = self.0.join(name);
         // The image turn excludes concurrent staging. Discard only an interrupted private write.
         unless(io::ErrorKind::NotFound, fs::remove_file(&staging))?;
-        SyncPolicy::Full.stage(&staging, &live, bytes)?.publish()?.settle()
+        SyncPolicy::Full.stage(&staging, &live, &bytes)?.publish()?.settle()
     }
 
-    fn get(&self, name: &str) -> io::Result<Vec<u8>> { fs::read(self.0.join(name)) }
+    fn get(&self, name: &str) -> io::Result<Bytes> { fs::read(self.0.join(name)).map(Bytes::from) }
 
     fn names(&self) -> io::Result<Vec<String>> {
         fs::read_dir(&self.0)?.map(|entry| {
@@ -371,37 +372,60 @@ impl ImageTurns {
     }
 }
 
-/// The same files in memory.
+/// A read keeps the published bytes alive across replacement and removal.
+#[cfg(any(test, feature = "sim"))]
+#[derive(Clone)]
+struct SharedImage(Arc<Vec<u8>>);
+
+#[cfg(any(test, feature = "sim"))]
+impl AsRef<[u8]> for SharedImage {
+    fn as_ref(&self) -> &[u8] { self.0.as_slice() }
+}
+
+/// A snapshot shares the directory until the first edit.
+/// Each edit replaces a whole file, so even the overwritten image never needs copying.
 #[cfg(any(test, feature = "sim"))]
 #[derive(Default)]
-pub(crate) struct Shelf(parking_lot::Mutex<std::collections::BTreeMap<String, Vec<u8>>>, ImageTurns);
+pub(crate) struct Shelf {
+    files: parking_lot::Mutex<Arc<std::collections::BTreeMap<String, SharedImage>>>,
+    turns: ImageTurns,
+}
+
+#[cfg(any(test, feature = "sim"))]
+impl Clone for Shelf {
+    fn clone(&self) -> Self {
+        Self { files: parking_lot::Mutex::new(self.files.lock().clone()), turns: ImageTurns::default() }
+    }
+}
 
 #[cfg(any(test, feature = "sim"))]
 impl Shelf {
     pub(crate) fn holds(&self, bytes: &[u8]) -> bool {
-        !bytes.is_empty() && self.0.lock().values().any(|file| file.windows(bytes.len()).any(|window| window == bytes))
+        !bytes.is_empty() && self.files.lock().values().any(|file| file.as_ref().windows(bytes.len()).any(|window| window == bytes))
     }
 }
 
 #[cfg(any(test, feature = "sim"))]
 impl Files for Shelf {
-    fn lock_images(&self) -> io::Result<Session> { self.1.lock() }
+    fn lock_images(&self) -> io::Result<Session> { self.turns.lock() }
 
-    fn guard_images(&self) -> io::Result<Session> { self.1.guard() }
+    fn guard_images(&self) -> io::Result<Session> { self.turns.guard() }
 
-    fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
-        self.0.lock().insert(name.into(), bytes.into());
+    fn put(&self, name: &str, bytes: Bytes) -> io::Result<()> {
+        let image = SharedImage(Arc::new(bytes.into()));
+        Arc::make_mut(&mut self.files.lock()).insert(name.into(), image);
         Ok(())
     }
 
-    fn get(&self, name: &str) -> io::Result<Vec<u8>> {
-        self.0.lock().get(name).cloned().ok_or_else(|| io::ErrorKind::NotFound.into())
+    fn get(&self, name: &str) -> io::Result<Bytes> {
+        let image = self.files.lock().get(name).cloned().ok_or(io::ErrorKind::NotFound)?;
+        Ok(Bytes::from_owner(image))
     }
 
-    fn names(&self) -> io::Result<Vec<String>> { Ok(self.0.lock().keys().cloned().collect()) }
+    fn names(&self) -> io::Result<Vec<String>> { Ok(self.files.lock().keys().cloned().collect()) }
 
     fn remove(&self, name: &str) -> io::Result<()> {
-        self.0.lock().remove(name).map(drop).ok_or_else(|| io::ErrorKind::NotFound.into())
+        Arc::make_mut(&mut self.files.lock()).remove(name).map(drop).ok_or_else(|| io::ErrorKind::NotFound.into())
     }
 }
 
@@ -409,6 +433,29 @@ impl Files for Shelf {
 mod tests {
     use super::*;
     use super::site_w40_step::{Mark, marker};
+
+    #[test]
+    fn shelf_forks_share_unchanged_files_and_isolate_names_and_turns() -> io::Result<()> {
+        let parent = Shelf::default();
+        let _parent_turn = parent.lock_images()?;
+        parent.put("root", Bytes::from_static(b"parent"))?;
+        parent.put("image", Bytes::from(vec![7; 1 << 20]))?;
+        let image = parent.get("image")?;
+        let root = parent.get("root")?;
+        let child = parent.clone();
+        let _child_turn = child.lock_images()?;
+        assert_eq!(child.get("root")?.as_ptr(), root.as_ptr());
+        child.put("root", Bytes::from_static(b"child"))?;
+        assert_eq!(parent.get("root")?.as_ref(), b"parent");
+        assert_eq!(child.get("root")?.as_ref(), b"child");
+        assert_eq!(child.get("image")?.as_ptr(), image.as_ptr());
+        parent.remove("image")?;
+        assert_eq!(parent.get("image").unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(child.get("image")?.as_ptr(), image.as_ptr());
+        child.remove("image")?;
+        assert!(image.iter().all(|&byte| byte == 7));
+        Ok(())
+    }
 
     #[test]
     fn image_turns_share_replies_and_give_one_writer_all() {
@@ -518,7 +565,7 @@ mod tests {
         let path = parent.path().join("db");
         assert!(!present(&path).unwrap());
         let site = create(&path).unwrap();
-        site.files.put("a", b"left over").unwrap();
+        site.files.put("a", Bytes::from_static(b"left over")).unwrap();
         assert_eq!(io::Error::from(AlreadyOpen).kind(), create(&path).err().unwrap().kind());
         drop(site);
         assert_eq!(open(&path).err().unwrap().kind(), io::ErrorKind::NotFound);
@@ -558,7 +605,7 @@ mod tests {
             let parent = tempfile::tempdir()?;
             let path = parent.path().join("db");
             let site = create(&path)?;
-            site.files.put("survivor", b"first")?;
+            site.files.put("survivor", Bytes::from_static(b"first"))?;
             drop(site);
             fs::write(path.join(extra), b"")?;
             assert!(present(&path)?);
