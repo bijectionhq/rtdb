@@ -82141,6 +82141,181 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "definition_skips_suffix_transitivity": {
+          "function": "rtdb_format::batch_ipc::frames::a_definition_is_in_front",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "    an_end_of_an_end(whole);\n",
+          "replace": "",
+          "defect": "Skip the step that makes the definition body a suffix of the whole frame."
+        },
+        "dod_skips_directory_length": {
+          "function": "rtdb_format::dod::directory::laid_out_length",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "    field::joined_length(parts(entries), 33);\n",
+          "replace": "",
+          "defect": "Leave the total directory length unrelated to the number of 33-byte entries."
+        },
+        "dod_skips_entry_comparison": {
+          "function": "rtdb_format::dod::directory::one_reading",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "        same_entry(a.1[i], b.1[i]);\n",
+          "replace": "",
+          "defect": "Compare encoded entries without recovering equality of their fields."
+        },
+        "dod_skips_entry_append": {
+          "function": "rtdb_format::dod::directory::one_more_entry",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "    field::one_more_entry(parts(entries), entry_bytes(next));\n",
+          "replace": "",
+          "defect": "Append an entry to the parts without showing where its bytes go."
+        },
+        "history_hides_span_at_index": {
+          "function": "rtdb_format::entity_history::tiling::tiles_at",
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "    reveal(tiles);\n}",
+          "replace": "}",
+          "defect": "Leave the tiling predicate opaque when checking the span at one index."
+        },
+        "history_hides_extended_tiling": {
+          "function": "rtdb_format::entity_history::tiling::tiles_grow",
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "    let all = spans.push(span);\n    reveal(tiles);\n",
+          "replace": "    let all = spans.push(span);\n",
+          "defect": "Leave the tiling predicate opaque when appending a span."
+        },
+        "unit_append_skips_tail": {
+          "function": "rtdb_format::event::unit_set::one_more_unit",
+          "file": "rust/crates/format/src/event/unit_set.rs",
+          "find": "        one_more_unit(units.skip(1), unit);\n",
+          "replace": "",
+          "defect": "Skip the append step for the units after the first."
+        },
+        "xor_field_skips_value_recovery": {
+          "function": "rtdb_format::float_xor::value_stream::a_field_is_read",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "        same_value(found, value, count);\n",
+          "replace": "",
+          "defect": "Compare the field bits without recovering the number they encode."
+        },
+        "xor_skips_final_field": {
+          "function": "rtdb_format::float_xor::value_stream::the_last_field_is_read",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "    a_field_is_read(bits, at, value, count, Seq::empty(), read);\n",
+          "replace": "",
+          "defect": "Skip field decoding when no bits follow the field."
+        },
+        "xor_skips_byte_recovery": {
+          "function": "rtdb_format::float_xor::value_stream::one_stored_form",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "        same_value(x, y, 8);\n",
+          "replace": "",
+          "defect": "Leave matching groups of eight bits unrelated to equality of the stored bytes."
+        },
+        "xor_skips_new_window_reconstruction": {
+          "function": "rtdb_format::float_xor::window_step::coded_is_whole",
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "a_window_loses_no_bit(own(xor), xor);",
+          "replace": "",
+          "defect": "Check reconstruction only when reusing an open window."
+        },
+        "iid_skips_byte_order": {
+          "function": "rtdb_format::iid_bounds::digits_order",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "    nowhere_above(low, high);\n",
+          "replace": "",
+          "defect": "Stop at individual byte comparisons without deriving identifier order."
+        },
+        "iid_path_skips_upper_bound": {
+          "function": "rtdb_format::iid_bounds::a_path_encloses",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "    digits_order(id, upper);\n",
+          "replace": "",
+          "defect": "Check only the lower endpoint of the identifier path."
+        },
+        "iid_skips_shared_prefix_induction": {
+          "function": "rtdb_format::iid_bounds::between_equal_bytes",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "        between_equal_bytes(lower, id, upper, same, k);\n",
+          "replace": "",
+          "defect": "Compare the last shared byte without establishing agreement on the preceding bytes."
+        },
+        "iid_skips_whole_path_bytes": {
+          "function": "rtdb_format::iid_bounds::the_ends_enclose_their_path_alone",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "    between_equal_bytes(lower, id, upper, whole, whole);\n",
+          "replace": "",
+          "defect": "Skip the complete bytes of the path before checking its remaining digits."
+        },
+        "iid_branch_skips_lower_endpoint": {
+          "function": "rtdb_format::iid_bounds::a_branch_encloses",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "    a_path_encloses(branch, inner.0, outer.0, outer.1);\n",
+          "replace": "",
+          "defect": "Check only the upper endpoint of the descendant interval."
+        },
+        "iid_number_skips_path_prefix": {
+          "function": "rtdb_format::iid_bounds::one_number_one_path",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "        one_number_one_path(a.drop_last(), b.drop_last());\n",
+          "replace": "",
+          "defect": "Match the final digits without comparing the paths that precede them."
+        },
+        "key_range_skips_page_maximum": {
+          "function": "rtdb_format::key_bound::a_key_in_range_keeps_its_page",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "    lex::chained(cut(lo), v, bounds.1);\n",
+          "replace": "",
+          "defect": "Skip the comparison linking the range start to the page maximum."
+        },
+        "key_trailer_skips_forward_order": {
+          "function": "rtdb_format::key_bound::trailing_page_holds_later_keys",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "        cuts_order(key, value);\n",
+          "replace": "",
+          "defect": "Leave forward scan order established only for truncated keys."
+        },
+        "key_page_forgets_prior_values": {
+          "function": "rtdb_format::key_bound::a_page_encloses_its_keys",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "        a_page_encloses_its_keys(values, after, i, n - 1);\n",
+          "replace": "",
+          "defect": "Skip containment of earlier keys before widening the page."
+        },
+        "key_widening_skips_upper_bound": {
+          "function": "rtdb_format::key_bound::wider",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "        lex::chained(cut(value), inner.1, outer.1);\n",
+          "replace": "",
+          "defect": "Carry only the lower bound through a widening."
+        },
+        "key_predicate_skips_page_maximum": {
+          "function": "rtdb_format::key_bound::an_accepted_value_keeps_its_page",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "            lex::chained(cut(named), v, bounds.1);\n",
+          "replace": "",
+          "defect": "Skip the link from the comparison key to the page maximum for greater values."
+        },
+        "key_payload_skips_upper_tag": {
+          "function": "rtdb_format::key_bound::a_range_of_one_type",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "                lex::shifted(seq![tag], body, hi);\n",
+          "replace": "",
+          "defect": "Skip preservation of the upper comparison when prefixing a type tag."
+        },
+        "bitmap_gap_skips_prefix": {
+          "function": "rtdb_format::segment_bitmap::chunks::clear_between",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "            clear_between(rest, at, word);\n",
+          "replace": "",
+          "defect": "Exclude the last chunk without ruling out bits in the preceding chunks."
+        },
+        "bitmap_lookup_skips_earlier_chunk": {
+          "function": "rtdb_format::segment_bitmap::chunks::found_in",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "        found_in(chunks.drop_last(), at, word);\n",
+          "replace": "",
+          "defect": "Skip lookup in the prefix when the covering chunk precedes the last chunk."
+        },
         "a_column_of_units_need_not_be_nullable": {
           "function": "rtdb_format::event_columns::admits",
           "file": "rust/crates/format/src/event_columns.rs",
