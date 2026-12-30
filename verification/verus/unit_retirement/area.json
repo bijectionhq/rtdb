@@ -37,6 +37,51 @@
     "proof::laws::a_send_that_may_still_arrive_stays_counted": "verification/verus/unit_retirement/laws.rs"
   },
   "controls": {
+    "retire_without_fence": {
+      "defect": "Use unfenced admission for both deletion paths.",
+      "mutate": [{"file": "verification/verus/unit_retirement/laws.rs", "find": "    let closed_first = admits(Job::Retire, family, true);", "replace": "    let closed_first = admits(Job::Unfenced, family, true);"}],
+      "expect": [{"file": "verification/verus/unit_retirement/laws.rs", "function": "a_family_has_one_way_out", "category": "assertion failed"}]
+    },
+    "local_payment_clears_bucket": {
+      "defect": "Accept a local payment as evidence that the recovery bucket is empty.",
+      "mutate": [{"file": "verification/verus/unit_retirement/laws.rs", "find": "            Payment::Erase(RecoveryTarget::Bucket(bucket), tag), Ok(())),", "replace": "            Payment::Erase(RecoveryTarget::Local, tag), Ok(())),"}],
+      "expect": [{"file": "verification/verus/unit_retirement/laws.rs", "function": "a_paid_name_is_empty", "category": "postcondition not satisfied"}]
+    },
+    "settle_before_absence": {
+      "defect": "Treat a pending read as proof that the object is absent.",
+      "mutate": [{"file": "verification/verus/unit_retirement/laws.rs", "find": "            &run, pay_run::Ask::Settle(tag)),", "replace": "            &run, pay_run::Ask::Prove),"}],
+      "expect": [{"file": "verification/verus/unit_retirement/laws.rs", "function": "the_register_is_settled_last", "category": "postcondition not satisfied"}]
+    },
+    "erase_held_name": {
+      "defect": "Start a local erase for a name still held by a reader.",
+      "mutate": [{"file": "verification/verus/unit_retirement/laws.rs", "find": "    let payment: Payment<u64> = Payment::Held;", "replace": "    let payment: Payment<u64> = Payment::Erase(RecoveryTarget::Local, 0);"}],
+      "expect": [{"file": "verification/verus/unit_retirement/laws.rs", "function": "a_held_name_loses_nothing", "category": "assertion failed"}]
+    },
+    "ignore_sample_order": {
+      "defect": "Judge evidence as fresh regardless of when the register was sampled.",
+      "mutate": [{"file": "verification/verus/unit_retirement/laws.rs", "find": "close_run::judged(names, follows, ended, family)", "replace": "close_run::judged(names, true, ended, family)"}],
+      "expect": [{"file": "verification/verus/unit_retirement/laws.rs", "function": "no_name_closes_on_early_evidence", "category": "assertion failed"}]
+    },
+    "assume_database_ended": {
+      "defect": "Treat an unanswered send as unreadable without evidence the database ended.",
+      "mutate": [{"file": "verification/verus/unit_retirement/laws.rs", "find": "close_run::judged(true, true, None, family)", "replace": "close_run::judged(true, true, Some(true), family)"}],
+      "expect": [{"file": "verification/verus/unit_retirement/laws.rs", "function": "an_unanswered_send_holds_a_readable_name", "category": "assertion failed"}]
+    },
+    "unsuccessful_compare_closes": {
+      "defect": "Treat a negative close result as proof of closure.",
+      "mutate": [{"file": "verification/verus/unit_retirement/laws.rs", "find": "close_run::End<E>>>::meets((), Ok(true)),", "replace": "close_run::End<E>>>::meets((), Ok(false)),"}],
+      "expect": [{"file": "verification/verus/unit_retirement/laws.rs", "function": "a_closed_name_has_a_closed_register", "category": "postcondition not satisfied"}]
+    },
+    "announce_before_counting_off": {
+      "defect": "Accept a storage receipt before the register counts the send off.",
+      "mutate": [{"file": "verification/verus/unit_retirement/laws.rs", "find": "    requires <SendRun<T, E> as Law<send_run::Ask, send_run::Told<T, E>, send_run::End<T, E>>>::meets((), Ok(receipt)),", "replace": "    requires announced(), admitted(), stands(receipt),"}],
+      "expect": [{"file": "verification/verus/unit_retirement/laws.rs", "function": "an_object_is_told_of_only_after_it_stands", "category": "postcondition not satisfied"}]
+    },
+    "count_off_at_dispatch": {
+      "defect": "Treat dispatch as evidence that the fate of a send is known.",
+      "mutate": [{"file": "verification/verus/unit_retirement/laws.rs", "find": "::awaits(&run, send_run::Ask::CountOff),", "replace": "::awaits(&run, send_run::Ask::Send),"}],
+      "expect": [{"file": "verification/verus/unit_retirement/laws.rs", "function": "a_send_that_may_still_arrive_stays_counted", "category": "postcondition not satisfied"}]
+    },
     "a_store_that_the_right_does_not_cover_is_deleted_from": {
       "defect": "A right to delete over one mount deletes from another.",
       "mutate": [

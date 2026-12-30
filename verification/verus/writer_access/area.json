@@ -31,6 +31,36 @@
     "proof::laws::a_capability_of_another_pool_is_refused": "verification/verus/writer_access/laws.rs"
   },
   "controls": {
+    "refuse_as_query": {
+      "defect": "Apply the query retry policy to every writer call.",
+      "mutate": [{"file": "verification/verus/writer_access/laws.rs", "find": "    let verb = verb_of(call);", "replace": "    let verb = Verb::Query;"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "writer_refusals_follow_the_call", "category": "assertion failed"}]
+    },
+    "changes_use_erase_grant": {
+      "defect": "Request only the erase grant for a change that writes rows.",
+      "mutate": [{"file": "verification/verus/writer_access/laws.rs", "find": "    let out = needs(call);\n    let changes = is_mutating(verb_of(call));", "replace": "    let out = needs(WriterVerb::Submit { writes: false });\n    let changes = is_mutating(verb_of(call));"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "a_change_asks_for_a_writing_grant", "category": "assertion failed"}]
+    },
+    "writer_uses_read_grant": {
+      "defect": "Authorize a writer call with an ordinary read grant.",
+      "mutate": [{"file": "verification/verus/writer_access/laws.rs", "find": "    let out = needs(call);\n    assert(!(out.grant is Read));", "replace": "    let out = read_needs(false);\n    assert(!(out.grant is Read));"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "a_writer_call_never_uses_read", "category": "assertion failed"}]
+    },
+    "wake_as_epochless_status": {
+      "defect": "Request an erasure wake regardless of the actual writer call.",
+      "mutate": [{"file": "verification/verus/writer_access/laws.rs", "find": "    let out = needs(call);\n    assert(out.opens is Erasure ==> call == (WriterVerb::EraseStatus { at_epoch: false }) && out.grant is Erase);", "replace": "    let out = needs(WriterVerb::EraseStatus { at_epoch: false });\n    assert(out.opens is Erasure ==> call == (WriterVerb::EraseStatus { at_epoch: false }) && out.grant is Erase);"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "only_an_erasure_wakes", "category": "assertion failed"}]
+    },
+    "retry_drops_epoch": {
+      "defect": "Discard the named epoch when retrying a refused call.",
+      "mutate": [{"file": "verification/verus/writer_access/laws.rs", "find": "    let out = reopens(first, suspended, at_epoch);", "replace": "    let out = reopens(first, suspended, false);"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "a_refusal_wakes_only_for_an_erasing_session", "category": "assertion failed"}]
+    },
+    "pool_bypasses_whole_access": {
+      "defect": "Drop the whole-database requirement at pool ingress.",
+      "mutate": [{"file": "verification/verus/writer_access/laws.rs", "find": "    let pooled = enter(true, true, false, Some(true), true);", "replace": "    let pooled = enter(true, false, false, Some(true), true);"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "a_partial_view_cannot_satisfy_whole_access", "category": "assertion failed"}]
+    },
     "orders_are_keyed_writes": {
       "defect": "A lifecycle order is treated as a write under a transaction key.",
       "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "        Work::ChangesUnderKey => true,\n        Work::Reads | Work::Changes | Work::ChangesByOrder => false,\n", "replace": "        Work::ChangesUnderKey | Work::ChangesByOrder => true,\n        Work::Reads | Work::Changes => false,\n"}],

@@ -1472,7 +1472,7 @@ The table says what is registered. A run record says what passed.
 | [`recordable`](../verus/recordable/area.json) | 1 | 4 | `rust/crates/read/src/query_witness/recordable.rs` |
 | [`recovery_bucket`](../verus/recovery_bucket/area.json) | 12 | 14 | `rust/crates/recovery-proof/src/bucket_step.rs` |
 | [`recovery_fence`](../verus/recovery_fence/area.json) | 5 | 11 | `rust/crates/recovery-proof/src/fence_step.rs` |
-| [`recovery_lasting`](../verus/recovery_lasting/area.json) | 19 | 24 | `rust/crates/writer/src/pipeline/writer/recovery/lasting.rs` |
+| [`recovery_lasting`](../verus/recovery_lasting/area.json) | 19 | 36 | `rust/crates/writer/src/pipeline/writer/recovery/lasting.rs` |
 | [`refusal_effect`](../verus/refusal_effect/area.json) | 50 | 41 | `rust/crates/adapter-services/src/protocol/status/class.rs`, `rust/crates/adapter-services/src/protocol/status/effect.rs`, `rust/crates/adapter-services/src/protocol/status/reason.rs`, `rust/crates/adapter-services/src/protocol/verb/table.rs` |
 | [`refusal_reading`](../verus/refusal_reading/area.json) | 28 | 33 | `rust/crates/grpc/src/refusal_step.rs`, `rust/crates/value/src/error/reading.rs` |
 | [`refusal_told`](../verus/refusal_told/area.json) | 5 | 7 | `rust/crates/cell/src/peer/refusal_step.rs` |
@@ -1764,7 +1764,7 @@ The table says what is registered. A run record says what passed.
 | [`union_legs`](../verus/union_legs/area.json) | 24 | 28 | `rust/crates/columnar/src/union_legs.rs` |
 | [`unit_locator`](../verus/unit_locator/area.json) | 4 | 4 | `rust/crates/keys/src/unit/locator.rs` |
 | [`unit_publication`](../verus/unit_publication/area.json) | 10 | 11 | `rust/crates/blob/src/digest_step.rs`, `rust/crates/unit-store/src/answer_step.rs`, `rust/crates/unit-store/src/writer_kind.rs` |
-| [`unit_retirement`](../verus/unit_retirement/area.json) | 23 | 30 | `rust/crates/unit-store/src/retirement/close_run.rs`, `rust/crates/unit-store/src/retirement/gate.rs`, `rust/crates/unit-store/src/retirement/pay_run.rs`, `rust/crates/unit-store/src/retirement/send_run.rs` |
+| [`unit_retirement`](../verus/unit_retirement/area.json) | 23 | 39 | `rust/crates/unit-store/src/retirement/close_run.rs`, `rust/crates/unit-store/src/retirement/gate.rs`, `rust/crates/unit-store/src/retirement/pay_run.rs`, `rust/crates/unit-store/src/retirement/send_run.rs` |
 | [`unit_set`](../verus/unit_set/area.json) | 16 | 21 | `rust/crates/format/src/event/unit_set.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/scalar/src/byte_order_keys.rs`, `rust/crates/scalar/src/lex_native.rs`, `rust/crates/storage-encoding/src/field.rs` |
 | [`unmet_condition`](../verus/unmet_condition/area.json) | 5 | 7 | `rust/crates/read/src/filter/unmet.rs` |
 | [`unnamed_row`](../verus/unnamed_row/area.json) | 31 | 37 | `rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs`, `rust/crates/erasure/src/searched_step.rs` |
@@ -2317,7 +2317,7 @@ The table says what is registered. A run record says what passed.
 | [`write_order`](../verus/write_order/area.json) | 13 | 17 | `rust/crates/fold-persisted/src/live/transaction/write_order.rs` |
 | [`write_rights`](../verus/write_rights/area.json) | 34 | 46 | `rust/crates/adapter-services/src/protocol/native/typed_rights.rs`, `rust/crates/trust/src/rights/set.rs`, `rust/crates/tx-derive/src/model/effect_use.rs` |
 | [`write_touch`](../verus/write_touch/area.json) | 21 | 23 | `rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs`, `rust/crates/storage-encoding/src/iid_order.rs` |
-| [`writer_access`](../verus/writer_access/area.json) | 20 | 21 | `rust/crates/adapter-services/src/data/writer_step.rs`, `rust/crates/adapter-services/src/protocol/verb/table.rs` |
+| [`writer_access`](../verus/writer_access/area.json) | 20 | 27 | `rust/crates/adapter-services/src/data/writer_step.rs`, `rust/crates/adapter-services/src/protocol/verb/table.rs` |
 | [`writer_asked`](../verus/writer_asked/area.json) | 20 | 23 | `rust/crates/value/src/error/key.rs`, `rust/crates/writer/src/pipeline/writer/asked.rs` |
 | [`writer_burst`](../verus/writer_burst/area.json) | 27 | 28 | `rust/crates/writer/src/pipeline/flush/publication_step.rs`, `rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs`, `rust/crates/writer/src/pipeline/writer/submission/intake_step.rs` |
 | [`writer_continuation`](../verus/writer_continuation/area.json) | 2 | 5 | `rust/crates/history/src/continuation.rs` |
