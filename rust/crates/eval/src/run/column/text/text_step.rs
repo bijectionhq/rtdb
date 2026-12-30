@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// What one cell of a direct column gives to a text operator.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CellText {
     /// The physical layout is not one that is read directly.
     Unfamiliar,
@@ -20,9 +19,8 @@ pub(super) enum CellText {
 }
 
 /// What a concatenation makes of one row.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum JoinedRow {
     /// An operand that is needed cannot be read directly.
     Decline,
@@ -31,9 +29,8 @@ pub(super) enum JoinedRow {
 }
 
 /// How LIKE judges one row of a computed pattern.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LikeRow {
     Null,
     /// Both columns hold nothing but text.
@@ -43,9 +40,8 @@ pub(super) enum LikeRow {
 }
 
 /// What becomes of an error that an operand raised.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ErrorAct {
     /// The operand counts as absent.
     Absent,

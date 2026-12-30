@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Action after reserving memory for an Arrow list-cell parameter binding.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListReservationAction {
     Keep,
     SkipExhausted,
@@ -19,9 +18,8 @@ pub enum ListReservationAction {
 }
 
 /// Resolution of a known-value lookup inside an overlaid parameter scope.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverlayKnownAction {
     UseOverlay,
     FallbackOuter,
@@ -29,9 +27,8 @@ pub enum OverlayKnownAction {
 }
 
 /// Resolution of an Arrow cell lookup inside an overlaid parameter scope.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverlayArrowAction {
     UseBinding,
     ShadowedScalar,
@@ -39,9 +36,8 @@ pub enum OverlayArrowAction {
 }
 
 /// Resolution of an underlying Arrow batch input lookup for a parameter slot.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArrowInputAction {
     ReturnArrow,
     FallbackOuter,

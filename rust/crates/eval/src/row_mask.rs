@@ -7,8 +7,8 @@
 use vstd::prelude::*;
 
 /// Active row mask passed through short-circuiting selection nodes.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug)]
 pub enum RowMask {
     /// All `0..len` rows are active.
     All(usize),

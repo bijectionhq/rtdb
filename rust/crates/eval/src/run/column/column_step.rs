@@ -12,9 +12,8 @@
 use vstd::prelude::*;
 
 /// Plan chosen when materializing a scalar `BatchValue` to `len` rows.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MaterializeScalarPlan {
     Empty,
     Single,
@@ -22,9 +21,8 @@ pub(crate) enum MaterializeScalarPlan {
 }
 
 /// Target scalar type tag for lossless Arrow cast widening.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WidenTargetTag {
     I32,
     I64,
@@ -34,9 +32,8 @@ pub(crate) enum WidenTargetTag {
 }
 
 /// Source physical Arrow type tag for lossless cast widening.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WidenSourceTag {
     Int8,
     Int16,

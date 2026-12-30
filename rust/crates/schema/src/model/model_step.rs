@@ -93,9 +93,8 @@ pub(super) fn primary_suffix_step(suffix: Vec<u8>) -> Vec<u8> {
 }
 
 /// Pure tag mirroring `model::ValidMode` wire values.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValidModeTag {
     None,
     Period,
@@ -158,9 +157,8 @@ pub fn column_has_stored_label_key(is_binary_or_id: bool, backfill_is_none_or_nu
 }
 
 /// Verdict for `TableDef::check_row_times`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowTimesVerdict {
     Ok,
     NoValidTime,
@@ -190,9 +188,8 @@ pub fn row_times_verdict(
 }
 
 /// Verdict for table-level header compatibility during schema evolution.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvolutionHeaderVerdict {
     Ok,
     DifferentTable,
@@ -231,9 +228,8 @@ pub fn table_evolution_header_verdict(
 }
 
 /// Verdict for one existing column during schema evolution.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeptColumnVerdict {
     Ok,
     Removed,
@@ -309,9 +305,8 @@ pub fn table_bounds_within_limits(columns_len: usize, indexes_len: usize) -> boo
 }
 
 /// Policy verdict for a `Total` index declaration.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TotalIndexPolicyVerdict {
     Ok,
     FoldingRequiresExpiryOnly,
@@ -406,9 +401,8 @@ pub fn row_unit_len_valid(len: usize) -> bool {
 }
 
 /// Verdict for one declared column during `Row::conforms`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowColumnVerdict {
     Ok,
     NullNotAllowed,

@@ -10,9 +10,8 @@ use vstd::prelude::*;
 pub(crate) const CANCEL_CHECK_MASK: usize = 0x3ff;
 
 /// Outcome of evaluating the left side of a conjunction in `ProgramRun::passes`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConjunctOutcome {
     True,
     False,
@@ -21,9 +20,8 @@ pub(crate) enum ConjunctOutcome {
 }
 
 /// Action after evaluating the left conjunct in `ProgramRun::passes`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConjunctStep {
     EvalRightDirect,
     EvalRightAbsorbIfFalse,
@@ -32,9 +30,8 @@ pub(crate) enum ConjunctStep {
 }
 
 /// Resolution of a left row-level error after inspecting the right conjunct.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConjunctErrorResolution {
     ReturnFalse,
     PropagateRightError,
@@ -42,9 +39,8 @@ pub(crate) enum ConjunctErrorResolution {
 }
 
 /// Classification of a unary operator for static predicate short-circuiting.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UnaryPredKind {
     IsNullOrUnknown,
     IsNotNull,
@@ -53,9 +49,8 @@ pub(crate) enum UnaryPredKind {
 }
 
 /// Output type normalization decision for `normalize_output_type`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OutputTypeChoice {
     Null,
     Declared,
