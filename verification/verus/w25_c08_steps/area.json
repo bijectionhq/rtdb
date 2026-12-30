@@ -104,6 +104,11 @@
     "proof::laws::a_plain_zero_stays_plain": "verification/verus/w25_c08_steps/laws.rs"
   },
   "controls": {
+    "w25_c08_a_plain_zero_moves_again": {
+      "defect": "Change a plain coordinate when it is made plain again.",
+      "mutate": [{"file": "verification/verus/w25_c08_steps/laws.rs", "find": "ensures once == twice,", "replace": "ensures once != twice,"}],
+      "expect": [{"file": "verification/verus/w25_c08_steps/laws.rs", "function": "a_plain_zero_stays_plain", "category": "postcondition not satisfied"}]
+    },
     "cross_axis_rotates_twice": {
       "defect": "Treat two forward rotations as a full cycle.",
       "mutate": [{"file": "verification/verus/w25_c08_steps/laws.rs", "find": "vector::successor(vector::predecessor(i)) == i,", "replace": "vector::successor(vector::successor(i)) == i,"}],

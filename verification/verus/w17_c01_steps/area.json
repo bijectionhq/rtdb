@@ -57,6 +57,21 @@
     "proof::laws::an_internal_column_is_found_by_nothing": "verification/verus/w17_c01_steps/laws.rs"
   },
   "controls": {
+    "w17_c01_a_copy_has_two_owners": {
+      "defect": "Assign one left copy to two objects.",
+      "mutate": [{"file": "verification/verus/w17_c01_steps/laws.rs", "find": "file_step::starts(name, other),\n    ensures one == other,", "replace": "file_step::starts(name, other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w17_c01_steps/laws.rs", "function": "a_left_copy_belongs_to_one_object", "category": "postcondition not satisfied"}]
+    },
+    "w17_c01_a_name_starts_its_prefix": {
+      "defect": "Swap a name and its beginning.",
+      "mutate": [{"file": "verification/verus/w17_c01_steps/laws.rs", "find": "ensures file_step::starts(name, prefix.take(length)),", "replace": "ensures file_step::starts(prefix.take(length), name),"}],
+      "expect": [{"file": "verification/verus/w17_c01_steps/laws.rs", "function": "a_beginning_has_its_own_beginnings", "category": "postcondition not satisfied"}]
+    },
+    "w17_c01_two_scopes_are_innermost": {
+      "defect": "Let two scopes both be the innermost.",
+      "mutate": [{"file": "verification/verus/w17_c01_steps/laws.rs", "find": "column_bindings_step::innermost(shown, before, other),\n    ensures one == other,", "replace": "column_bindings_step::innermost(shown, before, other),\n    ensures one < other,"}],
+      "expect": [{"file": "verification/verus/w17_c01_steps/laws.rs", "function": "one_scope_is_innermost", "category": "postcondition not satisfied"}]
+    },
     "inner_scope_taken_as_skipped": {
       "defect": "Count the inner scope itself among the skipped ones.",
       "mutate": [{"file": "verification/verus/w17_c01_steps/laws.rs", "find": "outer < skipped < before, skipped != inner,", "replace": "outer < skipped < before,"}],

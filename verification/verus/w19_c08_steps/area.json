@@ -91,6 +91,16 @@
     "proof::laws::a_told_trouble_stays_told": "verification/verus/w19_c08_steps/laws.rs"
   },
   "controls": {
+    "w19_c08_two_keys_have_one_successor": {
+      "defect": "Let two keys go on from one place.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "owner_step::next_key(other),\n    ensures one == other,", "replace": "owner_step::next_key(other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "a_walk_goes_on_from_one_key", "category": "postcondition not satisfied"}]
+    },
+    "w19_c08_two_specifications_are_current": {
+      "defect": "Let two specifications both be current.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "ordered_step::current(other),\n    ensures one == other,", "replace": "ordered_step::current(other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "the_current_specification_is_one", "category": "postcondition not satisfied"}]
+    },
     "w19_c08_forget_pause": {
       "defect": "Clear the retry pause when rearming an unchanged deadline.",
       "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "owner_step::arm(first.0, first.1, at)", "replace": "owner_step::arm(first.0, None, at)"}],

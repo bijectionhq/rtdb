@@ -22,6 +22,11 @@
     "proof::laws::a_raise_keeps_no_more": "verification/verus/history_floor/laws.rs"
   },
   "controls": {
+    "a_composed_raise_goes_back": {
+      "defect": "Let a floor that was raised twice be raised to the first one.",
+      "mutate": [{"file": "verification/verus/history_floor/laws.rs", "find": "!raises(Some(third), first),", "replace": "raises(Some(third), first),"}],
+      "expect": [{"file": "verification/verus/history_floor/laws.rs", "function": "raises_compose", "category": "postcondition not satisfied"}]
+    },
     "a_cap_before_the_record_keeps_it": {
       "defect": "Drop the premise that the new cap is no earlier, so a cap before the record's time still keeps it.",
       "mutate": [

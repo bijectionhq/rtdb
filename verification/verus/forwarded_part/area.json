@@ -13,6 +13,11 @@
     "proof::laws::a_part_has_one_encoding": "verification/verus/forwarded_part/laws.rs"
   },
   "controls": {
+    "a_part_swallows_the_rest": {
+      "defect": "Drop the bytes behind a forwarded part.",
+      "mutate": [{"file": "verification/verus/forwarded_part/laws.rs", "find": "        bytes == layout(part) + rest\n", "replace": "        bytes == layout(part)\n"}],
+      "expect": [{"file": "verification/verus/forwarded_part/laws.rs", "function": "a_part_has_one_encoding", "category": "postcondition not satisfied"}]
+    },
     "a_part_overflows_its_length": {
       "defect": "Admit a part of 65536 bytes, whose length does not fit the two length bytes.",
       "mutate": [

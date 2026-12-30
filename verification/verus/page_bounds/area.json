@@ -37,6 +37,11 @@
     "proof::page_bounds::may_close": "rust/crates/format/src/page_bounds.rs"
   },
   "controls": {
+    "an_asked_number_lies_below_the_page": {
+      "defect": "Place the lower end of a page above every number that is asked for.",
+      "mutate": [{"file": "verification/verus/page_bounds/laws.rs", "find": "&& key_of(ends.0) <= key_of(most)),", "replace": "&& key_of(most) <= key_of(ends.0)),"}],
+      "expect": [{"file": "verification/verus/page_bounds/laws.rs", "function": "a_number_that_is_asked_for_is_not_beside_the_ends", "category": "postcondition not satisfied"}]
+    },
     "a_nan_is_left_out_of_the_ends": {
       "defect": "A NaN is passed over, so the ends exclude a page for a value that has no order.",
       "mutate": [

@@ -22,6 +22,11 @@
     "proof::laws::one_source_has_one_database": "verification/verus/exposure_slot/laws.rs"
   },
   "controls": {
+    "the_first_slot_is_unsound": {
+      "defect": "Call the slot unsound before anything is born.",
+      "mutate": [{"file": "verification/verus/exposure_slot/laws.rs", "find": "ensures sound(start()),", "replace": "ensures !sound(start()),"}],
+      "expect": [{"file": "verification/verus/exposure_slot/laws.rs", "function": "nothing_is_born_at_first", "category": "postcondition not satisfied"}]
+    },
     "two_births_in_an_unsound_world": {
       "defect": "Count births in a world where the slot named neither.",
       "mutate": [{"file": "verification/verus/exposure_slot/laws.rs", "find": "fn one_source_has_one_database(world: World, one: int, two: int)\n    requires\n        sound(world),\n", "replace": "fn one_source_has_one_database(world: World, one: int, two: int)\n    requires\n"}],

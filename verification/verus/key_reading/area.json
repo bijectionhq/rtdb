@@ -51,6 +51,16 @@
     "proof::value::scalar": "rust/crates/storage-encoding/src/index_key/value.rs"
   },
   "controls": {
+    "different_values_share_a_code": {
+      "defect": "Give two different values one encoded key.",
+      "mutate": [{"file": "verification/verus/key_reading/laws.rs", "find": "code(a) + x != code(b) + y,", "replace": "code(a) + x == code(b) + y,"}],
+      "expect": [{"file": "verification/verus/key_reading/laws.rs", "function": "different_values_sort_as_values", "category": "postcondition not satisfied"}]
+    },
+    "a_reading_forgets_the_rest": {
+      "defect": "Read a field back without the bytes behind it.",
+      "mutate": [{"file": "verification/verus/key_reading/laws.rs", "find": "<==> data == code(key) + rest,", "replace": "<==> data == code(key),"}],
+      "expect": [{"file": "verification/verus/key_reading/laws.rs", "function": "what_is_read_was_written", "category": "postcondition not satisfied"}]
+    },
     "an_uncut_key_is_refused": {
       "defect": "Count the whole key as a cut one, though it reads back.",
       "mutate": [

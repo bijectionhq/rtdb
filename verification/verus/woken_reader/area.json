@@ -12,6 +12,16 @@
     "proof::laws::a_standing_answer_saw_nothing": "verification/verus/woken_reader/laws.rs"
   },
   "controls": {
+    "a_hidden_image_moves_the_end": {
+      "defect": "Let images that no reader sees tell two histories apart.",
+      "mutate": [{"file": "verification/verus/woken_reader/laws.rs", "find": "ensures one == other,", "replace": "ensures one != other,"}],
+      "expect": [{"file": "verification/verus/woken_reader/laws.rs", "function": "hidden_images_tell_nothing", "category": "postcondition not satisfied"}]
+    },
+    "an_image_at_the_start_is_excluded": {
+      "defect": "Exclude an image that stands exactly at the start of the wait.",
+      "mutate": [{"file": "verification/verus/woken_reader/laws.rs", "find": "ensures image.at <= since,", "replace": "ensures image.at < since,"}],
+      "expect": [{"file": "verification/verus/woken_reader/laws.rs", "function": "a_standing_answer_saw_nothing", "category": "postcondition not satisfied"}]
+    },
     "a_hidden_image_ends_the_answer": {
       "defect": "A commit of a hidden row ends the answer of a reader who may not see it.",
       "mutate": [

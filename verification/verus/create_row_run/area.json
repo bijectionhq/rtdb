@@ -21,6 +21,11 @@
     "proof::laws::another_row_means_that_none_was_written": "verification/verus/create_row_run/laws.rs"
   },
   "controls": {
+    "another_row_hides_a_write": {
+      "defect": "Report another row although the own write was not refused.",
+      "mutate": [{"file": "verification/verus/create_row_run/laws.rs", "find": "ensures refused(),", "replace": "ensures !refused(),"}],
+      "expect": [{"file": "verification/verus/create_row_run/laws.rs", "function": "another_row_means_that_none_was_written", "category": "postcondition not satisfied"}]
+    },
     "create_row_run_repeats_without_progress": {
       "defect": "An occupied key triggers another create instead of a read of the winning row.",
       "mutate": [

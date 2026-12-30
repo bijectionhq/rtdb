@@ -14,6 +14,11 @@
     "proof::laws::single_delete": "verification/verus/page_step/laws.rs"
   },
   "controls": {
+    "a_deleted_row_leaves_one_posting": {
+      "defect": "Leave a posting of a deleted row standing.",
+      "mutate": [{"file": "verification/verus/page_step/laws.rs", "find": "ensures ended =~= held,", "replace": "ensures ended.len() < held.len(),"}],
+      "expect": [{"file": "verification/verus/page_step/laws.rs", "function": "a_deleted_row_ends_every_posting", "category": "postcondition not satisfied"}]
+    },
     "a_kept_row_is_refused_too": {
       "defect": "Claim that a page without an end is refused where nothing was deleted.",
       "mutate": [

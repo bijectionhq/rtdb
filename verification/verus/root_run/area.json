@@ -19,6 +19,11 @@
     "proof::laws::a_published_root_is_covered_or_owed": "verification/verus/root_run/laws.rs"
   },
   "controls": {
+    "a_published_root_is_unregistered": {
+      "defect": "Publish a root that the register does not name.",
+      "mutate": [{"file": "verification/verus/root_run/laws.rs", "find": "ensures registered(at), exists|root: Named|", "replace": "ensures !registered(at), exists|root: Named|"}],
+      "expect": [{"file": "verification/verus/root_run/laws.rs", "function": "a_published_root_is_covered_or_owed", "category": "postcondition not satisfied"}]
+    },
     "a_stored_root_waits_for_another_answer": {
       "defect": "A root that is stored already is judged, and the run waits for a preparation.",
       "mutate": [

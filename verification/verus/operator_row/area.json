@@ -43,6 +43,11 @@
     "proof::laws::storing_refuses_exactly_a_widened_integer": "verification/verus/operator_row/laws.rs"
   },
   "controls": {
+    "an_integer_of_the_plan_is_refused": {
+      "defect": "Refuse an integer that has the planned width.",
+      "mutate": [{"file": "verification/verus/operator_row/laws.rs", "find": "<==> width_of(actual) != Some(plan),", "replace": "<==> width_of(actual) == Some(plan),"}],
+      "expect": [{"file": "verification/verus/operator_row/laws.rs", "function": "storing_refuses_exactly_a_widened_integer", "category": "postcondition not satisfied"}]
+    },
     "second_counts_microseconds_as_nanos": {
       "defect": "Counts a second in microseconds when nanoseconds were requested.",
       "mutate": [

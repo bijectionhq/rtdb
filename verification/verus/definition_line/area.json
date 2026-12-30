@@ -46,6 +46,16 @@
     "proof::line::shown_from": "rust/crates/fold-persisted/src/history/definitions/line.rs"
   },
   "controls": {
+    "an_eviction_keeps_old_places": {
+      "defect": "Look a definition up at its old place after an eviction.",
+      "mutate": [{"file": "verification/verus/definition_line/laws.rs", "find": "==> shown_at(lines.skip(gone), time, k - gone),", "replace": "==> shown_at(lines.skip(gone), time, k),"}],
+      "expect": [{"file": "verification/verus/definition_line/laws.rs", "function": "an_eviction_changes_no_read", "category": "postcondition not satisfied"}]
+    },
+    "a_restore_shows_the_definition_before": {
+      "defect": "Show the previous definition below the cap of a restore.",
+      "mutate": [{"file": "verification/verus/definition_line/laws.rs", "find": "==> shown_to(lines.take(kept), position, k),", "replace": "==> shown_to(lines.take(kept), position, k - 1),"}],
+      "expect": [{"file": "verification/verus/definition_line/laws.rs", "function": "a_restore_changes_no_read_at_or_below_its_cap", "category": "postcondition not satisfied"}]
+    },
     "registry_key_uses_a_slash": {
       "defect": "The stored row uses a slash between the two names.",
       "mutate": [{

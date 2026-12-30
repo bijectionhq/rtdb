@@ -43,6 +43,11 @@
     "proof::series_axis::listed_grid": "rust/crates/series/src/series_axis.rs"
   },
   "controls": {
+    "a_sample_lies_in_two_panes": {
+      "defect": "Put one sample in two panes.",
+      "mutate": [{"file": "verification/verus/series_axis/laws.rs", "find": "ensures a == b,", "replace": "ensures a < b,"}],
+      "expect": [{"file": "verification/verus/series_axis/laws.rs", "function": "a_sample_has_one_pane", "category": "postcondition not satisfied"}]
+    },
     "a_gap_lies_between_panes": {
       "defect": "Claim that a pane ends before the next one begins.",
       "mutate": [

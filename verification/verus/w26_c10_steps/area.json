@@ -34,6 +34,11 @@
     "proof::laws::a_wider_page_keeps_the_wanted_places": "verification/verus/w26_c10_steps/laws.rs"
   },
   "controls": {
+    "w26_c10_an_empty_cell_names_a_unit": {
+      "defect": "Tell an empty cell from an unreadable one by what it names.",
+      "mutate": [{"file": "verification/verus/w26_c10_steps/laws.rs", "find": "ensures named(Some(units)) == named::<T>(None),", "replace": "ensures named(Some(units)) != named::<T>(None),"}],
+      "expect": [{"file": "verification/verus/w26_c10_steps/laws.rs", "function": "an_unreadable_cell_names_what_an_empty_one_does", "category": "postcondition not satisfied"}]
+    },
     "look_invents_request": {
       "defect": "Mark an unrequested act as asked when checking for a short stop.",
       "mutate": [{"file": "verification/verus/w26_c10_steps/laws.rs", "find": "short_after(asked, short) ==> asked,", "replace": "short_after(true, short) ==> asked,"}],

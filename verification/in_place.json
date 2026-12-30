@@ -47790,6 +47790,34 @@
         "rtdb_erase_ledger::purge::purge_w31_step::physical_time": "rust/crates/erase-ledger/src/purge_w31_step.rs"
       },
       "controls": {
+        "erase_ledger_empty_carry_misses_a_root": {
+          "function": "rtdb_erase_ledger::settled::roots::carried_empty",
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "ensures carried_kept(before, read, 0, roots), carried_read(before, read, 0, roots),",
+          "replace": "ensures carried_kept(before, read, 0, roots), !carried_read(before, read, 0, roots),",
+          "defect": "Report a missed root before any root was read."
+        },
+        "erase_ledger_pushed_root_was_already_read": {
+          "function": "rtdb_erase_ledger::settled::roots::carried_step_push",
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "carried_read(before, read, next, old),\n    ensures\n        carried_kept(before, read, next + 1, roots),",
+          "replace": "carried_read(before, read, next, old),\n    ensures\n        carried_kept(before, read, next, roots),",
+          "defect": "Take a pushed root for one of those read before it."
+        },
+        "erase_ledger_skip_passes_two_roots": {
+          "function": "rtdb_erase_ledger::settled::roots::carried_step_skip",
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "carried_read(before, read, next, roots),\n    ensures\n        carried_kept(before, read, next + 1, roots),\n        carried_read(before, read, next + 1, roots),",
+          "replace": "carried_read(before, read, next, roots),\n    ensures\n        carried_kept(before, read, next + 1, roots),\n        carried_read(before, read, next + 2, roots),",
+          "defect": "Pass over an unread root together with the skipped one."
+        },
+        "erase_ledger_unadmitted_root_is_carried": {
+          "function": "rtdb_erase_ledger::settled::roots::carried_done",
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "forall|k: int| 0 <= k < roots.len() ==> named(read, read.len() as int, #[trigger] roots[k]) && before.is_admitted(roots[k]),\n        forall|i: int| 0 <= i < read.len() && before.is_admitted(#[trigger] read[i]) ==> named(roots, roots.len() as int, read[i]),\n{",
+          "replace": "forall|k: int| 0 <= k < roots.len() ==> named(read, read.len() as int, #[trigger] roots[k]) && before.is_admitted(roots[k]),\n        forall|i: int| 0 <= i < read.len() ==> named(roots, roots.len() as int, #[trigger] read[i]),\n{",
+          "defect": "Promise that a root which was not admitted is carried too."
+        },
         "join_starts_beyond_runs": {
           "function": "rtdb_erase_ledger::closed_units::runs::joined_from",
           "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
@@ -53410,6 +53438,27 @@
         "rtdb_flight_sql::upload::upload_step::transport_charge": "rust/crates/flight-sql/src/upload_step.rs"
       },
       "controls": {
+        "flight_sql_value_starts_at_its_sign": {
+          "function": "rtdb_flight_sql::auth::auth_step::a_value_has_one_place",
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "find": "sign == start - 1,\n        last == end,",
+          "replace": "sign == start,\n        last == end,",
+          "defect": "Place the sign of a cookie at the first byte of its value."
+        },
+        "flight_sql_next_cookie_is_passed_unread": {
+          "function": "rtdb_flight_sql::auth::auth_step::a_cookie_is_passed",
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "find": "ensures none_before(bytes, name, limit + 1),",
+          "replace": "ensures none_before(bytes, name, limit + 2),",
+          "defect": "Pass over the next cookie together with the one that was read."
+        },
+        "flight_sql_equal_sums_grow": {
+          "function": "rtdb_flight_sql::ticket::ticket_step::sums_grow",
+          "file": "rust/crates/flight-sql/src/ticket_step.rs",
+          "find": "ensures 0 <= sum_of(parts, some) <= sum_of(parts, more),",
+          "replace": "ensures 0 <= sum_of(parts, some) < sum_of(parts, more),",
+          "defect": "Promise that a sum over the same parts is greater than itself."
+        },
         "flight_cut_header_ignores_digits": {
           "function": "rtdb_flight_sql::flight_step::cut_header_shape_valid",
           "file": "rust/crates/flight-sql/src/flight_step.rs",
@@ -98011,6 +98060,34 @@
         "rtdb_keys::unit::unit_step::unit_range": "rust/crates/keys/src/unit/unit_step.rs"
       },
       "controls": {
+        "keys_ggm_split_leaves_no_half": {
+          "function": "rtdb_keys::keyrings::ggm::cut::steps",
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "find": "let mut out: Vec<Step> = Vec::new();",
+          "replace": "let mut out: Vec<Step> = Vec::new();\n    if above < gone.depth { return out; }",
+          "defect": "Drop every half that the path to a punctured subtree leaves."
+        },
+        "keys_ggm_single_node_cover_vanishes": {
+          "function": "rtdb_keys::keyrings::ggm::cut::cut",
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "find": "let mut out: Vec<Part> = Vec::new();",
+          "replace": "let mut out: Vec<Part> = Vec::new();\n    if nodes.len() == 1 { return out; }",
+          "defect": "Drop a cover of one node whole, also where the puncture lies elsewhere."
+        },
+        "keys_ggm_halves_share_every_leaf": {
+          "function": "rtdb_keys::keyrings::ggm::cut::two_halves_make_a_subtree",
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "find": "!(derives(above + 1, taken, leaf) && derives(above + 1, beside(taken), leaf)),",
+          "replace": "derives(above + 1, taken, leaf) && derives(above + 1, beside(taken), leaf),",
+          "defect": "Put every leaf in both halves of a subtree."
+        },
+        "keys_ggm_puncture_holds_no_leaf": {
+          "function": "rtdb_keys::keyrings::ggm::cut::a_puncture_keeps_every_other_leaf",
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "find": "!(derives(depth, prefix, leaf) && kept(prefix, depth, above, leaf)),",
+          "replace": "!(derives(depth, prefix, leaf) && kept(prefix, depth, above, leaf)),\n        !derives(depth, prefix, leaf),",
+          "defect": "Promise that a punctured subtree derives no leaf at all."
+        },
         "ggm_apart_accepts_overlap": {
           "function": "rtdb_keys::keyrings::ggm::apart::apart",
           "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
@@ -119552,6 +119629,13 @@
         "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs"
       },
       "controls": {
+        "query_operators_joined_hashes_forget_a_side": {
+          "function": "rtdb_query_operators::hash_split::Hashes::beside_of",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "ensures out.of(seen + also),",
+          "replace": "ensures out.of(seen + also), out.of(seen),",
+          "defect": "Take the hashes of both sides for those of the first alone."
+        },
         "bucket_compares_hash_only": {
           "function": "rtdb_query_operators::aggregate_rules::a_bucket_names_its_group",
           "file": "rust/crates/query-operators/src/aggregate_rules.rs",
@@ -127102,6 +127186,13 @@
         "rust/crates/read/src/filter/point_ids.rs"
       ],
       "controls": {
+        "read_one_digest_names_two_requests": {
+          "function": "rtdb_read::query::binding::a_digest_names_one_read",
+          "file": "rust/crates/read/src/query/binding.rs",
+          "find": "reads.0 == reads.1,\n        requests.0 == requests.1,",
+          "replace": "reads.0 == reads.1,\n        requests.0 != requests.1,",
+          "defect": "Let one digest stand for two requests."
+        },
         "a_seal_reads_a_position_as_a_ranking": {
           "function": "rtdb_read::query::binding::a_seal_names_one_page",
           "file": "rust/crates/read/src/query/binding.rs",
@@ -141953,6 +142044,20 @@
         "rtdb_served::served::served_step::needs": "rust/crates/served/src/served/served_step.rs"
       },
       "controls": {
+        "served_tail_shows_other_fields": {
+          "function": "rtdb_served::served::ledger::rows::tail_fields",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "ensures tail(epoch, base, state).snapshot() == (epoch, base, state),",
+          "replace": "ensures tail(epoch, base, state).snapshot() != (epoch, base, state),",
+          "defect": "Show other fields than those the tail was made of."
+        },
+        "served_one_more_record_changes_no_row": {
+          "function": "rtdb_served::served::ledger::rows::fold_one_more",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "fold(events.take(i + 1)) == (update(rows, events[i]), append(feed, raised))",
+          "replace": "fold(events.take(i + 1)) == (rows, append(feed, raised))",
+          "defect": "Leave the rows as they were when one more record is folded."
+        },
         "served_revoked_wrong_code": {
           "function": "rtdb_served::served::revoked",
           "file": "rust/crates/served/src/served.rs",

@@ -21,6 +21,11 @@
     "proof::laws::one_microsecond_holds_a_tick": "verification/verus/timestamp_floor/laws.rs"
   },
   "controls": {
+    "one_tick_lies_in_two_microseconds": {
+      "defect": "Put one tick in two different microseconds.",
+      "mutate": [{"file": "verification/verus/timestamp_floor/laws.rs", "find": "ensures m == n,", "replace": "ensures m < n,"}],
+      "expect": [{"file": "verification/verus/timestamp_floor/laws.rs", "function": "one_microsecond_holds_a_tick", "category": "postcondition not satisfied"}]
+    },
     "rescale_loses_sign": {
       "defect": "A negative count changes sign when precision changes.",
       "mutate": [

@@ -35,6 +35,11 @@
     "proof::laws::the_kept_place_is_for_the_others": "verification/verus/traffic_lanes/laws.rs"
   },
   "controls": {
+    "the_interactive_word_names_bulk": {
+      "defect": "Identify the bulk lane by the word of the interactive one.",
+      "mutate": [{"file": "verification/verus/traffic_lanes/laws.rs", "find": "== spells(raw, bulk),", "replace": "== spells(raw, interactive),"}],
+      "expect": [{"file": "verification/verus/traffic_lanes/laws.rs", "function": "distinct_widths_identify_the_matching_lane", "category": "postcondition not satisfied"}]
+    },
     "traffic_default_is_bulk": {
       "defect": "The default lane charges requests to the bulk budget.",
       "mutate": [{"file": "rust/crates/budget/src/traffic_lane/lanes.rs", "find": "fn default() -> Self { Self::Interactive }", "replace": "fn default() -> Self { Self::Bulk }"}],

@@ -35,6 +35,11 @@
     "proof::laws::an_admitted_key_passed_its_check": "verification/verus/register_key/laws.rs"
   },
   "controls": {
+    "any_unslashed_name_is_a_component": {
+      "defect": "Take a name with bytes outside a plain word for a component.",
+      "mutate": [{"file": "verification/verus/register_key/laws.rs", "find": "ensures component(raw) == (normal(raw, false) && plain(raw)),", "replace": "ensures component(raw) == normal(raw, false),"}],
+      "expect": [{"file": "verification/verus/register_key/laws.rs", "function": "a_component_is_a_component_of_an_object_path", "category": "postcondition not satisfied"}]
+    },
     "the_text_behind_the_scope_stands_in_front": {
       "defect": "The text behind the scope is also looked for in front of it.",
       "mutate": [

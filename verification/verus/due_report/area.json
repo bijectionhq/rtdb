@@ -36,6 +36,11 @@
     "proof::report_step::superseded_key": "rust/crates/history/src/attachment/due/report_step.rs"
   },
   "controls": {
+    "a_cover_only_delays_the_report": {
+      "defect": "Promise that the covers never bring the report forward.",
+      "mutate": [{"file": "verification/verus/due_report/laws.rs", "find": "no_later(raised_by(toward_firing(), start, one), start),", "replace": "no_later(start, raised_by(toward_firing(), start, one)),"}],
+      "expect": [{"file": "verification/verus/due_report/laws.rs", "function": "the_order_of_covers_is_irrelevant", "category": "postcondition not satisfied"}]
+    },
     "later_deadline_precedes_now": {
       "defect": "Reverse the comparison of an immediate duty and a later deadline.",
       "mutate": [{"file": "verification/verus/due_report/laws.rs", "find": "fires_no_later(None, later)", "replace": "fires_no_later(later, None)"}],

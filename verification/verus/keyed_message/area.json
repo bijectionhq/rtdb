@@ -28,6 +28,16 @@
     "proof::laws::a_shared_row_digest_is_a_collision": "verification/verus/keyed_message/laws.rs"
   },
   "controls": {
+    "one_place_message_names_two_groups": {
+      "defect": "Let one message stand for places of two groups.",
+      "mutate": [{"file": "verification/verus/keyed_message/laws.rs", "find": "ensures group == group2, tag == tag2,", "replace": "ensures group != group2, tag == tag2,"}],
+      "expect": [{"file": "verification/verus/keyed_message/laws.rs", "function": "two_places_have_two_messages", "category": "postcondition not satisfied"}]
+    },
+    "a_range_payload_swaps_its_ends": {
+      "defect": "Swap the ends of a range that is read from its payload.",
+      "mutate": [{"file": "verification/verus/keyed_message/laws.rs", "find": "ensures start == start2, end == end2,", "replace": "ensures start == end2, end == start2,"}],
+      "expect": [{"file": "verification/verus/keyed_message/laws.rs", "function": "two_ranges_have_two_payloads", "category": "postcondition not satisfied"}]
+    },
     "a_length_leaves_out_the_kind": {
       "defect": "The stored identities of all rows change.",
       "mutate": [

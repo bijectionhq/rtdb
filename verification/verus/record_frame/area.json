@@ -13,6 +13,11 @@
     "proof::laws::one_image_is_of_one_record": "verification/verus/record_frame/laws.rs"
   },
   "controls": {
+    "one_image_has_two_kinds": {
+      "defect": "Let one image stand for two kinds of record.",
+      "mutate": [{"file": "verification/verus/record_frame/laws.rs", "find": "ensures one == other, a == b,", "replace": "ensures one != other, a == b,"}],
+      "expect": [{"file": "verification/verus/record_frame/laws.rs", "function": "one_image_is_of_one_record", "category": "postcondition not satisfied"}]
+    },
     "another_format_is_read": {
       "defect": "A node reads a manifest of a later format as its own and answers from fields that mean something else.",
       "mutate": [

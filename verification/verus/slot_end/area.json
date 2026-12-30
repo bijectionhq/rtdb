@@ -40,6 +40,11 @@
     "proof::displaced::last_instant": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs"
   },
   "controls": {
+    "a_rewrite_shows_a_displaced_sample": {
+      "defect": "Show a displaced sample again after a rewrite.",
+      "mutate": [{"file": "verification/verus/slot_end/laws.rs", "find": "ensures masked(sealed, later, slot, cut),", "replace": "ensures !masked(sealed, later, slot, cut),"}],
+      "expect": [{"file": "verification/verus/slot_end/laws.rs", "function": "a_rewrite_brings_no_displaced_sample_back", "category": "postcondition not satisfied"}]
+    },
     "the_last_mask_ends_the_sample": {
       "defect": "Claim that the last mask ends the sample as the first one does.",
       "mutate": [

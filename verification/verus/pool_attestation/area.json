@@ -19,6 +19,11 @@
     "proof::laws::an_attestation_lives_thirty_seconds": "verification/verus/pool_attestation/laws.rs"
   },
   "controls": {
+    "one_attestation_expires_twice": {
+      "defect": "Let one attestation carry two expiries.",
+      "mutate": [{"file": "verification/verus/pool_attestation/laws.rs", "find": "ensures activation == activation2, expires_at == expires_at2,", "replace": "ensures activation == activation2, expires_at != expires_at2,"}],
+      "expect": [{"file": "verification/verus/pool_attestation/laws.rs", "function": "one_attestation", "category": "postcondition not satisfied"}]
+    },
     "an_unnumbered_signer_is_valid": {
       "defect": "A signer that its pool never activated is valid.",
       "mutate": [
