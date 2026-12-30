@@ -5,7 +5,7 @@
 //! 64-byte alignment padding, uncompressed span accounting, and first-schema frame
 //! accumulation state transitions.
 //!
-//! `verification/verus/w9_ffcb_steps` mounts this file and `rust/crates/format` verifies it in place.
+//! `verification/verus/w9_ffcb_steps` mounts this file and `rust/crates/ipc` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 
@@ -15,7 +15,8 @@ use vstd::prelude::*;
 /// A paid append accepts the entire slice or returns its refusal unchanged.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        appended is Ok ==> out == Ok(bytes@.len() as usize),
+        out is Ok <==> appended is Ok,
+        out matches Ok(count) ==> count as int == bytes@.len(),
         appended matches Err(reason) ==> out == Err(reason),
 ))]
 pub(crate) fn fragment_write_result<E>(appended: Result<(), E>, bytes: &[u8]) -> Result<usize, E> {

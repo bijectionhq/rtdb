@@ -100688,6 +100688,13 @@
           "find": "    pad\n",
           "replace": "    _rest\n"
         },
+        "fragment_write_empty_progress": {
+          "function": "rtdb_ipc::write_step::fragment_write_result",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "Ok(()) => Ok(bytes.len()),",
+          "replace": "Ok(()) => Ok(if bytes.is_empty() { 1usize } else { bytes.len() }),",
+          "defect": "Reports one byte written for an empty successful append."
+        },
         "fragment_write_loses_count": {
           "function": "rtdb_ipc::write_step::fragment_write_result",
           "file": "rust/crates/ipc/src/write_step.rs",
