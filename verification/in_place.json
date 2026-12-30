@@ -5271,6 +5271,27 @@
           "find": "Receipt::Unexpected => Err(ReceiptFault::Unexpected),",
           "replace": "Receipt::Unexpected => Err(ReceiptFault::Missing),",
           "defect": "Report an unexpected receipt as a missing one."
+        },
+        "audited_boolean_is_negated": {
+          "function": "rtdb_adapter_api::evidence::audit::value_step::project",
+          "file": "rust/crates/adapter-api/src/evidence/audit/value_step.rs",
+          "find": "Value::Bool(v) => Fixed::Bool(*v)",
+          "replace": "Value::Bool(v) => Fixed::Bool(!*v)",
+          "defect": "Project a boolean as its opposite."
+        },
+        "unsupported_join_source_as_reserved": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::join_selection_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "JoinSource::Other => JoinSelection::Unsupported,",
+          "replace": "JoinSource::Other => JoinSelection::Reserved,",
+          "defect": "Report an unsupported join source as a reserved name."
+        },
+        "spatial_join_source_as_vector": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::join_source_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "Shape::Spatial { .. } => JoinSource::Spatial(shape),",
+          "replace": "Shape::Spatial { .. } => JoinSource::Vector(shape),",
+          "defect": "Take a spatial join source for a vector source."
         }
       },
       "in_part": [
@@ -7455,6 +7476,48 @@
           "find": "    is_basis_ahead && can_advance && before_deadline",
           "replace": "    can_advance && before_deadline",
           "defect": "Wait although the cut already covers the basis."
+        },
+        "batch_exceeds_the_most": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::batch_size",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "if asked < most { asked } else { most }",
+          "replace": "if most < asked { asked } else { most }",
+          "defect": "Take the larger of the asked batch and the most allowed."
+        },
+        "restored_page_told_as_retired": {
+          "function": "rtdb_adapter_feeds::read_progress::read_progress_step::page_loss_from_tag",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
+          "find": "PageLossKindTag::Restored => Some(PageLossTag::Restored),",
+          "replace": "PageLossKindTag::Restored => Some(PageLossTag::Retired),",
+          "defect": "Tell a page lost to a restore as retired."
+        },
+        "two_columns_read_one_sketch": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::distinct_keys",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "} else if columns == 1 {\n        DistinctKeys::Sketch",
+          "replace": "} else if columns == 2 {\n        DistinctKeys::Sketch",
+          "defect": "Read the sketch of one column for two columns."
+        },
+        "page_reaches_past_its_limit": {
+          "function": "rtdb_adapter_feeds::feeds::page_start::PageStart::reach",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
+          "find": "if seen < end { end = seen; }",
+          "replace": "if end < seen { end = seen; }",
+          "defect": "Extend a page to all that was seen."
+        },
+        "redacted_image_told_as_removal": {
+          "function": "rtdb_adapter_feeds::feeds::row_change::RowVersion::told",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+          "find": "Stored::Redacted if self.commit.discloses => Told::ErasedImage,",
+          "replace": "Stored::Redacted if self.commit.discloses => Told::ErasedRemoval,",
+          "defect": "Tell a redacted image as an erased removal."
+        },
+        "distinct_needs_an_expiry_column": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::column_distinct_eligible",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "\n        && !has_temporal_or_expiry\n        && !has_expiry_col\n",
+          "replace": "\n        && !has_temporal_or_expiry\n        && has_expiry_col\n",
+          "defect": "Read distinct values from the column only if rows expire."
         }
       }
     },
@@ -12677,6 +12740,69 @@
           "find": "same_database && position == at && complete",
           "replace": "position == at && complete",
           "defect": "Accept the cut of another database."
+        },
+        "commit_end_assigned_as_start": {
+          "function": "rtdb_adapter_services::protocol::native::native_step::assignment",
+          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+          "find": "(CommitTarget::To, Some(d)) => Assignment::To(d),",
+          "replace": "(CommitTarget::To, Some(d)) => Assignment::From(d),",
+          "defect": "Assign the end of validity as its start."
+        },
+        "missing_watch_reads_as_unauthorized": {
+          "function": "rtdb_adapter_services::cell::heads::route::route_feed::route_feed_step::journal_gate",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
+          "find": "fn journal_gate<C, W>(capability: Option<C>, watch: Option<W>) -> JournalGate<C, W> {\n    match capability {\n        None => JournalGate::Unauthorized,\n        Some(capability) => match watch {\n            None => JournalGate::Unavailable,\n            Some(watch)",
+          "replace": "fn journal_gate<C, W>(capability: Option<C>, watch: Option<W>) -> JournalGate<C, W> {\n    match capability {\n        None => JournalGate::Unauthorized,\n        Some(capability) => match watch {\n            None => JournalGate::Unauthorized,\n            Some(watch)",
+          "defect": "Refuse a permitted caller because the watch is missing."
+        },
+        "unsealed_archive_told_as_gone": {
+          "function": "rtdb_adapter_services::cell::heads::route::told_step::archive_told",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/told_step.rs",
+          "find": "Unopened::NotSealed => ArchiveTold::NoDecision,",
+          "replace": "Unopened::NotSealed => ArchiveTold::Gone,",
+          "defect": "Tell an archive that is not sealed as gone."
+        },
+        "every_other_loss_is_retirement": {
+          "function": "rtdb_adapter_services::protocol::continuation::continuation_step::loss",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
+          "find": "else if is_retired(event) { Some(retire) }",
+          "replace": "else if !is_retired(event) { Some(retire) }",
+          "defect": "Take each event that is not a retirement for one."
+        },
+        "genesis_anchors_a_later_position": {
+          "function": "rtdb_adapter_services::protocol::fields::fields_step::anchored",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+          "find": "Origin::Genesis => genesis,\n    }\n}",
+          "replace": "Origin::Genesis => !genesis,\n    }\n}",
+          "defect": "Accept a genesis origin at a later position only."
+        },
+        "growing_interest_watches_membership": {
+          "function": "rtdb_adapter_services::protocol::interests::witnesses::witnesses_step::root",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
+          "find": "} else if grows() {\n        Root::Whole",
+          "replace": "} else if grows() {\n        Root::Membership",
+          "defect": "Watch only membership although the interest can grow."
+        },
+        "speculative_read_leaves_the_writer": {
+          "function": "rtdb_adapter_services::protocol::read_step::read_seat",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
+          "find": "ReadCut::Speculative => ReadSeat::Writer,",
+          "replace": "ReadCut::Speculative => ReadSeat::Bounded,",
+          "defect": "Serve a speculative read away from the writer."
+        },
+        "page_may_not_reach_its_end": {
+          "function": "rtdb_adapter_services::verbs::directory::directory_step::place_fits",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "if place.through > until {",
+          "replace": "if place.through >= until {",
+          "defect": "Refuse a page that ends at the requested end."
+        },
+        "restore_without_times_is_untold": {
+          "function": "rtdb_adapter_services::verbs::directory::directory_step::restore_told",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "(None, None) => true,",
+          "replace": "(None, None) => false,",
+          "defect": "Refuse a restore whose marker and cap both lack a time."
         }
       },
       "left_out": {
@@ -15797,6 +15923,13 @@
           "find": "TaggedSettlement::Landed, TaggedSettlement::Lost, TaggedSettlement::Resend",
           "replace": "TaggedSettlement::Lost, TaggedSettlement::Landed, TaggedSettlement::Resend",
           "defect": "An owned upload is told as lost, and one of another operation as landed."
+        },
+        "unfenced_cancel_reads_as_committed": {
+          "function": "rtdb_blob::upload::upload_step::attachment",
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "} else {\n        Ok(Attachment::Answer(CancelSettlement::Pending))",
+          "replace": "} else {\n        Ok(Attachment::Answer(CancelSettlement::Committed))",
+          "defect": "Answer committed for a transfer that is still pending."
         }
       },
       "left_out": {
@@ -17672,6 +17805,27 @@
           "find": "match self.database.cmp(&other.database) {",
           "replace": "match other.database.cmp(&self.database) {",
           "defect": "Order tenures by descending database."
+        },
+        "tenure_partial_order_runs_backwards": {
+          "function": "rtdb_bounds::owner_counter::address::Tenure::partial_cmp",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
+          "find": "tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }",
+          "defect": "Compare two tenures in the opposite order."
+        },
+        "key_partial_order_runs_backwards": {
+          "function": "rtdb_bounds::owner_counter::address::Key::partial_cmp",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
+          "find": "key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }",
+          "defect": "Compare two keys in the opposite order."
+        },
+        "address_partial_order_runs_backwards": {
+          "function": "rtdb_bounds::owner_counter::address::Address::partial_cmp",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
+          "find": "address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }",
+          "defect": "Compare two addresses in the opposite order."
         }
       }
     },
@@ -21235,6 +21389,20 @@
           "find": "{ limit.0 + 1 };\n                let end = if upper < end { upper } else { end };\n                if lower < end {",
           "replace": "{ limit.0 + 1 };\n                let end = if upper < end { upper } else { end };\n                if lower <= end {",
           "defect": "Keep an empty range where the bound leaves nothing."
+        },
+        "unexpected_digest_is_ignored": {
+          "function": "rtdb_catalog::page_names::page_names_w43_step::select",
+          "file": "rust/crates/catalog/src/page_names/page_names_w43_step.rs",
+          "find": "(false, Some(_)) => Key::UnexpectedDigest,",
+          "replace": "(false, Some(_)) => Key::Direct,",
+          "defect": "Accept a digest below the top page."
+        },
+        "live_entry_counted_as_capped": {
+          "function": "rtdb_catalog::rebuild_account::RebuildTally::leaving",
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "RebuildReason::Live => out.live = count_up(out.live),",
+          "replace": "RebuildReason::Live => out.capped = count_up(out.capped),",
+          "defect": "Count a live entry as capped."
         }
       }
     },
@@ -31203,6 +31371,188 @@
           "find": "None => true,\n            Some(every) => {",
           "replace": "None => false,\n            Some(every) => {",
           "defect": "Tell nothing for a kind that tells each failure."
+        },
+        "disposal_due_as_collection": {
+          "function": "rtdb_cell::dues::due::due_commit_step::kind",
+          "file": "rust/crates/cell/src/dues/due_commit_step.rs",
+          "find": "fn kind(owed: Owed) -> Option<DueKind> {\n    match owed {\n        Owed::Erase(_) => Some(DueKind::Erasure),\n        Owed::Collect(_) | Owed::PinExpiry(_) => Some(DueKind::Collect),\n        Owed::Dispose(_) => Some(DueKind::Dispose),",
+          "replace": "fn kind(owed: Owed) -> Option<DueKind> {\n    match owed {\n        Owed::Erase(_) => Some(DueKind::Erasure),\n        Owed::Collect(_) | Owed::PinExpiry(_) => Some(DueKind::Collect),\n        Owed::Dispose(_) => Some(DueKind::Collect),",
+          "defect": "Time an owed disposal as a collection."
+        },
+        "lease_hold_takes_the_prune_slot": {
+          "function": "rtdb_cell::agent::asked_passes::asked_passes_step::slot_of",
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "find": "fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass | Asked::ActivateIndex => Slot::Jobs,\n        Asked::FinishErase => Slot::FinishErase,\n        Asked::DamagedRoot => Slot::DamagedRoot,\n        Asked::PruneHistory => Slot::PruneHistory,\n        Asked::HoldLease => Slot::HoldLease,\n        Asked::RowExpiry => Slot::RowExpiry,",
+          "replace": "fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass | Asked::ActivateIndex => Slot::Jobs,\n        Asked::FinishErase => Slot::FinishErase,\n        Asked::DamagedRoot => Slot::DamagedRoot,\n        Asked::PruneHistory => Slot::PruneHistory,\n        Asked::HoldLease => Slot::PruneHistory,\n        Asked::RowExpiry => Slot::RowExpiry,",
+          "defect": "Put a lease hold in the slot of history pruning."
+        },
+        "lease_hold_asked_by_row_expiry": {
+          "function": "rtdb_cell::agent::asked_passes::asked_passes_step::asker_of",
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "find": "fn asker_of(asked: Asked) -> AskedBy {\n    match asked {\n        Asked::Pass => AskedBy::Maintenance,\n        Asked::ActivateIndex => AskedBy::IndexActivation,\n        Asked::FinishErase => AskedBy::FinishErase,\n        Asked::DamagedRoot | Asked::PruneHistory => AskedBy::Collect,\n        Asked::HoldLease => AskedBy::Awake,",
+          "replace": "fn asker_of(asked: Asked) -> AskedBy {\n    match asked {\n        Asked::Pass => AskedBy::Maintenance,\n        Asked::ActivateIndex => AskedBy::IndexActivation,\n        Asked::FinishErase => AskedBy::FinishErase,\n        Asked::DamagedRoot | Asked::PruneHistory => AskedBy::Collect,\n        Asked::HoldLease => AskedBy::RowExpiry,",
+          "defect": "Name row expiry as the asker of a lease hold."
+        },
+        "finished_import_stays_open": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::import_end_outcome",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "ImportWatchTag::Over => ImportEndOutcome::Settled,",
+          "replace": "ImportWatchTag::Over => ImportEndOutcome::Open,",
+          "defect": "Leave an import open after its watch is over."
+        },
+        "checking_seat_enters_again": {
+          "function": "rtdb_cell::residency::held_step::Asking::next_act",
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "Self::Checking => Some(AskingAct::Check),",
+          "replace": "Self::Checking => Some(AskingAct::Enter),",
+          "defect": "Enter again where the seat must be checked."
+        },
+        "foreign_writer_place_is_here": {
+          "function": "rtdb_cell::decide::decide_step::place_head_at",
+          "file": "rust/crates/cell/src/decide/decide_step.rs",
+          "find": "PlaceTag::Writer => HeadAtTag::OtherWriter,",
+          "replace": "PlaceTag::Writer => HeadAtTag::Here,",
+          "defect": "Place the head here although another writer holds it."
+        },
+        "sealed_bound_head_as_lost": {
+          "function": "rtdb_cell::lifecycle::acts::birth::birth_step::bound_head_kind",
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "find": "StandingBoundTag::Sealed => BoundHeadKind::Sealed,",
+          "replace": "StandingBoundTag::Sealed => BoundHeadKind::Lost,",
+          "defect": "Report a sealed head as lost."
+        },
+        "spent_fork_reports_its_refusal": {
+          "function": "rtdb_cell::lifecycle::acts::birth::birth_step::fork_refusal",
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "find": "Ok(true) => ForkRefusal::Spent,",
+          "replace": "Ok(true) => ForkRefusal::Report(refused),",
+          "defect": "Report the refusal of a fork whose reservation was spent."
+        },
+        "marked_pool_is_adopted": {
+          "function": "rtdb_cell::lifecycle::acts::verbs::verbs_w50_step::transfer",
+          "file": "rust/crates/cell/src/lifecycle/acts/verbs_w50_step.rs",
+          "find": "PoolOrder::Mark(n) => Ok(Transfer::Mark(n)),\n    }",
+          "replace": "PoolOrder::Mark(n) => Ok(Transfer::Adopt(n)),\n    }",
+          "defect": "Adopt where the order is to mark."
+        },
+        "lasting_refusal_is_untold": {
+          "function": "rtdb_cell::lifecycle::seats::refused_open::refused_open_step::is_told",
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "find": "Says::Lasting => true,",
+          "replace": "Says::Lasting => false,",
+          "defect": "Do not tell a lasting refusal."
+        },
+        "gone_standing_reads_as_transient": {
+          "function": "rtdb_cell::standings::standings_step::refusal",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "fn refusal(reason: Cause) -> StorageRefusal {\n    match reason {\n        Cause::Damaged => StorageRefusal::IntegrityFault,\n        Cause::Gone => StorageRefusal::Gone,",
+          "replace": "fn refusal(reason: Cause) -> StorageRefusal {\n    match reason {\n        Cause::Damaged => StorageRefusal::IntegrityFault,\n        Cause::Gone => StorageRefusal::Transient,",
+          "defect": "Refuse a standing that is gone as if it could return."
+        },
+        "admitted_store_is_fenced": {
+          "function": "rtdb_cell::store_admission::store_admission_step::judged",
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "find": "                Judgment::Admitted\n",
+          "replace": "                Judgment::Fenced\n",
+          "defect": "Fence a store whose live observation admits it."
+        },
+        "ended_head_wakes_elsewhere": {
+          "function": "rtdb_cell::decide::wake_step::wake_step",
+          "file": "rust/crates/cell/src/decide/wake_step.rs",
+          "find": "HeadAt::Ended => WakeStep::Gone,",
+          "replace": "HeadAt::Ended => WakeStep::Elsewhere,",
+          "defect": "Send a wake of an ended cell to another pool."
+        },
+        "absent_pool_fact_disagrees": {
+          "function": "rtdb_cell::head_access::ended::ended_step::facts_agree",
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "find": "Some(same) => same,\n        None => true,",
+          "replace": "Some(same) => same,\n        None => false,",
+          "defect": "Count a missing pool fact as a disagreement."
+        },
+        "adopting_seal_adopts_nothing": {
+          "function": "rtdb_cell::lifecycle::acts::acts_w50_step::effects",
+          "file": "rust/crates/cell/src/lifecycle/acts_w50_step.rs",
+          "find": "Seal::Adopt => Effects { release: false, project_drop: false, adopted: true }",
+          "replace": "Seal::Adopt => Effects { release: false, project_drop: false, adopted: false }",
+          "defect": "Seal for adoption without the adoption."
+        },
+        "unexpected_fence_reads_as_missing": {
+          "function": "rtdb_cell::lifecycle::desk::desk_step::fence_check",
+          "file": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
+          "find": "(false, true) => FenceCheck::Unexpected,",
+          "replace": "(false, true) => FenceCheck::Missing,",
+          "defect": "Report an unexpected fence as a missing one."
+        },
+        "unrouted_genesis_conflicts": {
+          "function": "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::progress",
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "find": "None => false,\n    };\n    if elsewhere",
+          "replace": "None => true,\n    };\n    if elsewhere",
+          "defect": "Report a conflict where no database is routed."
+        },
+        "ended_register_names_another": {
+          "function": "rtdb_cell::lifecycle::desk::operations::operations_w29_step::closing",
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_w29_step.rs",
+          "find": "Register::Ended => Closing::Over,",
+          "replace": "Register::Ended => Closing::Another,",
+          "defect": "Name another operation where the register has ended."
+        },
+        "dropped_birth_slot_is_held": {
+          "function": "rtdb_cell::lifecycle::pool_heads::pool_heads_step::slot",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "Some(StandingKind::Dropped) => BirthSlot::Dropped,",
+          "replace": "Some(StandingKind::Dropped) => BirthSlot::Held,",
+          "defect": "Hold the slot of a dropped cell."
+        },
+        "birth_search_skips_the_ended": {
+          "function": "rtdb_cell::lifecycle::region_recovery::history::born_step::next_look",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
+          "find": "Look::Named => Some(Look::Ended),",
+          "replace": "Look::Named => Some(Look::Unborn),",
+          "defect": "Skip the ended cells in the search for a birth."
+        },
+        "exhausted_search_reads_as_taken": {
+          "function": "rtdb_cell::lifecycle::region_recovery::history::born_step::after_look",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
+          "find": "None => Looked::Free,",
+          "replace": "None => Looked::Taken,",
+          "defect": "Call a name taken after each look found nothing."
+        },
+        "published_import_reads_as_unrecorded": {
+          "function": "rtdb_cell::lifecycle::region_recovery::import_end_step::standing",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "Some(false) => Stands::Published,",
+          "replace": "Some(false) => Stands::Unrecorded,",
+          "defect": "Report a published import as unrecorded."
+        },
+        "taken_log_is_adopted": {
+          "function": "rtdb_cell::lifecycle::seats::movement::movement_step::take",
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "LogAt::Taken => Take::Reopen,",
+          "replace": "LogAt::Taken => Take::Adopt,",
+          "defect": "Adopt a log that was already taken."
+        },
+        "unrestored_transient_is_kept": {
+          "function": "rtdb_cell::lifecycle::seats::parking::parking_step::transient_end",
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "(true, false) => Transient::Erase,",
+          "replace": "(true, false) => Transient::Restored,",
+          "defect": "Report a transient cell as restored although it was not."
+        },
+        "cold_row_expiry_runs_hot": {
+          "function": "rtdb_cell::maintenance::executor::executor_step::row_expiry_dispatch",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+          "find": "HeadStateDecision::Cold => RowExpiryAction::WakeCold,",
+          "replace": "HeadStateDecision::Cold => RowExpiryAction::MaintainHot,",
+          "defect": "Maintain a cold cell without waking it."
+        },
+        "parked_line_is_hot": {
+          "function": "rtdb_cell::observed_line::observed_line_step::line_kind",
+          "file": "rust/crates/cell/src/observed_line/observed_line_step.rs",
+          "find": "(false, true, _) => HeadLineKind::Cold,",
+          "replace": "(false, true, _) => HeadLineKind::Hot,",
+          "defect": "Report a parked line as hot."
         }
       },
       "left_out": {
@@ -32654,6 +33004,13 @@
           "find": "RenewState::Displaced => None,\n        RenewState::Starting => Some((None, None)),",
           "replace": "RenewState::Displaced => Some((None, None)),\n        RenewState::Starting => Some((None, None)),",
           "defect": "Plan a renewal for a displaced node."
+        },
+        "draining_member_is_current": {
+          "function": "rtdb_cell_membership::membership::population::population_step::standing",
+          "file": "rust/crates/cell-membership/src/membership/population_step.rs",
+          "find": "} else if draining {\n        Standing::Draining",
+          "replace": "} else if draining {\n        Standing::Current",
+          "defect": "Count a draining member as current."
         }
       },
       "left_out": {
@@ -36473,6 +36830,69 @@
           "find": "while at < 32 {",
           "replace": "while at < 31 {",
           "defect": "Leave the last byte of the digest out of the search."
+        },
+        "receipt_margin_rounds_down": {
+          "function": "rtdb_cell_registers::receipt_expiry_step::expired_through",
+          "file": "rust/crates/cell-registers/src/receipt_expiry_step.rs",
+          "find": "let part: u128 = if margin_micros % 1_000 != 0 { 1 } else { 0 };",
+          "replace": "let part: u128 = if margin_micros % 1_000 != 0 { 0 } else { 0 };",
+          "defect": "Drop the part of a millisecond in the margin and expire a receipt early."
+        },
+        "lowercase_hex_digit_is_one_more": {
+          "function": "rtdb_cell_registers::records::principal_receipt_births::births_step::hex_digit",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+          "find": "} else if byte <= 102 {\n        Some(byte - 87)",
+          "replace": "} else if byte <= 102 {\n        Some(byte - 86)",
+          "defect": "Read a lowercase hex digit as one more than its value."
+        },
+        "moving_retention_reads_as_settled": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::retention",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "Some(_) if moving => Retention::Moving,",
+          "replace": "Some(_) if moving => Retention::Stands,",
+          "defect": "Let retention stand although a move holds the change back."
+        },
+        "reserved_move_named_as_another": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::complete_move",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "Some(_) if reserved => MoveCompletion::Loss,",
+          "replace": "Some(_) if reserved => MoveCompletion::Other,",
+          "defect": "Name another move where the loss reserved this one."
+        },
+        "complete_media_move_resumes": {
+          "function": "rtdb_cell_registers::records::domain_media::domain_media_w45_step::move_step",
+          "file": "rust/crates/cell-registers/src/records/domain_media/domain_media_w45_step.rs",
+          "find": "Some((true, _, _)) => MoveStep::Complete,",
+          "replace": "Some((true, _, _)) => MoveStep::Resume,",
+          "defect": "Resume a move of media that is complete."
+        },
+        "gone_row_leaves_the_drop_incomplete": {
+          "function": "rtdb_cell_registers::records::drop_row_run::Tally::with",
+          "file": "rust/crates/cell-registers/src/records/drop_row_run.rs",
+          "find": "Dropped::Gone => Tally { scanned, ..self },",
+          "replace": "Dropped::Gone => Tally { scanned, incomplete: true, ..self },",
+          "defect": "Call the drop incomplete because a row was already gone."
+        },
+        "contended_report_is_ignored": {
+          "function": "rtdb_cell_registers::records::due_reports::due_reports_step::told",
+          "file": "rust/crates/cell-registers/src/records/due_reports_step.rs",
+          "find": "fn told<T, K>(ended: bool, landed: Landed<T>, superseded: K) -> Told<T, K> {\n    if ended { return Told::Ignored; }\n    match landed {\n        Landed::Written(record) => Told::Applied(record, superseded),\n        Landed::Kept => Told::Ignored,\n        Landed::Contended => Told::Contended,",
+          "replace": "fn told<T, K>(ended: bool, landed: Landed<T>, superseded: K) -> Told<T, K> {\n    if ended { return Told::Ignored; }\n    match landed {\n        Landed::Written(record) => Told::Applied(record, superseded),\n        Landed::Kept => Told::Ignored,\n        Landed::Contended => Told::Ignored,",
+          "defect": "Ignore a report that met contention."
+        },
+        "drain_retries_without_attempts": {
+          "function": "rtdb_cell_registers::records::routes::appender::appender_step::drain_outcome",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
+          "find": "None => Drain::Conflict,\n        },",
+          "replace": "None => Drain::Retry(left),\n        },",
+          "defect": "Retry a drain with no attempts left."
+        },
+        "cutoff_before_epoch_as_uncovered": {
+          "function": "rtdb_cell_registers::timing::timing_step::cutoff",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
+          "find": "None => Cutoff::BeforeEpoch,",
+          "replace": "None => Cutoff::Uncovered,",
+          "defect": "Report a covered cutoff before the epoch as uncovered."
         }
       },
       "areas_only": [
