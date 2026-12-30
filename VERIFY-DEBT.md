@@ -14201,3 +14201,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The pinned Datum sources are not in the checkout, so the controls of `box_tree` and `cover_reach` were judged by their laws alone.
   A throwaway text search counted each edit once in its source and found it in the function that must fail.
   - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `bound_erases`, `box_tree`, `cover_reach`, `filter_meaning`, `log_refusal`, `page_reach`, `paging`, `receipt_visibility`, `restore_spans`, `root_cover`, `row_chains`, `sql_ident`, `variance_places`.
+- **fix(preflight): bind cold restore certificates to the opened marker and both signed cuts (2026-12-30).**
+  Only source review and `git diff --check` ran.
+  By hand, reconcile the source in `spec/history.allium` with the scoped receipt's predecessor before changing retry handling.
+  The spec allows intervening records and requires reading the recorded marker position.
+  The writer sets `restore.through` to the marker's predecessor and checks it against the retained opening, while the cell's `RestoredCut::marker_lsn` adds one to that field on retry.
+  The adapter reads the marker from the opening and checks strict order.
+  - [ ] Run `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.

@@ -4059,6 +4059,20 @@ class ControlPlaneShellTests(ShellCase):
              "Ok(())"),
             ("the ordinary cold marker binds the signed cap, sequence and scope independently of its source proof",
              "(marker_cut.position, marker_cut.time_micros)", "(Some(signed.marker_version.0), marker_cut.time_micros)"),
+            ("the ordinary cold marker binds the signed cap, sequence and scope independently of its source proof",
+             "let source_through = Lsn(evidence.source_through);", "let source_through = Lsn(version.0);"),
+            ("the ordinary cold marker binds the signed cap, sequence and scope independently of its source proof",
+             "source_through.0, opened.at().0, evidence.source_root.len(),",
+             "source_through.0, signed.marker_version.0, evidence.source_root.len(),"),
+            ("the ordinary cold marker binds the signed cap, sequence and scope independently of its source proof",
+             "source_through.0, opened.at().0, evidence.source_root.len(),", "source_through.0, opened.at().0, 32,"),
+            ("the ordinary cold marker binds the signed cap, sequence and scope independently of its source proof",
+             "successor.pool == opened.pool() && successor.cell == opened.cell(), names_frame(record, &opened),",
+             "successor.cell == opened.cell(), names_frame(record, &opened),"),
+            ("the ordinary cold marker binds the signed cap, sequence and scope independently of its source proof",
+             "successor.cell == opened.cell(), names_frame(record, &opened),", "successor.cell == opened.cell(), true,"),
+            ("the ordinary cold marker binds the signed cap, sequence and scope independently of its source proof",
+             "(restored.cap, restored.at, restored.cap_time)", "(restored.cap, opened.at().0, restored.cap_time)"),
             ("the aligned cold receipt uses only the existing stored wire fields and verifies without an extension",
              "assert_eq!(wire, expected);", ""),
         ):
@@ -4822,6 +4836,9 @@ class ControlPlaneShellTests(ShellCase):
              "Ok(self.source_through)"),
             ("the restored cut writes the physical checkpoint and the logical marker into their wire fields",
              "source_through: cut.source_through.0,", "source_through: cut.mark.at.0,"),
+            ("the restored cut writes the physical checkpoint and the logical marker into their wire fields",
+             "frame_cut_evidence(&packet(&cut.marker.sealed)?, opening.fields.marker_position)?",
+             "frame_cut_evidence(&packet(&cut.marker.sealed)?, cut.source_through)?"),
         ):
             self.check_rejected_replacements("restore-receipt-coordinates", law, original, (mutant,))
 
@@ -5167,16 +5184,23 @@ class ControlPlaneShellTests(ShellCase):
             (".restore(restore)?;\n        definitions.restore(position, changed);\n        global_generations.rewind(rtdb_storage_encoding::coord::Version(position));\n        owner_counters.rewind(rtdb_storage_encoding::coord::Version(at));",),
         )
 
-    def test_r79_restore_proves_the_surviving_cut_and_committed_incarnation(self):
-        for law, original, mutants in (
-            ("cold rewind checks the source root and first batch in physical coordinates and the cap and marker on the version line",
-             "exact_custody_seal(sealed, marker_lsn.0)", ("exact_custody_seal(sealed, marker_cut.position)",)),
-            ("cold rewind checks the source root and first batch in physical coordinates and the cap and marker on the version line",
-             "writer.genesis.base.0, batch.previous_last.0, batch.last.0", ("writer.genesis.base.0, source_through.0, batch.last.0",)),
-            ("cold rewind checks the source root and first batch in physical coordinates and the cap and marker on the version line",
-             "(restored.cap, restored.at, restored.cap_time)", ("(restored.cap, marker_lsn.0, restored.cap_time)",)),
+    def test_r79_restore_checks_the_opened_marker_and_both_signed_cuts(self):
+        required = json.loads((RULES / "r79-restore-certificate.json").read_text())["requires"]
+        self.assertIn("frame-commitment", required)
+        self.assertIn("restore-receipt-coordinates", required)
+        for original, mutants in (
+            ("    source < marker && root_bytes == 32 && same_place && same_frame\n}",
+             ("    source <= marker && root_bytes == 32 && same_place && same_frame\n}",
+              "    source + 1 == marker && root_bytes == 32 && same_place && same_frame\n}",
+              "    source < marker && same_place && same_frame\n}")),
+            ("signed.1 == at && signed.1 == restored.1", ("signed.0 == at && signed.1 == restored.1",)),
+            ("same_time(signed.2, marker.1)", ("true",)),
         ):
-            self.check_rejected_replacements("r79-restore-certificate", law, original, mutants)
+            self.check_rejected_replacements(
+                "r79-restore-certificate",
+                "the marker follows the source in log positions and binds both cuts to the signed versions and time",
+                original, mutants,
+            )
 
     def test_split_children_require_their_reserved_fork_at_the_exact_cut(self):
         for law, original, replacement in (

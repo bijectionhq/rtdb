@@ -1,11 +1,15 @@
 {
+  "requires": [
+    "frame-commitment",
+    "restore-receipt-coordinates"
+  ],
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-services/src/verbs/lifecycle.rs"
+        "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs"
       ],
       "require": {
-        "cold rewind checks the source root and first batch in physical coordinates and the cap and marker on the version line": "(?s)let source_through = Lsn\\(evidence\\.source_through\\);.*?let \\(signed, _\\) = seal_evidence::verify_restored_opening\\(database, sealed, frame, opening, facts\\).*?let marker_lsn = signed\\.marker_position;.*?exact_custody_seal\\(sealed, marker_lsn\\.0\\).*?if !receipt_step::marker_batch\\(\\s*source_through\\.0, marker_lsn\\.0, writer\\.genesis\\.base\\.0, batch\\.previous_last\\.0, batch\\.last\\.0,\\s*evidence\\.source_root\\.len\\(\\),.*?\\) \\|\\| !receipt_step::marker_versions\\(\\s*\\(signed\\.cap_position\\.0, signed\\.marker_version\\.0, signed\\.cap_time_micros\\),\\s*\\(restored\\.cap, restored\\.at, restored\\.cap_time\\),\\s*\\(version\\.0, cut\\.time_micros\\), \\(marker_cut\\.position, marker_cut\\.time_micros\\),\\s*\\) \\{\\s*return Err\\(invalid\\(\\)\\);"
+        "the marker follows the source in log positions and binds both cuts to the signed versions and time": "pub\\(super\\) fn marker_follows\\(source: u64, marker: u64, root_bytes: usize, same_place: bool, same_frame: bool\\) -> bool \\{\\s+source < marker && root_bytes == 32 && same_place && same_frame\\s+\\}[\\s\\S]*?pub\\(super\\) fn marker_versions\\(\\s+signed: \\(u64, u64, Option<i64>\\), restored: \\(u64, u64, Option<i64>\\),\\s+surviving: \\(u64, Option<i64>\\), marker: \\(Option<u64>, Option<i64>\\),\\s+\\) -> bool \\{\\s+let Some\\(at\\) = marker\\.0 else \\{ return false; \\};\\s+signed\\.0 == surviving\\.0 && signed\\.0 == restored\\.0 && signed\\.1 == at && signed\\.1 == restored\\.1\\s+&& same_time\\(signed\\.2, surviving\\.1\\) && same_time\\(signed\\.2, restored\\.2\\) && same_time\\(signed\\.2, marker\\.1\\)\\s+\\}"
       }
     }
   ]

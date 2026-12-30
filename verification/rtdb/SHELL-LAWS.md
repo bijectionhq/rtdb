@@ -4104,3 +4104,12 @@ The rules by name:
 - `wakeup-debt` · the persisted fold applies debt edits to the same slot root as the slot replacements
 - `wakeup-debt` · the wire cut uses the database identity and cut of the selected holder
 - `wakeup-debt` · embedded admits unrestricted visibility and uses the same bounded exact-place observation
+
+## Cold restore evidence on the scoped log
+
+The first batch of a new segment no longer identifies a restore.
+Under the cold restore rule in `spec/history.allium`, a root publication or a beacon can precede the marker on the same log.
+`r79-restore-certificate` requires `frame-commitment` to bind the opening to the database, physical position and committed header.
+It requires `restore-receipt-coordinates` to follow that opening from the retained packet through the wire receipt and compare the successor's pool and cell and the record digest.
+The adapter checks strict physical order and a 32-byte root, then compares the signed versions and cap time with both cuts.
+The writer separately checks that the stored scoped receipt names the immediate predecessor of the marker as its source end.
