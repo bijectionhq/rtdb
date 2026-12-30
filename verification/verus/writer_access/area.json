@@ -31,6 +31,21 @@
     "proof::laws::a_capability_of_another_pool_is_refused": "verification/verus/writer_access/laws.rs"
   },
   "controls": {
+    "orders_are_keyed_writes": {
+      "defect": "A lifecycle order is treated as a write under a transaction key.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "        Work::ChangesUnderKey => true,\n        Work::Reads | Work::Changes | Work::ChangesByOrder => false,\n", "replace": "        Work::ChangesUnderKey | Work::ChangesByOrder => true,\n        Work::Reads | Work::Changes => false,\n"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "function": "is_keyed_write", "category": "postcondition not satisfied"}]
+    },
+    "floor_changes_are_orders": {
+      "defect": "Advancing the retention floor counts as a lifecycle order.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "        Work::ChangesByOrder => true,\n        Work::Reads | Work::Changes | Work::ChangesUnderKey => false,\n", "replace": "        Work::ChangesByOrder | Work::Changes => true,\n        Work::Reads | Work::ChangesUnderKey => false,\n"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "function": "is_order", "category": "postcondition not satisfied"}]
+    },
+    "floor_changes_are_reads": {
+      "defect": "Advancing the retention floor passes as read-only work.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "        Work::Changes | Work::ChangesUnderKey | Work::ChangesByOrder => true,\n        Work::Reads => false,\n", "replace": "        Work::ChangesUnderKey | Work::ChangesByOrder => true,\n        Work::Reads | Work::Changes => false,\n"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "function": "is_mutating", "category": "postcondition not satisfied"}]
+    },
     "read_retries_as_erase": {
       "defect": "Retry a suspended read with the needs of an erase-only submit.",
       "mutate": [{"file": "verification/verus/writer_access/laws.rs", "find": "reopens(asked, suspended, at_epoch)", "replace": "reopens(needs(WriterVerb::Submit { writes: false }), suspended, at_epoch)"}],

@@ -19,6 +19,11 @@
     "proof::laws::shown_rows_are_ordered": "verification/verus/shown_rows/laws.rs"
   },
   "controls": {
+    "comparison_reverses_the_bytes": {
+      "defect": "The comparison law orders the right byte string before the left.",
+      "mutate": [{"file": "rust/crates/read/src/filter/tuple_expr/shown.rs", "find": "    assert forall|x: Shown<T>, y: Shown<T>| #[trigger] x.cmp_spec(&y) == byte_order(name(x), name(y)) by {}\n", "replace": "    assert forall|x: Shown<T>, y: Shown<T>| #[trigger] x.cmp_spec(&y) == byte_order(name(y), name(x)) by {}\n"}],
+      "expect": [{"file": "rust/crates/read/src/filter/tuple_expr/shown.rs", "function": "shown_are_ordered", "category": "assertion failed"}]
+    },
     "every_row_is_one": {
       "defect": "All rows of a join are one entry.",
       "mutate": [

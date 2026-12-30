@@ -77,6 +77,21 @@
     "proof::laws::an_open_order_says_so_in_its_detail": "verification/verus/refusal_effect/laws.rs"
   },
   "controls": {
+    "status_forgets_the_key": {
+      "defect": "A status request loses the retry key of the transaction it reports.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "        Work::ChangesUnderKey => true,\n", "replace": "        Work::ChangesUnderKey => !matches!(verb, Verb::TxStatus),\n"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "function": "is_keyed_write", "category": "postcondition not satisfied"}]
+    },
+    "restore_is_not_an_order": {
+      "defect": "A restore refusal overlooks earlier attempts at the same order.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "        Work::ChangesByOrder => true,\n", "replace": "        Work::ChangesByOrder => !matches!(verb, Verb::Restore),\n"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "function": "is_order", "category": "postcondition not satisfied"}]
+    },
+    "only_keyed_writes_repeat": {
+      "defect": "A lifecycle order cannot be repeated after a refusal.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "    is_keyed_write(verb) || is_order(verb)\n", "replace": "    is_keyed_write(verb)\n"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "function": "is_repeatable", "category": "postcondition not satisfied"}]
+    },
     "only_an_order_counts_as_a_change": {
       "defect": "The verb is asked whether it is an order, not whether it changes state.",
       "mutate": [

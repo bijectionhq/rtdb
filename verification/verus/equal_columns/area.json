@@ -17,6 +17,21 @@
     "proof::laws::implied_columns_agree": "verification/verus/equal_columns/laws.rs"
   },
   "controls": {
+    "one_equation_is_ignored": {
+      "defect": "The planner waits for a second equation before building classes.",
+      "mutate": [{"file": "rust/crates/plan/src/rules/equalities/equality_step.rs", "find": "    equations > 0\n", "replace": "    equations > 1\n"}],
+      "expect": [{"file": "rust/crates/plan/src/rules/equalities/equality_step.rs", "function": "has_classes", "category": "postcondition not satisfied"}]
+    },
+    "absent_labels_agree": {
+      "defect": "Two columns without labels count as members of the same class.",
+      "mutate": [{"file": "rust/crates/plan/src/rules/equalities/equality_step.rs", "find": "        (Some(a), Some(b)) => a == b,\n        _ => false,\n", "replace": "        (Some(a), Some(b)) => a == b,\n        (None, None) => true,\n        _ => false,\n"}],
+      "expect": [{"file": "rust/crates/plan/src/rules/equalities/equality_step.rs", "function": "same_class", "category": "postcondition not satisfied"}]
+    },
+    "self_equality_is_redundant": {
+      "defect": "The planner drops a self-comparison that filters null rows.",
+      "mutate": [{"file": "rust/crates/plan/src/rules/equalities/equality_step.rs", "find": "    same_class && !same_column\n", "replace": "    same_class\n"}],
+      "expect": [{"file": "rust/crates/plan/src/rules/equalities/equality_step.rs", "function": "implies", "category": "postcondition not satisfied"}]
+    },
     "class_membership_drops_null_checks": {
       "defect": "The class test and its contract both forget that a nullable self-comparison filters rows.",
       "mutate": [

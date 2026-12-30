@@ -35,6 +35,11 @@
           "file": "rust/crates/storage-encoding/src/cut_tick.rs",
           "function": "cut_tick",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/storage-encoding/src/day_carry.rs",
+          "function": "a_cut_toward_zero_is_no_larger",
+          "category": "postcondition not satisfied"
         }
       ]
     },
