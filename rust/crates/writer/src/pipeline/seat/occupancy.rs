@@ -70,9 +70,8 @@ impl SeatOccupancy {
 /// The highest writer epoch this database's seat started serving. A writer starts only above it, so each epoch occupies
 /// the seat at most once: the writer a withdrawal consumes is the only one that ever served its epoch, and the seat never
 /// serves that epoch again. This is the seat's half of `RTDB.System.SuccessorCut.Final` (Verus `final_acknowledgement`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: seat_machine
 pub struct SeatEpochs {
     pub(crate) served: Option<u64>,

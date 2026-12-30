@@ -51,9 +51,8 @@ pub(super) fn suffix_start(end: usize, count: usize) -> Option<usize> {
 }
 
 /// A walk over the positions of kept decisions, from the position that a snapshot was taken at.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct KeptRun {
     /// The last position of the walk, or nothing once a decision did not follow the one before it.
     end: Option<u64>,

@@ -20,9 +20,8 @@ pub enum Standing {
 }
 
 /// The answer to one prepared table group, in the order the checks are made.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: table_commit
 pub enum TableStep {
     /// The cut the group was prepared for is no longer the pending one, so the work is discarded.

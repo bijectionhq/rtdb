@@ -45,9 +45,8 @@ pub(super) fn rebase_complete<R, E, F: FnOnce() -> Result<R, E>>(
 }
 
 /// Outcome of judging a pre-resolved candidate against the retained conflict window.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WindowVerdict {
     /// No read in the candidate's read set was touched by intervening decisions.
     Clean,

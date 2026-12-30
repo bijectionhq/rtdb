@@ -9,8 +9,8 @@ use vstd::prelude::*;
 
 /// The append attempt failure that the deadline port shares with its caller. `A` is what stopped the writer itself, and `S` is
 /// an answer of the log.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub enum AttemptError<A, S> {
     /// Nothing was sent, and a writer that serves at its prefix goes on without a recovery.
     BeforeAppend(A),

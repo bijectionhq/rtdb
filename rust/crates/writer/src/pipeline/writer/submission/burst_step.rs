@@ -11,9 +11,8 @@ use vstd::prelude::*;
 use rtdb_value::ending::WriteState;
 
 /// A refusal can reflect a failed predecessor, so the groups in flight drain before the refused one is tried again.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: burst_step
 pub(super) enum SendGate {
     Open,
@@ -21,9 +20,8 @@ pub(super) enum SendGate {
 }
 
 /// How a group in flight ended, from the first one that failed on.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: burst_step
 pub(super) enum Ended {
     /// No member of the log holds any of it, and its sealed frames can be sent again.
