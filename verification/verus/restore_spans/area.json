@@ -158,6 +158,36 @@
     "proof::marker_bytes::nonzero_predecessor_marker": "rust/crates/history/src/basis/marker_bytes.rs"
   },
   "controls": {
+    "return_prior_decision": {
+      "defect": "Report the prior decision even when the decided prefix advanced.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "    Some((decided, next))\n}", "replace": "    Some((current, next))\n}"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "after", "category": "postcondition not satisfied"}]
+    },
+    "use_epoch_as_tip": {
+      "defect": "Read the tenure number as the log head.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "Self { database, epoch, head }", "replace": "Self { database, head: epoch.0, epoch }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "reject_exact_recovery": {
+      "defect": "Reject a tip that exactly covers the protected position.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "if protected <= self.head { Ok(Kept", "replace": "if protected < self.head { Ok(Kept"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "recovers", "category": "postcondition not satisfied"}]
+    },
+    "zero_serving_epoch": {
+      "defect": "Report the initial epoch after a later tenure wins.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "fn epoch(&self) -> u64 { self.tip.epoch.0 }", "replace": "fn epoch(&self) -> u64 { 0 }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "epoch", "category": "postcondition not satisfied"}]
+    },
+    "accept_newer_tenure": {
+      "defect": "Start a later tenure from the current serving tip.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "epoch.0 == self.epoch() && self.captures(prefix_head)", "replace": "epoch.0 >= self.epoch() && self.captures(prefix_head)"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "starts", "category": "postcondition not satisfied"}]
+    },
+    "accept_future_prefix": {
+      "defect": "Treat a prefix ahead of the serving tip as captured.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "prefix_head == self.tip.head", "replace": "prefix_head >= self.tip.head"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "captures", "category": "postcondition not satisfied"}]
+    },
     "the_last_cap_does_not_survive": {
       "defect": "Let an earlier span hide the cap of the last one.",
       "mutate": [{"file": "verification/verus/restore_spans/admission.rs", "find": "assert(survives(earlier, last.cap));", "replace": "assert(!survives(earlier, last.cap));"}],

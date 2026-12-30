@@ -35,6 +35,26 @@
     "proof::laws::a_paced_waiter_holds_nobody_up": "verification/verus/admission_queue/laws.rs"
   },
   "controls": {
+    "requeue_waiter": {
+      "defect": "Enqueue a waiter a second time.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "if waiting { return Turn::Wait; }", "replace": "if waiting { return Turn::Join; }"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "overbook_open_slots": {
+      "defect": "Admit another open database at the slot limit.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "memory_available > memory_per_open && open < max_open", "replace": "memory_available > memory_per_open && open <= max_open"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "has_room", "category": "postcondition not satisfied"}]
+    },
+    "charge_full_queue_to_memory": {
+      "defect": "Report memory exhaustion when only the activation queue is full.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "if budgets.queued >= budgets.max_queued {\n        return Decision::Refuse(ResidencyOverload::WakesInFlight);", "replace": "if budgets.queued >= budgets.max_queued {\n        return Decision::Refuse(ResidencyOverload::AwakeState);"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "decide", "category": "postcondition not satisfied"}]
+    },
+    "exceed_wake_limit": {
+      "defect": "Allow one extra wake at the in-flight limit.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "    } else if waking >= max_waking {\n        Some(ResidencyOverload::WakesInFlight)\n    } else {\n        None\n", "replace": "    } else if waking > max_waking {\n        Some(ResidencyOverload::WakesInFlight)\n    } else {\n        None\n"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "refused_wake", "category": "postcondition not satisfied"}]
+    },
     "two_waiters_get_one_number": {
       "defect": "Two waiters get the same number, so one of them leaves in place of the other.",
       "mutate": [

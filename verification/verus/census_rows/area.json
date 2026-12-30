@@ -34,6 +34,21 @@
     "proof::laws::a_restored_calendar_is_the_kept_one": "verification/verus/census_rows/laws.rs"
   },
   "controls": {
+    "duplicate_time": {
+      "defect": "Set both clock coordinates to the row time.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/census/live_step.rs", "find": "    Clocks { time, moment }\n", "replace": "    Clocks { time, moment: time }\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/census/live_step.rs", "function": "clocks", "category": "postcondition not satisfied"}]
+    },
+    "clamp_negative_time": {
+      "defect": "Clamp negative row times to zero.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/census/live_step.rs", "find": "    coordinate_at(at, Coordinate::Time)", "replace": "    if at.time < 0 { 0 } else { coordinate_at(at, Coordinate::Time) }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/census/live_step.rs", "function": "time", "category": "postcondition not satisfied"}]
+    },
+    "cap_moment_at_time": {
+      "defect": "Cap the moment at the row time.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/census/live_step.rs", "find": "    coordinate_at(at, Coordinate::Moment)", "replace": "    if at.moment > at.time { at.time } else { coordinate_at(at, Coordinate::Moment) }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/census/live_step.rs", "function": "moment_time", "category": "postcondition not satisfied"}]
+    },
     "a_removed_row_leaves_a_trace": {
       "defect": "Let a row that was counted and taken out change the total.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/census/sums.rs", "find": "ensures after == before,", "replace": "ensures after != before,"}],

@@ -37,6 +37,21 @@
     "proof::layout::capacity": "rust/crates/storage-encoding/src/aligned/layout.rs"
   },
   "controls": {
+    "allow_overlap": {
+      "defect": "Allow a field to start inside its predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "find": "    start == cursor\n}", "replace": "    start <= cursor\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "function": "starts_at", "category": "postcondition not satisfied"}]
+    },
+    "allow_backwards_end": {
+      "defect": "Allow a backwards field boundary and reject an empty field.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "find": "    cursor <= end\n}", "replace": "    cursor != end\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "function": "field_end", "category": "postcondition not satisfied"}]
+    },
+    "require_padding_byte": {
+      "defect": "Reject an aligned field with no padding bytes.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "find": "        next += 1;\n    }\n    true\n}", "replace": "        next += 1;\n    }\n    bytes.len() > 0\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "function": "zero_padding", "category": "postcondition not satisfied"}]
+    },
     "one_byte_misalignment_is_allowed": {
       "defect": "A frame one byte off its required boundary passes alignment.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "find": "    offset == 0\n}", "replace": "    offset <= 1\n}"}],
