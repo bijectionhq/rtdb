@@ -46,8 +46,9 @@ def live (lo hi left right now expiry : Int) : Int :=
 
 theorem positioned (commit tx event : Int) :
     ordinal commit (some event) = event ∧ (0 < transaction tx ↔ 0 < tx) := by
-  unfold ordinal transaction
-  simp only [Option.getD_some, Int.max_def]
+  refine ⟨rfl, ?_⟩
+  unfold transaction
+  simp only [Int.max_def]
   split <;> omega
 
 theorem record_size (iid system tx event : Bytes) (i : iid.length = 16)
@@ -84,7 +85,7 @@ theorem strip_entry (key version start stop : Bytes) (v : version.length = 40)
     (a : start.length = 8) (b : stop.length = 8) :
     entryKey (appendSlice (appendVersion key version) start stop) = some key := by
   have size : (appendSlice (appendVersion key version) start stop).length = key.length + 56 := by
-    simp [appendSlice, appendVersion, v, a, b, Nat.add_assoc]
+    simp [appendSlice, appendVersion, v, a, b]
   rw [entryKey, size, ite_eq_left (by omega), Nat.add_sub_cancel, appendSlice, appendVersion,
     List.append_assoc, List.take_left]
 
