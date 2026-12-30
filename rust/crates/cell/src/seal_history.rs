@@ -69,10 +69,10 @@ impl SealHistoryRead {
     /// The packet that holds `through` ends the page, also where it goes on beyond it.
     pub async fn page(&self, history: &StoredSealHistory, after: Lsn, through: Lsn, max: usize) -> Result<Vec<CommittedPacket>> {
         if !page_step::anchor(after.0, through.0) { return Err(HistoryError::Discontinuous); }
-        self.check_kept(history, after, through).await?;
+        self.require_page_kept(history, after, through).await?;
         let packets = history.archive(&self.log, self.db).packets_after(after, through, max).await?;
         // The floor may have passed the page while the archive was read.
-        self.check_kept(history, after, through).await?;
+        self.require_page_kept(history, after, through).await?;
         let start = page_step::page_start_step(after.0, through.0, max, packets.len()).ok_or(HistoryError::Unsealable)?;
         packets.iter().try_fold(start, |at, packet| {
             page_step::packet_cursor_step(at, packet.first().0, packet.last().0)
@@ -92,7 +92,7 @@ impl SealHistoryRead {
     }
 
     /// Refuses a page that begins below the floor or has an end that a restore undid.
-    async fn check_kept(&self, history: &StoredSealHistory, after: Lsn, through: Lsn) -> Result<()> {
+    async fn require_page_kept(&self, history: &StoredSealHistory, after: Lsn, through: Lsn) -> Result<()> {
         let observed = self.observe().await?;
         let floor = raised_floor(&self.log, &observed, Some(history)).await?.map(|(at, _)| at.0);
         let restore = observed.record.value.last_restore().committed.map(|last| last.frame);

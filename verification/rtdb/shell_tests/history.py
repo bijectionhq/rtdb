@@ -2842,7 +2842,7 @@ class HistoryShellTests(ShellCase):
     def test_history_boundaries_use_verified_packets_and_walk_the_restore_chain_by_version(self):
         for law, original, mutant in (
             ("history pages check retention before reading and again before returning packets",
-             "self.check_kept(history, after, through).await?;\n        let start =", "let start ="),
+             "self.require_page_kept(history, after, through).await?;\n        let start =", "let start ="),
             ("history pages check retention before reading and again before returning packets",
              "page_step::packet_cursor_step(at, packet.first().0, packet.last().0)", "Some(packet.last().0)"),
             ("both requested boundaries are checked against the latest committed restore",
