@@ -10620,6 +10620,7 @@ rust/crates/embedded/src/session.rs	drive	shell	Reports the sweep outcome and ch
 rust/crates/embedded/src/session.rs	first_page	shell	reads on until page_end ends the page
 rust/crates/embedded/src/session.rs	followed	shell	takes a snapshot under the lock and looks for the first page in it
 rust/crates/embedded/src/session.rs	fork_cow	shell	Takes a guarded snapshot under the database lock and binds the inherited authority and read budget through session_step::fork_context.
+rust/crates/embedded/src/session.rs	fork_volatile	shell	Forks the volatile database under the lock, binds the caller's principal and scope and maps binding failures to I/O errors.
 rust/crates/embedded/src/session.rs	fresh_id	shell	Draws eight bytes under the database lock and decodes the pin ID in little-endian order.
 rust/crates/embedded/src/session.rs	head	shell	Reads the fork engine cut directly or the simulated database cut under lock.
 rust/crates/embedded/src/session.rs	held	shell	runs one look under the lock
@@ -10631,6 +10632,7 @@ rust/crates/embedded/src/session.rs	lookup	shell	Checks key expiry before asking
 rust/crates/embedded/src/session.rs	open	shell	Passes the local key configuration and unrestricted owner scope to open_local.
 rust/crates/embedded/src/session.rs	open_local	shell	Opens the standalone directory and binds the supplied principal and scope.
 rust/crates/embedded/src/session.rs	open_memory	shell	Opens the simulated database and binds the supplied principal and scope.
+rust/crates/embedded/src/session.rs	open_volatile	shell	Delegates volatile opening to Standalone and binds the supplied principal and scope.
 rust/crates/embedded/src/session.rs	pause	shell	Returns false to the schema host because embedded index preparation does not wait for another turn.
 rust/crates/embedded/src/session.rs	place	shell	Translates Read and Durable one for one, forwards the pin under the session principal and returns the recorded cut.
 rust/crates/embedded/src/session.rs	raise_floor	shell	runs one turn that raises the floor
