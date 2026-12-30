@@ -95,9 +95,8 @@ fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -
 }
 
 /// How the latest erase of a table stands to a publication that read the table's rows.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EraseStanding {
     /// The rows were read with the erase masked.
     Masked,

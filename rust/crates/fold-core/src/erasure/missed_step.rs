@@ -22,9 +22,8 @@ use super::{join_step::note, mark_step::EraseMark};
 use super::join_step::{at, met, one_more_is_met, pairs_walk, sound, walks};
 
 /// A missed erase has no recorded deadline.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Unrecorded;
 
 /// The admission times of the erases that a row may miss: above the first, where there is one, and at or below the second.

@@ -15,9 +15,8 @@ pub open spec fn stream_local(table: TableRef) -> bool {
 }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableClass {
     /// A system table owned by the stream that writes it, keyed by version and never placed: each shard holds its own
     /// rows, and merging two shards takes the union of theirs. `rtdb$batches` is the one such table.

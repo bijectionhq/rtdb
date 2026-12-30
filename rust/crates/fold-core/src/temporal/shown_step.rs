@@ -21,9 +21,8 @@ use super::{ceiling_step::{covers, disjoint_cells, increasing, meets, valid_ceil
 use crate::each_step::{led, nothing_led, one_more_step};
 
 /// What a read shows of a version.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResolvedImage {
     Value,
     Absent,

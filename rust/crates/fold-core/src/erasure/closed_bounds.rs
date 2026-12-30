@@ -20,8 +20,8 @@ use super::{join_step::{at, met, one_more_is_met, pairs_walk, sound, walks}, pos
 
 /// Each bound is a version of the receiving history: receipts below it are closed. A history orders its receipts by
 /// version alone, since a member may decide after an erase's admission time and before it reflects the erase.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub struct ClosedDependencies {
     /// The bound of the latest erase, whatever it named.
     pub any: u64,

@@ -25,9 +25,8 @@ pub(super) enum Reads {
 }
 
 /// The last event of the row that the walk stands in, and whether an erase took the rest of the row.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Row { pub(super) last: (i64, u128, u64), pub(super) erased: bool }
 
 /// What an event does. `row` is what the walk knows after it.

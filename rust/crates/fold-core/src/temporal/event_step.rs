@@ -54,9 +54,8 @@ pub(crate) fn position_visible(original: Option<i64>, through: i64, erase: bool)
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Admission {
     Skip,
     Apply,
@@ -99,9 +98,8 @@ pub(crate) fn admit_genesis(time: i64, erase: bool, seen: Option<i64>) -> Admiss
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Horizon {
     Genesis { seen: Option<i64> },
     Applied { cut: i64, seen: i64 },

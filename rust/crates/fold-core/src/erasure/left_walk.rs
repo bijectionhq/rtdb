@@ -18,9 +18,8 @@ use super::join_step::{met, one_more_is_met, pairs_walk, walks};
 
 /// Why masks cannot say which rows of a table are erased: they left the rows of this entry in the ledger. It is no "none", so
 /// whoever asked either reads the ledger first or takes it that the entry may name the row.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LeftInLedger {
     pub issuer: [u8; 16],
     pub position: u64,

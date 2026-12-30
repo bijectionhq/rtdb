@@ -12,9 +12,8 @@ use vstd::prelude::*;
 use rtdb_storage_encoding::time::EventOp;
 
 /// What a physical pass leaves in place of an erased version, so the page keeps its row count and every address into it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     /// A payload-free erase over all valid time: the version's whole entity is erased through it.
     Erased,
@@ -43,9 +42,8 @@ impl Slot {
 }
 
 /// What a mask makes of one version.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventMask {
     /// It stays whole.
     Retain,
@@ -58,9 +56,8 @@ pub enum EventMask {
 }
 
 /// Whether a rewrite may publish, for one erase ledger or for all of them.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PublicationAdmission {
     Admit,
     Overtaken,
