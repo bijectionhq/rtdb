@@ -197,11 +197,10 @@ The tree carries four `#[ignore]` tests besides the `rtdb-acceptance` launcher s
 
 ## 4. Static and proof gates
 
-At `65520594ff7` (2026-12-30), `python3 -B verification/preflight.py --all --workers 3` exited 0 with no errors or advisories.
-The in-place check found no missing registrations or verification attributes across 118 crates with 26,557 required functions.
-The Squarepoint binary was unavailable, so a separate source scan checked 80,553 controls across 1,928 registers.
-The scan applied each control's edits in order in memory, reading the sources for 1,896 edits from Datum revision `9fa0c996b8c6` through `DATUM_OBJECTS`.
-All 81,087 edits matched exactly once and changed the source.
+At `8a84ee273693` (2026-12-30), `python3 -B verification/preflight.py --all --workers 3` exited 0 with no errors or advisories.
+The in-place check found no missing registrations or verification attributes across 119 crates with 26,586 required functions.
+`squarepoint controls` reported zero drifted edits out of 81,734 across 81,199 controls in 1,928 registers.
+Squarepoint reads `datum/geometry/src` directly, so the check temporarily staged those files from the locked Datum revision `9fa0c996b8c6` using `verification/rtdb/datum_sources.py`.
 No proofs or negative controls ran.
 
 - [ ] `dev/check-static.sh` and `python3 -B dev/test_check_static.py`.
