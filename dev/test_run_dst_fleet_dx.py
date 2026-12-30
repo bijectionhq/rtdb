@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -477,6 +479,63 @@ class TestPrebuiltBinaryCacheSkipBuildAndListSuites(unittest.TestCase):
         self.assertEqual((exe1, src1), (sim_bug.resolve(), "cache"))
         self.assertEqual((exe2, src2), (sim_nobug.resolve(), "cache"))
         self.assertEqual((exe3, src3), (tree_sancov.resolve(), "cache"))
+
+    def test_pgo_build_only_and_repro_select_the_same_binary_without_profile_input(self) -> None:
+        worktree = self.root / "repo"
+        stage = self.root / "staged binaries"
+        profile = self.root / "merged data.profdata"
+        profile.write_bytes(b"merged")
+        flags = ["--pgo-use", str(profile)]
+        plain = _make_executable(worktree / "target" / "dst" / "deps" / "sim-abcd")
+        optimized = _make_executable(worktree / "target" / "dst-bin-cache" / "key" / "sim")
+        fleet.save_dst_bins_cache("dst", {"sim": plain}, buggify=True, root=worktree)
+        argv = ["fleet", "--suite", "sim", "--build-only", str(stage), *flags]
+        with patch.object(fleet, "ROOT", worktree), patch.object(sys, "argv", argv), \
+                patch.dict(os.environ, {"RUSTFLAGS": "-Clink-arg=-fuse-ld=mold"}, clear=True), \
+                patch.object(fleet, "_s3_bin_cache_config", return_value=("bucket", "region", False, "aws")), \
+                patch.object(fleet, "_dst_binary_cache_key", return_value="key") as cache_key, \
+                patch.object(fleet, "_try_restore_dst_binaries", return_value={"sim": optimized}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(fleet.main(), 0)
+        env = cache_key.call_args.args[4]
+        self.assertEqual(cache_key.call_args.kwargs["profdata_sha256"], hashlib.sha256(b"merged").hexdigest())
+        encoded = env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+        self.assertIn("-Clink-arg=-fuse-ld=mold", encoded)
+        self.assertIn(f"-Cprofile-use={profile.resolve()}", encoded)
+        pgo = fleet.Pgo("use", str(profile.resolve()))
+        entries = fleet.load_dst_bins_cache("dst", root=worktree)["entries"]
+        self.assertEqual(len(entries), 2)
+        key = fleet.dst_bins_cache_key("rtdb-host", "sim", buggify=True, pgo=pgo)
+        self.assertEqual(entries[key]["pgo"], {"mode": "use", "path": str(profile.resolve())})
+        other = fleet.Pgo("generate", str(self.root / "raw"))
+        self.assertEqual(fleet.resolve_prebuilt_binary("dst", "sim", buggify=True, pgo=other, root=worktree),
+                         (None, "missing"))
+        staged = fleet.staged_binary(stage, "sim", "dst", True, pgo=pgo)
+        self.assertTrue(staged.is_file())
+        self.assertNotEqual(staged, fleet.staged_binary(stage, "sim", "dst", True))
+
+        profile.unlink()
+        receipt = self.root / "receipt.json"
+        for source, expected in ((["--skip-build"], optimized), (["--binaries-dir", str(stage)], staged)):
+            argv = ["fleet", "--suite", "sim", "--repro", "33", "--workers", "24", "--shards", "8",
+                    "--receipt", str(receipt), "--shrink-mode", "none", *source, *flags]
+            with self.subTest(source=source), patch.object(fleet, "ROOT", worktree), \
+                    patch.dict(os.environ, {"RTDB_DST_WORKERS": "10"}), patch.object(sys, "argv", argv), \
+                    patch.object(fleet, "build_test_binaries", side_effect=AssertionError("unexpected build")), \
+                    patch.object(fleet, "run_test_filter", return_value=(False, 0.1, "failed")) as run, \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(fleet.main(), 1)
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0], expected.resolve())
+            summary = json.loads(receipt.read_text())
+            self.assertEqual((summary["seed_base"], summary["workers"], summary["shards"]), (33, 1, 1))
+            self.assertEqual(summary["pgo"], entries[key]["pgo"])
+            failure = summary["suites"]["sim"]["receipt"]["failures"][0]
+            replay = fleet.argument_parser().parse_args(shlex.split(failure["fleet_repro"])[2:])
+            self.assertEqual(replay.seed, 33)
+            self.assertEqual(fleet.resolve_pgo(replay), pgo)
+            self.assertEqual(replay.skip_build, source == ["--skip-build"])
+            self.assertEqual(replay.binaries_dir, None if replay.skip_build else stage.resolve())
 
     def test_skip_build_runs_cached_binary_without_cargo(self) -> None:
         sim_bin = _make_executable(self.root / "target" / "dst" / "deps" / "sim-deadbeef")

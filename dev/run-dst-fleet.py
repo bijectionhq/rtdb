@@ -25,6 +25,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import signal
 import shutil
 import subprocess
@@ -34,13 +35,12 @@ import time
 from collections import Counter, deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FIRST_SEED = 1
 DEFAULT_SHARDS = 4
-DEFAULT_WORKERS = 4
 TRACE_RUST_LOG = (
     "warn,rtdb_embedded=debug,rtdb_tx=debug,rtdb_writer=debug,"
     "rtdb_client=debug,rtdb_database=debug,rtdb_log=debug"
@@ -184,6 +184,43 @@ def parse_suite_selection(raw_suites: list[str] | None) -> list[str] | None:
     return selected
 
 
+class Pgo(NamedTuple):
+    mode: Literal["generate", "use"]
+    path: str
+
+    def cli_args(self) -> list[str]:
+        return [f"--pgo-{self.mode}", self.path]
+
+    def suffix(self) -> str:
+        digest = hashlib.sha256(os.fsencode(self.path)).hexdigest()[:16]
+        return f"-pgo-{self.mode}-{digest}"
+
+    def prepare_build(self) -> str | None:
+        """Prepare the output directory or fingerprint the merged profile for build caches."""
+        path = Path(self.path)
+        if self.mode == "generate":
+            path.mkdir(parents=True, exist_ok=True)
+            return None
+        if not path.is_file():
+            raise ValueError(f"--pgo-use requires an existing profdata file: {path}")
+        digest = hashlib.sha256()
+        with path.open("rb") as profile:
+            for chunk in iter(lambda: profile.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+
+def resolve_pgo(args: argparse.Namespace) -> Pgo | None:
+    if args.pgo_generate is None and args.pgo_use is None:
+        return None
+    path = (args.pgo_generate or args.pgo_use).expanduser().resolve()
+    if path.is_relative_to(ROOT.resolve()):
+        raise ValueError("PGO paths must be outside the worktree to keep worktree paths out of RUSTFLAGS")
+    if "\x1f" in str(path):
+        raise ValueError("PGO paths cannot contain the Cargo flag separator")
+    return Pgo("generate" if args.pgo_generate is not None else "use", str(path))
+
+
 def dst_bins_cache_path(profile: str, *, root: Path | None = None) -> Path:
     base = ROOT if root is None else root
     return base / "target" / profile / DST_BINS_MANIFEST_NAME
@@ -196,12 +233,14 @@ def dst_bins_cache_key(
     buggify: bool,
     sancov: bool = False,
     fast_crypto: bool = False,
+    pgo: Pgo | None = None,
 ) -> str:
     return (
         f"{package}:{test_target}"
         f":buggify={int(bool(buggify))}"
         f":sancov={int(bool(sancov))}"
         f":fast_crypto={int(bool(fast_crypto))}"
+        + (pgo.suffix() if pgo else "")
     )
 
 
@@ -225,6 +264,7 @@ def save_dst_bins_cache(
     buggify: bool,
     sancov: bool = False,
     fast_crypto: bool = False,
+    pgo: Pgo | None = None,
     root: Path | None = None,
 ) -> Path | None:
     """Persist resolved test executable paths into target/<profile>/.dst-bins.json."""
@@ -237,13 +277,14 @@ def save_dst_bins_cache(
     now = round(time.time(), 3)
     for target, exe in sorted(existing_bins.items()):
         pkg = target_package(target)
-        key = dst_bins_cache_key(pkg, target, buggify=buggify, sancov=sancov, fast_crypto=fast_crypto)
+        key = dst_bins_cache_key(pkg, target, buggify=buggify, sancov=sancov, fast_crypto=fast_crypto, pgo=pgo)
         entries[key] = {
             "package": pkg,
             "test_target": target,
             "buggify": bool(buggify),
             "sancov": bool(sancov),
             "fast_crypto": bool(fast_crypto),
+            "pgo": pgo._asdict() if pgo else None,
             "executable": str(exe.resolve()),
             "updated_at": now,
         }
@@ -307,12 +348,13 @@ def resolve_prebuilt_binary(
     buggify: bool,
     sancov: bool = False,
     fast_crypto: bool = False,
+    pgo: Pgo | None = None,
     root: Path | None = None,
 ) -> tuple[Path | None, str]:
     """Resolve a prebuilt binary from .dst-bins.json, falling back to scanning target/<profile>/."""
     cache = load_dst_bins_cache(profile, root=root)
     pkg = target_package(target)
-    key = dst_bins_cache_key(pkg, target, buggify=buggify, sancov=sancov, fast_crypto=fast_crypto)
+    key = dst_bins_cache_key(pkg, target, buggify=buggify, sancov=sancov, fast_crypto=fast_crypto, pgo=pgo)
     entry = cache.get("entries", {}).get(key)
     if isinstance(entry, dict):
         exe_str = entry.get("executable")
@@ -320,6 +362,9 @@ def resolve_prebuilt_binary(
             exe = Path(exe_str)
             if _is_executable_file(exe):
                 return exe, "cache"
+    # A filename scan cannot identify an instrumented or optimized build.
+    if pgo:
+        return None, "missing"
     scanned = scan_fallback_binary(profile, target, root=root)
     if scanned is not None:
         return scanned, "scan"
@@ -333,6 +378,7 @@ def load_skip_build_binaries(
     buggify: bool,
     sancov: bool = False,
     fast_crypto: bool = False,
+    pgo: Pgo | None = None,
     root: Path | None = None,
 ) -> tuple[dict[str, Path], list[str]]:
     binaries: dict[str, Path] = {}
@@ -344,6 +390,7 @@ def load_skip_build_binaries(
             buggify=buggify,
             sancov=sancov,
             fast_crypto=fast_crypto,
+            pgo=pgo,
             root=root,
         )
         if exe is None:
@@ -366,6 +413,7 @@ def list_suites(
     buggify: bool = True,
     sancov: bool = False,
     fast_crypto: bool = False,
+    pgo: Pgo | None = None,
     root: Path | None = None,
     out: Any = None,
 ) -> int:
@@ -386,6 +434,7 @@ def list_suites(
             buggify=buggify,
             sancov=sancov,
             fast_crypto=fast_crypto,
+            pgo=pgo,
             root=root,
         )
         short_aliases = ",".join(a for a in spec.aliases if a != spec.name) or "-"
@@ -411,14 +460,16 @@ def fleet_repro_command(
     buggify: bool = True,
     fast_crypto: bool = False,
     sancov: bool = False,
+    pgo: Pgo | None = None,
+    binaries_dir: Path | None = None,
 ) -> str:
-    """Build a copy-paste dev/run-dst-fleet.py --skip-build repro command for a failing seed."""
+    """Replay a failing seed with the same prebuilt or staged binary."""
     parts = [
         "python3",
         "dev/run-dst-fleet.py",
         "--suite",
         suite_name,
-        "--skip-build",
+        *(["--binaries-dir", str(binaries_dir.resolve())] if binaries_dir else ["--skip-build"]),
         "--seed",
         str(seed),
         "--backtrace",
@@ -431,7 +482,9 @@ def fleet_repro_command(
         parts.append("--fast-crypto")
     if sancov:
         parts.append("--sancov")
-    return " ".join(parts)
+    if pgo:
+        parts.extend(pgo.cli_args())
+    return shlex.join(parts)
 
 
 def format_failure_triage_banner(
@@ -479,6 +532,7 @@ def run_doctor(
     buggify: bool = True,
     sancov: bool = False,
     fast_crypto: bool = False,
+    pgo: Pgo | None = None,
     root: Path | None = None,
     env: dict[str, str] | None = None,
     which_fn: Any = None,
@@ -594,6 +648,7 @@ def run_doctor(
             buggify=buggify,
             sancov=sancov,
             fast_crypto=fast_crypto,
+            pgo=pgo,
         )
         entry = entries.get(key)
         if isinstance(entry, dict) and isinstance(entry.get("executable"), str):
@@ -705,6 +760,9 @@ def feature_args(buggify: bool, fast_crypto: bool, sancov: bool = False) -> list
 def append_rustflags(env: dict[str, str], flags: tuple[str, ...] | list[str]) -> None:
     if not flags:
         return
+    # Cargo splits plain RUSTFLAGS on spaces, including spaces in profile paths.
+    if "CARGO_ENCODED_RUSTFLAGS" not in env and any(" " in flag for flag in flags):
+        env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(env.get("RUSTFLAGS", "").split())
     # Setting RUSTFLAGS/CARGO_ENCODED_RUSTFLAGS overrides `.cargo/config.toml`'s `[build].rustflags`,
     # so always preserve `--cfg tokio_unstable` required by DeterministicEffects.
     if "CARGO_ENCODED_RUSTFLAGS" in env:
@@ -722,7 +780,7 @@ def append_rustflags(env: dict[str, str], flags: tuple[str, ...] | list[str]) ->
 
 
 def host_target_triple(env: dict[str, str] | None = None) -> str:
-    """Resolve the active rustc host target triple (required so sancov RUSTFLAGS skip build scripts)."""
+    """Resolve the host target so PGO flags skip build scripts and proc macros."""
     proc = subprocess.run(
         ["rustc", "-vV"],
         cwd=ROOT,
@@ -738,7 +796,7 @@ def host_target_triple(env: dict[str, str] | None = None) -> str:
                 triple = line.split(":", 1)[1].strip()
                 if triple:
                     return triple
-    return "x86_64-unknown-linux-gnu" if sys.platform.startswith("linux") else "aarch64-apple-darwin"
+    raise SystemExit("could not determine the rustc host target for PGO")
 
 
 def apply_sancov_env(env: dict[str, str], *, sancov: bool) -> None:
@@ -1013,6 +1071,7 @@ def _dst_binary_cache_key(
     targets: tuple[str, ...],
     env: dict[str, str],
     sancov: bool = False,
+    profdata_sha256: str | None = None,
 ) -> str | None:
     tree_sha = _rust_inputs_digest(("Cargo.toml", "Cargo.lock", "rust", ".cargo"))
     if not tree_sha:
@@ -1033,6 +1092,8 @@ def _dst_binary_cache_key(
         "rustflags": env.get("CARGO_ENCODED_RUSTFLAGS") or env.get("RUSTFLAGS", ""),
         "tree_sha256": tree_sha,
     }
+    if profdata_sha256:
+        payload["profdata_sha256"] = profdata_sha256
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -1103,6 +1164,7 @@ def build_test_binaries(
     fast_crypto: bool = False,
     sancov: bool = False,
     use_fast_linker: bool = True,
+    pgo: Pgo | None = None,
 ) -> dict[str, Path]:
     if not targets:
         return {}
@@ -1119,9 +1181,14 @@ def build_test_binaries(
             print(f"[dst-fleet] using fast linker: {linker}", flush=True)
     if build_jobs is not None:
         env["CARGO_BUILD_JOBS"] = str(build_jobs)
+    profdata_sha256 = pgo.prepare_build() if pgo else None
+    if pgo:
+        append_rustflags(env, [f"-Cprofile-{pgo.mode}={pgo.path}"])
 
     cfg = _s3_bin_cache_config(env)
-    cache_key = _dst_binary_cache_key(profile, buggify, fast_crypto, targets, env, sancov=sancov) if cfg else None
+    cache_key = _dst_binary_cache_key(
+        profile, buggify, fast_crypto, targets, env, sancov=sancov, profdata_sha256=profdata_sha256,
+    ) if cfg else None
     if cfg and cache_key:
         restored = _try_restore_dst_binaries(targets, cache_key, cfg)
         if restored is not None:
@@ -1131,11 +1198,16 @@ def build_test_binaries(
                 buggify=buggify,
                 sancov=sancov,
                 fast_crypto=fast_crypto,
+                pgo=pgo,
             )
             print(f"[dst-fleet] restored {len(restored)} DST binaries from S3 cache ({cache_key[:12]})", flush=True)
             return restored
 
     t0 = time.monotonic()
+    target_args = ["--target", host_target_triple(env)] if pgo else []
+    if profdata_sha256:
+        # Replacing a merged profile in place leaves Cargo's RUSTFLAGS unchanged.
+        target_args.extend(["--target-dir", f"target/dst-pgo/{profdata_sha256}"])
     binaries: dict[str, Path] = {}
     for package, pkg_targets in by_package.items():
         cmd = [
@@ -1146,6 +1218,7 @@ def build_test_binaries(
             "--profile",
             profile,
             "--message-format=json-render-diagnostics",
+            *target_args,
             "-p",
             package,
         ]
@@ -1186,6 +1259,7 @@ def build_test_binaries(
         buggify=buggify,
         sancov=sancov,
         fast_crypto=fast_crypto,
+        pgo=pgo,
     )
     if cfg and cache_key:
         _try_store_dst_binaries(binaries, cache_key, cfg)
@@ -1200,6 +1274,7 @@ def staged_binary(
     buggify: bool,
     fast_crypto: bool = False,
     sancov: bool = False,
+    pgo: Pgo | None = None,
 ) -> Path:
     """Keep the profile and feature in the filename so replay flags match the build.
 
@@ -1214,6 +1289,7 @@ def staged_binary(
         ("-buggify" if buggify else "")
         + ("-fast-crypto" if fast_crypto else "")
         + ("-sancov" if sancov else "")
+        + (pgo.suffix() if pgo else "")
     )
     return directory.resolve() / f"{target}-{profile}{suffix}"
 
@@ -1685,6 +1761,8 @@ def summarize_suite(
     shrink_mode: str = "unique",
     sancov: bool = False,
     *,
+    pgo: Pgo | None = None,
+    binaries_dir: Path | None = None,
     rust_log: str | None = None,
     backtrace: bool = False,
 ) -> dict[str, Any]:
@@ -1789,6 +1867,8 @@ def summarize_suite(
                 buggify=buggify,
                 fast_crypto=fast_crypto,
                 sancov=sancov,
+                pgo=pgo,
+                binaries_dir=binaries_dir,
             )
             failure_record["fleet_repro"] = repro_cmd
             print(
@@ -1969,6 +2049,10 @@ def resolve_suite_seeds(args: argparse.Namespace) -> dict[str, int]:
     return counts
 
 
+def default_workers() -> int:
+    return max(1, min(os.cpu_count() or 4, 16))
+
+
 def argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run RTDB's unified DST fleet and aggregate receipts.")
     parser.add_argument(
@@ -1987,6 +2071,7 @@ def argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seeds", type=int, default=None, help="Number of seeds for all selected suites")
     parser.add_argument(
         "--seed",
+        "--repro",
         type=int,
         default=None,
         help="Single-seed repro shorthand (first_seed=N, seeds=1, shards=1, workers=1, auto RUST_BACKTRACE=1)",
@@ -1999,18 +2084,28 @@ def argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--adapter-wire-seeds", type=int, default=None, action=_ExplicitAction, help="Override adapter+Flight wire DST seed count (defaults to --wire-seeds)")
     parser.add_argument("--first-seed", "--seed-base", dest="first_seed", type=int, default=DEFAULT_FIRST_SEED, action=_ExplicitAction, help="First seed (seed base) forwarded to *_FIRST for all sweeps")
     parser.add_argument("--shards", type=int, default=DEFAULT_SHARDS, action=_ExplicitAction, help="Maximum nonempty ranges per suite (default 4)")
-    parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS, action=_ExplicitAction, help="Maximum concurrent test processes (default 4)")
+    parser.add_argument(
+        "--workers", type=int, action=_ExplicitAction,
+        default=os.environ.get("RTDB_DST_WORKERS", default_workers()),
+        help="Maximum concurrent test processes (default RTDB_DST_WORKERS or CPU count capped at 16, "
+             "4 if unknown). --seed/--repro always uses 1.",
+    )
     parser.add_argument("--build-jobs", type=int, default=4, help="CARGO_BUILD_JOBS value")
     parser.add_argument("--profile", choices=("dst", "dst-farm", "release", "dev"), default="dst", help="Cargo profile (default dst)")
+    pgo = parser.add_mutually_exclusive_group()
+    pgo.add_argument("--pgo-generate", type=Path, metavar="DIR",
+                     help="Instrument binaries to write raw profiles to DIR outside the worktree")
+    pgo.add_argument("--pgo-use", type=Path, metavar="PROFDATA",
+                     help="Optimize binaries using a merged profile outside the worktree")
     build = parser.add_mutually_exclusive_group()
     build.add_argument("--build-only", type=Path, metavar="DIR", help="Stage all DST binaries in DIR and exit")
-    build.add_argument("--binaries-dir", type=Path, metavar="DIR", help="Run binaries staged by --build-only without building")
-    build.add_argument("--skip-build", action="store_true", help="Run prebuilt binaries from target/<profile>/.dst-bins.json without invoking cargo")
+    build.add_argument("--binaries-dir", type=Path, metavar="DIR", help="Run binaries staged by --build-only with the same feature and PGO options")
+    build.add_argument("--skip-build", action="store_true", help="Run binaries from target/<profile>/.dst-bins.json with the same feature and PGO options without invoking cargo")
     parser.add_argument("--list-suites", action="store_true", help="Print suites, targets, default seeds, and prebuilt status (no cargo invocation)")
     parser.add_argument("--doctor", action="store_true", help="Run environment preflight checks and exit 0 if healthy, 1 on critical blockers")
     bt = parser.add_mutually_exclusive_group()
     bt.add_argument("--backtrace", dest="backtrace", action="store_true", default=None, help="Force RUST_BACKTRACE=1 on test subprocesses")
-    bt.add_argument("--no-backtrace", dest="backtrace", action="store_false", help="Suppress auto-enabling RUST_BACKTRACE=1 on --seed")
+    bt.add_argument("--no-backtrace", dest="backtrace", action="store_false", help="Suppress auto-enabling RUST_BACKTRACE=1 on --seed/--repro")
     log_group = parser.add_mutually_exclusive_group()
     log_group.add_argument("--trace", action="store_true", help=f"Set RUST_LOG={TRACE_RUST_LOG}")
     log_group.add_argument("--rust-log", dest="rust_log", default=None, metavar="SPEC", help="Set RUST_LOG=<SPEC> on test subprocesses")
@@ -2050,6 +2145,10 @@ def argument_parser() -> argparse.ArgumentParser:
 def main() -> int:
     parser = argument_parser()
     args = parser.parse_args()
+    try:
+        pgo = resolve_pgo(args)
+    except (OSError, RuntimeError, ValueError) as err:
+        parser.error(str(err))
 
     if args.list_suites:
         return list_suites(
@@ -2057,6 +2156,7 @@ def main() -> int:
             buggify=args.buggify,
             sancov=args.sancov,
             fast_crypto=args.fast_crypto,
+            pgo=pgo,
         )
 
     if args.doctor:
@@ -2065,10 +2165,11 @@ def main() -> int:
             buggify=args.buggify,
             sancov=args.sancov,
             fast_crypto=args.fast_crypto,
+            pgo=pgo,
         )
 
     if args.shards < 1 or args.workers < 1 or args.build_jobs < 1:
-        parser.error("--shards, --workers and --build-jobs must be positive")
+        parser.error("--shards, --workers (RTDB_DST_WORKERS) and --build-jobs must be positive")
 
     if args.seed is not None:
         if args.seeds is not None:
@@ -2090,22 +2191,28 @@ def main() -> int:
     except ValueError as err:
         parser.error(str(err))
 
+    def build(targets: tuple[str, ...]) -> dict[str, Path]:
+        try:
+            return build_test_binaries(
+                args.profile, args.buggify, args.build_jobs, targets,
+                use_sccache=not args.no_sccache, fast_crypto=args.fast_crypto,
+                sancov=args.sancov, use_fast_linker=not args.no_fast_linker, pgo=pgo,
+            )
+        except (OSError, ValueError) as err:
+            parser.error(str(err))
+
     if args.build_only is not None:
         build_targets = (
             tuple(dict.fromkeys(SUITE_BY_NAME[name].target for name in selected_suites))
             if selected_suites is not None
             else ALL_TARGETS
         )
-        binaries = build_test_binaries(
-            args.profile, args.buggify, args.build_jobs, build_targets,
-            use_sccache=not args.no_sccache, fast_crypto=args.fast_crypto,
-            sancov=args.sancov, use_fast_linker=not args.no_fast_linker,
-        )
+        binaries = build(build_targets)
         args.build_only.mkdir(parents=True, exist_ok=True)
         for target, binary in binaries.items():
             shutil.copy(
                 binary,
-                staged_binary(args.build_only, target, args.profile, args.buggify, args.fast_crypto, args.sancov),
+                staged_binary(args.build_only, target, args.profile, args.buggify, args.fast_crypto, args.sancov, pgo),
             )
         return 0
 
@@ -2152,6 +2259,7 @@ def main() -> int:
             buggify=args.buggify,
             sancov=args.sancov,
             fast_crypto=args.fast_crypto,
+            pgo=pgo,
         )
         if missing_targets:
             cache_file = dst_bins_cache_path(args.profile)
@@ -2162,13 +2270,15 @@ def main() -> int:
                 rebuild_flags.append("--fast-crypto")
             if args.sancov:
                 rebuild_flags.append("--sancov")
+            if pgo:
+                rebuild_flags.append(shlex.join(pgo.cli_args()))
             if selected_suites is not None:
                 rebuild_flags.append(f"--suite {','.join(selected_suites)}")
             print(
                 f"[dst-fleet] --skip-build failed: prebuilt DST binary not found for target(s): "
                 f"{', '.join(missing_targets)}\n"
                 f"  checked: {cache_file} (buggify={args.buggify}, sancov={args.sancov}, "
-                f"fast_crypto={args.fast_crypto}) and target/{args.profile}/{{deps,build/*/*/out}}\n"
+                f"fast_crypto={args.fast_crypto}, pgo={pgo})\n"
                 f"  fix: build first without --skip-build, e.g.:\n"
                 f"    python3 dev/run-dst-fleet.py {' '.join(rebuild_flags)} --seed 1",
                 file=sys.stderr,
@@ -2176,14 +2286,10 @@ def main() -> int:
             )
             return 1
     elif args.binaries_dir is None:
-        binaries = build_test_binaries(
-            args.profile, args.buggify, args.build_jobs, needed_targets,
-            use_sccache=not args.no_sccache, fast_crypto=args.fast_crypto,
-            sancov=args.sancov, use_fast_linker=not args.no_fast_linker,
-        )
+        binaries = build(needed_targets)
     else:
         binaries = {
-            name: staged_binary(args.binaries_dir, name, args.profile, args.buggify, args.fast_crypto, args.sancov)
+            name: staged_binary(args.binaries_dir, name, args.profile, args.buggify, args.fast_crypto, args.sancov, pgo)
             for name in needed_targets
         }
         for binary in binaries.values():
@@ -2383,6 +2489,8 @@ def main() -> int:
                 buggify=args.buggify,
                 fast_crypto=args.fast_crypto,
                 sancov=args.sancov,
+                pgo=pgo,
+                binaries_dir=args.binaries_dir,
                 rust_log=rust_log,
                 backtrace=backtrace,
             )
@@ -2413,6 +2521,7 @@ def main() -> int:
         "passed": not any_failed,
         "shrink_mode": args.shrink_mode,
         "cargo_profile": args.profile,
+        "pgo": pgo._asdict() if pgo else None,
         "seed_base": args.first_seed,
         "shards": args.shards,
         "workers": args.workers,

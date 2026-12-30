@@ -1,6 +1,7 @@
 """Black-box checks against the run-dst-fleet.py receipt and CLI contracts."""
 
 import json
+import os
 import runpy
 import shlex
 import subprocess
@@ -8,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).with_name("dst-spot-fleet.py")
 
@@ -69,6 +71,29 @@ class SpotFleet(unittest.TestCase):
         for key, count in (("sim_seeds", 101), ("model_seeds", 53), ("wire_seeds", 23)):
             actual = [s["first_seed"] + i for s in specs for i in range(s[key])]
             self.assertEqual(actual, list(range(17, 17 + count)))
+
+    def test_pgo_paths_round_trip_and_worker_core_counts_override_local_defaults(self):
+        runner = runpy.run_path(str(SCRIPT.with_name("run-dst-fleet.py")))
+        with patch.dict(os.environ, {"RTDB_DST_WORKERS": "3"}), patch.object(os, "cpu_count", return_value=2):
+            parser = runner["argument_parser"]()
+            self.assertEqual(parser.parse_args([]).workers, 3)
+            for flag, path in (("--pgo-generate", "/tmp/raw data"), ("--pgo-use", "/tmp/worker's merged.profdata")):
+                specs = json.loads(cli("plan", "--workers-count", "2", "--cores", "32", flag, path))
+                bootstrap = json.loads(cli("bootstrap", "--instance-type", "c8g.24xlarge", flag, path))
+                self.assertIn("-fuse-ld=mold", bootstrap["env"]["RUSTFLAGS"])
+                self.assertIn(f"exec {bootstrap['worker_command']}", bootstrap["user_data"])
+                commands = [(shlex.split(spec["command"])[1:], 32) for spec in specs]
+                commands.append((shlex.split(bootstrap["worker_command"])[2:], 96))
+                for args, cores in commands:
+                    parsed = parser.parse_args(args)
+                    self.assertEqual((parsed.workers, parsed.shards), (cores, cores))
+                    self.assertEqual(getattr(parsed, flag[2:].replace("-", "_")), Path(path))
+
+    def test_pgo_options_are_exclusive_in_plans_and_bootstraps(self):
+        for args in (("plan", "--workers-count", "1"), ("bootstrap",)):
+            self.assertIn("error:", cli(*args, "--pgo-generate", "/tmp/raw",
+                                        "--pgo-use", "/tmp/merged.profdata", ok=False))
+        self.assertIn("error:", cli("bootstrap", "--worker-command", "custom", "--pgo-generate", "/tmp/raw", ok=False))
 
     def test_small_fleet_keeps_gate_definitions(self):
         specs = json.loads(cli("plan", "--workers-count", "4", "--sim-seeds", "13",

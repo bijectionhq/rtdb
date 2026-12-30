@@ -52,6 +52,82 @@ class FleetTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             parser.parse_args(["--shrink-mode", "always"])
 
+    def test_workers_scale_at_parser_creation_and_explicit_counts_are_uncapped(self):
+        with patch.dict(os.environ, {}, clear=True):
+            for cpus, expected in ((None, 4), (1, 1), (10, 10), (96, 16)):
+                with self.subTest(cpus=cpus), patch.object(os, "cpu_count", return_value=cpus):
+                    self.assertEqual(fleet.argument_parser().parse_args([]).workers, expected)
+            os.environ["RTDB_DST_WORKERS"] = "23"
+            parser = fleet.argument_parser()
+            self.assertEqual(parser.parse_args([]).workers, 23)
+            self.assertEqual(parser.parse_args(["--workers", "64"]).workers, 64)
+
+    def test_invalid_worker_default_only_matters_without_an_explicit_count(self):
+        for value in ("0", "-2", "many"):
+            with self.subTest(value=value), patch.dict(os.environ, {"RTDB_DST_WORKERS": value}), \
+                    patch.object(sys, "argv", ["fleet"]), redirect_stderr(io.StringIO()), \
+                    patch.object(fleet, "build_test_binaries", side_effect=AssertionError("unexpected build")):
+                self.assertEqual(fleet.argument_parser().parse_args(["--workers", "7"]).workers, 7)
+                with self.assertRaises(SystemExit) as error:
+                    fleet.main()
+                self.assertEqual(error.exception.code, 2)
+
+    def test_pgo_rejects_conflicting_flags_and_invalid_build_paths_before_cargo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "merged.profdata"
+            profile.write_bytes(b"profile")
+            for flags in (
+                ["--pgo-generate", tmp, "--pgo-use", str(profile)],
+                ["--pgo-use", str(Path(tmp) / "missing")],
+                ["--pgo-use", tmp],
+                ["--pgo-generate", str(profile)],
+                ["--pgo-generate", str(fleet.ROOT / "target" / "profiles")],
+            ):
+                with self.subTest(flags=flags), patch.object(sys, "argv", ["fleet", *flags]), \
+                        patch.object(fleet.subprocess, "Popen", side_effect=AssertionError("unexpected process")), \
+                        redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                    fleet.main()
+                self.assertEqual(error.exception.code, 2)
+
+    def test_pgo_build_preserves_cargo_flags_and_tracks_replaced_profdata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            raw = root / "raw"
+            merged = root / "merged.profdata"
+            artifact = {"reason": "compiler-artifact", "target": {"name": "sim"}, "executable": str(root / "sim")}
+            output_dirs = []
+            for mode, path, key, separator, profile in (
+                ("generate", raw, "RUSTFLAGS", " ", None),
+                ("use", merged, "RUSTFLAGS", " ", b"first"),
+                ("use", merged, "CARGO_ENCODED_RUSTFLAGS", "\x1f", b"second"),
+            ):
+                if profile:
+                    merged.write_bytes(profile)
+                initial = separator.join(["-Ctarget-cpu=native", "-Clink-arg=-fuse-ld=mold"])
+                with self.subTest(mode=mode), patch.dict(os.environ, {key: initial}, clear=True), \
+                        patch.object(fleet, "host_target_triple", return_value="aarch64-unknown-linux-gnu"), \
+                        patch.object(fleet.subprocess, "Popen") as popen, \
+                        redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    proc = popen.return_value.__enter__.return_value
+                    proc.stdout = io.StringIO(json.dumps(artifact) + "\n")
+                    proc.wait.return_value = 0
+                    args = fleet.argument_parser().parse_args([f"--pgo-{mode}", os.path.relpath(path)])
+                    pgo = fleet.resolve_pgo(args)
+                    fleet.build_test_binaries("dst", True, 2, ("sim",), use_sccache=False, sancov=True, pgo=pgo)
+                    cmd = popen.call_args.args[0]
+                    self.assertIn("--target", cmd)
+                    if mode == "use":
+                        output_dirs.append(cmd[cmd.index("--target-dir") + 1])
+                    env = popen.call_args.kwargs["env"]
+                    self.assertEqual(os.environ[key], initial)
+                    self.assertIn(initial, env[key])
+                    flags = env[key].split(separator)
+                    self.assertIn("tokio_unstable", flags)
+                    self.assertEqual(flags[-1], f"-Cprofile-{mode}={path}")
+                    self.assertEqual(env["RUSTC_WRAPPER"], str(fleet.SANCOV_WRAPPER))
+            self.assertTrue(raw.is_dir())
+            self.assertNotEqual(output_dirs[0], output_dirs[1])
+
     def test_fast_crypto_features_and_staging(self):
         parser = fleet.argument_parser()
         self.assertFalse(parser.parse_args([]).fast_crypto)

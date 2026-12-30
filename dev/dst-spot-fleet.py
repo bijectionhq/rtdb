@@ -29,6 +29,17 @@ def target_package(target: str) -> str:
     return "rtdb-sim" if target == "sim_tree" else "rtdb-host"
 
 
+def worker_build_options(parser):
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--pgo-generate", dest="pgo", metavar="DIR",
+                       type=lambda path: ("--pgo-generate", path),
+                       help="Collect raw profiles in DIR outside each worker's worktree")
+    group.add_argument("--pgo-use", dest="pgo", metavar="PROFDATA",
+                       type=lambda path: ("--pgo-use", path),
+                       help="Use merged profdata already present outside each worker's worktree")
+    return group
+
+
 def plan(args):
     tree_seeds = getattr(args, "tree_seeds", 0)
     totals = (args.sim_seeds, args.model_seeds, args.wire_seeds, tree_seeds)
@@ -68,6 +79,8 @@ def plan(args):
             cmd.append("--fast-crypto")
         if sancov:
             cmd.append("--sancov")
+        if args.pgo:
+            cmd.extend(args.pgo)
         if any(1 < count < 8 for count in (sim, model)):
             cmd.insert(0, "RTDB_DST_ALLOW_SHORT_RUN=1")
         spec = dict(worker=i, first_seed=first, sim_seeds=sim, model_seeds=model,
@@ -91,6 +104,7 @@ def render_spot_bootstrap(
     sccache_rw_mode: str = "READ_WRITE",
     sancov: bool = True,
     worker_command: str | None = None,
+    pgo: tuple[str, str] | None = None,
 ) -> dict:
     """Build an eu-north-1 Graviton4 spot worker bootstrap spec and user-data script."""
     if instance_type not in GRAVITON4_INSTANCE_CORES:
@@ -117,6 +131,8 @@ def render_spot_bootstrap(
         ]
         if sancov:
             cmd.append("--sancov")
+        if pgo:
+            cmd.extend(pgo)
         worker_command = shlex.join(cmd)
 
     env_vars = {
@@ -291,6 +307,7 @@ def main():
     p.add_argument("--fast-crypto-pct", type=int, default=0)
     p.add_argument("--cores", type=int, default=64, help="parallel sweep processes per VM")
     p.add_argument("--sancov", action="store_true", help="enable workspace-only LLVM sancov instrumentation")
+    worker_build_options(p)
 
     b = sub.add_parser("bootstrap")
     b.add_argument("--region", default=DEFAULT_SPOT_REGION)
@@ -300,7 +317,8 @@ def main():
     b.add_argument("--sccache-rw-mode", choices=("READ_ONLY", "READ_WRITE"), default="READ_WRITE")
     b.add_argument("--sancov", dest="sancov", action="store_true", default=True)
     b.add_argument("--no-sancov", dest="sancov", action="store_false")
-    b.add_argument("--worker-command", default=None)
+    worker_build_options(b).add_argument("--worker-command", default=None,
+                                         help="Replace the generated command, including any build flags")
     b.add_argument("--format", choices=("json", "shell"), default="json")
 
     sub.add_parser("merge").add_argument("receipts", nargs="+", type=Path)
@@ -319,6 +337,7 @@ def main():
                 sccache_rw_mode=args.sccache_rw_mode,
                 sancov=args.sancov,
                 worker_command=args.worker_command,
+                pgo=args.pgo,
             )
             if args.format == "shell":
                 print(spec["user_data"], end="")
