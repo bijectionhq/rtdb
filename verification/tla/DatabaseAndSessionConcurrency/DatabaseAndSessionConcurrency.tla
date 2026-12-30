@@ -5,7 +5,7 @@
 \* rust/crates/database (attached.rs, attached/driver.rs, delivery/egress.rs,
 \*   lib.rs, read_progress.rs, replica.rs, serving.rs, view_cache.rs),
 \* rust/crates/adapter-feeds (feeds/feed.rs),
-\* rust/crates/client (interests/subscription.rs),
+\* rust/crates/client (interests.rs, interests/subscription.rs),
 \* rust/crates/session (capture.rs, connection/attached_connection.rs,
 \*   attached_session.rs, session_write/placed_write.rs, scan_dispatch.rs,
 \*   serving/multi.rs, statement_time.rs, txn.rs),
@@ -29,6 +29,49 @@ vars == <<replicaState, replicaCut, refreshActive, sessState, waitTarget, placed
 
 ReplicaStates == {"serving", "closing", "closed"}
 SessStates == {"idle", "placed", "waiting_cut", "executing", "closing", "closed"}
+
+\* Two followers share a registered selection and a single queued page.
+\* Hub::drive services a simultaneous order for another selection first,
+\* with credit available, leaving the page for the next stream poll.
+DriveInterest(hub) ==
+  IF hub.ordered THEN [hub EXCEPT !.ordered = FALSE, !.sent = @ + 1]
+  ELSE IF hub.queued THEN [hub EXCEPT !.queued = FALSE, !.unread = {1, 2}]
+  ELSE hub
+
+\* Follower::advance looks again after acquiring the turn or hearing news.
+\* A wait that finds its page consumes only its own copy and releases the turn.
+AdvanceInterest(hub, seat) ==
+  IF seat \in hub.unread
+  THEN [hub EXCEPT !.unread = @ \ {seat}, !.answers[seat] = @ + 1,
+                   !.driver = IF @ = seat THEN 0 ELSE @]
+  ELSE IF hub.driver = 0 THEN [hub EXCEPT !.driver = seat]
+  ELSE IF hub.driver = seat THEN DriveInterest(hub)
+  ELSE hub
+
+\* Drop the driver's pending wait or let it continue.
+\* Either way both followers must see the page exactly once on the same stream.
+InterestHandoff ==
+  \A ordered, cancel, waiterFirst \in BOOLEAN :
+    LET start == [driver |-> 1, ordered |-> ordered, sent |-> 0, queued |-> TRUE,
+                  unread |-> {}, answers |-> [i \in 1..2 |-> 0]]
+        waiting == AdvanceInterest(start, 2)
+        next == IF cancel THEN AdvanceInterest([waiting EXCEPT !.driver = 0], 2) ELSE waiting
+        owner == next.driver
+        first == AdvanceInterest(next, owner)
+        heard == IF ordered THEN AdvanceInterest(first, owner) ELSE first
+        reader == IF waiterFirst THEN 3 - owner ELSE owner
+        answered == AdvanceInterest(heard, reader)
+        both == AdvanceInterest(answered, 3 - reader)
+    IN /\ waiting = start
+       /\ owner = (IF cancel THEN 2 ELSE 1)
+       /\ first.queued = ordered
+       /\ heard.sent = (IF ordered THEN 1 ELSE 0)
+       /\ ~heard.queued
+       /\ answered.driver = (IF waiterFirst THEN owner ELSE 0)
+       /\ answered.unread = {3 - reader}
+       /\ both.driver = 0 /\ both.unread = {}
+       /\ both.answers = [i \in 1..2 |-> 1]
+       /\ ~both.queued /\ ~both.ordered
 
 \* Subscription::wake_within stores the first touch and deadline on the subscription.
 \* A caller may drop the wait between polls. The next poll uses the stored deadline.

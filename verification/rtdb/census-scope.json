@@ -747,9 +747,11 @@
       "test": "rust/crates/client/src/hedge.rs::a_prompt_submission_needs_no_copy_and_a_refused_copy_waits_for_the_original"
     },
     "rust/crates/client/src/interests.rs::advance": {
+      "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/client/src/interests/tests.rs::equal_selections_are_registered_once_and_both_followers_hear"
     },
     "rust/crates/client/src/interests.rs::drive": {
+      "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/client/src/interests/tests.rs::a_new_selection_reaches_a_stream_that_another_follower_drives"
     },
     "rust/crates/client/src/interests/rows.rs::wait_first": {

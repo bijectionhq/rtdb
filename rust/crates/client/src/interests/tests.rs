@@ -149,7 +149,7 @@ fn outage() -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::U
 async fn equal_selections_are_registered_once_and_both_followers_hear() {
     let setup = Setup::new();
     let (mut one, mut two) = (setup.hub.follow(selection("notes"), Version(3)), setup.hub.follow(selection("notes"), Version(3)));
-    {
+    let id = {
         let (mut first, mut second) = (Box::pin(one.next()), Box::pin(two.next()));
         assert!(poll!(&mut first).is_pending() && poll!(&mut second).is_pending());
         let asked = setup.asked();
@@ -158,8 +158,18 @@ async fn equal_selections_are_registered_once_and_both_followers_hear() {
         setup.say(page(5, &[id]));
         let (first, second) = join!(first, second);
         assert_eq!((commits(first), commits(second)), (vec![5], vec![5]));
-    }
+        id
+    };
     assert_eq!((one.covered_through(), two.covered_through()), (Version(5), Version(5)));
+    let mut driving = Box::pin(one.next());
+    let mut waiting = Box::pin(two.next());
+    assert!(poll!(&mut driving).is_pending() && poll!(&mut waiting).is_pending());
+    setup.say(page(6, &[id]));
+    drop(driving);
+    assert_eq!(commits(waiting.now_or_never().expect("the waiter takes the stream")), [6]);
+    assert_eq!(commits(one.next().now_or_never().expect("the cancelled reader keeps its page")), [6]);
+    assert!(one.next().now_or_never().is_none() && two.next().now_or_never().is_none());
+    assert!(setup.asked().is_empty());
     assert!(setup.database.asked.lock().is_empty());
 }
 
@@ -293,7 +303,8 @@ async fn a_new_selection_reaches_a_stream_that_another_follower_drives() {
     let mut one = setup.hub.follow(selection("notes"), Version(3));
     let mut driving = Box::pin(one.next());
     assert!(poll!(&mut driving).is_pending());
-    setup.asked();
+    let notes = setup.registered()[0];
+    setup.say(registered(notes, 3));
     let mut two = setup.hub.follow(selection("tasks"), Version(3));
     assert!(poll!(&mut driving).is_pending());
     let id = setup.registered()[0];
@@ -303,6 +314,11 @@ async fn a_new_selection_reaches_a_stream_that_another_follower_drives() {
     assert!(poll!(&mut waiting).is_pending());
     assert!(poll!(&mut driving).is_pending());
     assert_eq!(commits(waiting.await), [4]);
+
+    let _third = setup.hub.follow(selection("users"), Version(4));
+    setup.say(page(5, &[notes]));
+    assert_eq!(commits(driving.now_or_never().expect("the ready page survives the order")), [5]);
+    assert!(matches!(setup.asked()[..], [Asked::Register(_)]));
 }
 
 #[tokio::test(start_paused = true)]
