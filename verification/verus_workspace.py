@@ -194,6 +194,120 @@ def product_names_verus(root: Path, files: list[str] | None = None) -> list[tupl
     return found
 
 
+def keep_dev_deps(env: dict[str, str] | None = None) -> bool:
+    """True when `BIJECTION_VERUS_KEEP_DEV_DEPS=1` opts out of stripping dev-only Cargo.toml sections."""
+    active = os.environ if env is None else env
+    return active.get("BIJECTION_VERUS_KEEP_DEV_DEPS") == "1"
+
+
+def _scan_toml_line(line: str, multiline_delim: str | None, bracket_depth: int) -> tuple[str | None, int]:
+    """Advance multi-line string and bracket/brace nesting state across one TOML line."""
+    i = 0
+    n = len(line)
+    in_single = False
+    in_double = False
+    while i < n:
+        ch = line[i]
+        if multiline_delim is not None:
+            if multiline_delim == '"""' and ch == "\\":
+                i += 2
+                continue
+            if line.startswith(multiline_delim, i):
+                quote = multiline_delim[0]
+                end = i + 3
+                while end < n and line[end] == quote:
+                    end += 1
+                multiline_delim = None
+                i = end
+                continue
+            i += 1
+            continue
+        if in_double:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                in_double = False
+            i += 1
+            continue
+        if in_single:
+            if ch == "'":
+                in_single = False
+            i += 1
+            continue
+        if ch == "#":
+            break
+        if line.startswith('"""', i):
+            multiline_delim = '"""'
+            i += 3
+            continue
+        if line.startswith("'''", i):
+            multiline_delim = "'''"
+            i += 3
+            continue
+        if ch == '"':
+            in_double = True
+            i += 1
+            continue
+        if ch == "'":
+            in_single = True
+            i += 1
+            continue
+        if ch in "[{":
+            bracket_depth += 1
+        elif ch in "]}":
+            bracket_depth = max(0, bracket_depth - 1)
+        i += 1
+    return multiline_delim, bracket_depth
+
+
+def _parse_table_header(line: str) -> dict | None:
+    """Parse a standalone TOML table or array-of-tables header line, returning None if it is not one."""
+    if not line.lstrip().startswith("["):
+        return None
+    try:
+        parsed = tomllib.loads(line)
+    except tomllib.TOMLDecodeError:
+        return None
+    return parsed if isinstance(parsed, dict) and len(parsed) == 1 else None
+
+
+def _is_dev_table_header(parsed: dict) -> bool:
+    """True when a parsed TOML table header is a dev-only Cargo section never needed by `cargo verus focus`."""
+    key, val = next(iter(parsed.items()))
+    if key == "dev-dependencies" and isinstance(val, dict):
+        return True
+    if key == "target" and isinstance(val, dict) and len(val) == 1:
+        cfg_val = next(iter(val.values()))
+        if isinstance(cfg_val, dict) and len(cfg_val) == 1 and isinstance(cfg_val.get("dev-dependencies"), dict):
+            return True
+    if key in ("test", "bench", "example") and isinstance(val, list):
+        return True
+    return False
+
+
+def strip_dev_sections(manifest: str) -> str:
+    """Remove `[dev-dependencies]`, `[dev-dependencies.*]`, `[target.<cfg>.dev-dependencies*]`,
+    `[[test]]`, `[[bench]]`, and `[[example]]` sections from a Cargo.toml string while preserving
+    every other section byte-for-byte."""
+    out: list[str] = []
+    multiline_delim: str | None = None
+    bracket_depth = 0
+    skipping = False
+    for line in manifest.splitlines(keepends=True):
+        if multiline_delim is None and bracket_depth == 0:
+            header = _parse_table_header(line)
+            if header is not None:
+                skipping = _is_dev_table_header(header)
+                if not skipping:
+                    out.append(line)
+                continue
+        multiline_delim, bracket_depth = _scan_toml_line(line, multiline_delim, bracket_depth)
+        if not skipping:
+            out.append(line)
+    return "".join(out)
+
+
 def with_vstd(manifest: str) -> str:
     """The manifest of a crate that opts into Cargo Verus, with the dependency. Any other stays as it is."""
     if tomllib.loads(manifest).get("package", {}).get("metadata", {}).get("verus", {}).get("verify") is not True:
@@ -316,6 +430,8 @@ def fill(root: Path, place: Path, patches: str = "") -> str:
     """Bring the copy up to the checkout, with `patches` at the end of its root manifest. Returns the identity of what its
     lock file depends on."""
     identity = hashlib.sha256()
+    strip_dev = not keep_dev_deps()
+    identity.update(b"strip_dev=" + (b"1" if strip_dev else b"0") + b"\0")
     kept = {"Cargo.lock", SYNC_STATE}
     prev_state = _load_sync_state(place)
     next_state: dict[str, list[int]] = {}
@@ -339,7 +455,10 @@ def fill(root: Path, place: Path, patches: str = "") -> str:
             continue
         if target.name == "Cargo.toml":
             content = source.read_bytes()
-            text = with_vstd(content.decode())
+            text = content.decode()
+            if strip_dev:
+                text = strip_dev_sections(text)
+            text = with_vstd(text)
             if name == "Cargo.toml" and patches:
                 for section in patches.split("\n[patch."):
                     if not section.strip():
@@ -395,14 +514,22 @@ def packages(lock: str) -> set[tuple[str, str, str, str]]:
             for package in tomllib.loads(lock).get("package", [])}
 
 
-def strayed(product: str, own: str, copied: dict[str, dict[str, Path]] | None = None) -> list[str]:
-    """What differs between the two lock files beside Verus and what it brings. A copied crate only loses its source."""
+def strayed(product: str, own: str, copied: dict[str, dict[str, Path]] | None = None,
+            allow_pruned: bool = False) -> list[str]:
+    """What differs between the two lock files beside Verus and what it brings. A copied crate only loses its source.
+    When `allow_pruned` is True (dev-only manifest sections stripped), packages that Cargo dropped without adding a
+    replacement for the same crate name are ignored."""
     before = {(name, version, "" if name in (copied or {}).get(source, ()) else source, checksum)
               for name, version, source, checksum in packages(product)}
     after = packages(own)
     added = {package for package in after - before
              if package[2] != f"git+{GIT}?rev={REVISION}#{REVISION}" and package[:2] not in BROUGHT}
-    return sorted(f"{name} {version}" for name, version, *_ in added | (before - after))
+    if allow_pruned:
+        added_names = {package[0] for package in added}
+        removed = {package for package in before - after if package[0] in added_names}
+    else:
+        removed = before - after
+    return sorted(f"{name} {version}" for name, version, *_ in added | removed)
 
 
 @contextmanager
@@ -412,6 +539,7 @@ def workspace(root: Path, rust: str) -> Iterator[Path]:
     place.mkdir(parents=True, exist_ok=True)
     with (place.parent / f"{place.name}.guard").open("w") as guard:
         fcntl.flock(guard, fcntl.LOCK_EX)
+        strip_dev = not keep_dev_deps()
         copied = taken_from_git(root, rust)
         patches, upstream = fill_upstream(root, copied)
         identity = fill(root, place, patches) + upstream
@@ -423,7 +551,7 @@ def workspace(root: Path, rust: str) -> Iterator[Path]:
             # Cargo adds what is missing from the lock file and keeps the rest.
             run_cargo(["cargo", f"+{rust}", "metadata", "--format-version", "1"], cwd=place, check=True,
                       stdout=subprocess.DEVNULL)
-            if moved := strayed(product, lock.read_text(), copied):
+            if moved := strayed(product, lock.read_text(), copied, allow_pruned=strip_dev):
                 raise SystemExit("the lock file of the Verus workspace differs from the product's in " + ", ".join(moved))
             stamp.write_text(identity)
         yield place

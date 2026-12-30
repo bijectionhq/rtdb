@@ -1,10 +1,12 @@
 """Fault injection for verus_workspace.py. It starts Git, and no Cargo and no Verus."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -137,6 +139,194 @@ class Workspace(unittest.TestCase):
 
     def test_a_crate_without_dependencies_gets_the_table(self):
         self.assertIn("\n[dependencies]\nvstd = ", copy.with_vstd(CRATE.partition("[dependencies]")[0]))
+
+    def test_strip_dev_sections_removes_dev_deps_and_targets_and_preserves_rest(self):
+        manifest = (
+            '[package]\n'
+            'name = "demo"\n'
+            'version = "0.1.0"\n'
+            'description = """\n'
+            'Example:\n'
+            '[dev-dependencies]\n'
+            'not-a-real-section = "1"\n'
+            '"""\n'
+            '\n'
+            '[package.metadata.verus]\n'
+            'verify = true\n'
+            '\n'
+            '[lib]\n'
+            'path = "src/lib.rs"\n'
+            '\n'
+            '[[bin]]\n'
+            'name = "demo-cli"\n'
+            'path = "src/main.rs"\n'
+            '\n'
+            '[dependencies]\n'
+            'syn = "2"\n'
+            '\n'
+            '[dependencies.quote]\n'
+            'version = "1"\n'
+            '\n'
+            '[build-dependencies]\n'
+            'cc = "1"\n'
+            '\n'
+            '[target.\'cfg(unix)\'.dependencies]\n'
+            'libc = "0.2"\n'
+            '\n'
+            '[dev-dependencies]\n'
+            'proptest = "1"\n'
+            'tempfile = "3"\n'
+            '\n'
+            '[dev-dependencies.criterion]\n'
+            'version = "0.5"\n'
+            'features = [\n'
+            '    "html_reports",\n'
+            ']\n'
+            '\n'
+            '[target.\'cfg(unix)\'.dev-dependencies]\n'
+            'nix = "0.29"\n'
+            '\n'
+            '[target."cfg(all(target_os = \\"linux\\", target_arch = \\"x86_64\\"))".dev-dependencies.crabgrind]\n'
+            'version = "0.1"\n'
+            '\n'
+            '[[test]] # integration\n'
+            'name = "it"\n'
+            'path = "tests/it.rs"\n'
+            '\n'
+            '[[bench]]\n'
+            'name = "throughput"\n'
+            'harness = false\n'
+            '\n'
+            '[[example]]\n'
+            'name = "hello"\n'
+            'path = "examples/hello.rs"\n'
+            '\n'
+            '[features]\n'
+            'verus = []\n'
+            '\n'
+            '[workspace]\n'
+            'members = [\n'
+            '    "sub",\n'
+            ']\n'
+            '\n'
+            '[workspace.dependencies]\n'
+            'anyhow = "1"\n'
+            '\n'
+            '[patch.crates-io]\n'
+            'foo = { path = "vendor/foo" }\n'
+            '\n'
+            '[lints.rust]\n'
+            'unexpected_cfgs = "warn"\n'
+            '\n'
+            '[profile.bench]\n'
+            'debug = true\n'
+        )
+        orig = tomllib.loads(manifest)
+        stripped = copy.strip_dev_sections(manifest)
+        parsed = tomllib.loads(stripped)
+        self.assertNotIn("dev-dependencies", parsed)
+        self.assertNotIn("test", parsed)
+        self.assertNotIn("bench", parsed)
+        self.assertNotIn("example", parsed)
+        self.assertEqual(parsed["target"], {"cfg(unix)": {"dependencies": {"libc": "0.2"}}})
+        for key in ("package", "lib", "bin", "dependencies", "build-dependencies", "features",
+                    "workspace", "patch", "lints", "profile"):
+            self.assertEqual(parsed[key], orig[key], key)
+        self.assertEqual(parsed["package"]["metadata"]["verus"], {"verify": True})
+        self.assertIn("[dev-dependencies]\nnot-a-real-section", parsed["package"]["description"])
+
+    def test_strip_dev_sections_is_byte_exact_when_no_dev_sections(self):
+        manifest = (
+            "# leading comment\n"
+            "[package]\n"
+            'name = "clean"\n'
+            'note = \'\'\'\n[[test]]\nname = "inside-literal"\n\'\'\'\n'
+            "nested = [\n"
+            '    ["[dev-dependencies]"],\n'
+            "]\n"
+            "[dependencies]\n"
+            'syn = "2" # keep comment\n'
+        )
+        self.assertEqual(copy.strip_dev_sections(manifest), manifest)
+
+    def test_workspace_strips_dev_sections_by_default_and_honors_keep_env(self):
+        rich_crate = (
+            CRATE
+            + "\n[dev-dependencies]\nproptest = \"1\"\n"
+            + "\n[target.'cfg(unix)'.dev-dependencies]\nnix = \"0.29\"\n"
+            + "\n[[test]]\nname = \"it\"\n"
+            + "\n[[bench]]\nname = \"b\"\n"
+            + "\n[[example]]\nname = \"ex\"\n"
+        )
+        self.write("small/Cargo.toml", rich_crate)
+        dev_pkg = '\n[[package]]\nname = "proptest"\nversion = "1.5.0"\nsource = "registry"\n'
+        self.write("Cargo.lock", LOCK + dev_pkg)
+        self.answer = OWN
+
+        clean_env = {k: v for k, v in os.environ.items() if k != "BIJECTION_VERUS_KEEP_DEV_DEPS"}
+        with patch.dict(os.environ, clean_env, clear=True):
+            place = self.enter()
+            self.assertEqual(self.resolutions, 1)
+            copied_manifest = (place / "small/Cargo.toml").read_text()
+            parsed = tomllib.loads(copied_manifest)
+            self.assertNotIn("dev-dependencies", parsed)
+            self.assertNotIn("target", parsed)
+            self.assertNotIn("test", parsed)
+            self.assertNotIn("bench", parsed)
+            self.assertNotIn("example", parsed)
+            self.assertIn("vstd", parsed["dependencies"])
+            self.assertIn("syn", parsed["dependencies"])
+            self.assertEqual((self.root / "small/Cargo.toml").read_text(), rich_crate)
+            self.enter()
+            self.assertEqual(self.resolutions, 1)
+
+        self.answer = OWN + dev_pkg
+        with patch.dict(os.environ, {**clean_env, "BIJECTION_VERUS_KEEP_DEV_DEPS": "1"}, clear=True):
+            place = self.enter()
+            self.assertEqual(self.resolutions, 2)
+            parsed = tomllib.loads((place / "small/Cargo.toml").read_text())
+            self.assertEqual(parsed["dev-dependencies"], {"proptest": "1"})
+            self.assertEqual(parsed["target"]["cfg(unix)"]["dev-dependencies"], {"nix": "0.29"})
+            self.assertEqual(parsed["test"], [{"name": "it"}])
+            self.assertEqual(parsed["bench"], [{"name": "b"}])
+            self.assertEqual(parsed["example"], [{"name": "ex"}])
+
+        self.answer = OWN
+        with patch.dict(os.environ, clean_env, clear=True):
+            place = self.enter()
+            self.assertEqual(self.resolutions, 3)
+            self.assertNotIn("dev-dependencies", tomllib.loads((place / "small/Cargo.toml").read_text()))
+
+    def test_strip_dev_sections_smoke_all_repo_manifests(self):
+        repo_root = next(
+            p for p in Path(__file__).resolve().parents
+            if (p / "Cargo.toml").is_file() and (p / ".git").exists()
+        )
+        manifests = [
+            repo_root / rel
+            for rel in copy.listed(repo_root)
+            if rel.rpartition("/")[2] == "Cargo.toml" and (repo_root / rel).is_file()
+        ]
+        self.assertGreater(len(manifests), 0)
+        stripped_any = False
+        for path in manifests:
+            raw = path.read_text()
+            orig = tomllib.loads(raw)
+            stripped = copy.strip_dev_sections(raw)
+            parsed = tomllib.loads(stripped)
+            if stripped != raw:
+                stripped_any = True
+            self.assertNotIn("dev-dependencies", parsed, str(path))
+            self.assertNotIn("test", parsed, str(path))
+            self.assertNotIn("bench", parsed, str(path))
+            self.assertNotIn("example", parsed, str(path))
+            for cfg, tbl in orig.get("target", {}).items():
+                expected = {k: v for k, v in tbl.items() if k != "dev-dependencies"}
+                self.assertEqual(parsed.get("target", {}).get(cfg, {}), expected, f"{path} target.{cfg}")
+            for key in ("package", "lib", "bin", "dependencies", "build-dependencies", "features",
+                        "workspace", "patch", "lints", "profile"):
+                self.assertEqual(parsed.get(key), orig.get(key), f"{path} [{key}]")
+        self.assertTrue(stripped_any)
 
 
 if __name__ == "__main__":
