@@ -20,6 +20,74 @@
     "proof::repeat_ask::act_delay": "rust/crates/cell/src/control/repeat_ask.rs"
   },
   "controls": {
+    "silence_is_heard_as_a_refusal": {
+      "defect": "The node that gave no answer is heard as one that refused for good.",
+      "mutate": [
+        {
+          "file": "verification/verus/repeat_ask/laws.rs",
+          "find": "next_ask(Heard::Nothing)",
+          "replace": "next_ask(Heard::Refused { for_good: true })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/repeat_ask/laws.rs",
+          "function": "a_silent_node_ends_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_refusal_of_one_node_is_that_of_the_pool": {
+      "defect": "The refusal of one node is judged as that of its pool.",
+      "mutate": [
+        {
+          "file": "verification/verus/repeat_ask/laws.rs",
+          "find": "pool_refusal(never, node_only)",
+          "replace": "pool_refusal(never, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/repeat_ask/laws.rs",
+          "function": "a_refusal_for_good_ends_the_request",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_begun_act_is_not_remembered": {
+      "defect": "The standing of the call leaves out the act that may have begun.",
+      "mutate": [
+        {
+          "file": "verification/verus/repeat_ask/laws.rs",
+          "find": "Standing::Clean.after(&first)",
+          "replace": "Standing::Clean"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/repeat_ask/laws.rs",
+          "function": "a_begun_act_stays_in_doubt",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_failure_behind_the_seal_is_a_refusal": {
+      "defect": "The failure behind the seal is judged as a refusal.",
+      "mutate": [
+        {
+          "file": "verification/verus/repeat_ask/laws.rs",
+          "find": "reason: Fate::Transient }",
+          "replace": "reason: Fate::Refused }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/repeat_ask/laws.rs",
+          "function": "the_next_node_finishes_what_stands",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_silent_node_ends_the_request": {
       "defect": "One node that is gone ends a request that the next one would answer.",
       "mutate": [

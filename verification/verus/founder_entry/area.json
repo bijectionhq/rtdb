@@ -25,6 +25,74 @@
     "proof::laws::a_raise_over_another_revision_is_refused": "verification/verus/founder_entry/laws.rs"
   },
   "controls": {
+    "a_repeated_rotation_is_read_as_current": {
+      "defect": "The repeated rotation is judged by the current revision.",
+      "mutate": [
+        {
+          "file": "verification/verus/founder_entry/laws.rs",
+          "find": "Rotation::Replaced { same: true }",
+          "replace": "Rotation::Current { same: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/founder_entry/laws.rs",
+          "function": "a_repeated_rotation_writes_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_lost_rotation_is_read_as_current": {
+      "defect": "The rotation that lost is judged by the current revision.",
+      "mutate": [
+        {
+          "file": "verification/verus/founder_entry/laws.rs",
+          "find": "Rotation::Replaced { same: false }",
+          "replace": "Rotation::Current { same: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/founder_entry/laws.rs",
+          "function": "a_lost_rotation_is_told",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_contents_are_called_the_same": {
+      "defect": "The two contents of the revision are told as one.",
+      "mutate": [
+        {
+          "file": "verification/verus/founder_entry/laws.rs",
+          "find": "went_back(revision, revision, false, same_pool)",
+          "replace": "went_back(revision, revision, true, same_pool)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/founder_entry/laws.rs",
+          "function": "a_revision_has_one_content",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_expected_revision_is_left_out": {
+      "defect": "The revision of the decision is given as the expected one.",
+      "mutate": [
+        {
+          "file": "verification/verus/founder_entry/laws.rs",
+          "find": "decided(Raise::Accepted { revision, bound }, expected, decided_at)",
+          "replace": "decided(Raise::Accepted { revision, bound }, decided_at, decided_at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/founder_entry/laws.rs",
+          "function": "a_raise_over_another_revision_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_founder_raise_ignores_its_bound": {
       "defect": "The same key replays a raise to a different bound.",
       "mutate": [

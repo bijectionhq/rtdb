@@ -15,6 +15,74 @@
     "proof::laws::an_obligation_with_a_token_answers_for_itself_alone": "verification/verus/due_meeting/laws.rs"
   },
   "controls": {
+    "the_arm_brings_no_mark": {
+      "defect": "The first arm that meets the claim is judged as one without a mark.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_meeting/laws.rs",
+          "find": "meeting(forward, renews, true, true, extends)",
+          "replace": "meeting(forward, renews, true, false, extends)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_meeting/laws.rs",
+          "function": "no_arm_is_lost_to_an_act_that_read_before_it",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_claim_of_an_item_is_not_told": {
+      "defect": "The item that a node holds is judged as one without a claim.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_meeting/laws.rs",
+          "find": "meeting(forward, renews, true, marks, extends)",
+          "replace": "meeting(forward, renews, false, marks, extends)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_meeting/laws.rs",
+          "function": "an_arm_moves_no_item_that_is_claimed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_taken_timer_is_moved_forward": {
+      "defect": "The attempt that takes the timer over is judged as an arm that moves it.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_meeting/laws.rs",
+          "find": "meeting(false, true, false, false, extends)",
+          "replace": "meeting(true, true, false, false, extends)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_meeting/laws.rs",
+          "function": "a_timer_that_is_taken_over_is_a_new_one",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_token_of_an_obligation_is_not_told": {
+      "defect": "The obligation with a token is judged as one without.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_meeting/laws.rs",
+          "find": "answers(false, false, same_deadline, for_now, retimed)",
+          "replace": "answers(false, true, same_deadline, for_now, retimed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_meeting/laws.rs",
+          "function": "an_obligation_with_a_token_answers_for_itself_alone",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_claim_gets_no_mark": {
       "defect": "An arm that meets a claim leaves no mark, and what it reported is lost when the act ends.",
       "mutate": [

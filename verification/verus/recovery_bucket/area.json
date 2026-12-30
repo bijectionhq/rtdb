@@ -22,6 +22,74 @@
     "proof::laws::an_expired_bucket_stays_expired": "verification/verus/recovery_bucket/laws.rs"
   },
   "controls": {
+    "a_bucket_expires_at_its_start": {
+      "defect": "The start of the bucket is given as its expiry.",
+      "mutate": [
+        {
+          "file": "verification/verus/recovery_bucket/laws.rs",
+          "find": "admission(term.start, term.expires_at, at)",
+          "replace": "admission(term.start, term.start, at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_bucket/laws.rs",
+          "function": "a_time_is_covered_and_admitted",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_next_bucket_is_the_same_one": {
+      "defect": "The bucket is compared with itself instead of the next one.",
+      "mutate": [
+        {
+          "file": "verification/verus/recovery_bucket/laws.rs",
+          "find": "start_of(epoch + 1, width)",
+          "replace": "start_of(epoch, width)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_bucket/laws.rs",
+          "function": "consecutive_buckets_leave_no_gap",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "one_epoch_is_numbered_twice": {
+      "defect": "The numbers of the first epoch are given for the second.",
+      "mutate": [
+        {
+          "file": "verification/verus/recovery_bucket/laws.rs",
+          "find": "generation_numbers(two)",
+          "replace": "generation_numbers(one)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_bucket/laws.rs",
+          "function": "two_buckets_share_no_generation",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_two_times_change_places": {
+      "defect": "The bucket is judged at the later time first.",
+      "mutate": [
+        {
+          "file": "verification/verus/recovery_bucket/laws.rs",
+          "find": "let was = admission(start, expires_at, now);\n    let is = admission(start, expires_at, later);",
+          "replace": "let was = admission(start, expires_at, later);\n    let is = admission(start, expires_at, now);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_bucket/laws.rs",
+          "function": "an_expired_bucket_stays_expired",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "recovery_exhaustion_as_mismatch": {
       "defect": "Generation exhaustion is reported as a mismatch in a representable triple.",
       "mutate": [

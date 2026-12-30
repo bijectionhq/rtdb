@@ -18,6 +18,74 @@
     "proof::laws::a_successor_keeps_the_name_of_the_lost": "verification/verus/name_create/laws.rs"
   },
   "controls": {
+    "a_living_database_is_called_settled": {
+      "defect": "The database that holds the name is judged as one that has ended.",
+      "mutate": [
+        {
+          "file": "verification/verus/name_create/laws.rs",
+          "find": "create_over(held, false, here, false)",
+          "replace": "create_over(held, false, here, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/name_create/laws.rs",
+          "function": "a_name_is_not_taken_from_a_living_database",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "another_database_is_called_the_owner": {
+      "defect": "The other database is judged as the one that holds the name.",
+      "mutate": [
+        {
+          "file": "verification/verus/name_create/laws.rs",
+          "find": "create_over(held, false, here, settled)",
+          "replace": "create_over(held, true, here, settled)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/name_create/laws.rs",
+          "function": "another_database_has_another_generation",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_repeated_birth_is_sent_elsewhere": {
+      "defect": "The repeated birth is judged as one at another place.",
+      "mutate": [
+        {
+          "file": "verification/verus/name_create/laws.rs",
+          "find": "create_over(held, true, true, settled)",
+          "replace": "create_over(held, true, false, settled)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/name_create/laws.rs",
+          "function": "a_repeated_birth_keeps_its_reservation",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_loss_of_a_database_is_not_told": {
+      "defect": "The lost database is judged as one that was not lost.",
+      "mutate": [
+        {
+          "file": "verification/verus/name_create/laws.rs",
+          "find": "Held::Replacing { lost: true }",
+          "replace": "Held::Replacing { lost: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/name_create/laws.rs",
+          "function": "a_successor_keeps_the_name_of_the_lost",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_bound_name_is_taken": {
       "defect": "A birth takes the name of a database that still serves it.",
       "mutate": [

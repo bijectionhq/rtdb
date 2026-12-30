@@ -41,6 +41,91 @@
     "proof::laws::a_hold_placed_before_the_closing_is_seen": "verification/verus/closed_mark_gate/laws.rs"
   },
   "controls": {
+    "an_open_mark_is_called_closed": {
+      "defect": "The open mark is judged as a closed one.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "find": "drained(ReadMark { erase: held.erase, closed: held.closed }",
+          "replace": "drained(ReadMark { erase: held.erase, closed: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "function": "an_open_mark_keeps_the_gate_closed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_slot_is_judged_under_an_open_mark": {
+      "defect": "The slot is judged as if the mark were open.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "find": "leaves_slot(closed, hold)",
+          "replace": "leaves_slot(false, hold)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "function": "no_hold_ends_before_it_is_on_record",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_decided_hold_is_judged_under_an_open_mark": {
+      "defect": "The hold on record is judged as if the mark were open.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "find": "hold_over(true, hold)",
+          "replace": "hold_over(false, hold)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "function": "a_decision_or_a_clean_end_frees_the_family",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_known_units_are_not_named": {
+      "defect": "The hold whose units are known is judged as one whose units nobody knows.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "find": "gates(true, hold, true)",
+          "replace": "gates(true, hold, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "function": "a_drained_instance_gates_no_more_than_its_hold",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_settlement_misses_the_placed_hold": {
+      "defect": "The slot is settled as it was before the hold was placed.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "find": "settled(placed, stays)",
+          "replace": "settled(part, stays)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "function": "a_hold_placed_before_the_closing_is_seen",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_closed_mark_opens_without_the_flag": {
       "defect": "A closed mark ends the wait although nobody told the member of the erase.",
       "mutate": [

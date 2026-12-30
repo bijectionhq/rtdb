@@ -18,6 +18,91 @@
     "proof::laws::an_unwritten_change_is_not_read_back": "verification/verus/keyring_commit/laws.rs"
   },
   "controls": {
+    "the_doubt_of_a_run_is_left_out": {
+      "defect": "The step after a run of sends is taken as if each had an answer.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyring_commit/laws.rs",
+          "find": "base_step(closed, spent, in_doubt);\n    assert((exists",
+          "replace": "base_step(closed, spent, false);\n    assert((exists"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyring_commit/laws.rs",
+          "function": "an_unanswered_send_is_never_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_spent_loop_has_an_attempt_left": {
+      "defect": "The loop without an attempt left is judged as one that has some.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyring_commit/laws.rs",
+          "find": "base_step(closed, true, in_doubt)",
+          "replace": "base_step(closed, false, in_doubt)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyring_commit/laws.rs",
+          "function": "a_spent_loop_sends_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_closed_base_is_called_open": {
+      "defect": "The closed base is judged as an open one.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyring_commit/laws.rs",
+          "find": "base_step(true, spent, in_doubt)",
+          "replace": "base_step(false, spent, in_doubt)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyring_commit/laws.rs",
+          "function": "a_closed_base_takes_no_send",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unwritten_change_claims_a_swap": {
+      "defect": "The change that writes nothing is judged as a swap.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyring_commit/laws.rs",
+          "find": "unanswered(false, false)",
+          "replace": "unanswered(false, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyring_commit/laws.rs",
+          "function": "an_unwritten_change_is_not_read_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_attempt_counts_as_the_first": {
+      "defect": "The attempt at the limit is counted as the first one.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyring_commit/laws.rs",
+          "find": "wait_before_retry(limit, limit)",
+          "replace": "wait_before_retry(0, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyring_commit/laws.rs",
+          "function": "a_closed_swap_stops_and_final_attempt_does_not_wait",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_doubtful_send_is_refused": {
       "defect": "The loop answers that nothing was written although an earlier send may stand.",
       "mutate": [

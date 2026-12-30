@@ -22,6 +22,91 @@
     "proof::laws::a_router_hides_no_place": "verification/verus/interest_reach/laws.rs"
   },
   "controls": {
+    "every_part_ends_before_the_key": {
+      "defect": "The furthest end is said to lie before the key wherever it lies.",
+      "mutate": [
+        {
+          "file": "verification/verus/interest_reach/laws.rs",
+          "find": "all_end_before(to_end)",
+          "replace": "all_end_before(Some(Ordering::Greater))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interest_reach/laws.rs",
+          "function": "a_skipped_part_holds_no_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_bounds_of_a_node_change_places": {
+      "defect": "The end of the node is compared as its start.",
+      "mutate": [
+        {
+          "file": "verification/verus/interest_reach/laws.rs",
+          "find": "reached(to_start, to_end)",
+          "replace": "reached(to_end, to_start)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interest_reach/laws.rs",
+          "function": "a_node_is_found_by_its_keys",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_ends_are_always_equal": {
+      "defect": "The two ends are said to be equal wherever they lie.",
+      "mutate": [
+        {
+          "file": "verification/verus/interest_reach/laws.rs",
+          "find": "further(ends)",
+          "replace": "further(Some(Ordering::Equal))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interest_reach/laws.rs",
+          "function": "the_kept_end_covers_both",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_router_touch_is_a_definition": {
+      "defect": "The first touch of a router is told as one of a definition.",
+      "mutate": [
+        {
+          "file": "verification/verus/interest_reach/laws.rs",
+          "find": "selects(Touch::Router, Told::default())",
+          "replace": "selects(Touch::Definition, Told::default())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interest_reach/laws.rs",
+          "function": "the_first_router_touch_selects_both_sets",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_place_is_touched_as_a_router": {
+      "defect": "The touch of a place is told as one of a router.",
+      "mutate": [
+        {
+          "file": "verification/verus/interest_reach/laws.rs",
+          "find": "selects(Touch::Place, Told {",
+          "replace": "selects(Touch::Router, Told {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interest_reach/laws.rs",
+          "function": "a_router_hides_no_place",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "first_touch_assumes_all_already_told": {
       "defect": "The first router touch skips witnesses because the page claims it already selected every witness.",
       "mutate": [

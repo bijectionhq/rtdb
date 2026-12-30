@@ -18,6 +18,74 @@
     "proof::page_step::indexed_time": "rust/crates/cell/src/dues/page_step.rs"
   },
   "controls": {
+    "the_second_time_is_forgotten": {
+      "defect": "The third time is compared with the first alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_walk/laws.rs",
+          "find": "earliest(Some(two), third)",
+          "replace": "earliest(Some(one), third)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_walk/laws.rs",
+          "function": "the_first_time_is_past_no_due_that_was_shown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_listing_asks_for_no_later_one": {
+      "defect": "The last listing is judged as one that no later one can follow.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_walk/laws.rs",
+          "find": "lists_again(beyond, true, revised, announced)",
+          "replace": "lists_again(beyond, false, revised, announced)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_walk/laws.rs",
+          "function": "a_walk_ends_only_when_it_missed_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "what_only_stays_is_announced": {
+      "defect": "What only stays is told as an announcement.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_walk/laws.rs",
+          "find": "lists_again(false, later, false, false)",
+          "replace": "lists_again(false, later, false, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_walk/laws.rs",
+          "function": "what_only_stays_asks_for_no_listing_without_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_change_of_a_listing_is_not_told": {
+      "defect": "The listing that was changed under is judged as one that was not.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_walk/laws.rs",
+          "find": "writes_minimum(ended, true, held, found)",
+          "replace": "writes_minimum(ended, false, held, found)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_walk/laws.rs",
+          "function": "a_listing_that_was_changed_under_writes_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_later_time_hides_an_earlier_one": {
       "defect": "The time of the last key is kept, so a due that waits before it is not seen.",
       "mutate": [

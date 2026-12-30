@@ -27,6 +27,74 @@
     "proof::laws::a_foreign_anchor_holds_nothing": "verification/verus/audit_bound/laws.rs"
   },
   "controls": {
+    "the_cut_is_judged_against_the_frame": {
+      "defect": "The version of the frame and the cut change places.",
+      "mutate": [
+        {
+          "file": "verification/verus/audit_bound/laws.rs",
+          "find": "frame_shows(shows, version, cut)",
+          "replace": "frame_shows(shows, cut, version)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/audit_bound/laws.rs",
+          "function": "no_frame_after_the_cut_shows_anything",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_second_origin_is_not_asked": {
+      "defect": "The frame is asked to show a root instead of the second origin.",
+      "mutate": [
+        {
+          "file": "verification/verus/audit_bound/laws.rs",
+          "find": "frame_shows(Shows::Origin(other), version, cut)",
+          "replace": "frame_shows(Shows::Root, version, cut)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/audit_bound/laws.rs",
+          "function": "a_frame_shows_one_origin",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "no_rows_are_counted_as_the_proofs": {
+      "defect": "An answer without rows is said to have as many as it has proofs.",
+      "mutate": [
+        {
+          "file": "verification/verus/audit_bound/laws.rs",
+          "find": "proves_every_row(0, proofs)",
+          "replace": "proves_every_row(proofs, proofs)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/audit_bound/laws.rs",
+          "function": "nothing_to_prove_is_no_proof",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_closed_segment_is_not_told": {
+      "defect": "The segment that the quorum closed is told as that of the cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/audit_bound/laws.rs",
+          "find": "anchor_holds(closed, through, segment, at)",
+          "replace": "anchor_holds(segment, through, segment, at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/audit_bound/laws.rs",
+          "function": "a_foreign_anchor_holds_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "default_row_omits_version": {
       "defect": "The default encoder starts the row without its version byte.",
       "mutate": [{"file": "rust/crates/frame-evidence/src/audit/row.rs", "find": "fn default() -> Self { Self::new() }", "replace": "fn default() -> Self { Self { bytes: Vec::new() } }"}],

@@ -20,6 +20,74 @@
     "proof::drop_list::sketch_drops": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images/drop_list.rs"
   },
   "controls": {
+    "the_drop_is_not_recorded": {
+      "defect": "The erase is judged by the drops before this one.",
+      "mutate": [
+        {
+          "file": "verification/verus/sketch_drop/laws.rs",
+          "find": "must_drop(Some(through), erase)",
+          "replace": "must_drop(dropped, erase)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sketch_drop/laws.rs",
+          "function": "a_drop_clears_its_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_later_drop_stands_alone": {
+      "defect": "The erase is judged by the later drop without the earlier one.",
+      "mutate": [
+        {
+          "file": "verification/verus/sketch_drop/laws.rs",
+          "find": "must_drop(Some(next), erase)",
+          "replace": "must_drop(Some(through), erase)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sketch_drop/laws.rs",
+          "function": "no_drop_uncovers_an_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_drop_after_the_restore_is_the_early_one": {
+      "defect": "The drop before the marker is given as the one after it.",
+      "mutate": [
+        {
+          "file": "verification/verus/sketch_drop/laws.rs",
+          "find": "holds_undone(Some(after), Some(marker))",
+          "replace": "holds_undone(Some(before), Some(marker))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sketch_drop/laws.rs",
+          "function": "one_drop_after_a_restore_is_enough",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_first_erase_finds_a_drop": {
+      "defect": "The table that never dropped is judged as one that dropped for this erase.",
+      "mutate": [
+        {
+          "file": "verification/verus/sketch_drop/laws.rs",
+          "find": "must_drop(None, erase)",
+          "replace": "must_drop(Some(erase), erase)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sketch_drop/laws.rs",
+          "function": "a_first_erase_always_drops",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_covered_erase_drops_again": {
       "defect": "A drop at the erase's own time does not cover it, so every root needs another.",
       "mutate": [

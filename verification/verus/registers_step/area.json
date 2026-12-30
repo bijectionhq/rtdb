@@ -14,6 +14,74 @@
     "proof::laws::a_disposal_under_way_is_not_done": "verification/verus/registers_step/laws.rs"
   },
   "controls": {
+    "a_living_database_claims_an_end": {
+      "defect": "The database without an End is judged as one that has it.",
+      "mutate": [
+        {
+          "file": "verification/verus/registers_step/laws.rs",
+          "find": "HeadProof::Unended { end: false, forgotten }",
+          "replace": "HeadProof::Unended { end: true, forgotten }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/registers_step/laws.rs",
+          "function": "a_living_database_keeps_its_registers",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_absent_head_is_called_unborn": {
+      "defect": "The head that was not found is judged as one that is never born.",
+      "mutate": [
+        {
+          "file": "verification/verus/registers_step/laws.rs",
+          "find": "HeadProof::Absent",
+          "replace": "HeadProof::Unborn"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/registers_step/laws.rs",
+          "function": "an_absent_head_keeps_the_registers",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_untold_end_is_called_told": {
+      "defect": "The end that nobody can tell is judged as one that was told.",
+      "mutate": [
+        {
+          "file": "verification/verus/registers_step/laws.rs",
+          "find": "HeadProof::Ended { told: false }",
+          "replace": "HeadProof::Ended { told: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/registers_step/laws.rs",
+          "function": "an_end_that_nobody_can_tell_keeps_the_registers",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_disposal_under_way_claims_the_binding": {
+      "defect": "The binding that is left is judged as forgotten.",
+      "mutate": [
+        {
+          "file": "verification/verus/registers_step/laws.rs",
+          "find": "HeadProof::Unended { end, forgotten: false }",
+          "replace": "HeadProof::Unended { end, forgotten: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/registers_step/laws.rs",
+          "function": "a_disposal_under_way_is_not_done",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_absent_head_disposes": {
       "defect": "A database whose head was not found loses its registers.",
       "mutate": [

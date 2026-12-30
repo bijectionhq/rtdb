@@ -18,6 +18,91 @@
     "proof::laws::a_needed_field_is_present": "verification/verus/field_shape/laws.rs"
   },
   "controls": {
+    "a_limit_judges_itself": {
+      "defect": "The larger limit is judged against the size instead of the size against it.",
+      "mutate": [
+        {
+          "file": "verification/verus/field_shape/laws.rs",
+          "find": "at_most(size, larger)",
+          "replace": "at_most(larger, size)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/field_shape/laws.rs",
+          "function": "a_limit_only_grows",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_empty_token_is_sent_as_absent": {
+      "defect": "The empty token is judged as one that is absent.",
+      "mutate": [
+        {
+          "file": "verification/verus/field_shape/laws.rs",
+          "find": "token(Some(0), most)",
+          "replace": "token(None, most)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/field_shape/laws.rs",
+          "function": "an_empty_token_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_longest_token_is_one_too_long": {
+      "defect": "The longest token is judged under a limit that is one lower.",
+      "mutate": [
+        {
+          "file": "verification/verus/field_shape/laws.rs",
+          "find": "token(Some(most), most)",
+          "replace": "token(Some(most), most - 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/field_shape/laws.rs",
+          "function": "the_longest_token_is_admitted",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_exclusion_is_a_need_the_other_way": {
+      "defect": "The swapped fields are judged as if the second one needed the first.",
+      "mutate": [
+        {
+          "file": "verification/verus/field_shape/laws.rs",
+          "find": "pair(second, Bound::Excludes, first)",
+          "replace": "pair(second, Bound::Needs, first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/field_shape/laws.rs",
+          "function": "exclusion_is_symmetric",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_needed_field_is_excluded": {
+      "defect": "The field that is needed is judged as one that is excluded.",
+      "mutate": [
+        {
+          "file": "verification/verus/field_shape/laws.rs",
+          "find": "pair(first, Bound::Needs, second)",
+          "replace": "pair(first, Bound::Excludes, second)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/field_shape/laws.rs",
+          "function": "a_needed_field_is_present",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_empty_token_passes": {
       "defect": "An empty continuation is taken for a token.",
       "mutate": [

@@ -25,6 +25,74 @@
     "proof::laws::a_reader_carries_no_call": "verification/verus/peer_opening/laws.rs"
   },
   "controls": {
+    "the_ingress_shares_the_pool": {
+      "defect": "The ingress is judged as a process of the pool that it opens.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_opening/laws.rs",
+          "find": "may_open(own, PoolOf::Ingress, same_cell, false, Holder::Ingress, opens)",
+          "replace": "may_open(own, PoolOf::Ingress, same_cell, true, Holder::Ingress, opens)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_opening/laws.rs",
+          "function": "the_ingress_only_carries_clients",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_reader_is_called_a_member": {
+      "defect": "The reader is judged as a member of its pool.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_opening/laws.rs",
+          "find": "Holder::Reader, opens)",
+          "replace": "Holder::Member, opens)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_opening/laws.rs",
+          "function": "a_reader_carries_no_call",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_offered_protocols_change_places": {
+      "defect": "The offer of one protocol is given as that of the other.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_opening/laws.rs",
+          "find": "select_ingress(pgwire, grpc, pg, h2)",
+          "replace": "select_ingress(pgwire, grpc, h2, pg)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_opening/laws.rs",
+          "function": "a_node_uses_a_common_protocol",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_full_pool_has_a_place_left": {
+      "defect": "The full pool is counted with one connection less.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_opening/laws.rs",
+          "find": "reserve_connection(per_pool, per_pool)",
+          "replace": "reserve_connection(per_pool - 1, per_pool)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_opening/laws.rs",
+          "function": "a_pool_can_fill_but_not_exceed_its_limit",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "cell_pgwire_loses_to_grpc": {
       "defect": "Offering gRPC excludes pgwire even when the node serves both.",
       "mutate": [{
