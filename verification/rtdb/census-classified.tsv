@@ -10669,9 +10669,8 @@ rust/crates/embedded/src/simulation.rs	created	shell	refuses a creation without 
 rust/crates/embedded/src/simulation.rs	fails	shell	draws for a rate above zero; simulation_step::strikes decides
 rust/crates/embedded/src/simulation.rs	get	shell	reads one file behind the faults of a read
 rust/crates/embedded/src/simulation.rs	guard_images	shell	passes the call on to the shelf
-rust/crates/embedded/src/simulation.rs	holds	shell	searches the images and the log for some bytes
+rust/crates/embedded/src/simulation.rs	holds	shell	searches the images, log and NVMe disk for the requested bytes
 rust/crates/embedded/src/simulation.rs	initialized	shell	marks that the log of a creation exists
-rust/crates/embedded/src/simulation.rs	inject_nvme	shell	passes the requested fault to the simulated NVMe disk
 rust/crates/embedded/src/simulation.rs	lock_images	shell	passes the call on to the shelf
 rust/crates/embedded/src/simulation.rs	lost_power	shell	reads both marks of a cut
 rust/crates/embedded/src/simulation.rs	names	shell	lists the files behind the faults of a read
@@ -10684,9 +10683,9 @@ rust/crates/embedded/src/simulation.rs	powered	shell	refuses a machine that is o
 rust/crates/embedded/src/simulation.rs	present	shell	reads the machine; simulation_step::is_present decides
 rust/crates/embedded/src/simulation.rs	publish	shell	checks the power, then draws for a failed write, a cut and a failed barrier in that order
 rust/crates/embedded/src/simulation.rs	put	shell	stores one file behind the faults of a write
-rust/crates/embedded/src/simulation.rs	read	shell	checks the power, then draws for a failed read
+rust/crates/embedded/src/simulation.rs	read	shell	checks power and draws for a failed read before the NVMe port forwards the block read
 rust/crates/embedded/src/simulation.rs	remove	shell	removes one file behind the faults of a write
-rust/crates/embedded/src/simulation.rs	sealed_fixture	shell	test-support fixture that publishes a sealed page and returns its pool, key and pages
+rust/crates/embedded/src/simulation.rs	sealed_fixture	out-of-scope	test-support fixture that publishes a sealed page and returns its pool, key and pages
 rust/crates/embedded/src/simulation.rs	set_capacity	shell	gives the capacity to the log and the machine
 rust/crates/embedded/src/simulation.rs	set_faults	shell	gives the rates to the log and the machine
 rust/crates/embedded/src/simulation.rs	site	shell	takes the images for the opening and joins its parts
