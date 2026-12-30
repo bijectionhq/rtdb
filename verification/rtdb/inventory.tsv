@@ -2527,6 +2527,7 @@ rust/crates/domain/src/retry_identity/ledger.rs	receipt_lifetime	verus	keep	r-w1
 rust/crates/domain/src/retry_identity/ledger.rs	reply_inputs	verus	keep	r-w10-system	Shared input of reply_inputs: the canonical bytes of a retry ledger entry	inferred	active
 rust/crates/domain/src/retry_identity/ledger.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified function input for retained_watch_ack	design	active
 rust/crates/domain/src/retry_identity/ledger.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
+rust/crates/domain/src/retry_identity/ledger.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/domain/src/retry_identity/minted_step.rs	w16_c03_steps	verus	keep	r-w1-core	W16-C03: Pure decisions for read cuts, XTQL syntax, lifecycle admission, minted keys, footprint reach and peer lifetimes. (w16_c03_steps)	design	active
 rust/crates/domain/src/retry_identity/receipt.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
 rust/crates/domain/src/retry_identity/slot.rs	decided_once	verus	keep	r-w1-core	Shared input of decided_once: the comparison of a whole retry slot	inferred	active
@@ -6472,6 +6473,8 @@ rust/crates/plan/src/join_push.rs	w25_c10_steps	verus	keep	r-w1-core	W25-C10: Pu
 rust/crates/plan/src/join_push.rs	w7_query_plan_steps	verus	keep	r-w4-query	Singleton decorrelation puts the non-extended side first and excludes cardinality checks (w7_query_plan_steps, link join_push).	design	active
 rust/crates/plan/src/key_sides.rs	key_sides	verus	keep	r-w4-query	An equality of a join is a key where each operand has one value for a row of its side (key_sides).	design	active
 rust/crates/plan/src/catalog.rs	shared_plans	verus	keep	r-w4-query	Reuse a plan only when every recorded lookup answers the same	inferred	active
+rust/crates/session/src/caller.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
+rust/crates/session/src/caller/binding.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/session/src/shared_plans.rs	shared_plans	verus	keep	r-w4-query	Find, touch, admit and evict shared plans	inferred	active
 rust/crates/plan/src/lookup_replay.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/plan/src/names_once.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
@@ -7416,6 +7419,7 @@ rust/crates/scalar/src/big_endian.rs	schema_text	verus	keep	r-w1-core	the text t
 rust/crates/scalar/src/big_endian.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 rust/crates/scalar/src/big_endian.rs	seek_window	verus	keep	r-w4-query	RTDB.Query.IndexBounds window_exact, Exact.both: the window of a typed seek holds exactly the present values that satisfy its comparisons	design	active
 rust/crates/scalar/src/big_endian.rs	segment_collection	verus	keep	r-w3-reclaim	The integer codec of the stored root register	design	active
+rust/crates/scalar/src/big_endian.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/scalar/src/big_endian.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
 rust/crates/scalar/src/big_endian.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history [rtdb-scalar]	inferred	active
 rust/crates/scalar/src/big_endian.rs	sql_key_order	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
@@ -8160,10 +8164,12 @@ rust/crates/served/src/served/ledger/rows/rows_step.rs	w37_c06_steps	verus	keep	
 rust/crates/served/src/served/ledger/rows/rows_step.rs	w37_c07_steps	verus	keep	r-w1-core	Decisions on standing claims, loss frontiers and row selection.	design	active
 rust/crates/served/src/served/served_step.rs	w14_c06_steps	verus	keep	r-w1-core	W14-C06: Pure decisions for recovery walks, the opener of databases, series windows, served claims, the metric registry and text tokens. (w14_c06_steps)	design	active
 rust/crates/session/src/admission.rs	answer_delivery	verus	keep	r-w1-core	Caller of answer_delivery: the four facts are sampled after the last wait before a page leaves	design	active
+rust/crates/session/src/admission.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/session/src/admission.rs	w14_c09_steps	verus	keep	r-w1-core	W14-C09: subscription, value size, admission, record message, SQL statement and keyed lane decisions (w14_c09_steps)	inferred	active
 rust/crates/session/src/admission.rs	write_rights	verus	keep	r-w10-system	Caller of write_rights: RTDB.Trust: every path takes the rights of a write from one table, and none asks less than what the write does [spec/trust.allium; rtdb-trust rights]	inferred	active
 rust/crates/session/src/admission/admission_step.rs	w14_c09_steps	verus	keep	r-w1-core	W14-C09: subscription, value size, admission, record message, SQL statement and keyed lane decisions (w14_c09_steps)	design	active
 rust/crates/session/src/admission/authority.rs	answer_delivery	verus	keep	r-w1-core	RTDB.Trust: an answer leaves only while the caller keeps its access and authority, the request runs and the attachment is current	design	active
+rust/crates/session/src/admission/session_access.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/session/src/admission/session_access.rs	write_rights	verus	keep	r-w10-system	Session opening, row effects and native requests take their rights from RightSet::of_write.	design	active
 rust/crates/session/src/analytical.rs	id_slices	verus	keep	r-w4-query	Each reader ticket preserves its partition index, inclusive identity range and erasure mask (id_slices).	design	active
 rust/crates/session/src/analytical/slice_step.rs	id_slices	verus	keep	r-w4-query	The parts of a parallel answer read each identity once, including both endpoints of every slice (id_slices).	design	active
@@ -8317,6 +8323,7 @@ rust/crates/session/src/txn.rs	key_doubt	verus	keep	r-w4-query	A transaction und
 rust/crates/session/src/txn.rs	outcome	verus	keep	r-w1-core	RTDB.Core.Outcome: an unknown fate is never told as a refusal or as transient, a refusal is never sent again, and a client reads a private cause as a stand-in made from the fate alone	design	active
 rust/crates/session/src/txn.rs	retry_identity	verus	keep	r-w1-core	Call-local deadline and disjoint elapsed intervals for RTDB.Transaction.Retry.deliver_iff (call_at_key)	design	active
 rust/crates/session/src/txn.rs	segment_boundary	verus	keep	r-w2-fold	Caller arms standing before polling and applies the classified reply before another wait	design	active
+rust/crates/session/src/txn.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/session/src/txn.rs	session_values	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	inferred	active
 rust/crates/session/src/txn.rs	w17_c02_steps	verus	keep	r-w1-core	W17-C02: Pure decisions for flush turns, packed trees, index sections, recovery shipments, followed reads and minted keys. (w17_c02_steps)	inferred	active
 rust/crates/session/src/txn/access_step.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
@@ -8326,8 +8333,11 @@ rust/crates/session/src/txn/basis.rs	session_transactions	verus	keep	r-w4-query	
 rust/crates/session/src/txn/basis.rs	session_values	verus	keep	r-w1-core	Shared input of session_values: the basis at which the statements of a session's transaction read and its commit is judged	inferred	active
 rust/crates/session/src/txn/basis.rs	transaction_basis	verus	keep	r-w1-core	A successful RETURNING or any earlier read pins the basis through commit and conflict. A draw or RETURNING starts confirmed, and only an empty or failed unsettled resolution needs a fresh basis. A lost snapshot takes precedence over inspection, staged writes fix the zone and a token selects its own cut.	design	active
 rust/crates/session/src/txn/budget.rs	retry_identity	verus	keep	r-w1-core	Bounded retry distance, necessity for every microsecond and tight capped backoff cost (call_at_key, remaining_is_necessary, retry_prefix, earliest_retry)	design	active
+rust/crates/session/src/txn/budget.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/session/src/txn/characteristics.rs	session_values	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	design	active
+rust/crates/session/src/txn/client_step.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/session/src/txn/client_step.rs	w17_c02_steps	verus	keep	r-w1-core	W17-C02: Pure decisions for flush turns, packed trees, index sections, recovery shipments, followed reads and minted keys. (w17_c02_steps)	design	active
+rust/crates/session/src/txn/key_step.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/session/src/txn/submission_key.rs	session_values	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	design	active
 rust/crates/session/src/txn/unasked_step.rs	key_doubt	verus	keep	r-w4-query	A transaction under a client key that ends before its commit leaves the key open (key_doubt)	design	active
 rust/crates/session/src/txn/unasked_step.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
@@ -8887,6 +8897,7 @@ rust/crates/trust/src/rights/set.rs	capability_admission	verus	keep	eg-w8-access
 rust/crates/trust/src/rights/set.rs	capability_narrowing	verus	keep	r-w10-system	what a capability admits, each link of its chain admits: no wider database, range, right, access or time (CAPABILITY-1..3) [spec/trust.allium]	design	active
 rust/crates/trust/src/rights/set.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
 rust/crates/trust/src/rights/set.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+rust/crates/trust/src/rights/set.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/trust/src/rights/set.rs	w46_a07_steps	verus	keep	r-w10-system	A covered table read grants exactly Read for the call [spec/trust.allium]	design	active
 rust/crates/trust/src/rights/set.rs	write_rights	verus	keep	r-w10-system	RTDB.Trust: every path takes the rights of a write from one table, and none asks less than what the write does [spec/trust.allium; rtdb-trust rights]	design	active
 rust/crates/trust/src/authorization/admission.rs	capability_admission	verus	keep	eg-w8-access	Copy export requests and binds exactly Read and Export for the verified member [spec/trust.allium]	design	active
@@ -11054,6 +11065,7 @@ rust/crates/value/src/error/facts.rs	w18_c04_steps	verus	keep	r-w1-core	W18-C04:
 rust/crates/value/src/error/facts/facts_step.rs	w18_c04_steps	verus	keep	r-w1-core	W18-C04: Pure decisions for maintained text lists, revocation news, patched pages, facts of refusals, node pacing and overlays. (w18_c04_steps)	design	active
 rust/crates/value/src/error/key.rs	error_codes	verus	keep	r-w1-core	Anomalies keep their reason and preserve doubt across a chain of writes (error_codes)	design	active
 rust/crates/value/src/error/key.rs	key_doubt	verus	keep	r-w4-query	A transaction under a client key that ends before its commit leaves the key open (key_doubt)	design	active
+rust/crates/value/src/error/key.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/value/src/error/key.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/value/src/error/key.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/error/key.rs	writer_asked	verus	keep	r-w1-core	Requests of a writer handle (no Lean rule): the queue takes what the caller's closure made of the caller's reply, and only a lost publication is reported unknown (writer_asked)	design	active
@@ -11609,6 +11621,7 @@ rust/crates/scalar/src/lawful_keys.rs	row_span	verus	keep	r-w1-core	Lift the ord
 rust/crates/scalar/src/lawful_keys.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/scalar/src/lawful_keys.rs	segment_boundary	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps in applied bases and transaction keys	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	segment_collection	verus	keep	r-w3-reclaim	Lift the order of signed microseconds to timestamps for journal expiry at the witnessed floor	inferred	active
+rust/crates/scalar/src/lawful_keys.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/scalar/src/lawful_keys.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/scalar/src/lawful_keys.rs	session_values	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for session transaction keys	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	settled_values	verus	keep	r-w2-fold	Lift signed microsecond ordering to timestamps for inherited file caps	inferred	active
@@ -12116,6 +12129,7 @@ rust/crates/scalar/src/timestamp.rs	segment_boundary	verus	keep	r-w2-fold	Produc
 rust/crates/scalar/src/timestamp.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/crates/scalar/src/timestamp.rs	series_window	verus	keep	r-w4-query	SERIES-WINDOW-1..2: a series read looks at the instants that it was asked for, and depends on the gaps that it passed	design	active
 rust/crates/scalar/src/timestamp.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
+rust/crates/scalar/src/timestamp.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/scalar/src/timestamp.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/scalar/src/timestamp.rs	session_values	verus	keep	r-w1-core	Shared input of session_values: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/scalar/src/timestamp.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
@@ -12182,6 +12196,7 @@ rust/crates/scalar/src/timestamp_order.rs	retry_identity	verus	keep	r-w1-core	Co
 rust/crates/scalar/src/timestamp_order.rs	row_span	verus	keep	r-w1-core	Compare timestamps by signed microseconds for row lifetime bounds	design	active
 rust/crates/scalar/src/timestamp_order.rs	segment_boundary	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for applied bases and transaction keys	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	segment_collection	verus	keep	r-w3-reclaim	Compare timestamps by signed microseconds for journal expiry at the witnessed floor	inferred	active
+rust/crates/scalar/src/timestamp_order.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 rust/crates/scalar/src/timestamp_order.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/scalar/src/timestamp_order.rs	session_values	verus	keep	r-w1-core	Compare timestamps by signed microseconds for session transaction keys	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	settled_values	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for inherited file caps	inferred	active
@@ -19458,6 +19473,10 @@ verification/verus/session_access/laws.rs	-	verus	keep	r-w4-query	Which access a
 verification/verus/session_access/laws.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
 verification/verus/session_access/proof.rs	-	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
 verification/verus/session_access/proof.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
+verification/verus/session_entry/area.json	-	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
+verification/verus/session_entry/area.json	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
+verification/verus/session_entry/proof.rs	-	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
+verification/verus/session_entry/proof.rs	session_entry	verus	keep	r-w4-query	Caller binding, admission rights and the retry window of a session request.	design	active
 verification/verus/session_floor/area.json	-	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
 verification/verus/session_floor/area.json	session_floor	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
 verification/verus/session_floor/laws.rs	-	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active

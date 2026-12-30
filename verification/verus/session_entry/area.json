@@ -1,0 +1,112 @@
+{
+  "summary": "Session admission binds a caller identity and requests the rights required by row effects. Retry admission preserves the original client identity and honors both the statement deadline and the key horizon.",
+  "caller_sources": [
+    "rust/crates/session/src/admission.rs",
+    "rust/crates/session/src/caller.rs",
+    "rust/crates/session/src/txn.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--num-threads",
+    "1"
+  ],
+  "required_functions": {
+    "proof::session_access::row_rights": "rust/crates/session/src/admission/session_access.rs",
+    "proof::session_access::open_session_rights": "rust/crates/session/src/admission/session_access.rs",
+    "proof::session_access::native_rights": "rust/crates/session/src/admission/session_access.rs",
+    "proof::session_access::before_lookup": "rust/crates/session/src/admission/session_access.rs",
+    "proof::binding::prefix": "rust/crates/session/src/caller/binding.rs",
+    "proof::key_step::bounded_client": "rust/crates/session/src/txn/key_step.rs",
+    "proof::key_step::mint_deadline": "rust/crates/session/src/txn/key_step.rs",
+    "proof::key_step::submission_budget": "rust/crates/session/src/txn/key_step.rs",
+    "proof::key_step::plan_retry": "rust/crates/session/src/txn/key_step.rs",
+    "proof::key_step::charge_wait": "rust/crates/session/src/txn/key_step.rs"
+  },
+  "controls": {
+    "owner_delimiter_in_identity": {
+      "defect": "Bind an authenticated caller with a slash in place of its namespace separator.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/caller/binding.rs",
+          "find": "text.push_str(\":\");",
+          "replace": "text.push_str(\"/\");"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/caller/binding.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_reads_skip_permission": {
+      "defect": "Ignore the read effects of a mixed native transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/session_access.rs",
+          "find": "erases, writes, reads,",
+          "replace": "erases, writes, reads: reads && !writes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/session_access.rs",
+          "function": "native_rights",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unasked_when_key_absent": {
+      "defect": "A refusal before lookup claims that the caller supplied no key.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/session_access.rs",
+          "find": "Err(reason) => Err((reason, Key::Uncompared)),",
+          "replace": "Err(reason) => Err((reason, Key::Absent)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/session_access.rs",
+          "function": "before_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mint_ignores_cap": {
+      "defect": "Use the usual minting window as the ceiling for a caller timeout.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "find": "client_step::minted_window(statement, usual, cap)",
+          "replace": "client_step::minted_window(statement, usual, usual)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "function": "mint_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retry_discards_allowed_hint": {
+      "defect": "Suppress an otherwise allowed retry whenever a delay hint is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "find": "client_step::retry_wait(allowed, wait)",
+          "replace": "client_step::retry_wait(allowed && floor.is_none(), wait)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "function": "plan_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
