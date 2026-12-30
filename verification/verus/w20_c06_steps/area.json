@@ -98,6 +98,61 @@
     "proof::reply_step::writer_effect": "rust/crates/adapter-api/src/reply_step.rs"
   },
   "controls": {
+    "w20_c06_empty_name_matches": {
+      "defect": "Accept an empty name as a match for the database identifier.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "find": "    same\n}", "replace": "    same || named.is_empty()\n}"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "function": "same_database", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_foreign_header_bare": {
+      "defect": "Classify a foreign unsigned header as a bare local header.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "find": "return UnsignedHeader::Foreign;", "replace": "return UnsignedHeader::Bare;"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "function": "unsigned_header", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_double_left": {
+      "defect": "Size both join inputs from the left input.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "left.checked_add(right)", "replace": "left.checked_add(left)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "sum_of", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_drop_held": {
+      "defect": "Omit retained bytes from the join layout.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "sum_of(bytes, held)", "replace": "sum_of(bytes, 0)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "layout_bytes", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_drop_layout": {
+      "defect": "Charge only the condition when binding a join predicate.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "sum_of(layout_bytes, bytes)", "replace": "sum_of(0, bytes)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "with_condition", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_wide_hash": {
+      "defect": "Reserve eight bytes per row for four-byte hashes.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "rows.checked_mul(4)", "replace": "rows.checked_mul(8)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "hash_bytes", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_lose_right_id": {
+      "defect": "Discard the right identifier when the left schema has none.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "(None, other) => other,", "replace": "(None, _) => None,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "larger_id", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_skip_identifier": {
+      "defect": "Skip the next available column identifier.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "id.checked_add(1)", "replace": "id.checked_add(2)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "id_after", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_ignore_left_id": {
+      "defect": "Allocate from the right schema alone even when the left has a higher identifier.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "match larger_id(left, right) {", "replace": "match larger_id(None, right) {"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "first_free_id", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_square_rows": {
+      "defect": "Use the row count as the width of the failure mask.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "rows.checked_mul(keys)", "replace": "rows.checked_mul(rows)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "failure_cells", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_extra_keyless_cell": {
+      "defect": "Allocate two failure cells for a keyless row.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "if keys == 0 { 1 } else { keys }", "replace": "if keys == 0 { 2 } else { keys }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "row_cells", "category": "postcondition not satisfied"}]
+    },
     "w20_c06_restart_service": {
       "defect": "Use the retry dequeue time as the start of service.",
       "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "service_start(again) == Some(first)", "replace": "service_start(again) == Some(third)"}],

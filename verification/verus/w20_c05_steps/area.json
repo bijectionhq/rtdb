@@ -91,6 +91,56 @@
     "proof::physical_step::order_flags_step": "rust/crates/plan/src/physical_step.rs"
   },
   "controls": {
+    "w20_c05_filtered_storage": {
+      "defect": "Reopen a stored scan with one predicate.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "fn scan_candidate(stored: bool, plain: bool, predicates: usize) -> bool {\n    stored && plain && predicates == 0", "replace": "fn scan_candidate(stored: bool, plain: bool, predicates: usize) -> bool {\n    stored && plain && predicates <= 1"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "scan_candidate", "category": "postcondition not satisfied"}]
+    },
+    "w20_c05_one_literal": {
+      "defect": "Allow replay when just one time bound is literal.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "fn scan_replay(valid_literal: bool, system_literal: bool) -> bool {\n    valid_literal && system_literal", "replace": "fn scan_replay(valid_literal: bool, system_literal: bool) -> bool {\n    valid_literal || system_literal"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "scan_replay", "category": "postcondition not satisfied"}]
+    },
+    "w20_c05_skip_replaced_key": {
+      "defect": "Skip source resolution for a carried key even when the projection replaces its input.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "!extends || !carried", "replace": "!carried"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "resolve_projection", "category": "postcondition not satisfied"}]
+    },
+    "w20_c05_float_as_integer": {
+      "defect": "Order a floating column as an integer.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "Storage::Float => true,", "replace": "Storage::Float => false,"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "numeric_kind", "category": "postcondition not satisfied"}]
+    },
+    "w20_c05_single_argument_only": {
+      "defect": "Treat a mark join with multiple arguments as uncorrelated.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "arguments != 0", "replace": "arguments == 1"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "correlated_mark", "category": "postcondition not satisfied"}]
+    },
+    "w20_c05_mask_sum": {
+      "defect": "Add the subject count to the mask size when sizing the allocation.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs", "find": "subjects.checked_mul(size)", "replace": "subjects.checked_add(size)"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs", "function": "masks_bytes", "category": "postcondition not satisfied"}]
+    },
+    "w20_c05_empty_unread_hold": {
+      "defect": "Hold an unread table even when no live entries remain.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs", "find": "!known && live != 0", "replace": "!known"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs", "function": "holds_unread", "category": "postcondition not satisfied"}]
+    },
+    "w20_c05_single_live_hold": {
+      "defect": "Release a rootless table with multiple live entries.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs", "find": "    live > 0\n}", "replace": "    live == 1\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs", "function": "holds_without_root", "category": "postcondition not satisfied"}]
+    },
+    "w20_c05_review_excluded": {
+      "defect": "Require review even for an explicitly excluded row.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "find": "match taken { Some(named) => named, None => true }", "replace": "match taken { Some(_) => true, None => true }"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "function": "asks_live_end", "category": "postcondition not satisfied"}]
+    },
+    "w20_c05_reject_unasked": {
+      "defect": "Reject an entry that requires no version check.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "find": "if !entry.asked { return true; }", "replace": "if !entry.asked { return false; }"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "function": "has_its_version", "category": "postcondition not satisfied"}]
+    },
     "w20_c05_calls_exceed_queue": {
       "defect": "Require more open calls than waiting slots.",
       "mutate": [{"file": "verification/verus/w20_c05_steps/laws.rs", "find": "operator_step::open_calls() > 0", "replace": "operator_step::open_calls() > operator_step::waiting()"}],

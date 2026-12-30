@@ -71,6 +71,41 @@
     "proof::laws::a_longer_key_limit_keeps_the_first_key": "verification/verus/w22_c14_steps/laws.rs"
   },
   "controls": {
+    "w22_c14_lower_child": {
+      "defect": "Grant a fork to a requested child above the recorded identifier.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/receipt_write_step.rs", "find": "Some(child) => child == requested,", "replace": "Some(child) => child <= requested,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/receipt_write_step.rs", "function": "reserved_child", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_lose_milliseconds": {
+      "defect": "Truncate a fork timestamp to whole seconds.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/receipt_write_step.rs", "find": "Some(word as i64)", "replace": "Some((word / 1000) as i64)"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/receipt_write_step.rs", "function": "fork_stamp", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_retain_all": {
+      "defect": "Keep every candidate even when the requested prefix is shorter.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "    if prefix < candidates { prefix } else { candidates }\n}", "replace": "    if prefix < candidates { candidates } else { candidates }\n}"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "retained", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_singleton_empty": {
+      "defect": "Treat a single-document corpus as empty.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "{ self.documents == 0 }", "replace": "{ self.documents <= 1 }"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "empty", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_zero_inhabited": {
+      "defect": "Treat a corpus with no documents as inhabited.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "{ self.documents > 0 }", "replace": "{ self.documents >= 0 }"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "inhabited", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_floor_two": {
+      "defect": "Raise the minimum document count to two when the lower bound is zero.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "if self.documents.min < 1 { 1 }", "replace": "if self.documents.min < 1 { 2 }"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "least_documents", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_zero_average": {
+      "defect": "Allow scoring with a zero average whenever the minimum document count is nonzero.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "        self.documents.min != 0 && !zero_average", "replace": "        self.documents.min != 0"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "scoreable", "category": "postcondition not satisfied"}]
+    },
     "w22_c14_disclose_right": {
       "defect": "Expose the second unnamed table in the diagnostic.",
       "mutate": [{"file": "verification/verus/w22_c14_steps/laws.rs", "find": "checked::disclosed(false, right)", "replace": "checked::disclosed(true, right)"}],
