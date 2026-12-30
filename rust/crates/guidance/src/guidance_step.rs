@@ -10,8 +10,7 @@
 use vstd::prelude::*;
 
 /// Classification of merging one raw edge hit count into a global AFL++ bucket bitmask.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EdgeMergeKind {
     Unchanged,
@@ -20,8 +19,7 @@ pub enum EdgeMergeKind {
 }
 
 /// Decision produced by observing a canonical semantic state digest in `StateDeduper`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum DeduperAction {
     FirstVisit,
@@ -30,8 +28,7 @@ pub enum DeduperAction {
 }
 
 /// Weight tier for a semantic state's current visit count.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum DeduperWeightKind {
     Full,
@@ -40,8 +37,7 @@ pub enum DeduperWeightKind {
 }
 
 /// Whether a candidate numeric metric value establishes or improves an extremity watermark.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ExtremityUpdate {
     Initial,

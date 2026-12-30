@@ -32,8 +32,7 @@ pub fn operator_uses_issuer(has_identity_url: bool) -> bool {
 }
 
 /// Validation result for `--ready-file` and `--parent-stdin` on `rtdb run`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LocalReadyDecision {
     RejectNonLocal,
@@ -73,8 +72,7 @@ pub fn local_ready_decision(
 }
 
 /// Process log stream destination (`stderr` for local cells beside ready-file, `stdout` for cloud).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LogDestination {
     Stderr,
@@ -104,8 +102,7 @@ pub fn members_pool_matches(pool_matches: bool) -> bool {
 }
 
 /// Final consistency judgment after reading a cell's member pools twice.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum MembersSettlement {
     RejectCellMismatch,
