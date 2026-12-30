@@ -746,7 +746,7 @@ class TrustShellTests(ShellCase):
              "permit.advance(capability, pool, ports.database.database_id(), birth_key, WallTime::from_micros(ports.node.now().0))",
              "capability.check(WallTime::from_micros(ports.node.now().0))"),
             ("session attachment checks advance the original capability decision",
-             "self.current_authority()?;\n", "self.reader_scope();\n"),
+             "admission_step::grant_check(self.current_authority())", "Ok(())"),
             ("session attachment checks advance the original capability decision",
              "self.authority.advanced_by(|permit| self.advanced(permit))", "self.authority.advanced_by(|_| Err(catalog_not_admitted()))"),
         ):
