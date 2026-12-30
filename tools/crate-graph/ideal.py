@@ -988,17 +988,35 @@ def check(packages, found, allowed):
     return problems
 
 
+# Cargo ignores build metadata in requirements. Partial requirements such as =1.2 still admit multiple releases.
+EXACT_VERSION = re.compile(r'=\s*(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\+[\w.-]+)?')
+
+
 def check_lock_edges(packages, locked):
-    """Compare direct package names even in the manifest-only check. Cargo resolves versions and features."""
+    """Compare direct names and exact pins. Cargo resolves ranges and features."""
     local = {pkg['name']: pkg for pkg in locked if 'source' not in pkg}
+    versions = {}
+    for pkg in locked:
+        versions.setdefault(pkg['name'], set()).add(pkg['version'].partition('+')[0])
     problems = [f'Cargo.lock lacks workspace package {name}' for name in sorted(packages.keys() - local.keys())]
     problems += [f'Cargo.lock retains removed workspace package {name}' for name in sorted(local.keys() - packages.keys())]
     for name in sorted(packages.keys() & local.keys()):
         # Cargo records a package once across dependency kinds, including dev edges to the crate itself.
         declared = {dep['name'] for dep in packages[name]['dependencies']}
-        recorded = {dep.split()[0] for dep in local[name].get('dependencies', ())}
-        problems += [f'Cargo.lock lacks {name} -> {dep}' for dep in sorted(declared - recorded)]
-        problems += [f'Cargo.lock retains undeclared {name} -> {dep}' for dep in sorted(recorded - declared)]
+        recorded = {}
+        for ref in local[name].get('dependencies', ()):
+            dep, *suffix = ref.split()
+            # A bare reference names the only locked version. Qualified references select this member's version.
+            selected = {suffix[0].partition('+')[0]} if suffix else versions.get(dep, ())
+            recorded.setdefault(dep, set()).update(selected)
+        problems += [f'Cargo.lock lacks {name} -> {dep}' for dep in sorted(declared - recorded.keys())]
+        problems += [f'Cargo.lock retains undeclared {name} -> {dep}' for dep in sorted(recorded.keys() - declared)]
+        pins = {(dep['name'], match[1]) for dep in packages[name]['dependencies']
+                if (match := EXACT_VERSION.fullmatch(dep.get('req', '').strip()))}
+        for dep, pin in sorted(pins):
+            if recorded.get(dep) and pin not in recorded[dep]:
+                actual = ', '.join(sorted(recorded[dep]))
+                problems.append(f'Cargo.lock selects {name} -> {dep} {actual}, expected ={pin}')
     return problems
 
 

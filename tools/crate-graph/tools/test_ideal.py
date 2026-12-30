@@ -672,8 +672,8 @@ class Architecture(unittest.TestCase):
             dict(name='sha2', rename='digest', kind=None),
             dict(name='sha2', kind='build'),
         ]}}
-        cell = dict(name='rtdb-cell', dependencies=['rtdb-cell', 'sha2 0.10.9'])
-        locked = [cell, dict(name='sha2', source='registry+index', dependencies=['digest'])]
+        cell = dict(name='rtdb-cell', version='0.1.0', dependencies=['rtdb-cell', 'sha2 0.10.9'])
+        locked = [cell, dict(name='sha2', version='0.10.9', source='registry+index', dependencies=['digest'])]
         self.assertEqual(ideal.check_lock_edges(packages, locked), [])
         cell['dependencies'] = ['sha2 0.10.9', 'tempfile']
         self.assertEqual(ideal.check_lock_edges(packages, locked), [
@@ -682,10 +682,37 @@ class Architecture(unittest.TestCase):
         ])
 
     def test_lock_edges_report_missing_and_removed_members(self):
-        self.assertEqual(ideal.check_lock_edges({'rtdb-store': package()}, [dict(name='rtdb-old')]), [
+        self.assertEqual(ideal.check_lock_edges({'rtdb-store': package()}, [dict(name='rtdb-old', version='0.1.0')]), [
             'Cargo.lock lacks workspace package rtdb-store',
             'Cargo.lock retains removed workspace package rtdb-old',
         ])
+
+    def test_exact_pins_follow_the_members_own_lock_edges(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\n[workspace.dependencies]\n'
+                'digest = { package = "sha2", version = "=0.10.9" }\n'
+                'serde_yaml = "=0.9.34"\n'
+                '[package]\nname = "reader"\nversion = "0.1.0"\n'
+                '[dependencies]\ndigest.workspace = true\nserde_yaml.workspace = true\n'
+                '[build-dependencies]\nhelper = "=1.2"\n'
+                '[dev-dependencies]\ncodec = "=2.0.0-rc.2"\n'
+            )
+            packages = ideal.workspace(metadata(root))
+        reader = dict(name='reader', version='0.1.0', dependencies=['sha2 0.11.1', 'serde_yaml', 'helper', 'codec'])
+        locked = [reader, dict(name='sha2', version='0.10.9', source='registry+index'),
+                  dict(name='sha2', version='0.11.1', source='registry+index'),
+                  dict(name='serde_yaml', version='0.9.34+deprecated', source='registry+index'),
+                  dict(name='helper', version='1.2.3', source='registry+index'),
+                  dict(name='codec', version='2.0.0-rc.1', source='registry+index')]
+        self.assertEqual(ideal.check_lock_edges(packages, locked), [
+            'Cargo.lock selects reader -> codec 2.0.0-rc.1, expected =2.0.0-rc.2',
+            'Cargo.lock selects reader -> sha2 0.11.1, expected =0.10.9',
+        ])
+        reader['dependencies'][0] = 'sha2 0.10.9'
+        locked[-1]['version'] = '2.0.0-rc.2'
+        self.assertEqual(ideal.check_lock_edges(packages, locked), [])
 
     def test_lock_references_follow_the_source_when_a_git_package_moves(self):
         rev = '1' * 40

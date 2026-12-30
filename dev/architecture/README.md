@@ -1227,6 +1227,7 @@ The crate graph check rejects a public `physical` module in the adapter and impo
 - `tools/crate-graph/third_party.json` puts each third-party crate under the premise it is trusted for and names the deciding crates that may use it.
   A deciding crate does without a new library, or the same change adds its entry.
 - The static crate graph check compares workspace members and direct dependency names with `Cargo.lock`, including dev dependencies that enable a crate's own test features.
+  It checks exact version requirements against the versions each member links, even when another member uses a different version of the same crate.
   It checks that each pinned Git repository supplies one revision across direct and transitive packages and that the locked commit matches the workspace pin.
   Each dependency reference in the lockfile must identify one package, including when a Git dependency moves between repositories.
   `tools/crate-graph/ideal.py --check` reports lockfile drift and third-party policy violations together from the manifests before asking Cargo to resolve the locked versions and features.

@@ -28,13 +28,13 @@ def dependencies(manifest, directory, workspace_deps, root):
     for target, table in tables:
         for key, kind in DEPENDENCY_TABLES:
             for alias, spec in table.get(key, {}).items():
-                fields = spec if isinstance(spec, dict) else {}
+                fields = spec if isinstance(spec, dict) else {"version": spec}
                 base = directory
                 features = list(fields.get("features", ()))
                 default_features = fields.get("default-features", True)
                 if fields.get("workspace"):
                     inherited = workspace_deps[alias]
-                    inherited = inherited if isinstance(inherited, dict) else {}
+                    inherited = inherited if isinstance(inherited, dict) else {"version": inherited}
                     # A member adds features to the workspace entry; only the workspace entry can turn defaults off.
                     features = [*inherited.get("features", ()), *features]
                     default_features = inherited.get("default-features", True)
@@ -45,6 +45,7 @@ def dependencies(manifest, directory, workspace_deps, root):
                 yield {
                     "name": name,
                     "rename": alias if name != alias else None,
+                    "req": fields.get("version", "*"),
                     "source": None if path else f"git+{fields['git']}" if "git" in fields else "registry",
                     "kind": kind,
                     "optional": fields.get("optional", False),
