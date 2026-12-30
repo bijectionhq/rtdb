@@ -3,7 +3,7 @@
 //! The log parks itself for the writer that holds it. So everything that the parked database needs is stored before: the root,
 //! the proofs of its records, and what the control plane must do for it while nobody serves it.
 
-use rtdb_fold_persisted::obligations::Disposition;
+use rtdb_fold_contract::obligations::Disposition;
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_log::{CommittedPacket, Generation, MutationError, RtdbLog, StorageRefusal, VerifiedAppend, errors::no_writer};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission};

@@ -7,7 +7,7 @@ mod parking_step;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Result, behind_what_stands};
 use super::*;
-use rtdb_fold_persisted::obligations::Disposition;
+use rtdb_fold_contract::obligations::Disposition;
 use crate::residency::Tenancy;
 use rtdb_cell_registers::standing::Standing;
 use super::verbs::{ended, quarantined_during};

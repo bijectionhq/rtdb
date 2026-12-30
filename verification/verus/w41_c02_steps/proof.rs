@@ -14,9 +14,9 @@ mod root_objects_w41_step;
 mod keyed_page_w41_step;
 #[path = "../../../rust/crates/trust/src/session/name.rs"]
 mod name;
-#[path = "../../../rust/crates/fold-persisted/src/obligations/derive_step.rs"]
+#[path = "../../../rust/crates/fold-contract/src/obligations/derive_step.rs"]
 mod derive_step;
-#[path = "../../../rust/crates/fold-persisted/src/obligations/disposal_step.rs"]
+#[path = "../../../rust/crates/fold-contract/src/obligations/disposal_step.rs"]
 mod disposal_step;
 
 mod laws;

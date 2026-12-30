@@ -417,7 +417,7 @@ fn check_read_floor(head: &HeadState, cut: ReadCut) -> Result<()> {
 /// evidence that names a cut and reads no row at it.
 pub fn require_retained_cut(root: &HeadState, cut: TimedCut) -> Result<()> {
     check_read_floor(root, ReadCut::row_fold(root, cut)).map_err(|_| {
-        Anomaly::from_code(crate::errors::CUT_RETIRED, "The cut is below the history floor")
+        Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The cut is below the history floor")
             .with_context("position", cut.basis.position().into())
             .with_context("system-time", cut.system_time.0.into())
     })
@@ -561,8 +561,8 @@ mod tests {
         let catalog = Arc::new(root.catalog().with_floor_raised(Timestamp(100)));
         let root = root.with_meta(Arc::new(meta)).with_catalog(catalog);
 
-        assert_eq!(read(&root, None, timed(1)).unwrap_err().code, crate::errors::CUT_RETIRED);
-        assert_eq!(AdmittedCut::from_head(root.clone(), ReadCut::row_fold(&root, timed(1)), None).unwrap_err().code, crate::errors::CUT_RETIRED);
+        assert_eq!(read(&root, None, timed(1)).unwrap_err().code, rtdb_fold_contract::errors::CUT_RETIRED);
+        assert_eq!(AdmittedCut::from_head(root.clone(), ReadCut::row_fold(&root, timed(1)), None).unwrap_err().code, rtdb_fold_contract::errors::CUT_RETIRED);
         assert!(read(&root, None, timed(2)).is_ok());
         assert!(AdmittedCut::from_head(root.clone(), ReadCut::row_fold(&root, timed(2)), None).is_ok());
         Ok(())

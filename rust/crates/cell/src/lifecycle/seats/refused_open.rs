@@ -27,10 +27,10 @@ pub const OPEN_REFUSED: Code = Code::new("rtdb/open-refused", Kind::Fault(FaultK
 pub const METRICS: [(&str, Code); 13] = [
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::GENESIS_MISSING), (OPEN_REFUSED_TOTAL, rtdb_cell_registers::errors::LOSS_UNCOVERED),
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::SEGMENT_FORGOTTEN), (OPEN_REFUSED_TOTAL, rtdb_value::errors::BEHIND_SCHEMA),
-    (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::FOLD_ENCODER), (OPEN_REFUSED_TOTAL, rtdb_tx_contract::errors::MULTI_REPLAY),
+    (OPEN_REFUSED_TOTAL, rtdb_fold_contract::errors::FOLD_ENCODER), (OPEN_REFUSED_TOTAL, rtdb_tx_contract::errors::MULTI_REPLAY),
     (OPEN_REFUSED_TOTAL, rtdb_value::errors::FORMAT_UNSUPPORTED),
     (OPEN_REFUSED_TOTAL, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED),
-    (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::INSTALL_REFUSED), (OPEN_REFUSED_TOTAL, rtdb_log::errors::HEAD_DAMAGED),
+    (OPEN_REFUSED_TOTAL, rtdb_fold_contract::errors::INSTALL_REFUSED), (OPEN_REFUSED_TOTAL, rtdb_log::errors::HEAD_DAMAGED),
     (OPEN_REFUSED_TOTAL, rtdb_frame_evidence::errors::REPLICATION_DIFFERS), (OPEN_REFUSED_TOTAL, OPEN_REFUSED),
     (OPEN_REFUSED_TOTAL, rtdb_cell_registers::errors::TERMINAL_EVIDENCE_DAMAGED),
 ];
@@ -87,7 +87,7 @@ const ADVICE: [(Code, &str); 9] = [
          holds are in the same head and can't be checked. Its data can be served again only by a new database under another id"),
     (rtdb_frame_evidence::errors::REPLICATION_DIFFERS, "Its records are whole. Only a node with the replication policy that wrote them opens it"),
     (rtdb_value::errors::BEHIND_SCHEMA, "Its records are whole. A node of the build that wrote them, or a later one, opens it"),
-    (rtdb_fold_persisted::errors::FOLD_ENCODER, "Its records are whole. Only a node of a build with the encoder that wrote them opens it"),
+    (rtdb_fold_contract::errors::FOLD_ENCODER, "Its records are whole. Only a node of a build with the encoder that wrote them opens it"),
     (rtdb_writer::errors::SEGMENT_FORGOTTEN,
         "Keep its head and the disks of its keepers as they are, and contact the developers with this line. No tool repairs this"),
     (rtdb_writer::errors::GENESIS_MISSING, KEEPERS_DOWN),
@@ -157,7 +157,7 @@ impl RefusedOpens {
     /// The incident of a fork of `parent` that was `refused` because a root cannot be installed. Every other refusal of a
     /// fork answers its caller.
     fn forking(&self, parent: Db, refused: &Anomaly, now: Tick) -> Option<Incident> {
-        if refused.code != rtdb_fold_persisted::errors::INSTALL_REFUSED { return None; }
+        if refused.code != rtdb_fold_contract::errors::INSTALL_REFUSED { return None; }
         self.0.lock().tell(parent, Asked::Fork, refused, None, now)
     }
 
@@ -278,8 +278,8 @@ mod tests {
     #[test]
     fn a_database_of_another_encoder_is_told_as_whole() {
         let (opens, now) = start();
-        let told = opens.opening(DB, &refused(rtdb_fold_persisted::errors::FOLD_ENCODER), now).expect("the refusal is told");
-        assert_eq!(told.code, rtdb_fold_persisted::errors::FOLD_ENCODER.name);
+        let told = opens.opening(DB, &refused(rtdb_fold_contract::errors::FOLD_ENCODER), now).expect("the refusal is told");
+        assert_eq!(told.code, rtdb_fold_contract::errors::FOLD_ENCODER.name);
         assert!(told.detail.contains("Its records are whole"));
     }
 
@@ -383,16 +383,16 @@ mod tests {
     #[test]
     fn a_fork_that_the_root_refuses_is_told_of_the_parent_and_a_wrong_request_is_not() {
         let (opens, now) = start();
-        let broken = refused(rtdb_fold_persisted::errors::INSTALL_REFUSED);
+        let broken = refused(rtdb_fold_contract::errors::INSTALL_REFUSED);
         let told = opens.forking(DB, &broken, now).expect("a repeat of the fork is refused as well");
-        assert_eq!((told.kind, told.code), (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::INSTALL_REFUSED.name));
+        assert_eq!((told.kind, told.code), (OPEN_REFUSED_TOTAL, rtdb_fold_contract::errors::INSTALL_REFUSED.name));
         assert_eq!(told.database, Some(DB.0.to_string()));
         assert!(told.detail.contains("A fork of this database was refused"));
         opens.opened(DB);
         assert!(opens.forking(DB, &broken, now).is_none(), "a writer of the parent does not repair its root");
         assert!(opens.opening(DB, &broken, now).is_some(), "a parent that no writer opens is another trouble");
         assert!(opens.forking(DB, &broken, now.saturating_add(TOLD_AGAIN_AFTER)).is_some(), "it still lasts");
-        for code in [rtdb_fold_persisted::errors::FORK_POSITION, rtdb_fold_persisted::errors::FORK_PAST_ROOT, rtdb_log::errors::LOG_UNAVAILABLE] {
+        for code in [rtdb_fold_contract::errors::FORK_POSITION, rtdb_fold_contract::errors::FORK_PAST_ROOT, rtdb_log::errors::LOG_UNAVAILABLE] {
             assert!(opens.forking(DB, &refused(code), now).is_none());
         }
     }

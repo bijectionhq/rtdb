@@ -2340,7 +2340,7 @@ mod tests {
 
     #[tokio::test]
     async fn hold_close_rearms_the_existing_scope_marker_and_keeps_the_member_payload() {
-        use rtdb_fold_persisted::obligations::DueReporter;
+        use rtdb_fold_contract::obligations::DueReporter;
 
         let registers = DueStore::in_memory();
         let pool = Pool::new("p");

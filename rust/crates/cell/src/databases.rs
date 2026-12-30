@@ -19,7 +19,7 @@ use {rtdb_domain::{storage_domain::StorageDomain, write_fence::CellWriteFence}, 
 use rtdb_erasure::DomainCollection;
 use crate::observed::end_position;
 use rtdb_cell_registers::registers::Registers;
-use rtdb_fold_persisted::obligations::DueReporter;
+use rtdb_fold_contract::obligations::DueReporter;
 use rtdb_cell_membership::membership::{Membership, WorkerPeer};
 use rtdb_identity::network_caps::{Job, MemberDialer};
 use rtdb_value::{error::{Anomaly, Result}};

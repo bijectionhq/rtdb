@@ -79,8 +79,8 @@ impl rtdb_fold_persisted::domain_reclaim::DomainReclaim for NoCollection {
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
     async fn dispose_ended(
         &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &Arc<dyn RtdbLog>, _: rtdb_fold_persisted::domain_reclaim::EndedDatabase,
-    ) -> Result<rtdb_fold_persisted::domain_reclaim::DisposalProgress> {
-        Ok(rtdb_fold_persisted::domain_reclaim::DisposalProgress::Pending)
+    ) -> Result<rtdb_fold_contract::domain_reclaim::DisposalProgress> {
+        Ok(rtdb_fold_contract::domain_reclaim::DisposalProgress::Pending)
     }
 }
 
@@ -175,12 +175,12 @@ impl<R> InMemoryHostedHarness<R> {
             interpreters: OpenerInterpreters::aligned(),
             domain, units, settings,
             keys: Arc::new(rtdb_keys::memory::LocalKeyService::new(effects.entropy().clone())),
-            parent_roots: Arc::new(durable_roots::ParentRoots::cached()),
+            parent_roots: Arc::new(durable_roots::ParentRoots::default()),
             incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
             reclaim: Arc::new(NoCollection(rtdb_erasure::ByReachability::without_retirement())),
             ports: PoolPorts { masking_marks: Some(marks), ..PoolPorts::isolated() },
         }).unwrap();
-        let cold = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
+        let cold = ColdImage::empty(rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         durable_roots::put_birth_root(storage.store(), ID, &cold, None).await.unwrap();
         log.birth(ID.into(), cold.digest()).await.unwrap();
         let CasOutcome::Applied(_) = records.create_standing(&cell, db, &Standing::default()).await.unwrap() else { panic!("a new database") };

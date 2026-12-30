@@ -2107,6 +2107,10 @@ rust/crates/flight-sql/src/upload_step.rs	rust/crates/flight-sql	kernel	12	12	0	
 rust/crates/writer/src/flush_cut/cut_step.rs	rust/crates/writer	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w19_c01_steps
 rust/crates/writer/src/flush_cut/mod.rs	rust/crates/writer	kernel+test	33	0	0	2	0	0	0	25	6	0	0	0	-
 rust/crates/writer/src/flush_cut/receipt.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	retry_identity
+rust/crates/fold-contract/src/obligations.rs	rust/crates/fold-contract	kernel+test	18	0	0	0	0	0	0	13	3	2	0	0	-
+rust/crates/fold-contract/src/obligations/derive_step.rs	rust/crates/fold-contract	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w33_c04_steps;w41_c02_steps
+rust/crates/fold-contract/src/obligations/disposal_step.rs	rust/crates/fold-contract	kernel	4	2	0	0	0	0	0	0	0	2	2	0	w35_c06_steps;w41_c02_steps
+rust/crates/fold-contract/src/scoped_hold.rs	rust/crates/fold-contract	kernel+test	4	0	0	0	0	0	0	2	1	1	0	0	-
 rust/crates/fold-core/src/ancestry.rs	rust/crates/fold-core	kernel+test	5	2	2	0	0	0	0	0	1	0	4	0	holder_step;position_holder;receipt_lifetime;receipt_visibility;retained_watch_ack
 rust/crates/fold-core/src/digest.rs	rust/crates/fold-core	kernel+test	6	0	0	0	0	0	0	5	1	0	0	0	-
 rust/crates/fold-core/src/each_step.rs	rust/crates/fold-core	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	each_entry;shown_fragments
@@ -2233,7 +2237,6 @@ rust/crates/fold-persisted/src/census/sums.rs	rust/crates/fold-persisted	kernel+
 rust/crates/fold-persisted/src/census/tests.rs	rust/crates/fold-persisted	test	13	0	0	0	0	0	0	0	13	0	0	0	-
 rust/crates/fold-persisted/src/census/timeline.rs	rust/crates/fold-persisted	kernel	18	0	0	5	0	0	0	13	0	0	0	0	-
 rust/crates/fold-persisted/src/census/timeline_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c19_steps
-rust/crates/fold-persisted/src/derived_kinds.rs	rust/crates/fold-persisted	kernel	3	0	0	2	0	0	0	1	0	0	0	0	-
 rust/crates/fold-persisted/src/domain_reclaim.rs	rust/crates/fold-persisted	kernel+test	8	0	0	5	0	0	0	1	1	1	0	0	-
 rust/crates/fold-persisted/src/durable_roots.rs	rust/crates/fold-persisted	kernel+test	252	0	0	16	0	0	0	162	71	3	0	0	-
 rust/crates/fold-persisted/src/durable_roots/basis.rs	rust/crates/fold-persisted	kernel	6	0	0	0	0	4	0	1	0	1	0	0	-
@@ -2438,9 +2441,6 @@ rust/crates/fold-persisted/src/meta/clock.rs	rust/crates/fold-persisted	kernel+t
 rust/crates/fold-persisted/src/meta/fold_meta.rs	rust/crates/fold-persisted	kernel+test	157	0	0	39	0	0	0	87	30	1	0	0	-
 rust/crates/fold-persisted/src/meta/key_bounds.rs	rust/crates/fold-persisted	kernel+test	6	3	1	0	0	0	0	0	2	0	4	0	key_span
 rust/crates/fold-persisted/src/named_cut.rs	rust/crates/fold-persisted	kernel+test	10	4	0	0	0	0	0	0	5	1	4	0	named_cut
-rust/crates/fold-persisted/src/obligations.rs	rust/crates/fold-persisted	kernel+test	18	0	0	0	0	0	0	13	3	2	0	0	-
-rust/crates/fold-persisted/src/obligations/derive_step.rs	rust/crates/fold-persisted	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w33_c04_steps;w41_c02_steps
-rust/crates/fold-persisted/src/obligations/disposal_step.rs	rust/crates/fold-persisted	kernel	4	2	0	0	0	0	0	0	0	2	2	0	w35_c06_steps;w41_c02_steps
 rust/crates/fold-persisted/src/page_names.rs	rust/crates/fold-persisted	kernel	5	0	0	3	0	0	0	2	0	0	0	0	-
 rust/crates/fold-persisted/src/partition.rs	rust/crates/fold-persisted	kernel+test	37	0	0	5	0	0	0	23	9	0	0	0	-
 rust/crates/fold-persisted/src/partition_step.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c10_steps
@@ -2554,7 +2554,6 @@ rust/crates/fold-persisted/src/row_address.rs	rust/crates/fold-persisted	kernel+
 rust/crates/fold-persisted/src/row_groups.rs	rust/crates/fold-persisted	kernel+test	17	0	0	0	0	0	0	9	8	0	0	0	-
 rust/crates/fold-persisted/src/row_groups_step.rs	rust/crates/fold-persisted	kernel+test	13	11	0	0	0	0	0	0	2	0	11	0	w23_c13_steps
 rust/crates/fold-persisted/src/said_limits.rs	rust/crates/fold-persisted	kernel+test	7	3	3	0	0	0	0	0	1	0	6	0	told
-rust/crates/fold-persisted/src/scoped_hold.rs	rust/crates/fold-persisted	kernel+test	4	0	0	0	0	0	0	2	1	1	0	0	-
 rust/crates/fold-persisted/src/section_status.rs	rust/crates/fold-persisted	kernel+test	7	1	3	0	0	0	0	0	2	1	4	0	section_group;section_status
 rust/crates/fold-persisted/src/sections.rs	rust/crates/fold-persisted	kernel+test	31	0	0	7	0	0	0	21	3	0	0	0	-
 rust/crates/fold-persisted/src/sections/addresses.rs	rust/crates/fold-persisted	kernel+test	35	0	0	2	0	0	0	23	9	1	0	0	-
@@ -3683,6 +3682,7 @@ rust/crates/maintenance/src/compact/same_time_step.rs	rust/crates/maintenance	ke
 rust/crates/maintenance/src/compact/step.rs	rust/crates/maintenance	kernel	10	0	0	0	0	0	0	10	0	0	0	0	-
 rust/crates/maintenance/src/compact/step/row_step.rs	rust/crates/maintenance	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w27_c02_steps
 rust/crates/maintenance/src/compact/visit_step.rs	rust/crates/maintenance	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w25_c03_steps;w26_c02_steps;w27_c02_steps
+rust/crates/maintenance/src/derived_kinds.rs	rust/crates/maintenance	kernel	3	0	0	2	0	0	0	1	0	0	0	0	-
 rust/crates/maintenance/src/derived_lane.rs	rust/crates/maintenance	kernel+test	7	0	0	0	0	0	0	6	1	0	0	0	-
 rust/crates/maintenance/src/derived_lane_step.rs	rust/crates/maintenance	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c17_steps
 rust/crates/maintenance/src/driver.rs	rust/crates/maintenance	kernel	5	0	0	0	0	0	2	3	0	0	0	0	-

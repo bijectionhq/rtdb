@@ -1735,7 +1735,7 @@ mod tests {
     #[test]
     fn a_retired_min_cut_is_named_in_the_read_refusal() {
         let database = DatabaseId([2; 16]);
-        let refused = Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The requested cut is retired")
+        let refused = Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The requested cut is retired")
             .with_context("position", 7u64.into());
         assert_eq!(read_cut_refusal(database, None, &refused), Reason::CutRetired(proto::CutRetired {
             cut: Some(proto::Cut { database_id: to_wire(database), position: Some(7), time_micros: None }),
@@ -1745,7 +1745,7 @@ mod tests {
     #[test]
     fn a_write_whose_receipt_outlived_its_cut_names_that_cut() {
         let database = DatabaseId([2; 16]);
-        let retired = Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cut is below the history floor")
+        let retired = Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The cut is below the history floor")
             .with_context("position", 7u64.into()).with_context("system-time", 9i64.into()).with_prior_use_unknown();
         assert_eq!(unsettled_write_reason(database, &retired), Reason::CutRetired(proto::CutRetired {
             cut: Some(proto::Cut { database_id: to_wire(database), position: Some(7), time_micros: Some(9) }),

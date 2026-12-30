@@ -5,7 +5,8 @@
 
 use futures::TryStreamExt as _;
 use rtdb_cell_registers::pool_logs::ScopedLog;
-use rtdb_fold_persisted::{durable_roots::{RootBasis, StoredRoots}, restorable_floor::RestorableFloor};
+use rtdb_fold_contract::restorable_floor::RestorableFloor;
+use rtdb_fold_persisted::{durable_roots::{RootBasis, StoredRoots}};
 use rtdb_frame_evidence::stored_frame::StoredFrame;
 use rtdb_history::lineage::Birth;
 use rtdb_log::{CommittedPacket, Frame, StorageRefusal};

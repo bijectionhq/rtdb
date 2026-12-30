@@ -582,7 +582,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_parked_parent_wakes_and_advances_independently_of_its_shared_fork_root() {
-        use rtdb_fold_persisted::{durable_roots::ForkCut, meta::DEFAULT_HISTORY_WINDOW};
+        use rtdb_fold_contract::{durable_roots::ForkCut, head::DEFAULT_HISTORY_WINDOW};
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let (parent, child) = (Uuid::from_u128(32), Uuid::from_u128(33));

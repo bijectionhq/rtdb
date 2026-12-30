@@ -7,7 +7,7 @@
     "rust/crates/tx/src/transact/adapter_resolve/rows.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/history/src/attachment/due.rs",
-    "rust/crates/fold-persisted/src/obligations.rs"
+    "rust/crates/fold-contract/src/obligations.rs"
   ],
   "flags": [
     "--edition",

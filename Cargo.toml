@@ -51,6 +51,7 @@ default-members = [
     "rust/crates/ffi-sql",
     "rust/crates/file-rewrite",
     "rust/crates/flight-sql",
+    "rust/crates/fold-contract",
     "rust/crates/fold-core",
     "rust/crates/fold-persisted",
     "rust/crates/format",
@@ -163,6 +164,7 @@ rtdb-auth = { path = "rust/crates/auth" }
 rtdb-catalog = { path = "rust/crates/catalog" }
 rtdb-cow-tree = { path = "rust/crates/cow-tree" }
 rtdb-erase-ledger = { path = "rust/crates/erase-ledger" }
+rtdb-fold-contract = { path = "rust/crates/fold-contract" }
 rtdb-fold-core = { path = "rust/crates/fold-core" }
 rtdb-fold-persisted = { path = "rust/crates/fold-persisted" }
 rtdb-domain = { path = "rust/crates/domain" }

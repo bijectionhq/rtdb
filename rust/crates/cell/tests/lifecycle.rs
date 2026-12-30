@@ -33,7 +33,7 @@ async fn fault(registers: &DueStore, node: &Node, db: Db) -> QuarantineEvidenceR
 }
 
 async fn created(registers: &DueStore, node: &Node, name: &str) -> Db {
-    node.create(registers, name, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.expect("create")
+    node.create(registers, name, rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW).await.expect("create")
 }
 
 // -------------------------------------------------------------------------------------------------

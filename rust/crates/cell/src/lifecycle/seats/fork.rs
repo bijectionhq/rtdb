@@ -195,7 +195,7 @@ impl Seats {
             Retention::Expired => Ok(false),
             Retention::Overlap => Err(Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_RETENTION_OVERLAP,
                 "Keeper time overlaps the parent's terminal retention deadline; retry the fork")),
-            Retention::Retired => Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED,
+            Retention::Retired => Err(Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED,
                 "The fork cut is below the sealed parent's restorable floor")),
             Retention::Retained => Ok(true),
         }

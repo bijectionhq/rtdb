@@ -8,7 +8,8 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_erase_ledger::erase_ledger::MaskingMarks;
 use rtdb_log::RtdbLog;
-use rtdb_fold_persisted::{catalog::roots::SuccessorSource, domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim, PassResources}};
+use rtdb_fold_contract::domain_reclaim::DisposalProgress;
+use rtdb_fold_persisted::{catalog::roots::SuccessorSource, domain_reclaim::{DomainFloor, DomainReclaim, PassResources}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::{KeyService, database_keys::DatabaseKeys};
 use rtdb_domain::storage_domain::StorageDomain;
@@ -103,7 +104,7 @@ impl DatabaseSettings {
 #[derive(Clone)]
 pub struct PoolPorts {
     /// The writer's sole upward call to report its whole `DueSet` (Pass C T16, Amendment 7).
-    pub due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
+    pub due_reporter: Option<Arc<dyn rtdb_fold_contract::obligations::DueReporter>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers.
     /// Without it no erase commits, and a chain that ever erased is not read.
     pub masking_marks: Option<MaskingMarks>,
@@ -476,7 +477,7 @@ impl DatabaseOpener {
 
 
     /// The writer's upward call to report its due set.
-    pub fn due_reporter(&self) -> Option<&Arc<dyn rtdb_fold_persisted::obligations::DueReporter>> { self.ports.due_reporter.as_ref() }
+    pub fn due_reporter(&self) -> Option<&Arc<dyn rtdb_fold_contract::obligations::DueReporter>> { self.ports.due_reporter.as_ref() }
 
     /// A reader of `db_id` that never appends or creates keys, over what storage holds: it restores, forks and closes
     /// fork edges from parked images, and has opened no prefix.
@@ -612,6 +613,17 @@ impl DatabaseOpener {
 
     /// [`Self::parked_floor`], as the domain's passes take it.
     pub fn domain_floor(&self) -> Arc<dyn DomainFloor> { Arc::new(self.parked_floor()) }
+
+    /// Store an empty birth before the log commits to its digest.
+    pub async fn put_empty_birth(
+        &self, database: Uuid, window: Duration, terms: rtdb_domain::birth_terms::BirthTerms,
+    ) -> Result<[u8; 32]> {
+        use rtdb_fold_persisted::durable_roots::{ColdImage, put_birth_root};
+
+        let root = ColdImage::empty(window, terms)?;
+        put_birth_root(self.store(), database, &root, None).await?;
+        Ok(root.digest())
+    }
 
     /// The newest root object of `db` in this domain's units: a root it cut, or the birth root it was created with.
     pub async fn newest_root(&self, db: Uuid) -> Result<Option<rtdb_fold_persisted::durable_roots::ColdImage>> {
@@ -813,7 +825,7 @@ mod tests {
             units: base.units.clone(),
             keys: base.keys.clone(),
             settings: DatabaseSettings { staging_stock_bytes: 12345, ..base.settings.clone() },
-            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
+            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::default()),
             incidents: base.incidents.clone(),
             reclaim: base.reclaim.clone(),
             ports: base.ports.clone(),

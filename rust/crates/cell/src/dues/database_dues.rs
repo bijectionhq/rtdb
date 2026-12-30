@@ -136,7 +136,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use rtdb_fold_persisted::obligations::DueReporter;
+    use rtdb_fold_contract::obligations::DueReporter;
     use crate::dues::due_runner::CellDueReporter;
 
     /// Control 9 of `RTDB.Erase.MovedCopies`: the ancestor is in another pool, and only that pool runs its erase.

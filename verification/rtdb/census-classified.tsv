@@ -10731,7 +10731,6 @@ rust/crates/embedded/src/upkeep.rs	is_over	shell	waits for a wake or for the pau
 rust/crates/embedded/src/upkeep.rs	run	shell	next_pause decides the pause; works until nobody can wake the worker
 rust/crates/embedded/src/upkeep.rs	start	shell	starts the thread that runs the work, with one place for a wake
 rust/crates/embedded/src/upkeep.rs	wake	shell	leaves a notice unless one is unread
-rust/crates/engine/src/node_assembly.rs	default_derived_kinds	shell	adds the typed projections to the default kinds
 rust/crates/engine/src/node_assembly.rs	default_function_catalog	shell	registers the functions of each kind that node_assembly_step::scalars_at names, in its order
 rust/crates/engine/src/node_assembly.rs	default_side_indexes	shell	registers the plug-in of each kind that node_assembly_step::plugin_at names, in its order
 rust/crates/engine/src/node_assembly.rs	local_services	shell	copies the handles of the effects into the services of a node
@@ -12979,6 +12978,23 @@ rust/crates/writer/src/flush_cut/mod.rs	write_l0	shell	Streams trie pages throug
 rust/crates/writer/src/flush_cut/mod.rs	write_leaf	shell	reserves leaf_budget before weighing and passes the selected rows of each cut to the page and metadata writers
 rust/crates/writer/src/flush_cut/mod.rs	write_nodes	shell	writes each stored node in order
 rust/crates/writer/src/flush_cut/mod.rs	write_sections	shell	puts one object for each section and names it
+rust/crates/fold-contract/src/durable_roots.rs	exact	shell	projects the exact or inherited selection from a fork cut
+rust/crates/fold-contract/src/obligations.rs	arm_after_erase	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/fold-contract/src/obligations.rs	arm_erase	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/fold-contract/src/obligations.rs	arm_erase_collection	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/fold-contract/src/obligations.rs	arm_finish_erase	shell	Reports the single FinishErase purpose for the database at the initial cover position.
+rust/crates/fold-contract/src/obligations.rs	arm_hold_fence_close	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/fold-contract/src/obligations.rs	arm_hold_takeover	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/fold-contract/src/obligations.rs	arm_index_activation	shell	Returns the typed STAGED_INDEX_UNCOVERED refusal when the reporter has no activation sink.
+rust/crates/fold-contract/src/obligations.rs	arm_restore	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/fold-contract/src/obligations.rs	arm_row_expiry	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/fold-contract/src/obligations.rs	derive	shell	maps the disposition and each recorded time to its duty; owed decides for the flags
+rust/crates/fold-contract/src/obligations.rs	owe_disposal	shell	records the earliest disposal using disposal_time and sooner
+rust/crates/fold-contract/src/obligations.rs	owe_erase	shell	records an open erase and its earliest deadline using sooner
+rust/crates/fold-contract/src/obligations.rs	record_adopted	shell	passes the call on with its own arguments
+rust/crates/fold-contract/src/obligations.rs	refuses_for_good	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/fold-contract/src/scoped_hold.rs	id	shell	gives the id of either command
+rust/crates/fold-contract/src/scoped_hold.rs	owner	shell	gives the owner of either command
 rust/crates/fold-core/src/digest.rs	chain_link	shell	supplies the link domain and ordered pair to hash_digests
 rust/crates/fold-core/src/digest.rs	chain_seed	shell	supplies the seed domain and database ID to hash_digests
 rust/crates/fold-core/src/digest.rs	hash_digests	shell	streams the domain and fixed-width fields in order into SHA-256
@@ -13619,7 +13635,6 @@ rust/crates/fold-persisted/src/census/timeline.rs	value_at	shell	selects the lat
 rust/crates/fold-persisted/src/census/timeline.rs	versions	shell	iterates present contributions now and at future changes
 rust/crates/fold-persisted/src/census/timeline.rs	write	shell	packages the size as a contribution at the write time
 rust/crates/fold-persisted/src/census/timeline.rs	write_version	shell	applies the overwrite window and computed edges to the ordered change map
-rust/crates/fold-persisted/src/derived_kinds.rs	default	shell	a domain without index sections maintains none; decides nothing
 rust/crates/fold-persisted/src/domain_reclaim.rs	checked	shell	Projects the disposal claim and log state into Claim and LogEnd and constructs the ended database only on attested.
 rust/crates/fold-persisted/src/durable_roots.rs	admit_birth	shell	Records the selected version, witness and catalog origin in the parent manifest and rolls back a refusal.
 rust/crates/fold-persisted/src/durable_roots.rs	after_loss	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
@@ -13669,7 +13684,6 @@ rust/crates/fold-persisted/src/durable_roots.rs	encode_bare	shell	thin orchestra
 rust/crates/fold-persisted/src/durable_roots.rs	encode_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	encode_empty_bare	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	encode_fork_bare	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
-rust/crates/fold-persisted/src/durable_roots.rs	exact	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	fork_cut	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	handed_on	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	held_root	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
@@ -13779,7 +13793,7 @@ rust/crates/fold-persisted/src/durable_roots/basis.rs	installed_fields	shell	Rea
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	bytes	shell	writes the tag_of a basis and its checkpoint
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	cut	shell	Converts the three slices from cut_fields to a UUID, big-endian position and digest.
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	read	shell	reads the checkpoint behind the tag that stated_by names
-rust/crates/fold-persisted/src/durable_roots/fetch.rs	cached	shell	builds an empty parent cache with bounded permits
+rust/crates/fold-persisted/src/durable_roots/fetch.rs	default	shell	builds an empty parent cache with bounded permits
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	image	shell	Serves remembered images or uses bounded_read_step for the direct store result.
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	image_of_root	shell	Resolves the installed name with named_cut and passes the image to required.
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	insert	shell	charges the root and encoded basis before cache insertion
@@ -15105,19 +15119,6 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	with_cold_index	shell	gives a c
 rust/crates/fold-persisted/src/meta/fold_meta.rs	with_edge	shell	sets `lineage.edge` to the argument and gives the value back
 rust/crates/fold-persisted/src/meta/fold_meta.rs	with_instant_series	shell	gives a copy whose `instant_series` is the argument
 rust/crates/fold-persisted/src/meta/fold_meta.rs	with_table_definitions	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
-rust/crates/fold-persisted/src/obligations.rs	arm_after_erase	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/fold-persisted/src/obligations.rs	arm_erase	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/fold-persisted/src/obligations.rs	arm_erase_collection	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/fold-persisted/src/obligations.rs	arm_finish_erase	shell	Reports the single FinishErase purpose for the database at the initial cover position.
-rust/crates/fold-persisted/src/obligations.rs	arm_hold_fence_close	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/fold-persisted/src/obligations.rs	arm_hold_takeover	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/fold-persisted/src/obligations.rs	arm_index_activation	shell	Returns the typed STAGED_INDEX_UNCOVERED refusal when the reporter has no activation sink.
-rust/crates/fold-persisted/src/obligations.rs	arm_restore	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/fold-persisted/src/obligations.rs	arm_row_expiry	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/fold-persisted/src/obligations.rs	derive	shell	maps the disposition and each recorded time to its duty; owed decides for the flags
-rust/crates/fold-persisted/src/obligations.rs	derive_from_reclaim	shell	assembles keyed duties and delegates duplicate reduction to the join rule
-rust/crates/fold-persisted/src/obligations.rs	record_adopted	shell	passes the call on with its own arguments
-rust/crates/fold-persisted/src/obligations.rs	refuses_for_good	shell	forwards an invitation to the due reporter or returns the port's default response
 rust/crates/fold-persisted/src/page_names.rs	corrupt	shell	Formats the supplied diagnostic as a CORRUPT_PAGE anomaly.
 rust/crates/fold-persisted/src/page_names.rs	sha256	shell	Delegates the byte digest to Sha256 and converts its output to Digest.
 rust/crates/fold-persisted/src/partition.rs	absorb	shell	installs the absorbed live index with its capture cleared by sealed
@@ -15889,6 +15890,7 @@ rust/crates/fold-persisted/src/read/capture.rs	unloaded	shell	opens the read of 
 rust/crates/fold-persisted/src/read/capture.rs	with_system_time_cap	shell	2 functions of this name, each: passes the cap to the read and keeps the other fields
 rust/crates/fold-persisted/src/read/partition_share.rs	require_extension	shell	extension_step judges the restores and the end of the staged writes
 rust/crates/fold-persisted/src/catalog_image/placed.rs	require_single_log_meta	shell	refuses a placed database
+rust/crates/fold-persisted/src/reclaim_dues.rs	derive_from_reclaim	shell	assembles keyed duties and delegates duplicate reduction to the join rule
 rust/crates/fold-persisted/src/router_rows.rs	admitted_models	shell	collects the newest row of each model
 rust/crates/fold-persisted/src/router_rows.rs	calibrated_places	shell	collects the scopes that change_counts admits
 rust/crates/fold-persisted/src/router_rows.rs	calibrated_scope	shell	decodes the scope of a calibration
@@ -15921,8 +15923,6 @@ rust/crates/fold-persisted/src/row_groups.rs	rewrite	shell	Streams the selected 
 rust/crates/fold-persisted/src/row_groups.rs	rewrite_beside	shell	Keeps the cancellation guard alive while the blocking worker rewrites the file.
 rust/crates/fold-persisted/src/row_groups.rs	rows_of	shell	Feeds the event identifiers and ordered coordinate words to the digest in row order.
 rust/crates/fold-persisted/src/row_groups.rs	unlike_written	shell	Builds the typed readback mismatch anomaly.
-rust/crates/fold-persisted/src/scoped_hold.rs	id	shell	gives the id of either command
-rust/crates/fold-persisted/src/scoped_hold.rs	owner	shell	gives the owner of either command
 rust/crates/fold-persisted/src/sections.rs	account_of	shell	two_together of the verified sections_step decides
 rust/crates/fold-persisted/src/sections.rs	base_digest	shell	is_base of the verified sections_step decides
 rust/crates/fold-persisted/src/sections.rs	encode	shell	puts each value in the field that names it; names_shards of the verified sections_step refuses an empty snapshot
@@ -20821,6 +20821,8 @@ rust/crates/maintenance/src/compact/step.rs	reserve_row	shell	reserves the check
 rust/crates/maintenance/src/compact/step.rs	resolve_row	shell	reserves and collects polygon pieces; row_step::whole_row and part_stays decide which stay
 rust/crates/maintenance/src/compact/step.rs	resolve_same_time	shell	applies the reset and the cohort of row_step::plan and dispatches its turn
 rust/crates/maintenance/src/compact/step.rs	visit	shell	visits the polygon and forwards its ranges to CellsSeen; row_step asks the cohort and gives the answer
+rust/crates/maintenance/src/derived_kinds.rs	default	shell	a domain without index sections maintains none; decides nothing
+rust/crates/maintenance/src/derived_kinds.rs	typed	shell	constructs the typed projections for a domain
 rust/crates/maintenance/src/derived_lane.rs	build_derived_job	shell	stage against a pinned snapshot and publish only for the current owner
 rust/crates/maintenance/src/derived_lane.rs	plan_derived_jobs	shell	enumerate live tries and collect builds for uncovered history
 rust/crates/maintenance/src/derived_lane.rs	should_retire	shell	read typed record fields and dispatch intrinsic or SQL retirement
@@ -35721,6 +35723,7 @@ rust/crates/writer/src/opener.rs	owe_root	shell	passes the call on with its own 
 rust/crates/writer/src/opener.rs	page_kept_suspension	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	parked_floor	shell	puts the stores and settings of the opener in the fields that name them
 rust/crates/writer/src/opener.rs	placed	shell	puts the sizes of placed_sizes and the caller's ports in the fields that name them
+rust/crates/writer/src/opener.rs	put_empty_birth	shell	stores the empty birth root and returns its digest for the log
 rust/crates/writer/src/opener.rs	read_schemas	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	reader_database	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	reader_state	shell	passes the call on with its own arguments

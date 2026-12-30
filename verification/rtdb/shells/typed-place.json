@@ -48,7 +48,7 @@
         "rust/crates/tx/src/**/*.rs",
         "rust/crates/tx-derive/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
-        "rust/crates/fold-persisted/src/obligations/**/*.rs",
+        "rust/crates/fold-contract/src/**/*.rs",
         "rust/crates/database/src/**/*.rs",
         "rust/crates/cell/src/**/*.rs",
         "rust/crates/cell-registers/src/**/*.rs",

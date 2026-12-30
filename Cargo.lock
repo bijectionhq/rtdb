@@ -3753,6 +3753,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
+ "rtdb-fold-contract",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -3834,7 +3835,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erasure",
- "rtdb-fold-persisted",
+ "rtdb-fold-contract",
  "rtdb-frame-evidence",
  "rtdb-grpc",
  "rtdb-history",
@@ -4058,6 +4059,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
+ "rtdb-fold-contract",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -4453,6 +4455,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
+ "rtdb-fold-contract",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -4699,11 +4702,9 @@ dependencies = [
  "rtdb-budget",
  "rtdb-database",
  "rtdb-effects",
- "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-format-keys",
  "rtdb-lang",
- "rtdb-maintenance",
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
@@ -4734,8 +4735,8 @@ dependencies = [
  "rtdb-engine-memory",
  "rtdb-erase-ledger",
  "rtdb-erasure",
+ "rtdb-fold-contract",
  "rtdb-fold-core",
- "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-history",
  "rtdb-index",
@@ -4818,6 +4819,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-file-rewrite",
+ "rtdb-fold-contract",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -5003,6 +5005,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-fold-contract"
+version = "0.1.0"
+dependencies = [
+ "rtdb-domain",
+ "rtdb-history",
+ "rtdb-storage-encoding",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-fold-core"
 version = "0.1.0"
 dependencies = [
@@ -5048,6 +5063,7 @@ dependencies = [
  "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-erase-ledger",
+ "rtdb-fold-contract",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -5332,6 +5348,7 @@ dependencies = [
  "rtdb-erasure",
  "rtdb-eval",
  "rtdb-flight-sql",
+ "rtdb-fold-contract",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -6869,6 +6886,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
+ "rtdb-fold-contract",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -7111,6 +7129,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
+ "rtdb-fold-contract",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -7170,6 +7189,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-cow-tree",
  "rtdb-domain",
+ "rtdb-fold-contract",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -7199,6 +7219,7 @@ dependencies = [
  "rtdb-catalog",
  "rtdb-domain",
  "rtdb-erase-ledger",
+ "rtdb-fold-contract",
  "rtdb-fold-persisted",
  "rtdb-format-keys",
  "rtdb-frame-evidence",

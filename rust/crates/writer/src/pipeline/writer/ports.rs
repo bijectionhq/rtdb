@@ -3,7 +3,8 @@ use rtdb_erase_ledger::looked_up::OwnAnswers;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_fold_persisted::{census::TableTotals, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::ColdImage, restorable_floor::RestorableFloor};
+use rtdb_fold_contract::restorable_floor::RestorableFloor;
+use rtdb_fold_persisted::{census::TableTotals, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::ColdImage};
 use rtdb_catalog::Decision;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_domain::region_answer::RegionServed;
@@ -14,7 +15,7 @@ use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_submit::submit::HistoryWindow;
 use rtdb_storage_encoding::coord::TerminalCut;
-use rtdb_fold_persisted::obligations::Disposition;
+use rtdb_fold_contract::obligations::Disposition;
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use {
     {crate::pipeline::adapter_submit::AdapterHandoff, rtdb_submit::submit::AdapterWriter},
@@ -861,7 +862,7 @@ impl WriterHandle {
         served.differences(log.log().as_ref(), log.codec(), &catalogs, retention).await
     }
 
-    pub async fn applied_frontier(&self) -> Result<rtdb_fold_persisted::AppliedFrontier> {
+    pub async fn applied_frontier(&self) -> Result<rtdb_fold_contract::head::AppliedFrontier> {
         Ok(self.call_control(WriterControl::AppliedHead).await?.frontier())
     }
 

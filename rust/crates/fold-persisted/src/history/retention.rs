@@ -9,7 +9,8 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_history::history_pin::{ClosedPins, HistoryPinState, MAX_HISTORY_WINDOW};
 use serde::{Deserialize, Serialize};
 
-use crate::{history::Map, scoped_hold::{HoldFloor, ScopedHold}};
+use crate::history::Map;
+use rtdb_fold_contract::scoped_hold::{HoldFloor, ScopedHold};
 
 use super::DbHead;
 
@@ -58,7 +59,7 @@ impl DbHead {
     /// An exact cut at the raised version or above it can pass the version floor.
     pub fn check_retained_version(&self, version: Version) -> Result<()> {
         if let Some(floor) = self.raised_floor().filter(|floor| rtdb_domain::cut_selection::cut_retired(floor.position, version.0)) {
-            return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The read cut is below the raised history floor")
+            return Err(Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The read cut is below the raised history floor")
                 .with_context("position", version.0.into()).with_context("floor", floor.position.into()));
         }
         Ok(())
@@ -71,7 +72,7 @@ impl Retention {
 
     pub fn history_window(&self) -> Duration { Duration::from_micros(self.window_micros) }
 
-    /// The window the history floor trails each published root by: the folded one, or [`crate::meta::DEFAULT_HISTORY_WINDOW`] while
+    /// The window the history floor trails each published root by: the folded one, or [`rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW`] while
     /// none is set.
     pub fn readable_window(&self) -> Duration {
         Duration::from_micros(readable_window::readable_window_micros(self.window_micros))

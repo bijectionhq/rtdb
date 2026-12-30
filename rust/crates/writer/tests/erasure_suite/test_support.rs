@@ -13,7 +13,9 @@ use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::{PlaintextTier, 
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::{catalog::roots::SuccessorSource, domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim, EndedDatabase}, durable_roots::ForkCut};
+use rtdb_fold_contract::domain_reclaim::DisposalProgress;
+use rtdb_fold_contract::durable_roots::ForkCut;
+use rtdb_fold_persisted::{catalog::roots::SuccessorSource, domain_reclaim::{DomainFloor, DomainReclaim, EndedDatabase}};
 use rtdb_log::{DurableRoot, RtdbLog};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
 use rtdb_writer_retention::{parked_floor::ParkedFloor, standing::{Standings, memory::MemoryStandings}};
@@ -45,7 +47,7 @@ impl CellLogs {
 
 struct TestDueReporter;
 
-impl rtdb_fold_persisted::obligations::DueReporter for TestDueReporter {
+impl rtdb_fold_contract::obligations::DueReporter for TestDueReporter {
     fn report<'a>(
         &'a self,
         _: Uuid,
@@ -66,7 +68,7 @@ impl rtdb_erasure::ParkedFloorReader for TestParkedFloor {
         database: Uuid,
         root: &DurableRoot,
         witnessed: rtdb_domain::lapse::WitnessedLower,
-    ) -> rtdb_value::error::Result<rtdb_fold_persisted::restorable_floor::RestorableFloor> {
+    ) -> rtdb_value::error::Result<rtdb_fold_contract::restorable_floor::RestorableFloor> {
         self.0.retention_floor(database, root, witnessed).await
     }
 
@@ -597,7 +599,7 @@ impl Cell {
             units: units.clone(),
             keys: keys.clone(),
             settings: settings.clone(),
-            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
+            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::default()),
             incidents: incidents.clone(),
             reclaim: collection.clone(),
             ports: PoolPorts {
@@ -630,11 +632,11 @@ impl Cell {
 
     /// Creates `CHILD` as `parent`'s declared-loss successor, on its root published through `at`.
     pub async fn loss_successor(&self, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent, inherited: None }, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent, inherited: None }, rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     pub async fn child_for(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.logs.bear_fork(child, parent, at, root, ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        self.logs.bear_fork(child, parent, at, root, ForkCut::Head, rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.

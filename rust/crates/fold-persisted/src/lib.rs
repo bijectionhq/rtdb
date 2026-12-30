@@ -10,7 +10,6 @@
 mod event_input_tests;
 #[cfg(feature = "parquet")]
 pub mod row_groups;
-pub mod derived_kinds;
 mod definition_memo;
 mod basis_head;
 mod branch_table;
@@ -41,7 +40,7 @@ pub mod persisted;
 pub mod durable_roots;
 pub mod read;
 pub mod replay_source;
-pub mod restorable_floor;
+pub mod reclaim_dues;
 pub mod router_rows;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -87,12 +86,8 @@ mod live_index_tests;
 #[cfg(test)]
 mod transaction_tests;
 
-pub use head::{AppliedFrontier, HeadState, IndexRows};
+pub use head::{HeadState, IndexRows};
 pub use catalog_image::head_extension::{BaseHead, HeadExtension};
 pub use partition::{PartitionState, PartitionValue};
 
 pub mod said_limits;
-pub mod scoped_hold;
-
-
-pub mod obligations;

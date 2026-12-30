@@ -9,7 +9,7 @@ use rtdb_storage_encoding::coord::Lsn;
 use rtdb_fold_persisted::HeadState;
 use rtdb_catalog::Decision;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
-use rtdb_fold_persisted::obligations::Disposition;
+use rtdb_fold_contract::obligations::Disposition;
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use rtdb_writer::{Drained, Narrowing, Restored};

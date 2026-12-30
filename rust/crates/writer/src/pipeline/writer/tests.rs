@@ -1127,7 +1127,8 @@ async fn protected_staging_abandons_or_erases_only_the_retired_part_keys() {
 async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
     use crate::{pipeline::tests::{end_idle_hold, put}, test_support::{CHILD, Cell, DATABASE}};
     use rtdb_blob::key::ObjectKey;
-    use rtdb_fold_persisted::{durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
+    use rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW;
+    use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
     use rtdb_reclaim_ledger::collection::CollectionRecords;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_submit::submit::Submit;

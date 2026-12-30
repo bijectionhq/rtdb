@@ -22,7 +22,7 @@ BANDS = {
     'Data models and wire contracts': 'changes client-api pg-codec read submit tx-contract wire',
     'Transport and security': 'auth identity identity-records net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger scratch served store token-issuer unit-store',
-    'Index': 'catalog erase-ledger fold-core fold-persisted typed-index',
+    'Index': 'catalog erase-ledger fold-contract fold-core fold-persisted typed-index',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes xtql',
     'Write path': 'erasure file-rewrite gc maintenance tx tx-derive writer writer-index writer-retention dr-export',
@@ -104,7 +104,8 @@ USES = {
     'tx-contract': 'read submit',  # A submission carries the typed request that it states.
     'catalog': 'fold-core',
     'erase-ledger': 'fold-core',
-    'fold-persisted': 'catalog fold-core erase-ledger typed-index',
+    'fold-contract': 'domain history storage-encoding value',
+    'fold-persisted': 'catalog fold-contract fold-core erase-ledger typed-index',
     'identity': 'identity-records net',
     'identity-records': 'store',
     'trust': 'identity',  # A relay carries the peer proof.
@@ -183,6 +184,22 @@ PRODUCTION_ONLY_BANS = {
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-engine', 'rtdb-fold-persisted'): 'Maintenance constructs the typed projections that a process installs.',
+    ('rtdb-engine-memory', 'rtdb-fold-persisted'): 'The writer opener stores the birth and the memory engine implements the due port.',
+    ('rtdb-adapter-services', 'rtdb-fold-persisted'): 'Adapter services consume change evidence and fold refusals without opening a head.',
+    **{(src, 'rtdb-fold-contract'): 'Fold evidence stays behind the database and storage ports of this layer.'
+       for src in ('rtdb-cell-custody', 'rtdb-cell-records', 'rtdb-flight-sql', 'rtdb-gc',
+                   'rtdb-native-api', 'rtdb-pgwire', 'rtdb-session')},
+    ('rtdb-fold-core', 'rtdb-fold-contract'): 'Core decisions must remain independent of history and persisted head evidence.',
+    **{('rtdb-fold-contract', dst): 'Fold evidence and obligations require no storage, execution or columnar codecs.'
+       for dst in (
+           'rtdb-arrow-ipc', 'rtdb-blob', 'rtdb-catalog', 'rtdb-columnar', 'rtdb-cow-tree', 'rtdb-erase-ledger',
+           'rtdb-fold-persisted', 'rtdb-format', 'rtdb-index', 'rtdb-ipc', 'rtdb-keys', 'rtdb-log', 'rtdb-read',
+           'rtdb-reclaim', 'rtdb-reclaim-ledger', 'rtdb-scratch', 'rtdb-store', 'rtdb-tx-contract', 'rtdb-typed-index', 'rtdb-unit-store',
+           'arrow', 'arrow-arith', 'arrow-array', 'arrow-bit-utils', 'arrow-buffer', 'arrow-cast', 'arrow-cmp',
+           'arrow-data', 'arrow-flight', 'arrow-ipc', 'arrow-ord', 'arrow-row', 'arrow-schema', 'arrow-select',
+           'arrow-string', 'parquet',
+       )},
     ('rtdb-adapter-feeds', 'rtdb-plan'): 'Feed readers disclose typed plan receipts without linking the relational planner.',
     ('rtdb-iam', 'rtdb-keys'): 'Policy and custody share the domain key directories, purposes and wrapping contexts.',
     ('rtdb-typed-index', 'rtdb-read'): 'Query evaluates covered predicates over the postings that typed indexes produce.',
@@ -418,6 +435,8 @@ def points_upward(src, dst):
 
 
 def permits(src_crate, dst_crate, kind):
+    if src_crate == 'rtdb-fold-contract':
+        return kind == 'normal' and dst_crate.removeprefix('rtdb-') in USES['fold-contract']
     if dst_crate == 'keyhome' or engine_package(dst_crate):
         return not quarantined(src_crate, dst_crate, kind)
     if src_crate == 'rtdb-conformance':
@@ -669,9 +688,8 @@ def forbidden_edges(packages, meta=None):
              for src, package in packages.items()
              for dep in package['dependencies'] if (src, dep['name']) in FORBIDDEN
              if dep['kind'] != 'dev' or (src, dep['name']) not in PRODUCTION_ONLY_BANS}
-    # All external bans follow production links through the workspace. Embedded artifacts and the client API
-    # also prohibit transitive workspace crates, as do the production-only bans.
-    transitive = {*EMBEDDED_ARTIFACTS, 'rtdb-client-api', *(src for src, _ in PRODUCTION_ONLY_BANS)}
+    # The embedded artifacts, client API, fold contract and production-only bans also exclude transitive workspace crates.
+    transitive = {*EMBEDDED_ARTIFACTS, 'rtdb-client-api', 'rtdb-fold-contract', *(src for src, _ in PRODUCTION_ONLY_BANS)}
     roots = transitive | {src for src, dst in FORBIDDEN if dst not in MAP}
     linked = {src: production_features.closure(packages, src).reached for src in roots & packages.keys()}
     found |= {('normal', src, dst) for src, reached in linked.items() for dst in reached

@@ -28,7 +28,7 @@
       "paths": [
         "rust/crates/adapter-services/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
-        "rust/crates/fold-persisted/src/obligations/**/*.rs",
+        "rust/crates/fold-contract/src/obligations/**/*.rs",
         "rust/crates/read/src/**/*.rs",
         "rust/crates/embedded/src/**/*.rs"
       ],

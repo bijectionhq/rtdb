@@ -329,8 +329,8 @@ impl rtdb_fold_persisted::domain_reclaim::DomainReclaim for NoopCollection {
     async fn dispose_ended(
         &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &Arc<dyn rtdb_log::RtdbLog>,
         _: rtdb_fold_persisted::domain_reclaim::EndedDatabase,
-    ) -> Result<rtdb_fold_persisted::domain_reclaim::DisposalProgress> {
-        Ok(rtdb_fold_persisted::domain_reclaim::DisposalProgress::Pending)
+    ) -> Result<rtdb_fold_contract::domain_reclaim::DisposalProgress> {
+        Ok(rtdb_fold_contract::domain_reclaim::DisposalProgress::Pending)
     }
 }
 
@@ -419,7 +419,7 @@ impl DifferentialCell {
             units: units.clone(),
             keys,
             settings: settings.clone(),
-            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
+            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::default()),
             incidents,
             reclaim: reclaim.clone(),
             ports: rtdb_writer::PoolPorts { masking_marks: Some(masking_marks), ..rtdb_writer::PoolPorts::isolated() },

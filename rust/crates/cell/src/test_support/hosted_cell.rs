@@ -20,7 +20,7 @@ use rtdb_store::register::RegisterStore;
 
 use super::{cell_logs::CellLogs, keepers::CellKeepers};
 use crate::maintenance::{due_runner::CellDueReporter, due_store::DueStore};
-use rtdb_fold_persisted::derived_kinds::DerivedKinds;
+use rtdb_maintenance::derived_kinds::DerivedKinds;
 use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_maintenance::{MergeConfig, jobs::DomainJobs};
 use crate::standings::CellStandings;
@@ -183,7 +183,7 @@ impl HostedCell {
             units: units.clone(),
             keys,
             settings: settings.clone(),
-            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
+            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::default()),
             incidents,
             reclaim: collection.clone(),
             ports: PoolPorts { masking_marks: Some(masking_marks), ..ports },

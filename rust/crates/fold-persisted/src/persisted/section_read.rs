@@ -719,7 +719,7 @@ pub async fn visit_occupancy_runs(
 
     let key = occupancy::key(table.clone());
     let erased = snapshot.lineage_erasures();
-    let uncovered = || Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED,
+    let uncovered = || Anomaly::from_code(rtdb_domain::errors::STAGED_INDEX_UNCOVERED,
         format!("Retained occupancy of {table} is awaiting complete index coverage"));
     let files = section_files(snapshot, storage, &key, budget, &uncovered).await?;
     let admitted = |entry: &SignedEntry| occupancy_entry_admitted(snapshot, erased, table, cut, entry);

@@ -8,7 +8,7 @@ mod prepared_w35_step;
 mod lowering_w35_step;
 #[path = "../../../rust/crates/read/src/query/query_w35_step.rs"]
 mod query_w35_step;
-#[path = "../../../rust/crates/fold-persisted/src/obligations/disposal_step.rs"]
+#[path = "../../../rust/crates/fold-contract/src/obligations/disposal_step.rs"]
 mod due_w35_step;
 
 mod laws;

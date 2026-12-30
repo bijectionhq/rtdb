@@ -79,6 +79,7 @@ verus = [
     "rtdb-erasure/verus",
     "rtdb-flight-sql?/verus",
     "rtdb-fold-core/verus",
+    "rtdb-fold-contract/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-format-keys/verus",
     "rtdb-format?/verus",
@@ -158,6 +159,7 @@ rtdb-engine.workspace = true
 rtdb-store.workspace = true
 rtdb-log = { workspace = true, features = ["stream"] }
 rtdb-net = { workspace = true, features = ["tls"] }
+rtdb-fold-contract.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true

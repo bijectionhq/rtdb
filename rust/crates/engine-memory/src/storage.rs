@@ -10,7 +10,6 @@ use rtdb_erasure::{CollectionParts, DomainCollection};
 use rtdb_effects::Effects;
 use rtdb_erase_ledger::erase_ledger::MaskingMarks;
 use rtdb_fold_core::erasure::{EraseInflight, ErasurePolicy, policy::{DEFAULT_ERASE_INFLIGHT, ERASE_REWRITE_BOUND}};
-use rtdb_fold_persisted::durable_roots::ParentRoots;
 use rtdb_keys::{
     KeyService, keyrings::{LineageSecrets as KeyHomeSecrets, PublicationKeyHome, UnitKeyrings, key_runtime},
     lineage::LineageSecrets, memory::LocalKeyService,
@@ -179,7 +178,7 @@ impl Storage {
             units: units.clone(),
             keys: service,
             settings: settings.clone(),
-            parent_roots: Arc::new(ParentRoots::cached()),
+            parent_roots: Arc::default(),
             incidents: Arc::clone(&incidents),
             reclaim: collection.clone(),
             ports: PoolPorts { due_reporter: Some(dues.clone()), masking_marks: Some(marks), ..PoolPorts::isolated() },
@@ -187,7 +186,7 @@ impl Storage {
         let jobs = DomainJobs::new(
             MergeConfig::new(scratch.to_path_buf()),
             domain, units, Arc::clone(opener.page_cache()), lineage_secrets, collection.clone(),
-            rtdb_engine::node_assembly::default_derived_kinds(), Arc::clone(&settings.memory), Arc::clone(effects.monotonic()),
+            rtdb_maintenance::derived_kinds::DerivedKinds::typed(), Arc::clone(&settings.memory), Arc::clone(effects.monotonic()),
             Arc::new(rtdb_erasure::ProgressCoverage), ErasurePolicy::new(inflight), opener.masking_marks().cloned(),
         ).with_head_codec(opener.head_codec())
             .with_observer(Arc::new(rtdb_maintenance::incidents::CompactionIncidents::new(incidents)))

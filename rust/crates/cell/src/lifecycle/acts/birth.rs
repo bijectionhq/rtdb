@@ -12,7 +12,7 @@ use rtdb_history::attachment::tenant_access::TenantAccess;
 use rtdb_history::attachment::access::AttachmentAccess;
 use super::*;
 use rtdb_cell_records::outcome::Outcome;
-use rtdb_fold_persisted::obligations::{Disposition, EndDisposition};
+use rtdb_fold_contract::obligations::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
 use rtdb_cell_registers::ended_name::{BoundHead, NameNext, name_next};
 use rtdb_cell_registers::name::DatabaseName;

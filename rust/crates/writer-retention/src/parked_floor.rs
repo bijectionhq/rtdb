@@ -13,11 +13,11 @@ use std::{sync::Arc, time::Duration};
 use rtdb_budget::memory::MemoryBudget;
 use bijection_effects::{Monotonic, WallClock};
 use rtdb_erase_ledger::erase_ledger::{ErasureReader, MaskingMarks};
+use rtdb_fold_contract::restorable_floor::RestorableFloor;
 use rtdb_fold_persisted::{
     catalog::{PageCache, roots::{Catalogs, ColdHead, SuccessorSource, open_cold_head}},
     domain_reclaim::DomainFloor,
     durable_roots::{ColdImage, StoredRoots},
-    restorable_floor::RestorableFloor,
     meta::HeadLimits,
 };
 use rtdb_frame_evidence::frame_facts::FrameFacts;
@@ -53,7 +53,7 @@ pub struct ParkedFloorParts {
     pub fold_meta_limits: HeadLimits,
     pub successors: Arc<dyn SuccessorSource>,
     pub masking_marks: Option<MaskingMarks>,
-    pub due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
+    pub due_reporter: Option<Arc<dyn rtdb_fold_contract::obligations::DueReporter>>,
     pub frame_facts: &'static dyn FrameFacts,
     pub head_codec: &'static dyn rtdb_fold_persisted::HeadExtension,
     pub standings: Arc<dyn Standings>,
@@ -79,7 +79,7 @@ pub struct ParkedFloor {
     fold_meta_limits: HeadLimits,
     successors: Arc<dyn SuccessorSource>,
     masking_marks: Option<MaskingMarks>,
-    due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
+    due_reporter: Option<Arc<dyn rtdb_fold_contract::obligations::DueReporter>>,
     frame_facts: &'static dyn FrameFacts,
     head_codec: &'static dyn rtdb_fold_persisted::HeadExtension,
     standings: Arc<dyn Standings>,
@@ -260,7 +260,7 @@ impl DomainFloor for ParkedFloor {
         ParkedFloor::retention_floor(self, database, root, witnessed).await
     }
 
-    fn due_reporter(&self) -> Option<&Arc<dyn rtdb_fold_persisted::obligations::DueReporter>> { self.due_reporter.as_ref() }
+    fn due_reporter(&self) -> Option<&Arc<dyn rtdb_fold_contract::obligations::DueReporter>> { self.due_reporter.as_ref() }
 
     fn masking_marks(&self) -> Option<&MaskingMarks> { self.masking_marks.as_ref() }
 

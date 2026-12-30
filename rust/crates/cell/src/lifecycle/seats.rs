@@ -67,7 +67,7 @@ use crate::residency::occupancy;
 use crate::decide::{self, Place};
 use crate::observed::{LogPlace, Observed};
 use crate::tenure::{self, Decision, Named, Permit, SealOver, SealedTenure, Serving};
-use rtdb_fold_persisted::obligations::{Disposition, DueReporter, EndDisposition};
+use rtdb_fold_contract::obligations::{Disposition, DueReporter, EndDisposition};
 use rtdb_history::attachment::due::{DuePurpose, DueSet, ReportPosition};
 use crate::dues::due_queue::{DueKind, DueMarker};
 use rtdb_store::register::ScopeRef;

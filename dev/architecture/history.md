@@ -2,7 +2,7 @@
 
 The [base persisted-family carrier freeze](history-codec-baseline.md) records the inputs to the exact codec dispatch migration.
 
-Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-format-keys`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
+Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-format-keys`, `rtdb-cow-tree`, `rtdb-fold-contract`, `rtdb-fold-core`, `rtdb-fold-persisted`.
 
 ## External copies
 
@@ -120,6 +120,7 @@ No shard runtime exists: `BaseHead` is the one installed `HeadExtension`.
 It refuses a checkpoint that carries a placement, purge or other placed family with `BehindSchema` before a register opens.
 The dedicated-turn journal retains its own section and byte budget.
 
+`rtdb-fold-contract` defines the parent cut a fork inherits and the evidence callers can inspect without opening a catalog.
 At a fork, `rtdb-fold-persisted` records the inherited catalog boundary in `catalog::publish::ForkEdge`, carrying the predecessor's space, the log position and the version of the inherited root, and its evidence digest.
 `rtdb-unit-store` records the pending or opened fork's collection pins in `crypt::lineage::ForkEdge`, keyed by child name in the parent's lineage manifest.
 The child's lineage manifest records the inherited version through which its source history agrees with the parent.

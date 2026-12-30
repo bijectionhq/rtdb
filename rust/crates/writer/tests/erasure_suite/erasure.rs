@@ -4216,7 +4216,7 @@ async fn a_fork_born_during_the_disposal_of_its_parent_gets_the_owed_erase() {
 async fn a_fork_prepared_before_the_disposal_is_not_born_after_its_mark_closed() {
     use rtdb_erasure::DropOrder;
     use rtdb_erase_ledger::masking_mark::MarkStanding;
-    use rtdb_fold_persisted::durable_roots::ForkCut;
+    use rtdb_fold_contract::durable_roots::ForkCut;
     use rtdb_unit_store::{errors::LINEAGE_UNLINKED, lineage};
 
     let (cell, ended, (at, root)) = dropped_with_an_owed_erase_above_a_root(false).await;
@@ -4233,7 +4233,7 @@ async fn a_fork_prepared_before_the_disposal_is_not_born_after_its_mark_closed()
 
     let edge = lineage::open_birth_edge(store, DATABASE, SIBLING, 3_000, attempt, i64::MAX, Some((at, root))).await.unwrap_err();
     assert_eq!(edge.code, LINEAGE_UNLINKED);
-    let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
+    let window = rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW;
     let birth = cell.logs.bear_fork(CHILD, DATABASE, at, root, ForkCut::Head, window).await.unwrap_err();
     assert_eq!(birth.code, LINEAGE_UNLINKED);
     assert!(lineage::children(store, DATABASE).await.unwrap().is_empty());

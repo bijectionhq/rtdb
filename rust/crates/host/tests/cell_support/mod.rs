@@ -354,7 +354,7 @@ impl Cell {
             name: name.to_owned(),
             pool: pool.clone(),
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-            window_secs: Some(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW.as_secs()),
+            window_secs: Some(rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW.as_secs()),
             stale_work_bound_micros: None,
         }).await?;
         match reply {
@@ -460,7 +460,7 @@ impl Cell {
         let opened = rtdb_identity_records::issuer_records::StorageBinding::in_memory(DOMAIN);
         self.registers.control_records().bind_pool_domain(&pool, &opened).await?;
         // The databases of the node share the one resolver of the roots that their parents installed.
-        let parent_roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
+        let parent_roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::default());
         let custody = Arc::new(PoolCustody::connect(
             scope, Arc::new(cluster.process(&identity, &effects)?), self.registers.control_records(),
             Arc::clone(effects.monotonic()),
@@ -687,7 +687,7 @@ impl Cell {
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             rtdb_maintenance::MergeConfig::new(std::env::temp_dir()),
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
-            rtdb_engine::node_assembly::default_derived_kinds(), Arc::clone(&settings.memory),
+            rtdb_maintenance::derived_kinds::DerivedKinds::typed(), Arc::clone(&settings.memory),
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), opener.masking_marks().cloned(),
         ).with_head_codec(opener.head_codec()));
@@ -1092,7 +1092,7 @@ impl Node {
                 &db_name,
                 (db_name.clone(), successor),
                 version,
-                rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+                rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW,
                 evidence,
                 rtdb_cell_registers::records::LossStated {
                     stated_by: "operator.e2e.alice".into(),

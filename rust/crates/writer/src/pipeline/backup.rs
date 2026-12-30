@@ -11,7 +11,7 @@ use rtdb_history::history_pin::{
     CursorPinCommand, CursorPinGrant, CursorPinWindow, HistoryPinState, PIN_EXPIRY, PinAccount, PinClass, PinTerms, expiry_refusal, feed_renewal,
 };
 use rtdb_domain::{lapse::{ClockBounds, WitnessedLower, WitnessedUpper}, time::TimeWindow};
-use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+use rtdb_fold_contract::restorable_floor::RestorableFloor;
 use rtdb_reclaim::history::admits_hold;
 use rtdb_storage_encoding::{coord::{Cut as Basis, Version}, schema::Framed};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Remedy, Result}, timestamp::Timestamp};
@@ -119,7 +119,7 @@ impl Forks<'_> {
             .filter(|pin| backup_w33_step::is_enrolled(
                 pin.at, enrollment.0, pin.cursor_started.is_some(), pin.holds(Some(lower_of(witnessed))),
             ))
-            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
         let (original_at, existing, account) = (Some(enrollment), Some(pin), pin.account);
         Ok(CursorAsked { after, original_at, existing, account })
     }
@@ -140,7 +140,7 @@ impl Forks<'_> {
             // The pending bound is already widened once, so it never loses `max_ahead_us` again.
             let pending = self.database.db_log.seat().and_then(|seat| seat.witnessed.pending_lower()).map(WitnessedLower::from_safe_lower);
             if !pin.holds(pending) {
-                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"));
+                return Err(Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The cursor pin has lapsed"));
             }
             return Ok(CursorStep::Granted(CursorPinGrant {
                 enrollment, window: CursorPinWindow::from_expiry(pin.expires), witnessed_upper: witnessed.upper(),
@@ -178,7 +178,7 @@ impl Forks<'_> {
         let (started, window, append_before) = match existing {
             Some(pin) => {
                 let started = pin.cursor_started.ok_or_else(|| {
-                    Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed")
+                    Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The cursor pin has lapsed")
                 })?;
                 (started, CursorPinWindow::from_expiry(pin.expires), pin.expires)
             }

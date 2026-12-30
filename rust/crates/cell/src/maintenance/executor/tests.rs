@@ -87,7 +87,7 @@ async fn an_unfinished_collection_of_another_due_outlives_the_node_that_ran_it()
 
 #[tokio::test]
 async fn a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle() {
-    use rtdb_fold_persisted::obligations::DueReporter;
+    use rtdb_fold_contract::obligations::DueReporter;
     use crate::maintenance::due_queue::{Attempt, DueMarker};
     use crate::maintenance::due_runner::CellDueReporter;
     use crate::test_support::hosted_cell::HostedCell;

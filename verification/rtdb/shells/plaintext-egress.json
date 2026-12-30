@@ -10,7 +10,7 @@
         "rust/crates/cell-registers/src/**/*.rs",
         "rust/crates/cell/src/**/*.rs",
         "rust/crates/database/src/**/*.rs",
-        "rust/crates/fold-persisted/src/obligations/**/*.rs",
+        "rust/crates/fold-contract/src/**/*.rs",
         "rust/crates/erasure/src/**/*.rs",
         "rust/crates/file-rewrite/src/**/*.rs",
         "rust/crates/flight-sql/src/**/*.rs",
@@ -76,7 +76,7 @@
         "rust/crates/unit-store/src/**/*.rs",
         "rust/crates/token-issuer/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
-        "rust/crates/fold-persisted/src/obligations/**/*.rs",
+        "rust/crates/fold-contract/src/**/*.rs",
         "rust/crates/telemetry/src/**/*.rs"
       ],
       "exclude": [

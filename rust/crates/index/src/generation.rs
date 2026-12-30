@@ -84,7 +84,7 @@ impl RouterGeneration {
         let state = router_rules::activated(self.state, self.id.staged_at, at, coverage.complete()).map_err(|refused| match refused {
             NotActivated::NoStage => Anomaly::from_code(crate::errors::NO_STAGED_INDEX, "The router has no stage eligible for activation"),
             NotActivated::Uncovered => Anomaly::from_code(
-                crate::errors::STAGED_INDEX_UNCOVERED, "The router does not cover every retained segment at its place"),
+                rtdb_domain::errors::STAGED_INDEX_UNCOVERED, "The router does not cover every retained segment at its place"),
         })?;
         Ok(Self { state, ..self })
     }
@@ -176,7 +176,7 @@ mod tests {
         assert!(staged.clone().activate(Version(11), SectionCoverage { held: 1, missing: 1, owners: 1 }).is_err());
         assert!(staged.clone().activate(Version(10), covered).is_err());
         assert_eq!(staged.clone().activate(Version(11), SectionCoverage { held: 0, missing: 0, owners: 0 })
-            .unwrap_err().code, crate::errors::STAGED_INDEX_UNCOVERED);
+            .unwrap_err().code, rtdb_domain::errors::STAGED_INDEX_UNCOVERED);
         let active = staged.clone().activate(Version(11), covered).unwrap();
         assert_eq!(active.state(), RouterGenerationState::Active { activated_at: Version(11) });
         assert!(active.clone().retire(Version(20)).is_err());

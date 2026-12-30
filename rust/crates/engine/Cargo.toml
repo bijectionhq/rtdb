@@ -17,9 +17,7 @@ verus = [
     "rtdb-budget/verus",
     "rtdb-database/verus",
     "rtdb-effects/verus",
-    "rtdb-fold-persisted/verus",
     "rtdb-lang/verus",
-    "rtdb-maintenance/verus",
     "rtdb-plan/verus",
     "rtdb-query/verus",
     "rtdb-resolve/verus",
@@ -35,9 +33,7 @@ verus = [
 rtdb-budget.workspace = true
 rtdb-database.workspace = true
 rtdb-effects.workspace = true
-rtdb-fold-persisted.workspace = true
 rtdb-lang.workspace = true
-rtdb-maintenance.workspace = true
 rtdb-observe.workspace = true
 rtdb-plan.workspace = true
 rtdb-query = { workspace = true, features = ["persisted"] }

@@ -1347,7 +1347,7 @@ async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_reti
     struct CountingDueReporter(AtomicUsize);
 
 
-    impl rtdb_fold_persisted::obligations::DueReporter for CountingDueReporter {
+    impl rtdb_fold_contract::obligations::DueReporter for CountingDueReporter {
         fn report<'a>(
             &'a self, _: Uuid, _: rtdb_history::attachment::due::ReportPosition, _: &'a rtdb_history::attachment::due::DueSet,
         ) -> futures::future::BoxFuture<'a, Result<()>> {

@@ -29,7 +29,7 @@ use super::seats::{Seats, can_pass, counters_pending, counters_unread};
 use crate::tenure::Permit;
 use rtdb_cell_registers::pool_logs::PoolLogs;
 use crate::decide::Place;
-use rtdb_fold_persisted::obligations::{Disposition, EndDisposition};
+use rtdb_fold_contract::obligations::{Disposition, EndDisposition};
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_cell_registers::records::{
     MoveGuard, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt,

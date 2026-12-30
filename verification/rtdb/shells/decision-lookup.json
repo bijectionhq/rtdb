@@ -65,7 +65,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/obligations/**/*.rs",
+        "rust/crates/fold-contract/src/obligations/**/*.rs",
         "rust/crates/writer/src/**/*.rs"
       ],
       "exclude": [
@@ -105,7 +105,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/obligations/**/*.rs",
+        "rust/crates/fold-contract/src/obligations/**/*.rs",
         "rust/crates/writer/src/**/*.rs"
       ],
       "exclude": [

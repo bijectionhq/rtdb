@@ -1287,7 +1287,7 @@ impl ErasureView<'_> {
     }
 
     async fn is_collection_pending(
-        &self, root_moved: bool, raised: Option<rtdb_fold_persisted::history::RaisedFloor>, disposition: rtdb_fold_persisted::obligations::Disposition,
+        &self, root_moved: bool, raised: Option<rtdb_fold_persisted::history::RaisedFloor>, disposition: rtdb_fold_contract::obligations::Disposition,
     ) -> Result<bool> {
         let Some(raised) = raised else { return Ok(erasure_step::floor_collection_pending(root_moved, false, None)) };
         let standing = match self.database.standing().await {
@@ -1298,7 +1298,7 @@ impl ErasureView<'_> {
                 None
             }
         };
-        if disposition == rtdb_fold_persisted::obligations::Disposition::Serving
+        if disposition == rtdb_fold_contract::obligations::Disposition::Serving
             && let Some(seat) = self.database.db_log.seat()
         {
             seat.require_current().await.map_err(rtdb_log::StorageRefusal::anomaly)?;
@@ -1312,7 +1312,7 @@ impl ErasureView<'_> {
     pub async fn due_report(
         &self,
         root_moved: bool,
-        disposition: rtdb_fold_persisted::obligations::Disposition,
+        disposition: rtdb_fold_contract::obligations::Disposition,
     ) -> Result<(ReportPosition, rtdb_history::attachment::due::DueSet)> {
         let state = self.database.require_prefix()?;
         let through = Lsn(state.head.0);
@@ -1330,19 +1330,19 @@ impl ErasureView<'_> {
         } else {
             None
         };
-        let extra = rtdb_fold_persisted::obligations::DeriveInput {
+        let extra = rtdb_fold_contract::obligations::DeriveInput {
             earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
             row_expiry_micros: self.database.row_expiry_due(),
             earliest_receipt_reclamation_micros,
-            has_unfinished_erase: disposition == rtdb_fold_persisted::obligations::Disposition::Serving
+            has_unfinished_erase: disposition == rtdb_fold_contract::obligations::Disposition::Serving
                     && self.database.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()),
-            ..rtdb_fold_persisted::obligations::DeriveInput::default()
+            ..rtdb_fold_contract::obligations::DeriveInput::default()
         };
-        let set = rtdb_fold_persisted::obligations::derive_from_reclaim(&evidence, &extra, disposition);
+        let set = rtdb_fold_persisted::reclaim_dues::derive_from_reclaim(&evidence, &extra, disposition);
         Ok((ReportPosition::of_writer(writer_epoch, through), set))
     }
 
-    /// Reports this database's current [`rtdb_history::attachment::due::DueSet`] to Pass C's [`rtdb_fold_persisted::obligations::DueReporter`].
+    /// Reports this database's current [`rtdb_history::attachment::due::DueSet`] to Pass C's [`rtdb_fold_contract::obligations::DueReporter`].
     /// Requires active writer authority both before and after awaits so a withdrawn or superseded writer never emits a
     /// stale or epoch-zero report. A failure is logged as an incident rather than the caller's error: the commit is
     /// durable and the next reclaim pass or control-plane tend reports again.
@@ -1374,7 +1374,7 @@ impl ErasureView<'_> {
         if seat.require_current().await.is_err() {
             return Ok(false);
         }
-        let (position, set) = self.due_report(false, rtdb_fold_persisted::obligations::Disposition::Serving).await?;
+        let (position, set) = self.due_report(false, rtdb_fold_contract::obligations::Disposition::Serving).await?;
         if !erasure_step::report_still_valid(self.authority_epoch(), expected, position.writer_epoch, self.seat_fenced()) {
             return Ok(false);
         }
@@ -1391,7 +1391,7 @@ impl ErasureView<'_> {
         }
     }
 
-    /// Reports an immediate Erase due item for `issuer` through Pass C's [`rtdb_fold_persisted::obligations::DueReporter`]
+    /// Reports an immediate Erase due item for `issuer` through Pass C's [`rtdb_fold_contract::obligations::DueReporter`]
     /// via [`rtdb_reclaim::due_items`]. Arming it again arms the same due, and one that fires meanwhile fires again. It runs the
     /// same pass as the due of the erase itself, which judges its deadline by the ledger entry and tells the operator of a late one.
     async fn arm_erasure(&self, issuer: Uuid) -> Arming {

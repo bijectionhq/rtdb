@@ -3,11 +3,10 @@
 
 use rtdb_adapter_feeds::read_capture::CapturedHead;
 use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight, LineageErasures};
+use rtdb_fold_contract::{durable_roots::ForkCut, head::DEFAULT_HISTORY_WINDOW};
 use rtdb_fold_persisted::{
     head::HeadState,
-    meta::DEFAULT_HISTORY_WINDOW,
     persisted::history::ForkFrom,
-    durable_roots::ForkCut,
 };
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::WriterHandle;

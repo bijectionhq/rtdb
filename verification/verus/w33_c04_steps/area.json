@@ -1,7 +1,7 @@
 {
   "summary": "Duties of a committed state.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/obligations.rs"
+    "rust/crates/fold-contract/src/obligations.rs"
   ],
   "flags": [
     "--edition",
@@ -11,8 +11,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::due_w33_step::owed": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
-    "proof::due_w33_step::sooner": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
+    "proof::due_w33_step::owed": "rust/crates/fold-contract/src/obligations/derive_step.rs",
+    "proof::due_w33_step::sooner": "rust/crates/fold-contract/src/obligations/derive_step.rs",
     "proof::laws::a_duty_ignores_the_order_of_its_times": "verification/verus/w33_c04_steps/laws.rs",
     "proof::laws::a_duty_is_never_put_off": "verification/verus/w33_c04_steps/laws.rs"
   },
@@ -31,14 +31,14 @@
       "defect": "Reports a duty that the state does not owe.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
+          "file": "rust/crates/fold-contract/src/obligations/derive_step.rs",
           "find": "    if open { Some(due) } else { None }\n",
           "replace": "    Some(due)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
+          "file": "rust/crates/fold-contract/src/obligations/derive_step.rs",
           "function": "owed",
           "category": "postcondition not satisfied"
         }
@@ -48,14 +48,14 @@
       "defect": "Puts a duty off to the time that was found last.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
+          "file": "rust/crates/fold-contract/src/obligations/derive_step.rs",
           "find": "        Some(at) => if at <= due { at } else { due },\n        None => due,\n",
           "replace": "        Some(_) => due,\n        None => due,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
+          "file": "rust/crates/fold-contract/src/obligations/derive_step.rs",
           "function": "sooner",
           "category": "postcondition not satisfied"
         }

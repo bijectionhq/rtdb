@@ -10,7 +10,7 @@ use super::DbHead;
 use named_step::{Line, Unnamed};
 
 /// Where a line can name every change from, and why it cannot below that.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct NamedLine {
     /// The raised history floor, zero while none is raised.
     floor: Version,
@@ -66,6 +66,11 @@ impl NamedLine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_line_is_unsigned_genesis() {
+        assert_eq!(NamedLine::default(), DbHead::genesis([1; 16]).named_line());
+    }
 
     fn at(version: u64) -> WriterChangeCursor { WriterChangeCursor::commit(Version(version)) }
 

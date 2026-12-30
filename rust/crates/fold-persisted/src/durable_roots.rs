@@ -25,6 +25,7 @@
 //! catalog at the certified cut, which its aligned stream continues ([`ImportedRoot`]).
 
 use rtdb_value::error::public;
+use rtdb_fold_contract::durable_roots::{ForkCut, InheritedCut};
 use rtdb_lineage::{BornOn, Inherits, NamedRoot};
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
@@ -143,36 +144,6 @@ pub struct RootRef {
     pub last_masking: Lsn,
     pub depth: u32,
     pub owed: Vec<AppliedClosure>,
-}
-
-/// The parent's held cut a fork child opens.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ForkCut {
-    Head,
-    Exact { position: u64, time: Timestamp, cap: Option<Timestamp>, valid_time: Option<Timestamp> },
-    /// A loss successor of `lost`: it stays parked until `lost`'s checked `End` names it as its lost successor.
-    /// `lost` is the parent when the successor forks the lost database's checkpoint, and the lost fork child when it
-    /// inherits that child's fork root.
-    DeclaredLoss { lost: Uuid, inherited: Option<InheritedCut> },
-}
-
-/// The exact selection over an unprojected parent checkpoint, independent of the immediate loss predecessor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InheritedCut {
-    pub position: u64,
-    pub time: Timestamp,
-    pub cap: Option<Timestamp>,
-    pub valid_time: Option<Timestamp>,
-}
-
-impl ForkCut {
-    pub fn exact(self) -> Option<InheritedCut> {
-        match self {
-            Self::Exact { position, time, cap, valid_time } => Some(InheritedCut { position, time, cap, valid_time }),
-            Self::DeclaredLoss { inherited, .. } => inherited,
-            Self::Head => None,
-        }
-    }
 }
 
 fn unsound_catalog(why: Unsound) -> Anomaly {
@@ -1694,7 +1665,7 @@ pub async fn root_objects(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey,
 /// The publication a root's body ends with. Another build's fold encoder keeps its own refusal.
 fn named_publication(bytes: &[u8], absent: &str) -> Result<RootPublish> {
     crate::sections::RootPublish::try_decode(bytes).map(|publish| publish.0)
-        .map_err(|error| if error.code == crate::errors::FOLD_ENCODER { error } else { malformed(absent) })
+        .map_err(|error| if error.code == rtdb_fold_contract::errors::FOLD_ENCODER { error } else { malformed(absent) })
 }
 
 fn require_format(bytes: &mut &[u8]) -> Result<()> {
@@ -2426,17 +2397,17 @@ pub(crate) mod tests {
         assert!(body.ends_with(&own));
         let foreign = crate::proto::RootPublish { codec: Some(FOLD_ENCODER + 1), ..publication.to_proto().unwrap() }.encode_to_vec();
         let foreign_root = [&body[..body.len() - own.len()], &foreign[..]].concat();
-        assert_eq!(ColdRoot::decode(&foreign_root).unwrap_err().code, crate::errors::FOLD_ENCODER);
+        assert_eq!(ColdRoot::decode(&foreign_root).unwrap_err().code, rtdb_fold_contract::errors::FOLD_ENCODER);
 
         let empty = ColdImage::empty(DAY, terms()).unwrap();
         for (birth, prefix) in [(empty, 2)] {
             let mut bytes = birth.root.to_vec();
             assert_eq!(bytes[prefix..prefix + 8], FOLD_ENCODER.to_be_bytes());
             bytes[prefix..prefix + 8].copy_from_slice(&(FOLD_ENCODER + 1).to_be_bytes());
-            assert_eq!(ColdRoot::decode(&bytes).unwrap_err().code, crate::errors::FOLD_ENCODER);
+            assert_eq!(ColdRoot::decode(&bytes).unwrap_err().code, rtdb_fold_contract::errors::FOLD_ENCODER);
         }
         let fork = [&[FORMAT, FORK][..], &(FOLD_ENCODER + 1).to_be_bytes()[..]].concat();
-        assert_eq!(ColdRoot::decode(&fork).unwrap_err().code, crate::errors::FOLD_ENCODER);
+        assert_eq!(ColdRoot::decode(&fork).unwrap_err().code, rtdb_fold_contract::errors::FOLD_ENCODER);
     }
 
     /// Encoder 7 kept its fork list, archive index and staged payload custody in forms that this build does not read.
@@ -2451,7 +2422,7 @@ pub(crate) mod tests {
         let (older, refused) = newest_replay_base(&store, db, None).await.unwrap().or_older();
         assert!(older.is_none());
         let refused = refused.unwrap();
-        assert_eq!(refused.code, crate::errors::FOLD_ENCODER);
+        assert_eq!(refused.code, rtdb_fold_contract::errors::FOLD_ENCODER);
         assert!(refused.message.as_deref().unwrap().contains("start a new database"), "{refused}");
     }
 
@@ -2555,7 +2526,7 @@ pub(crate) mod tests {
         use super::*;
 
         pub(crate) fn empty() -> ColdImage {
-            ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap()
+            ColdImage::empty(rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, terms()).unwrap()
         }
 
         pub(crate) fn cut_of(database: Uuid, image: &ColdImage) -> RootCut {
@@ -2593,7 +2564,8 @@ pub(crate) mod tests {
 
         #[tokio::test]
         async fn offset_head_and_loss_births_record_the_checkpoint_version() {
-            use crate::durable_roots::{ColdRoot, ForkCut, ForkRoot, RootBasis, RootRef, publication, put_birth_root};
+            use rtdb_fold_contract::durable_roots::ForkCut;
+            use crate::durable_roots::{ColdRoot, ForkRoot, RootBasis, RootRef, publication, put_birth_root};
             use rtdb_unit_store::lineage;
             use rtdb_reclaim_ledger::collection::CollectionRecords;
             use rtdb_storage_encoding::coord::Version;
@@ -2601,7 +2573,7 @@ pub(crate) mod tests {
 
             let [parent, child, successor] = [1, 2, 3].map(Uuid::from_u128);
             let store = rtdb_unit_store::memory::writer();
-            let window = crate::meta::DEFAULT_HISTORY_WINDOW;
+            let window = rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW;
             let empty = ColdImage::empty(window, terms()).unwrap();
             put_birth_root(store.as_ref(), parent, &empty, None).await.unwrap();
             let physical = Lsn(7);
@@ -2770,7 +2742,7 @@ pub(crate) mod tests {
             let RootBasis::Own(parent) = image.basis else { panic!("a root of its own") };
             let fork = ForkRoot {
                 parent: db, at: 7, frontier: Version(7), root: [4; 32], cut: ForkCut::Head, depth: 1,
-                window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
+                window: rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
                 shared: None, owed: Vec::new(), witnessed_floor: None,
             };
             let basis = RootBasis::Fork { parent };
@@ -2804,7 +2776,7 @@ pub(crate) mod tests {
             CollectionRecords::new(&store).register_writer_roots(db, WriterEpoch(2), &WriterRoots::fixture(&history, Some(published), None, &Default::default())).await.unwrap();
             let mut fork = ForkRoot {
                 parent: db, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
-                window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
+                window: rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
                 shared: None, owed: later.owed, witnessed_floor: None,
             };
             let basis = RootBasis::Fork { parent: RootCut::installed(&request) };
@@ -2854,7 +2826,7 @@ pub(crate) mod tests {
             assert!(rtdb_unit_store::lineage::edges(&store, db).await.unwrap().is_empty());
             let borrowed = ColdRoot::Fork(ForkRoot {
                 parent: db, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
-                window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
+                window: rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
                 shared: None, owed: Vec::new(), witnessed_floor: None,
             });
             let parent_basis = |cut: &RootCut| RootBasis::Fork { parent: *cut };
@@ -2884,7 +2856,7 @@ pub(crate) mod tests {
             assert!(RootObject::stored(db, &key_without_cp, &raw).is_err());
             assert!(unbacked.decode().is_err());
             assert!(registered.bind(&unbacked).is_err());
-            let empty = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap();
+            let empty = ColdImage::empty(rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, terms()).unwrap();
             assert!(ColdImage { root: empty.root, ..image.clone() }.decode().is_err());
             let altered = RootCut { digest: [9; 32], ..cut };
             assert!(registered.at_cut(&altered).unwrap().image(&store).await.is_err());
@@ -2985,7 +2957,7 @@ pub(crate) mod tests {
             let db = Uuid::from_u128(1);
             let store = rtdb_unit_store::memory::writer();
             let store = store.as_ref();
-            let birth = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap();
+            let birth = ColdImage::empty(rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, terms()).unwrap();
             crate::durable_roots::put_birth_root(store, db, &birth, None).await.unwrap();
             let damaged = root_key(db, Lsn(7), 1, [8; 32], b"whole").unwrap();
             store.put(&damaged, Bytes::from_static(b"damaged")).await.unwrap();
@@ -3032,7 +3004,7 @@ pub(crate) mod tests {
         #[tokio::test]
         async fn a_birth_object_opens_only_whole_and_only_for_its_database() {
             let (db, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
-            let image = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap();
+            let image = ColdImage::empty(rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, terms()).unwrap();
             let bytes = image.stored_bytes(db).unwrap();
             let key = birth_object_path(db).unwrap().key().clone();
             assert_eq!(RootObject::stored(db, &key, &bytes).unwrap(), image);
@@ -3295,7 +3267,8 @@ pub(crate) mod tests {
 
         #[tokio::test]
         async fn an_unflushed_loss_successor_raises_witnessed_floor_monotonically_for_fork_and_imported_roots() {
-            use crate::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, ImportedRoot, RootBasis, publication, put_birth_root, put_unflushed_loss_successor};
+            use rtdb_fold_contract::durable_roots::ForkCut;
+            use crate::durable_roots::{ColdImage, ColdRoot, ForkRoot, ImportedRoot, RootBasis, publication, put_birth_root, put_unflushed_loss_successor};
             use rtdb_reclaim_ledger::collection::CollectionRecords;
             use rtdb_value::timestamp::Timestamp;
 
@@ -3315,7 +3288,7 @@ pub(crate) mod tests {
 
             let base_fork = ForkRoot {
                 parent, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
-                window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(10), terms: terms(),
+                window: rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(10), terms: terms(),
                 shared: None, owed: Vec::new(),
                 witnessed_floor: Some(Timestamp(10)),
             };
@@ -3524,7 +3497,7 @@ pub(crate) mod tests {
         let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
-        let cold = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap();
+        let cold = ColdImage::empty(rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, terms()).unwrap();
         put_birth_root(&store, db, &cold, None).await.unwrap();
         records.write_tombstone(db, None, DisposalEnd::DeclaredLoss).await.unwrap();
         assert!(rtdb_unit_store::lineage::spend(&store, db).await.unwrap());

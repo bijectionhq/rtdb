@@ -1304,7 +1304,7 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
     use rtdb_cell::head_evidence::ConfirmedKind;
     use rtdb_cell::floor_evidence::FloorEvidence;
     use rtdb_cell_registers::records::{Recorded, RecordedFloor, RetentionEdit};
-    use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+    use rtdb_fold_contract::restorable_floor::RestorableFloor;
 
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
@@ -2813,7 +2813,7 @@ async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
         wait_for_storage_disposal(&cell, &node, &[parent]).await;
 
         let cold = rtdb_fold_persisted::durable_roots::ColdImage::empty(
-            rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
+            rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
         ).unwrap();
         let refused = rtdb_fold_persisted::durable_roots::put_birth_root(&objects, parent.0, &cold, None).await.unwrap_err();
         assert_eq!(refused.code, rtdb_unit_store::errors::LINEAGE_UNLINKED, "{passes} passes: an ended id is not born again");
@@ -2843,7 +2843,7 @@ async fn a_birth_that_stalled_over_the_drop_of_its_parent_bears_nothing() {
     ).await.unwrap();
     let kept = BirthPlan::Forked { parent: source.clone(), cut_position: position, window: None };
     let successor = BirthPlan::LossSuccessor {
-        lost: source, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+        lost: source, window: rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW,
         evidence: LossEvidence {
             keepers: vec![1, 2], terminated: vec!["i-keeper-a".into()], statement: "terminated".into(), confirmed: true,
         },

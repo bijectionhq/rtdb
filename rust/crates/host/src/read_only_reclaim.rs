@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use rtdb_catalog::Successors;
+use rtdb_fold_contract::domain_reclaim::DisposalProgress;
 use rtdb_fold_persisted::{
     catalog::{roots::{FollowedSuccessors, SuccessorSource}, successors::ReadOnlySuccessors},
-    domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim, EndedDatabase},
+    domain_reclaim::{DomainFloor, DomainReclaim, EndedDatabase},
 };
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::Result, timestamp::Timestamp};

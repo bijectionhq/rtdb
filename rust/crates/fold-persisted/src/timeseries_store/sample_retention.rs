@@ -1012,7 +1012,7 @@ mod tests {
         assert_eq!(manifest.through(Version(3))?.events[&Version(3)][&1].op, Op::Point(31));
         let read = |q: &Query, cut| manifest.select_samples(q, cut, Timestamp(5), RowAccess::All, None,
             |_| false, &mut Workspace::unlimited(), Purpose::Record);
-        assert!(matches!(read(&query, Version(2)), Err(e) if e.code.name == crate::errors::CUT_RETIRED.name));
+        assert!(matches!(read(&query, Version(2)), Err(e) if e.code.name == rtdb_fold_contract::errors::CUT_RETIRED.name));
         let first = read(&query, Version(3))?;
         assert!(first.erasure.intersects(|unit| *unit == KeyId::of(&[3; 8]), |_, _| false));
         assert_ne!(first.digest, read(&query, Version(4))?.digest);

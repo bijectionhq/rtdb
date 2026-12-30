@@ -40,6 +40,7 @@ PRODUCTION_ROOTS = ("rtdb-cli", "rtdb-ffi", "rtdb-ffi-ephemeral", "rtdb-ffi-sql"
 PLANNING = ("rtdb-lang", "rtdb-plan", "rtdb-sql", "rtdb-xtql")
 CLIENT_TYPES = ("rtdb-bounds", "rtdb-changes", "rtdb-client-api", "rtdb-read", "rtdb-series", "rtdb-submit", "rtdb-typed-plan")
 FORMAT_FREE = (
+    "rtdb-fold-contract",
     "rtdb-format-keys", "rtdb-schema-vocab", "rtdb-log", "rtdb-unit-store", "rtdb-head-look",
     "rtdb-pool-feed", "rtdb-reclaim-ledger", "rtdb-erase-ledger", "rtdb-token-issuer",
     "rtdb-cell-registers", "rtdb-cell-membership", "rtdb-sql-indexes",

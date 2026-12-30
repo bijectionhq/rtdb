@@ -46,16 +46,18 @@ pub struct ParentRoots {
     reads: Semaphore,
 }
 
-impl ParentRoots {
+impl Default for ParentRoots {
     /// Reads the store that [`ParentRoots::read_objects`] gives it.
-    pub fn cached() -> Self {
+    fn default() -> Self {
         Self {
             cached: Mutex::new(Lru::new(ROOT_CACHE_BYTES)),
             objects: OnceLock::new(),
             reads: Semaphore::new(MAX_READS),
         }
     }
+}
 
+impl ParentRoots {
     /// Bind once before serving. Clones share this store and its remembered roots.
     /// A replacement store must start with its own empty cache, even during an in-flight read.
     pub fn read_objects(&self, store: Arc<UnitStore>) -> Result<()> {
@@ -255,7 +257,7 @@ mod tests {
     #[tokio::test]
     async fn read_back_requires_the_exact_owner_position_and_digest() {
         let (db, store, image) = births::stored_root(7).await;
-        let roots = ParentRoots::cached();
+        let roots = ParentRoots::default();
         roots.read_objects(Arc::clone(&store)).unwrap();
         let digest = root_digest(&image.root);
         for roots in [&StoredRoots(store.as_ref()) as &dyn RootReadBack, &roots] {
@@ -287,7 +289,7 @@ mod tests {
     #[tokio::test]
     async fn a_remembered_image_is_no_proof_once_its_object_is_gone() {
         let (units, db, store, image) = births::retirable_root(7).await;
-        let roots = ParentRoots::cached();
+        let roots = ParentRoots::default();
         roots.read_objects(Arc::clone(&store)).unwrap();
         assert_eq!(roots.image(&births::cut_of(db, &image)).await.unwrap(), Some(image.clone()));
         for key in object_keys_at(store.as_ref(), db, image.through).await.unwrap() { units.retire(&key).await.unwrap(); }
@@ -298,8 +300,8 @@ mod tests {
     #[tokio::test]
     async fn a_read_without_a_store_or_a_permit_is_never_an_absent_root() {
         let cut = births::cut_of(Uuid::from_u128(1), &births::empty());
-        assert_eq!(ParentRoots::cached().image(&cut).await.unwrap_err().code, crate::errors::ROOT_FETCH_UNAVAILABLE);
-        let full = ParentRoots { reads: Semaphore::new(0), ..ParentRoots::cached() };
+        assert_eq!(ParentRoots::default().image(&cut).await.unwrap_err().code, crate::errors::ROOT_FETCH_UNAVAILABLE);
+        let full = ParentRoots { reads: Semaphore::new(0), ..ParentRoots::default() };
         full.read_objects(rtdb_unit_store::memory::writer()).unwrap();
         assert_eq!(full.image(&cut).await.unwrap_err().code, crate::errors::ROOT_FETCH_UNAVAILABLE);
         assert!(full.read_objects(rtdb_unit_store::memory::writer()).is_err());
@@ -312,7 +314,7 @@ mod tests {
     async fn the_least_recently_read_image_leaves_a_full_cache() {
         let image = births::empty();
         let weight = fetch_step::cache_weight(image.root.len(), size_of::<ColdImage>());
-        let bounded = ParentRoots { cached: Mutex::new(Lru::new(2 * weight)), ..ParentRoots::cached() };
+        let bounded = ParentRoots { cached: Mutex::new(Lru::new(2 * weight)), ..ParentRoots::default() };
         let key = |db| births::cut_of(Uuid::from_u128(db), &image);
         bounded.insert(key(1), image.clone());
         bounded.insert(key(2), image.clone());

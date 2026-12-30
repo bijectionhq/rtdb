@@ -65,7 +65,7 @@ impl DbHead {
     /// Placed operations replay only this member's own line, starting at its authenticated birth cut.
     pub fn check_birth_version(&self, cut: Version) -> Result<()> {
         if let Some(birth) = step::blocking_birth(self.inherited_birth_version().map(|floor| floor.0), cut.0) {
-            return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The cut precedes the database's birth")
+            return Err(Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The cut precedes the database's birth")
                 .with_context("position", cut.0.into()).with_context("floor", birth.into()));
         }
         Ok(())
@@ -249,7 +249,7 @@ impl DbHead {
         let head = &parent.index.cut;
         let frontier = Basis::new(parent_id, root.version.0);
         if !step::fresh_child(child == parent_id, parent.ancestors().iter().any(|ancestor| ancestor.database_id == child)) {
-            return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork cannot reuse its source history"));
+            return Err(Anomaly::from_code(rtdb_fold_contract::errors::FORK_PAST_ROOT, "A fork cannot reuse its source history"));
         }
         if !step::edge_matches((edge.through.0, edge.frontier.0), at.0, root.version.0) {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_PIN, "A fork's edge must name the log position and the version of its root"));
@@ -266,7 +266,7 @@ impl DbHead {
         if let Some(cut) = cut
             && !step::cut_covered(cut.basis.order(frontier), cut.system_time.0, root.time.0)
         {
-            return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork's cut must be the parent's, at or below its basis root"));
+            return Err(Anomaly::from_code(rtdb_fold_contract::errors::FORK_PAST_ROOT, "A fork's cut must be the parent's, at or below its basis root"));
         }
         if let Some(cut) = cut {
             parent.check_retained_version(cut.basis.version())?;
@@ -526,7 +526,7 @@ mod tests {
         let parent = parent()?;
         let root = BirthRoot { version: Version(5), time: Timestamp(300) };
         let child = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, Some(timed(4, 300)), None, offset(3, 5), HeadLimits::default())?;
-        assert_eq!(child.check_birth_version(Version(3)).unwrap_err().code, crate::errors::CUT_RETIRED);
+        assert_eq!(child.check_birth_version(Version(3)).unwrap_err().code, rtdb_fold_contract::errors::CUT_RETIRED);
         child.check_birth_version(Version(4))?;
         assert_eq!(child.fork_caps(), [ForkCap { at: 5, position: 4, system_time: Timestamp(300), valid_time: None }]);
         Ok(())
@@ -555,7 +555,7 @@ mod tests {
         let root = BirthRoot { version: Version(5), time: Timestamp(300) };
         let error = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, Some(timed(6, 300)), None, offset(3, 5), HeadLimits::default())
             .unwrap_err();
-        assert_eq!(error.code, crate::errors::FORK_PAST_ROOT);
+        assert_eq!(error.code, rtdb_fold_contract::errors::FORK_PAST_ROOT);
         Ok(())
     }
 
@@ -566,7 +566,7 @@ mod tests {
             &parent, PARENT, CHILD, Lsn(3), BirthRoot { version: Version(5), time: Timestamp(400) }, Some(timed(3, time)), None, offset(3, 5), HeadLimits::default(),
         );
         assert_eq!(fork(400)?.fork_caps(), [ForkCap { at: 5, position: 3, system_time: Timestamp(400), valid_time: None }]);
-        assert_eq!(fork(401).unwrap_err().code, crate::errors::FORK_PAST_ROOT);
+        assert_eq!(fork(401).unwrap_err().code, rtdb_fold_contract::errors::FORK_PAST_ROOT);
         Ok(())
     }
 
@@ -938,12 +938,12 @@ mod tests {
         let parent = DbHead::genesis(PARENT)
             .advance(timed(1, 100))?.advance(timed(2, 100))?.fold_control(&raise, 3)?;
         let fork = |position| DbHead::fork_child(&parent, PARENT, CHILD, 2, Some(timed(position, 100)), lineage(2), HeadLimits::default());
-        assert_eq!(fork(1).unwrap_err().code, crate::errors::CUT_RETIRED);
+        assert_eq!(fork(1).unwrap_err().code, rtdb_fold_contract::errors::CUT_RETIRED);
         let child = fork(2)?;
         let inventory = crate::catalog::roots::base_inventory();
         for head in [child.clone(), DbHead::restore(&child.snapshots()?, &inventory)?] {
             assert!(head.check_retained_version(Version(2)).is_ok());
-            assert_eq!(head.check_retained_version(Version(1)).unwrap_err().code, crate::errors::CUT_RETIRED);
+            assert_eq!(head.check_retained_version(Version(1)).unwrap_err().code, rtdb_fold_contract::errors::CUT_RETIRED);
         }
         Ok(())
     }

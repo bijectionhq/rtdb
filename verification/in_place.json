@@ -61572,6 +61572,43 @@
         }
       }
     },
+    "rust/crates/fold-contract": {
+      "required": {
+        "rtdb_fold_contract::obligations::derive_step::owed": "rust/crates/fold-contract/src/obligations/derive_step.rs",
+        "rtdb_fold_contract::obligations::derive_step::sooner": "rust/crates/fold-contract/src/obligations/derive_step.rs",
+        "rtdb_fold_contract::obligations::disposal_step::attested": "rust/crates/fold-contract/src/obligations/disposal_step.rs",
+        "rtdb_fold_contract::obligations::disposal_step::disposal_time": "rust/crates/fold-contract/src/obligations/disposal_step.rs"
+      },
+      "controls": {
+        "A closed log at a different position authorizes disposal.": {
+          "function": "rtdb_fold_contract::obligations::disposal_step::attested",
+          "file": "rust/crates/fold-contract/src/obligations/disposal_step.rs",
+          "find": "LogEnd::Closed(through)) => through == end",
+          "replace": "LogEnd::Closed(through)) => through >= end"
+        },
+        "w33_c04_due_owed": {
+          "function": "rtdb_fold_contract::obligations::derive_step::owed",
+          "file": "rust/crates/fold-contract/src/obligations/derive_step.rs",
+          "find": "    if open { Some(due) } else { None }\n",
+          "replace": "    Some(due)\n",
+          "defect": "Reports a duty that the state does not owe."
+        },
+        "w33_c04_due_sooner": {
+          "function": "rtdb_fold_contract::obligations::derive_step::sooner",
+          "file": "rust/crates/fold-contract/src/obligations/derive_step.rs",
+          "find": "        Some(at) => if at <= due { at } else { due },\n        None => due,\n",
+          "replace": "        Some(_) => due,\n        None => due,\n",
+          "defect": "Puts a duty off to the time that was found last."
+        },
+        "w35_c06_due_disposal_time": {
+          "function": "rtdb_fold_contract::obligations::disposal_step::disposal_time",
+          "file": "rust/crates/fold-contract/src/obligations/disposal_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => i64::MAX,\n",
+          "defect": "Puts an undated disposal off for good."
+        }
+      }
+    },
     "rust/crates/fold-core": {
       "required": {
         "rtdb_fold_core::erasure::attachment_step::ext::array32_eq_ext": "rust/crates/fold-core/src/erasure/attachment_step.rs",
@@ -64748,10 +64785,6 @@
         "rtdb_fold_persisted::named_cut::goes_on": "rust/crates/fold-persisted/src/named_cut.rs",
         "rtdb_fold_persisted::named_cut::place": "rust/crates/fold-persisted/src/named_cut.rs",
         "rtdb_fold_persisted::named_cut::reads_at": "rust/crates/fold-persisted/src/named_cut.rs",
-        "rtdb_fold_persisted::obligations::derive_step::owed": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
-        "rtdb_fold_persisted::obligations::derive_step::sooner": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
-        "rtdb_fold_persisted::obligations::disposal_step::attested": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
-        "rtdb_fold_persisted::obligations::disposal_step::disposal_time": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
         "rtdb_fold_persisted::partition::partition_step::cached": "rust/crates/fold-persisted/src/partition_step.rs",
         "rtdb_fold_persisted::partition::partition_step::flush_cut": "rust/crates/fold-persisted/src/partition_step.rs",
         "rtdb_fold_persisted::partition::partition_step::fresh_enough": "rust/crates/fold-persisted/src/partition_step.rs",
@@ -69729,12 +69762,6 @@
           "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
           "find": "EventMask::Redact => Some(redacted),",
           "replace": "EventMask::Redact => Some(original),"
-        },
-        "A closed log at a different position authorizes disposal.": {
-          "function": "rtdb_fold_persisted::obligations::disposal_step::attested",
-          "file": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
-          "find": "LogEnd::Closed(through)) => through == end",
-          "replace": "LogEnd::Closed(through)) => through >= end"
         },
         "fold_persisted_cut_fields": {
           "function": "rtdb_fold_persisted::durable_roots::basis_codec::basis_codec_step::cut_fields",
@@ -77668,27 +77695,6 @@
           "file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs",
           "find": "=> uploads == 1,",
           "replace": "=> uploads >= 1,"
-        },
-        "w33_c04_due_owed": {
-          "function": "rtdb_fold_persisted::obligations::derive_step::owed",
-          "file": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
-          "find": "    if open { Some(due) } else { None }\n",
-          "replace": "    Some(due)\n",
-          "defect": "Reports a duty that the state does not owe."
-        },
-        "w33_c04_due_sooner": {
-          "function": "rtdb_fold_persisted::obligations::derive_step::sooner",
-          "file": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
-          "find": "        Some(at) => if at <= due { at } else { due },\n        None => due,\n",
-          "replace": "        Some(_) => due,\n        None => due,\n",
-          "defect": "Puts a duty off to the time that was found last."
-        },
-        "w35_c06_due_disposal_time": {
-          "function": "rtdb_fold_persisted::obligations::disposal_step::disposal_time",
-          "file": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
-          "find": "        None => 0,\n",
-          "replace": "        None => i64::MAX,\n",
-          "defect": "Puts an undated disposal off for good."
         },
         "w39_c01_catalog_after_chunk": {
           "function": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::after_chunk",

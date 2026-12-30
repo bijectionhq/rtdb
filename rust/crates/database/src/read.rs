@@ -210,7 +210,7 @@ mod tests {
     fn a_shard_followers_cut_below_the_raised_floor_is_refused_cut_retired() {
         let raised = admission(9);
         let refused = raised.require_cut(8).unwrap_err();
-        assert_eq!(refused.code.name, rtdb_fold_persisted::errors::CUT_RETIRED.name);
+        assert_eq!(refused.code.name, rtdb_fold_contract::errors::CUT_RETIRED.name);
         raised.require_cut(9).unwrap();
         admission(0).require_cut(0).unwrap();
     }

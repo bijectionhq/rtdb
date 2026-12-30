@@ -22,6 +22,7 @@
     {
       "paths": [
         "rust/crates/tx/src/**/*.rs",
+        "rust/crates/fold-contract/src/**/*.rs",
         "rust/crates/fold-persisted/src/**/*.rs"
       ],
       "forbid": {

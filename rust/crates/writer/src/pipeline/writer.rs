@@ -3255,7 +3255,7 @@ impl Writes<'_> {
         let unlogged = erase_ledger::unlogged_punctures(store, domain, database, erase_ledger::LoggingDatabase(database)).await?;
         let subject_present = subjects.versions_of(&router_models_table()).is_some_and(|models| models.contains_key(&model));
         if !plan_step::router_purge_settled(subject_present, unlogged.contains(erased_at.0)) {
-            return Err(Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The erase has not settled the router's stored model"));
+            return Err(Anomaly::from_code(rtdb_domain::errors::STAGED_INDEX_UNCOVERED, "The erase has not settled the router's stored model"));
         }
         Ok(())
     }
@@ -3679,7 +3679,7 @@ impl Writes<'_> {
                     held.at, held.cursor_started.map(|time| time.0), held.expires.0,
                     enrollment.0, pin.cursor_started, pin.expires,
                 ))
-                .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
+                .ok_or_else(|| Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
             if pin.after.is_some_and(|requested| held.covers_acknowledgement(requested)) {
                 return Ok(enrollment);
             }

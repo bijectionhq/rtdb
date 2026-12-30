@@ -101,7 +101,7 @@ impl HostedCell {
         let setup = HostedCellSetup {
             settings, keepers, lease, keyrings,
             merge_config: merge_config.unwrap_or_else(|| rtdb_maintenance::MergeConfig::new(std::env::temp_dir())),
-            derived: rtdb_engine::node_assembly::default_derived_kinds(),
+            derived: rtdb_maintenance::derived_kinds::DerivedKinds::typed(),
         };
         let (cell, registers) = TestCell::reporting(setup, effects);
         Self { cell, registers }

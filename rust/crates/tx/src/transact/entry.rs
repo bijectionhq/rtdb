@@ -16,9 +16,9 @@ use prost::Message;
 use rtdb_fold_persisted::history::InstantSeriesDelta;
 use rtdb_series::instant::Edit;
 use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
+use rtdb_fold_contract::scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, PublicationRow, WrittenAt, ScopedHoldCommand};
 use rtdb_fold_persisted::{
     history::{Addresses, DbHead, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
-    scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, PublicationRow, WrittenAt, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
 use rtdb_history::{Entry, Section, SectionFamily};

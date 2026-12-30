@@ -101,7 +101,7 @@ pub(in crate::pipeline) struct Authority {
     pub(super) leave: super::leave::LeaveAsks,
     pub(super) hold_gate: Option<Arc<FenceGate>>,
     pub(super) memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    pub(super) due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
+    pub(super) due_reporter: Option<Arc<dyn rtdb_fold_contract::obligations::DueReporter>>,
     pub(super) row_expiry: super::super::expiry::OwnerExpiry,
     pub(super) wall: Arc<dyn bijection_effects::WallClock>,
     pub(in crate::pipeline) writer_epoch: AppendAuthority,
@@ -435,7 +435,7 @@ impl Authority {
     }
 
     async fn arm_member_indexes(
-        &self, write: &Append, reporter: &dyn rtdb_fold_persisted::obligations::DueReporter,
+        &self, write: &Append, reporter: &dyn rtdb_fold_contract::obligations::DueReporter,
     ) -> Result<()> {
         let db = self.db_log.database();
         let facts = self.db_log.codec().record_facts();

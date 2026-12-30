@@ -124,7 +124,7 @@ rtdb-erasure = { workspace = true, features = ["test-support"] }
 rtdb-database = { workspace = true, features = ["test-support"] }
 rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
-rtdb-fold-persisted.workspace = true
+rtdb-fold-contract.workspace = true
 rtdb-lineage.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }

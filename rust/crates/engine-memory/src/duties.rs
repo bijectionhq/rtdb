@@ -17,7 +17,7 @@ use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_storage_encoding::{coord::Version, id::Iid};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
-use rtdb_fold_persisted::obligations::DueReporter as _;
+use rtdb_fold_contract::obligations::DueReporter as _;
 use rtdb_writer::writer::ReceiptWitness;
 use rtdb_history::attachment::due::{AfterErase, AfterErasePurpose};
 use tokio_util::sync::CancellationToken;
@@ -115,7 +115,7 @@ impl DutyRunner {
                 AfterErasePurpose::RouterRetirement => self.retire_routers(*position).await,
                 AfterErasePurpose::DestroyFrames { member, .. } => self.destroy_frames(*position, *member).await,
                 AfterErasePurpose::RewriteCondemned { .. } => Err(Anomaly::from_code(
-                    rtdb_fold_persisted::obligations::errors::DUE_EXECUTOR, format!("{database} has no fork that reads inherited files"),
+                    rtdb_fold_contract::obligations::errors::DUE_EXECUTOR, format!("{database} has no fork that reads inherited files"),
                 )),
             },
         }
@@ -215,7 +215,7 @@ impl DutyRunner {
             }
             Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))) => Ok(self.soon()),
             other => Err(Anomaly::from_code(
-                rtdb_index::errors::STAGED_INDEX_UNCOVERED, format!("The expiry of an index stage answered {other:?}"),
+                rtdb_domain::errors::STAGED_INDEX_UNCOVERED, format!("The expiry of an index stage answered {other:?}"),
             )),
         }
     }
@@ -287,7 +287,7 @@ impl DutyRunner {
     /// one still does near the legal bound.
     async fn destroy_frames(&self, position: u64, member: Uuid) -> Result<Left> {
         if member != self.database() {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::obligations::errors::DUE_EXECUTOR, format!("{member} is no database of this process")));
+            return Err(Anomaly::from_code(rtdb_fold_contract::obligations::errors::DUE_EXECUTOR, format!("{member} is no database of this process")));
         }
         let storage = self.storage.collection.erasure_for(&self.storage.opener.domain_floor());
         let collector = Collector::over(&storage, Arc::clone(self.log()));
@@ -368,7 +368,7 @@ impl DutyRunner {
 }
 
 fn routers_pending() -> Anomaly {
-    Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The erase still needs its router retirements committed")
+    Anomaly::from_code(rtdb_domain::errors::STAGED_INDEX_UNCOVERED, "The erase still needs its router retirements committed")
 }
 
 fn review_of<H>(standing: &Standing<H>) -> Option<(Timestamp, bool)> {

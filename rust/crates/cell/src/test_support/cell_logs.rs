@@ -10,7 +10,8 @@ use rtdb_cell_registers::{
     standing::Standing,
 };
 use rtdb_domain::{placement::{PoolId, Scope}, time::TimeOracle};
-use rtdb_fold_persisted::durable_roots::{self, ColdImage, ColdRoot, ForkCut, ForkRoot, RootBasis, RootNamed};
+use rtdb_fold_contract::durable_roots::ForkCut;
+use rtdb_fold_persisted::durable_roots::{self, ColdImage, ColdRoot, ForkRoot, RootBasis, RootNamed};
 use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement, BirthTerms};
 use rtdb_log::{MutationError, RtdbLog, State, StorageRefusal, errors::no_writer};
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn, WriterEpoch};
@@ -132,7 +133,7 @@ impl CellLogs {
 
     /// Creates `db_id` parked on the empty root with the default window.
     pub async fn create(&self, db_id: Uuid) -> Result<()> {
-        self.create_windowed(db_id, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await
+        self.create_windowed(db_id, rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW).await
     }
 
     /// Creates `db_id` parked on the empty root keeping `window`.

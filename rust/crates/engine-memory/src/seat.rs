@@ -6,7 +6,7 @@ use parking_lot::Mutex;
 use rtdb_domain::MEMORY_POOL;
 use rtdb_database::{DatabaseHandle, attached::LocalAttachments};
 use rtdb_history::attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
-use rtdb_fold_persisted::{durable_roots::{self, ColdImage}, meta::DEFAULT_HISTORY_WINDOW};
+use rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW;
 use rtdb_log::{MutationError, Writer};
 use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement};
 use rtdb_session::node_runtime::Node;
@@ -80,10 +80,10 @@ impl SeatKeeper {
     async fn born(&self) -> Result<Writer> {
         let entropy = self.storage.entropy.as_ref();
         let statement = BirthStatement::new(random(entropy)?).ok_or_else(|| rtdb_value::errors::entropy_failed())?;
-        let root = ColdImage::empty(DEFAULT_HISTORY_WINDOW, statement.over(Audience::Open, AudienceSalt::new(random(entropy)?)))?;
-        durable_roots::put_birth_root(self.storage.opener.store(), self.storage.database, &root, None).await?;
+        let terms = statement.over(Audience::Open, AudienceSalt::new(random(entropy)?));
+        let digest = self.storage.opener.put_empty_birth(self.storage.database, DEFAULT_HISTORY_WINDOW, terms).await?;
         let (log, database) = (&self.storage.log, DatabaseId::from(self.storage.database));
-        log.birth(database, root.digest()).await.map_err(MutationError::anomaly)?;
+        log.birth(database, digest).await.map_err(MutationError::anomaly)?;
         log.open_writer(database).await.map_err(MutationError::anomaly)
     }
 

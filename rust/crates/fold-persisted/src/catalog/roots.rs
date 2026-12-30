@@ -225,7 +225,7 @@ pub fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
 /// this node cannot read is not this refusal but `UnsupportedKind::BehindSchema`, which redirects the database to a node
 /// that reads it.
 fn install_refused(detail: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::INSTALL_REFUSED, format!("The published root cannot be installed: {detail}"))
+    Anomaly::from_code(rtdb_fold_contract::errors::INSTALL_REFUSED, format!("The published root cannot be installed: {detail}"))
 }
 
 /// What an opener is told of an install that failed. Unavailable storage refuses nothing deterministically: the caller retries
@@ -302,7 +302,7 @@ async fn open_published_basis(
 ) -> Result<(HeadState, RootPublish, rtdb_history::basis::OpenedBasis<()>)> {
     if ceiling.is_some_and(|version| !publish.covers_version(version)) {
         return Err(Anomaly::from_code(
-            crate::errors::FORK_PAST_ROOT, "The registered fork image does not cover the observed head",
+            rtdb_fold_contract::errors::FORK_PAST_ROOT, "The registered fork image does not cover the observed head",
         ));
     }
     let head = open(root(parent, &publish), &publish, catalogs).await?;
@@ -336,7 +336,7 @@ async fn open_inherited_catalog(
     let parent_meta = &parent_head.meta;
     let recorded = selected.recorded_time().unwrap_or(Timestamp::MIN);
     if !roots_step::is_met(pin.exact.map(|asserted| (selected.cut().version(), recorded) == asserted)) {
-        return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "The fork's cut disagrees with its registered history"));
+        return Err(Anomaly::from_code(rtdb_fold_contract::errors::FORK_PAST_ROOT, "The fork's cut disagrees with its registered history"));
     }
     let cut = Cut { basis: selected.cut(), system_time: recorded };
     let catalog = parent_head.catalog().reincarnate(database_id(database), publication.frontier)?
@@ -387,7 +387,7 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
         return Err(install_refused("The fork catalog belongs to another lineage or parent"));
     }
     let path = registered.path_at(&catalogs.store, selected.basis.version()).await?;
-    if let crate::durable_roots::ForkCut::DeclaredLoss { lost, .. } = fork.cut {
+    if let rtdb_fold_contract::durable_roots::ForkCut::DeclaredLoss { lost, .. } = fork.cut {
         head = succeed_loss(head, lost, path, counters);
     }
     head = catalogs.following(witnessed_head(head, fork.witnessed_floor));
@@ -437,7 +437,7 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
 /// Refuses a projection that does not record the cut that `fork` inherits, with the census of its rows there.
 fn require_projected_cut(meta: &DbHead, fork: &crate::durable_roots::ForkRoot) -> Result<()> {
     let inherited = meta.inherited_birth_version();
-    if let crate::durable_roots::ForkCut::Exact { position, .. } = fork.cut
+    if let rtdb_fold_contract::durable_roots::ForkCut::Exact { position, .. } = fork.cut
         && inherited != Some(Version(position))
     {
         return Err(install_refused("the catalog does not record the fork's exact inherited version"));
@@ -452,7 +452,7 @@ fn require_projected_cut(meta: &DbHead, fork: &crate::durable_roots::ForkRoot) -
 fn own_projection(
     database: Uuid, fork: &crate::durable_roots::ForkRoot, catalog: BoundedCatalog, meta: DbHead,
 ) -> Result<(BoundedCatalog, DbHead)> {
-    let lost = matches!(fork.cut, crate::durable_roots::ForkCut::DeclaredLoss { .. });
+    let lost = matches!(fork.cut, rtdb_fold_contract::durable_roots::ForkCut::DeclaredLoss { .. });
     match roots_step::owner_of(fork.catalog_owner() == database, lost) {
         Owner::Foreign => Err(install_refused("the catalog belongs to another database")),
         Owner::Lost => {
@@ -987,7 +987,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_projected_birth_root_opens_only_its_folded_version_above_the_lsn() {
-        use crate::durable_roots::{CappedFork, ColdRoot, ForkCut, ForkRoot};
+        use rtdb_fold_contract::durable_roots::ForkCut;
+        use crate::durable_roots::{CappedFork, ColdRoot, ForkRoot};
 
         let catalogs = catalogs();
         let parent = parent_meta();
@@ -1092,7 +1093,7 @@ mod tests {
         let child = open_pinned_fork(pin, &catalogs).await.unwrap();
         assert_eq!(child.meta.table(&table()).map(|definition| definition.generation), Some(1));
         let wrong_time = ForkPin { exact: Some((Version(1), Timestamp(200))), ..pin };
-        assert_eq!(open_pinned_fork(wrong_time, &catalogs).await.unwrap_err().code, crate::errors::FORK_PAST_ROOT);
+        assert_eq!(open_pinned_fork(wrong_time, &catalogs).await.unwrap_err().code, rtdb_fold_contract::errors::FORK_PAST_ROOT);
     }
 
     #[tokio::test]

@@ -17,7 +17,7 @@ use rtdb_fold_persisted::history::Restore;
 use rtdb_fold_persisted::persisted::{
     BasisHead, BasisRequest, batch_written_at, first_surviving_version_at_or_after, open_basis, retention_version_at, surviving_data_time,
 };
-use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+use rtdb_fold_contract::restorable_floor::RestorableFloor;
 use rtdb_frame_evidence::{frame_header::RestoredRecordOpening, stored_frame::StoredFrame};
 use rtdb_history::lineage::{ForkedBirth, restore::{ExactRestoreCut, RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
 use rtdb_log::{CommittedPacket, MutationError, RtdbLog, StorageRefusal};
@@ -532,7 +532,7 @@ impl RecordedRestore {
 fn require_kept_basis(floor: u64, position: u64) -> Result<()> {
     if !judge_step::kept(floor, position) {
         return Err(Anomaly::from_code(
-            rtdb_fold_persisted::errors::CUT_RETIRED,
+            rtdb_fold_contract::errors::CUT_RETIRED,
             "A concurrent floor raise or trim advanced past the selected restore basis",
         ));
     }
@@ -584,7 +584,8 @@ impl ForkHistory<'_> {
 
     /// The floor of a fork whose log is still empty: the registered root that it was born on says it.
     async fn unwoken_fork_floor(&self, version: Version) -> Result<RestorableFloor> {
-        use rtdb_fold_persisted::durable_roots::{ForkCut, retained::RegisteredForkBirth};
+        use rtdb_fold_contract::durable_roots::ForkCut;
+        use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
 
         let (store, database) = (self.database.store.as_ref(), self.database.options.database);
         let birth = RegisteredForkBirth::current(store, database).await?.ok_or_else(birth_evidence_missing)?;

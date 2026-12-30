@@ -1,23 +1,6 @@
-use rtdb_storage_encoding::coord::{TimedCut as Cut, Version};
+use rtdb_fold_contract::head::AppliedFrontier;
 
 use super::HeadState;
-
-/// Where an applied head stands: its positions and whether it holds its whole history. It carries no
-/// row and no catalog, so a caller that needs one takes a head a fresh read admission masks.
-#[derive(Clone, Debug)]
-pub struct AppliedFrontier {
-    pub cut: Cut,
-    /// The applied version, including control records beyond the row cut.
-    pub version: Version,
-    /// The newest version that anything but RTDB's own expiry sweeps can have decided ([`crate::history::DecidedThrough`]).
-    pub decided_through: Option<Version>,
-    pub inherited_birth_version: Option<Version>,
-    /// Whether the database was born on the root of a parent.
-    pub forked: bool,
-    pub holds_full_history: bool,
-    /// How many owner counters the head still owes to their receivers ([`crate::history::DbHead::owed_owner_counters`]).
-    pub owed_owner_counters: usize,
-}
 
 impl HeadState {
     pub fn frontier(&self) -> AppliedFrontier {

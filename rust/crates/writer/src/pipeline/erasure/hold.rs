@@ -300,7 +300,7 @@ pub enum StreamTakeover<'a> {
     /// A due of the member's pool asks the member's live writer to bring its lease up to date, and seats a successor over a
     /// writer that is gone, whose takeover fences the old tenure in the log.
     /// Without a due reporter the settle waits out its bound.
-    Wake(Option<&'a dyn rtdb_fold_persisted::obligations::DueReporter>),
+    Wake(Option<&'a dyn rtdb_fold_contract::obligations::DueReporter>),
 }
 
 /// A settle that outlived `HOLD_ARM_WAIT` plus its takeover: H.2.6, cause `TakeoverBlocked`, retried by the erase.

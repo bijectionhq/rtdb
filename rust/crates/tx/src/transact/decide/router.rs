@@ -173,7 +173,7 @@ fn generation_effects(generation: &RouterGeneration, training: Option<&crate::ty
 fn check_stage(view: &View<'_>, scope: &rtdb_index::generation::RouterScope, training: &crate::typed::routers::RouterTraining) -> Result<()> {
     rtdb_index::router::RouterModel::decode(&training.model)?;
     if view.head.snapshot().iter_segments(&scope.table).next().is_some() {
-        return Err(Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The place's pre-stage rows must be flushed for the router backfill"));
+        return Err(Anomaly::from_code(rtdb_domain::errors::STAGED_INDEX_UNCOVERED, "The place's pre-stage rows must be flushed for the router backfill"));
     }
     if view.head.snapshot().closes_one(training.units.iter().copied())? {
         return Err(Anomaly::from_code(rtdb_index::errors::INVALID_PROJECTION, "The router model uses erased training units"));
@@ -199,7 +199,7 @@ fn check_activation(view: &View<'_>, id: &RouterGenerationId) -> Result<()> {
     let resident = view.head.unresident([&key.table]).is_empty();
     let complete = resident && rtdb_fold_persisted::index::section_coverage(view.head.snapshot(), &key, view.cut.basis.position()).complete();
     if !router_step::backfilled(resident, complete) {
-        return Err(Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The learned router's backfill is incomplete"));
+        return Err(Anomaly::from_code(rtdb_domain::errors::STAGED_INDEX_UNCOVERED, "The learned router's backfill is incomplete"));
     }
     Ok(())
 }
@@ -207,7 +207,7 @@ fn check_activation(view: &View<'_>, id: &RouterGenerationId) -> Result<()> {
 fn check_retirement(view: &View<'_>, id: &RouterGenerationId, erased_at: Version, generation: Option<RouterGeneration>) -> Result<RouterGeneration> {
     let history = view.reads.unmasked_router_models(&router_row_id(id)?, view.head.snapshot().lineage_erasures())?;
     if db_writer::visible(&history, view.cut.system_time).is_some() {
-        return Err(Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The router model still has an admitted row"));
+        return Err(Anomaly::from_code(rtdb_domain::errors::STAGED_INDEX_UNCOVERED, "The router model still has an admitted row"));
     }
     let generation = generation.ok_or_else(invalid_router_record)?;
     if generation.state() != (RouterGenerationState::Tainted { tainted_at: erased_at }) {

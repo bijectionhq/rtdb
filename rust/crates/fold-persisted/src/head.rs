@@ -38,7 +38,6 @@ mod sketches;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tail_sketches;
 
-pub use frontier::AppliedFrontier;
 pub use rewritten::Rewritten;
 pub use row_lookup::{ErasedRow, MaskedEvidence, RowEvidence, RowLookup, StoredKeptGroups};
 

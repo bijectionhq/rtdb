@@ -53,7 +53,8 @@ macro_rules! writer_case_helpers {
         }
 
         pub(super) async fn capped_fork_as(cell: &Cell, parent: &mut WriterCore, time: Timestamp, child: Uuid) -> WriterCore {
-            use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
+            use rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW;
+            use rtdb_fold_persisted::persisted::history::ForkFrom;
 
             let origin = parent.forks().fork_root(child, ForkFrom::AsOf(time)).await.unwrap();
             assert_eq!(origin.point.cap, Some(time), "a time below the head caps the fork");

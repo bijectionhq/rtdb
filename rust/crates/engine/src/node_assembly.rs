@@ -42,13 +42,6 @@ pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
     Ok(Arc::new(rtdb_query::SideIndexes::new(plugins)?.with_functions(default_function_catalog()?)))
 }
 
-/// Maintenance materializes the signed projections missing from files owned by the domain
-/// (wave 46 I1, I5).
-pub fn default_derived_kinds() -> rtdb_fold_persisted::derived_kinds::DerivedKinds {
-    rtdb_fold_persisted::derived_kinds::DerivedKinds::default()
-        .with_sections(Arc::new(rtdb_maintenance::typed_projections::TypedProjections))
-}
-
 /// The node services of one process, reading time, CPU and entropy through the process's injected `effects`.
 #[allow(clippy::expect_used, reason = "The built-in plug-ins are constants of this program.")]
 pub fn local_services(effects: &rtdb_effects::Effects, metrics: Arc<dyn CatalogMetrics>) -> NodeServices {

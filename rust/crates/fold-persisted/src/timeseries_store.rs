@@ -353,7 +353,7 @@ impl DecodeBudget<'_> {
 
 fn admit_cut(floor: u64, cut: Version) -> Result<AdmittedCut> {
     admitted_cut::admit(floor, cut).ok_or_else(|| {
-        Anomaly::from_code(crate::errors::CUT_RETIRED, "The series cut is below the retained floor")
+        Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The series cut is below the retained floor")
             .with_context("position", cut.0.into()).with_context("floor", floor.into())
     })
 }

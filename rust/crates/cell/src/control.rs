@@ -1656,7 +1656,7 @@ mod tests {
     fn default_history_policy_matches_storage() {
         let policy = HistoryPolicy::default();
         assert_eq!(policy.max_window(), rtdb_history::history_pin::MAX_HISTORY_WINDOW);
-        assert_eq!(policy.resolve(None).unwrap(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
+        assert_eq!(policy.resolve(None).unwrap(), rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW);
     }
 
     #[test]

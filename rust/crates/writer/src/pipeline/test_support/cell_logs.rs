@@ -7,7 +7,8 @@ use std::{future::Future, pin::Pin, sync::{Arc, atomic::{AtomicBool, Ordering}},
 
 use rtdb_effects::deterministic::{Seed, SeededEntropy};
 use rtdb_log::test_support::timed::{ProvenTime, TimedCluster};
-use rtdb_fold_persisted::{domain_reclaim::EndedDatabase, durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootBasis}};
+use rtdb_fold_contract::durable_roots::ForkCut;
+use rtdb_fold_persisted::{domain_reclaim::EndedDatabase, durable_roots::{ColdImage, ColdRoot, ForkRoot, RootBasis}};
 use rtdb_log::{DurableRoot, Frame, RtdbLog, State, StorageRefusal};
 use rtdb_reclaim_ledger::collection::DisposalEnd;
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
@@ -130,7 +131,7 @@ impl CellLogs {
 
     /// Creates `db`, born at rest on the empty root with the default window.
     pub async fn create(&self, db: Uuid) -> Result<()> {
-        self.create_windowed(db, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await
+        self.create_windowed(db, rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW).await
     }
 
     /// [`Self::create`], keeping `window`.

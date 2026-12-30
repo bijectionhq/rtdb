@@ -42,7 +42,7 @@ LINK = "verification/rtdb/link"
 # Not in it: erase-ledger, lineage, reclaim-ledger, unit-store and layout. They keep what stands beside the log, under formats of
 # their own, and no record is folded by them.
 FOLD = tuple(f"rust/crates/{crate}/src" for crate in (
-    "catalog", "codec-derive", "columnar", "cow-tree", "domain", "fold-core", "fold-persisted", "format", "geometry", "history", "index",
+    "catalog", "codec-derive", "columnar", "cow-tree", "domain", "fold-contract", "fold-core", "fold-persisted", "format", "geometry", "history", "index",
     "index-witness", "keys", "log", "text", "text-epochs", "tx", "typed", "value"))
 ENCODER = "rust/crates/fold-persisted/src/sections/catalog/encoder.rs"
 ENCODER_NUMBER = re.compile(r"\bFOLD_ENCODER: u64 = (\d+);")

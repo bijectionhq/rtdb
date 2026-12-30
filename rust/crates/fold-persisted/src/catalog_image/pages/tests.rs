@@ -1286,7 +1286,7 @@ async fn a_projection_in_the_same_database_keeps_every_issued_page_name_reserved
     let parent = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
     let prior = written(&parent, &empty, &store).await;
     let source = installed(prior, &store).await;
-    assert_eq!(source.reincarnate(database_id(), Version(2)).unwrap_err().code, crate::errors::FORK_PAST_ROOT);
+    assert_eq!(source.reincarnate(database_id(), Version(2)).unwrap_err().code, rtdb_fold_contract::errors::FORK_PAST_ROOT);
 
     let basis = source.empty_projection(Arc::clone(&store)).await?;
     assert_eq!(basis.tables().count(), 0);
@@ -1975,7 +1975,7 @@ fn a_birth_below_a_flushed_table_of_its_source_is_refused() {
         rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)))
         .step(Version(4), &flush(0, 3, 101)).unwrap();
     let child = SpaceId([4; 32]);
-    assert_eq!(source.reincarnate(child, Version(2)).unwrap_err().code, crate::errors::INSTALL_REFUSED);
+    assert_eq!(source.reincarnate(child, Version(2)).unwrap_err().code, rtdb_fold_contract::errors::INSTALL_REFUSED);
     assert_eq!(source.reincarnate(child, Version(3)).unwrap().at(), Version(3), "the birth's own version is covered");
 }
 

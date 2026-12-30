@@ -13,7 +13,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | Subsystem | Spec | Lean namespace | Record | Owning crates |
 | --- | --- | --- | --- | --- |
 | `rtdb` | [rtdb.allium](../../spec/rtdb.allium) | `RTDB.Env`, `RTDB.System` | [README.md](README.md) | workspace-wide guarantees and premises |
-| `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-format-keys`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted` |
+| `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-format-keys`, `rtdb-cow-tree`, `rtdb-fold-contract`, `rtdb-fold-core`, `rtdb-fold-persisted` |
 | `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-dr-export`, `rtdb-writer-retention`, `rtdb-writer-index`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-tx-contract`, `rtdb-resolve` |
 | `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-database`, `rtdb-adapter-feeds`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
 | `sql` | [sql.allium](../../spec/sql.allium) | `RTDB.Query` | [sql.md](sql.md) | `rtdb-sql-syntax`, `rtdb-sql`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-query-operators` |
@@ -434,7 +434,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 
 ## 5. Index
 
-**Crates.** `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-typed-index`.
+**Crates.** `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-contract`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-typed-index`.
 
 **Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs.
 `rtdb-catalog` owns the table and trie catalogs, the names, numbers and store keys of catalog pages (`page_names`), publication records and decisions, the table registry, write pressure and derived artefacts.
@@ -443,7 +443,8 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 The top page of a catalog binds the registers of the history, so its page images stay with the state machine that writes them and do not move below it.
 It stores the projections, signed version-exact entries, additive summaries and generations used by the shared `rtdb-index` model.
 It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `DbHead`.
-`rtdb-fold-persisted` owns the derivation of what a database owes from the evidence of its head, and the port `DueReporter` through which a writer reports it and arms its timers.
+`rtdb-fold-contract` owns the derivation of what a database owes from the evidence of its head, and the port `DueReporter` through which a writer reports it and arms its timers.
+It also owns the applied frontier, fork cuts, restore floor, scoped holds, disposal progress and shared fold refusals.
 The control plane implements the port in `rtdb-cell`.
 `rtdb-erase-ledger` owns durable erase entries, masking marks and the purge archive, and the port `ErasureCoverage` through which a job asks what an erase has covered.
 `rtdb-typed-index` owns the indexes that a typed table keeps: the projections of its declarations and rows (`index_projection`), and the keys, ranges and entries of its `places`, `units`, `expires` and `changes` tables (`seek`).
@@ -454,7 +455,8 @@ It reads no store and holds no entry.
 **Allowed dependencies.** `rtdb-fold-core` may depend on Foundation only.
 `rtdb-erase-ledger` may use Foundation, Storage and log and `rtdb-fold-core`.
 `rtdb-catalog` may use Foundation, Storage and log, and `rtdb-fold-core`.
-`rtdb-fold-persisted` may use Foundation, Storage and log, `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-typed-index` and `rtdb-tx-contract`.
+`rtdb-fold-contract` takes only `rtdb-domain`, `rtdb-history`, `rtdb-storage-encoding` and `rtdb-value` from the workspace.
+`rtdb-fold-persisted` may use `rtdb-fold-contract`, Foundation, Storage and log, `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-typed-index` and `rtdb-tx-contract`.
 `rtdb-typed-index` may use Foundation only.
 `rtdb-query` evaluates covered filters over text, vector and spatial postings.
 
@@ -589,7 +591,7 @@ The writer takes a transaction that is already resolved.
 The cell supplies a scope checker when it opens a pool reader.
 The serving handle keeps its writer private and cancels bound work when its last owner drops.
 Its `resolution` module declares the port through which it has a submitted transaction resolved.
-Its serving surface speaks lower-band types: typed adapter submit options are `rtdb-tx-contract::adapter` types, a certified pool read index is its cut, and a retired cut refuses with the `rtdb-fold-persisted` code.
+Its serving surface speaks lower-band types: typed adapter submit options are `rtdb-tx-contract::adapter` types, a certified pool read index is its cut, and a retired cut refuses with the `rtdb-fold-contract` code.
 
 The cell, session and protocols use `rtdb-database` to serve. The registers of the cell take `rtdb-history` alone.
 `rtdb-database` rechecks the erasure basis of each protected answer.
@@ -885,6 +887,7 @@ These modules may use their own implementation and the listed dependencies, incl
 They cannot call back into their owner.
 
 Each edge below is forbidden under every dependency kind (normal, build and dev), whether its target is a workspace or an external crate.
+The bans on workspace dependencies of `rtdb-fold-contract` also apply transitively through production dependencies.
 A ban on an external library follows production dependencies through workspace crates and, with resolved metadata, through external packages.
 An optional external dependency counts when the checked crate enables it, including through defaults or forwarded features.
 The following boundaries distinguish what a port implements internally from what its caller may use.
@@ -898,6 +901,53 @@ The layer permissions alone would admit some of them, so each is its own rule in
 
 | Source | Target | Reason |
 | --- | --- | --- |
+| `rtdb-engine` | `rtdb-fold-persisted` | Maintenance constructs the typed projections that a process installs. |
+| `rtdb-engine-memory` | `rtdb-fold-persisted` | The writer opener stores the birth and the memory engine implements the due port. |
+| `rtdb-adapter-services` | `rtdb-fold-persisted` | Adapter services consume change evidence and fold refusals without opening a head. |
+| `rtdb-fold-core` | `rtdb-fold-contract` | Core decisions must remain independent of history and persisted head evidence. |
+| `rtdb-cell-custody` | `rtdb-fold-contract` | Fold evidence stays behind the database and storage ports of this layer. |
+| `rtdb-cell-records` | `rtdb-fold-contract` | Fold evidence stays behind the database and storage ports of this layer. |
+| `rtdb-flight-sql` | `rtdb-fold-contract` | Fold evidence stays behind the database and storage ports of this layer. |
+| `rtdb-gc` | `rtdb-fold-contract` | Fold evidence stays behind the database and storage ports of this layer. |
+| `rtdb-native-api` | `rtdb-fold-contract` | Fold evidence stays behind the database and storage ports of this layer. |
+| `rtdb-pgwire` | `rtdb-fold-contract` | Fold evidence stays behind the database and storage ports of this layer. |
+| `rtdb-session` | `rtdb-fold-contract` | Fold evidence stays behind the database and storage ports of this layer. |
+| `rtdb-fold-contract` | `rtdb-arrow-ipc` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-blob` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-catalog` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-columnar` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-cow-tree` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-erase-ledger` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-fold-persisted` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-format` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-index` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-ipc` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-keys` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-log` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-read` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-reclaim` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-reclaim-ledger` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-scratch` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-store` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-tx-contract` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-typed-index` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `rtdb-unit-store` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-arith` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-array` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-bit-utils` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-buffer` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-cast` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-cmp` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-data` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-flight` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-ipc` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-ord` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-row` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-schema` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-select` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `arrow-string` | Fold evidence and obligations require no storage, execution or columnar codecs. |
+| `rtdb-fold-contract` | `parquet` | Fold evidence and obligations require no storage, execution or columnar codecs. |
 | `rtdb-iam` | `rtdb-keys` | Policy and custody share the domain key directories, purposes and wrapping contexts. |
 | `rtdb-typed-index` | `rtdb-read` | Query evaluates covered predicates over the postings that typed indexes produce. |
 | `rtdb-s3` | `rtdb-identity-records` | The issuer binds its register port to the bounded S3 reader. |
@@ -1111,7 +1161,7 @@ It takes `logkeeper-testkit` only behind `test-support`.
 No production build enables either feature, and `production_features.py` refuses one that links `logkeeper-testkit`.
 The remaining `logkeeper-testkit` ports are `rtdb-testkit` and `rtdb-sim`.
 
-**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-transport`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-operator-client`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-typed-index`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-xtql`.
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-contract`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-transport`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-operator-client`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-typed-index`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-xtql`.
 
 The scoped log adapter exposes RTDB operations through `RtdbLog` and translates the backend's results into RTDB evidence and refusals.
 The crate graph check rejects a public `physical` module in the adapter and imports of that former facade in consumers, including tests.

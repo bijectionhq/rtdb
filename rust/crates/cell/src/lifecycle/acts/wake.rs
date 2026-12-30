@@ -24,7 +24,7 @@ use rtdb_cell_records::outcome::Outcome;
 use rtdb_cell_registers::records::{QuarantineEvidenceRecord, under_way};
 use rtdb_cell_registers::standing::Standing;
 use rtdb_cell_membership::membership::WriterAbsence;
-use rtdb_fold_persisted::obligations::Disposition;
+use rtdb_fold_contract::obligations::Disposition;
 use rtdb_history::attachment::due::ReportPosition;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::head_evidence::{self, NameGone};

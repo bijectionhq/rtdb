@@ -12,7 +12,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_cell::decide::Place;
-use rtdb_fold_persisted::obligations::{Disposition, DueReporter};
+use rtdb_fold_contract::obligations::{Disposition, DueReporter};
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_cell::lifecycle::acts::{
     AbandonedUnborn, BirthPlan, Born, HeadAuthority, LifecycleActs, LossSuccessorStatus, RestoreFrontier, SealOp,

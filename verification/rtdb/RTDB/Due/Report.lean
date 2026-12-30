@@ -14,7 +14,7 @@ Production correspondence (`shells/due-report.json`):
 - `rust/crates/history/src/attachment/due.rs` orders reports by `Position.cmp` and applies them by `applyReport`.
   The link area `due_report` binds `step`, `writeJoin` and `losesKey` to `due/report_step.rs`.
   The per-key join in `due/purpose.rs` uses `due/first_step.rs` to select the first payload on ties.
-- `rust/crates/fold-persisted/src/obligations.rs` derives a set of purposes (`derive`).
+- `rust/crates/fold-contract/src/obligations.rs` derives a set of purposes (`derive`).
 - `rust/crates/cell/src/lifecycle/acts.rs`: `SealPlan::{bracketed, for_park, for_drop, unbracketed}` and the order of
   `LifecycleActs::execute_seal_plan` (cover, seal, exact).
 - `rust/crates/cell/src/dues/due_runner.rs`: `DueRunner::fire_purpose` (`fire`), and the report order of

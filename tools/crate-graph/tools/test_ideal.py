@@ -38,6 +38,30 @@ QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`
 
 
 class Architecture(unittest.TestCase):
+    def test_fold_contract_takes_only_values_and_history(self):
+        contract = 'rtdb-fold-contract'
+        self.assertEqual(ideal.MAP[contract], 'Index')
+        self.assertIn(contract, ideal.LOG_CONTRACT_QUARANTINE)
+        self.assertIn(contract, third_party.purity.PURE)
+        self.assertTrue(ideal.permits('rtdb-fold-persisted', contract, 'normal'))
+        inputs = {'rtdb-domain', 'rtdb-history', 'rtdb-storage-encoding', 'rtdb-value'}
+        for kind in ('normal', 'dev', 'build'):
+            for name in ideal.MAP.keys() | ideal.SHARED_FOUNDATION:
+                self.assertEqual(ideal.permits(contract, name, kind), kind == 'normal' and name in inputs, (kind, name))
+        packages = ideal.workspace(metadata(ideal.REPO))
+        links = production_features.closure(packages, contract, root_features=('verus',))
+        for name in inputs:
+            self.assertIn((name, 'verus'), links.requests)
+        self.assertFalse(any(name.startswith('arrow-') or (contract, name) in ideal.FORBIDDEN for name in links.reached))
+
+    def test_fold_contract_excludes_execution_through_its_inputs(self):
+        packages = {
+            'rtdb-fold-contract': {'dependencies': [dict(name='rtdb-history', kind=None)]},
+            'rtdb-history': {'dependencies': [dict(name='rtdb-unit-store', kind=None)]},
+            'rtdb-unit-store': package(),
+        }
+        self.assertEqual(ideal.forbidden_edges(packages), {('normal', 'rtdb-fold-contract', 'rtdb-unit-store')})
+
     def test_language_evaluation_uses_identifiers_without_the_parser(self):
         packages = ideal.workspace(metadata(ideal.REPO))
         syntax = 'rtdb-sql-syntax'
@@ -668,6 +692,22 @@ class Architecture(unittest.TestCase):
 
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
+            ('rtdb-engine', 'rtdb-fold-persisted'),
+            ('rtdb-engine-memory', 'rtdb-fold-persisted'),
+            ('rtdb-adapter-services', 'rtdb-fold-persisted'),
+            *{(f'rtdb-{src}', 'rtdb-fold-contract') for src in (
+                'cell-custody', 'cell-records', 'flight-sql', 'fold-core', 'gc', 'native-api', 'pgwire', 'session',
+            )},
+            *{('rtdb-fold-contract', f'rtdb-{dst}') for dst in (
+                'arrow-ipc', 'blob', 'catalog', 'columnar', 'cow-tree', 'erase-ledger', 'fold-persisted', 'format',
+                'index', 'ipc', 'keys', 'log', 'read', 'reclaim', 'reclaim-ledger', 'scratch', 'store', 'tx-contract',
+                'typed-index', 'unit-store',
+            )},
+            *{('rtdb-fold-contract', dst) for dst in (
+                'arrow', 'arrow-arith', 'arrow-array', 'arrow-bit-utils', 'arrow-buffer', 'arrow-cast', 'arrow-cmp',
+                'arrow-data', 'arrow-flight', 'arrow-ipc', 'arrow-ord', 'arrow-row', 'arrow-schema', 'arrow-select',
+                'arrow-string', 'parquet',
+            )},
             ('rtdb-adapter-server', 'rtdb-grpc'),
             ('rtdb-cell-custody', 'rtdb-catalog'),
             ('rtdb-cell-custody', 'rtdb-erase-ledger'),

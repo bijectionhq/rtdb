@@ -2,17 +2,13 @@ pub mod errors;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod derive_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod disposal_step;
+pub mod disposal_step;
 
-use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::Pin;
 
-
-use rtdb_history::attachment::{
-    due::{AfterErase, DuePurpose, DueSet, HoldFenceClose, ReportPosition, ScopeJobDue},
-};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_history::attachment::due::{AfterErase, DuePurpose, DueSet, HoldFenceClose, ReportPosition, ScopeJobDue};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 /// Terminal disposition for [`derive`] (T11a).
@@ -48,6 +44,18 @@ pub struct DeriveInput {
     pub dispose_at_micros: Option<i64>,
 }
 
+impl DeriveInput {
+    pub fn owe_erase(&mut self, due: i64) {
+        self.has_open_erase = true;
+        self.erase_due_micros = Some(derive_step::sooner(self.erase_due_micros, due));
+    }
+
+    pub fn owe_disposal(&mut self, due: Option<i64>) {
+        let at = disposal_step::disposal_time(due);
+        self.dispose_at_micros = Some(derive_step::sooner(self.dispose_at_micros, at));
+    }
+}
+
 /// One pure derivation of what a database owes over any committed state, with or without a writer
 /// (Pass C §3.3, T11a, X7-r, Amendment 7).
 pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
@@ -72,32 +80,6 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
     items.extend(input.earliest_receipt_reclamation_micros.map(|at_micros| DuePurpose::ReceiptReclamation { at_micros }));
     items.extend(derive_step::owed(input.has_unfinished_erase, DuePurpose::FinishErase));
     DueSet::from_iter(items)
-}
-
-/// Derives a [`DueSet`] by invoking Pass D's pure [`rtdb_reclaim::due_items`] directly and
-/// projecting its `DueItem::{Erase, Collect, Dispose}` items into Pass C's [`derive`] (Pass D §2, N6).
-pub fn derive_from_reclaim(
-    evidence: &rtdb_reclaim::DueEvidence,
-    extra: &DeriveInput,
-    disposition: Disposition,
-) -> DueSet {
-    let mut input = extra.clone();
-    for item in rtdb_reclaim::due_items(evidence) {
-        match item {
-            rtdb_reclaim::DueItem::Erase { due, .. } => {
-                input.has_open_erase = true;
-                input.erase_due_micros = Some(derive_step::sooner(input.erase_due_micros, due.0));
-            }
-            rtdb_reclaim::DueItem::Collect { .. } => {
-                input.needs_collect = true;
-            }
-            rtdb_reclaim::DueItem::Dispose { due, .. } => {
-                let at = disposal_step::disposal_time(due.map(|time| time.0));
-                input.dispose_at_micros = Some(derive_step::sooner(input.dispose_at_micros, at));
-            }
-        }
-    }
-    derive(&input, disposition)
 }
 
 /// Reports database maintenance obligations at an ordered head.
@@ -133,14 +115,9 @@ pub trait DueReporter: Send + Sync {
     /// the two in one family.
     fn arm_erase(&self, issuer: Uuid, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let _ = asker;
-        let evidence = rtdb_reclaim::DueEvidence {
-            database: issuer,
-            owed_erases: vec![(issuer, Timestamp(0))],
-            collection_pending: false,
-            ending: None,
-            disposal_remaining: false,
-        };
-        let set = derive_from_reclaim(&evidence, &DeriveInput::default(), Disposition::Serving);
+        let mut input = DeriveInput::default();
+        input.owe_erase(0);
+        let set = derive(&input, Disposition::Serving);
         Box::pin(async move { self.report(issuer, ReportPosition::cover(0, 0), &set).await })
     }
 
@@ -186,7 +163,7 @@ pub trait DueReporter: Send + Sync {
         let _ = (database, expiry);
         Box::pin(async {
             Err(rtdb_value::error::Anomaly::from_code(
-                rtdb_index::errors::STAGED_INDEX_UNCOVERED,
+                rtdb_domain::errors::STAGED_INDEX_UNCOVERED,
                 "The pool has no index stage expiry sink",
             ))
         })
@@ -297,28 +274,18 @@ mod tests {
     }
 
     #[test]
-    fn derive_from_reclaim_projects_erase_collect_and_dispose_items() {
-        use rtdb_reclaim::{CheckedEnding, DueEvidence};
-        use rtdb_value::timestamp::Timestamp;
-
-        let db = Uuid::from_u128(10);
-        let ancestor = Uuid::from_u128(11);
-        let evidence = DueEvidence {
-            database: db,
-            owed_erases: vec![(db, Timestamp(500)), (ancestor, Timestamp(200))],
-            collection_pending: true,
-            ending: Some(CheckedEnding::dropped(db, 9, Some(Timestamp(900)))),
-            disposal_remaining: true,
-        };
-
-        let serving = derive_from_reclaim(&evidence, &DeriveInput::default(), Disposition::Serving).by_key();
-        assert_eq!(serving.get(&DueKey::Erase), Some(&DuePurpose::Erase { due_at_micros: Some(200) }));
-        assert_eq!(serving.get(&DueKey::Collect), Some(&DuePurpose::Collect { due_at_micros: None }));
-        assert!(!serving.contains_key(&DueKey::Dispose));
-
-        let dropped = derive_from_reclaim(&evidence, &DeriveInput::default(), Disposition::Ended(EndDisposition::Dropped)).by_key();
-        assert_eq!(dropped.get(&DueKey::Dispose), Some(&DuePurpose::Dispose { at_micros: 900 }));
-        assert!(!dropped.contains_key(&DueKey::Erase));
+    fn immediate_erase_keeps_the_earliest_deadline() {
+        let mut input = DeriveInput::default();
+        input.owe_erase(0);
+        input.owe_erase(100);
+        assert_eq!(derive(&input, Disposition::Serving), DueSet::from_iter([DuePurpose::Erase { due_at_micros: Some(0) }]));
     }
 
+    #[test]
+    fn an_undated_disposal_is_due_immediately_after_drop() {
+        let mut input = DeriveInput::default();
+        input.owe_disposal(Some(100));
+        input.owe_disposal(None);
+        assert_eq!(derive(&input, Disposition::Ended(EndDisposition::Dropped)), DueSet::from_iter([DuePurpose::Dispose { at_micros: 0 }]));
+    }
 }

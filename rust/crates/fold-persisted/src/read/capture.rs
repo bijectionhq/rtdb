@@ -464,7 +464,7 @@ mod tests {
     impl HeldOwner for Lease {
         fn require_held(&self) -> Result<()> {
             if self.0.load(std::sync::atomic::Ordering::Acquire) { return Ok(()); }
-            Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "lapsed"))
+            Err(Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "lapsed"))
         }
     }
 
@@ -505,7 +505,7 @@ mod tests {
         assert_eq!(part.declarations(&table), whole.declarations(&table));
         assert_eq!(part.require_pinned(&table).unwrap_err().code, crate::errors::PIN_MISSING);
         lease.0.store(false, std::sync::atomic::Ordering::Release);
-        assert_eq!(part.require_pinned(&table).unwrap_err().code, crate::errors::CUT_RETIRED);
+        assert_eq!(part.require_pinned(&table).unwrap_err().code, rtdb_fold_contract::errors::CUT_RETIRED);
     }
 
     #[test]

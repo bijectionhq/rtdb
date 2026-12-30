@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use super::*;
 use rtdb_erasure::{Audit, Collected, Collector, DisposalProgress, Reclamation};
 use rtdb_gc::loss::LossReleaseRefusal;
-use rtdb_fold_persisted::durable_roots::ForkCut;
+use rtdb_fold_contract::durable_roots::ForkCut;
 use crate::test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all, open_leaf};
 
 crate::pipeline::test_support::cases::writer_case_helpers!();
@@ -65,7 +65,7 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
         writer.catalogs(),
         writer.options.adapter_receipt_retention,
         &rtdb_fold_persisted::durable_roots::ColdRoot::Empty {
-            window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+            window: rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW,
             terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
             lost: None,
         }.opened_birth().unwrap(),
@@ -2095,7 +2095,7 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
     let floor_of = || async {
         cell.logs.standings().read(DATABASE).await.unwrap()
             .and_then(|s| s.floor)
-            .map(|f| rtdb_fold_persisted::restorable_floor::RestorableFloor { position: f.position.0, time_micros: f.time_micros })
+            .map(|f| rtdb_fold_contract::restorable_floor::RestorableFloor { position: f.position.0, time_micros: f.time_micros })
             .unwrap_or_default()
     };
     let held = floor_of().await;
@@ -2636,7 +2636,7 @@ struct DueItems {
 }
 
 
-impl rtdb_fold_persisted::obligations::DueReporter for DueItems {
+impl rtdb_fold_contract::obligations::DueReporter for DueItems {
     fn refuses_for_good(&self, _: &Anomaly) -> bool { self.refusing.load(Ordering::SeqCst) }
     fn report<'a>(
         &'a self,
@@ -2671,7 +2671,7 @@ impl DueItems {
 
 #[tokio::test]
 async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erase_job() {
-    use rtdb_fold_persisted::obligations::Disposition;
+    use rtdb_fold_contract::obligations::Disposition;
     use rtdb_history::attachment::due::DueKey;
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2854,7 +2854,7 @@ async fn an_erase_whose_due_cannot_be_armed_is_not_recorded() {
 
 #[tokio::test]
 async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_next_reclaim_pass_arms_them() {
-    use rtdb_fold_persisted::obligations::Disposition;
+    use rtdb_fold_contract::obligations::Disposition;
     use rtdb_history::attachment::due::DueKey;
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2904,7 +2904,7 @@ async fn cold_fork_restore_uses_the_inherited_version_before_the_first_frame() {
 
 #[tokio::test]
 async fn due_report_uses_the_log_position_of_an_offset_head() {
-    use rtdb_fold_persisted::obligations::Disposition;
+    use rtdb_fold_contract::obligations::Disposition;
     use rtdb_frame_evidence::frame_header::FrameCoordinates;
 
     let cell = Cell::new();
@@ -2921,7 +2921,7 @@ async fn due_report_uses_the_log_position_of_an_offset_head() {
 
 #[tokio::test]
 async fn a_later_fold_of_the_obligations_has_a_through_no_lower_than_an_earlier_one_across_a_takeover() {
-    use rtdb_fold_persisted::obligations::Disposition;
+    use rtdb_fold_contract::obligations::Disposition;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -4527,7 +4527,7 @@ async fn the_history_floor_trails_the_newest_root_by_the_default_window_on_write
         flushed_through.push(writer.state().root_publishes.clone().unwrap().1.root_publish.t_through);
     }
     assert!(flushed_through[0] < flushed_through[1]);
-    let window = i64::try_from(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW.as_micros()).unwrap();
+    let window = i64::try_from(rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW.as_micros()).unwrap();
     let floor = Timestamp(flushed_through[1].0 - window);
     assert_eq!(writer.history_floor().unwrap(), floor);
     assert_eq!(cell.reader(DATABASE).await.history_floor().unwrap(), floor, "a follower reads the same floor");
@@ -4579,10 +4579,10 @@ async fn a_history_window_survives_failover_from_a_root_and_a_follower_reads_it(
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut first = cell.writer(DATABASE, 1).await;
-    assert_eq!(first.history_window().unwrap(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
+    assert_eq!(first.history_window().unwrap(), rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
     let refused = first.set_history_window(rtdb_history::history_pin::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
     assert_eq!(refused.code.name, rtdb_value::error::HISTORY_WINDOW);
-    assert_eq!(first.history_window().unwrap(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
+    assert_eq!(first.history_window().unwrap(), rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
 
     let window = Duration::from_secs(60 * 60);
     first.set_history_window(window).await.unwrap();

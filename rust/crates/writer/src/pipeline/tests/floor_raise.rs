@@ -2,7 +2,7 @@
 //! followers and its next writer, collection below it, monotone, clamped by what still reads, one advance per raise.
 
 use rtdb_erasure::Reclamation;
-use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+use rtdb_fold_contract::restorable_floor::RestorableFloor;
 use rtdb_storage_encoding::coord::TimedCut;
 
 use super::*;
@@ -481,7 +481,7 @@ async fn a_takeover_resumes_a_floor_raise_interrupted_before_collection() {
 
 #[tokio::test]
 async fn parking_preserves_the_due_for_an_unpruned_raise() {
-    use rtdb_fold_persisted::obligations::Disposition;
+    use rtdb_fold_contract::obligations::Disposition;
     use rtdb_history::attachment::due::DueKey;
 
     let cell = Cell::new();

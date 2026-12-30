@@ -11,6 +11,7 @@ pub(crate) mod allocation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod carry_step;
 pub mod compact;
+pub mod derived_kinds;
 pub mod derived_lane;
 mod driver;
 pub mod errors;

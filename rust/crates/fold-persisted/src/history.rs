@@ -600,7 +600,7 @@ impl IndexHead {
 
     pub fn oldest_scoped_hold_floor(&self) -> Option<Timestamp> { self.retention.oldest_scoped_hold_floor() }
 
-    pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&crate::scoped_hold::ScopedHold> { self.retention.scoped_hold(id, owner) }
+    pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&rtdb_fold_contract::scoped_hold::ScopedHold> { self.retention.scoped_hold(id, owner) }
 
     pub fn earliest_erase_by(&self, position: u64) -> Option<Timestamp> { self.erasure.earliest_erase_by(position) }
 
@@ -1659,7 +1659,7 @@ mod tests {
 
     #[test]
     fn index_head_folds_a_transaction_s_definitions_then_its_scoped_hold_at_the_entry_s_cut() {
-        use crate::scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, PublicationAddress, PublicationRow, WrittenAt};
+        use rtdb_fold_contract::scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, PublicationAddress, PublicationRow, WrittenAt};
         let inventory = crate::catalog::roots::base_inventory();
         let table = TableRef::new("public", "docs");
         let definition = BranchTable { erasable: true, ..BranchTable::default() };

@@ -8,7 +8,7 @@ use rtdb_store::register::Cell;
 use rtdb_history::attachment::access::AttachmentAccess;
 use crate::maintenance::due_store::DueStore;
 use rtdb_cell_membership::pool_envelope::{PoolEnvelope, PoolEnvelopeSource};
-use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+use rtdb_fold_contract::restorable_floor::RestorableFloor;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_identity::cell_authority::EvidenceVerifier;

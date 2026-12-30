@@ -7,7 +7,7 @@ use rtdb_fold_persisted::{
     sections::HistoryFloorRaised,
 };
 use rtdb_history::history_pin::{HistoryPinState, HoldingPins};
-use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+use rtdb_fold_contract::restorable_floor::RestorableFloor;
 use rtdb_history::history_pin::{FloorClamp, FloorHolder};
 use rtdb_tx::floor::FloorRaise;
 use rtdb_unit_store::lineage;

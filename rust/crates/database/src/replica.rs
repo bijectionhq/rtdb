@@ -1246,5 +1246,5 @@ impl FollowedRead {
 
 #[async_trait::async_trait]
 impl ReadPipeline for FollowedRead {
-    async fn applied_frontier(&self) -> Result<rtdb_fold_persisted::AppliedFrontier> { Ok(self.head()?.frontier()) }
+    async fn applied_frontier(&self) -> Result<rtdb_fold_contract::head::AppliedFrontier> { Ok(self.head()?.frontier()) }
 }

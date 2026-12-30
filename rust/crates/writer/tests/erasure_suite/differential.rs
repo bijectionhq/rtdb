@@ -129,7 +129,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         units: units.clone(),
         keys,
         settings: settings.clone(),
-        parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
+        parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::default()),
         incidents,
         reclaim: collection.clone(),
         ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::isolated() },

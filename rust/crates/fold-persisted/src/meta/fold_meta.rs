@@ -23,9 +23,9 @@ use crate::history::{
 use crate::named_cut::goes_on;
 use crate::census::LiveRows;
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
-use crate::scoped_hold::{HoldFloor, ScopedHold, ScopedHoldCommand};
+use rtdb_fold_contract::scoped_hold::{HoldFloor, ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
-use crate::scoped_hold::{ExpiresAt, HoldRequest, PublicationAddress, PublicationRow, WrittenAt};
+use rtdb_fold_contract::scoped_hold::{ExpiresAt, HoldRequest, PublicationAddress, PublicationRow, WrittenAt};
 use rtdb_storage_encoding::coord::TimedCut as Cut;
 
 impl CountRange {
@@ -113,9 +113,6 @@ pub fn index_key(value: &Value) -> Option<&[u8]> {
         _ => None,
     }
 }
-
-/// The history window of a database whose log sets none (O7).
-pub const DEFAULT_HISTORY_WINDOW: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 impl DbHead {
     /// The head of the database `database_id` before its first entry: every register at genesis.

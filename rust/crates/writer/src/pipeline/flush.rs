@@ -8,7 +8,7 @@ use rtdb_storage_encoding::coord::HOME_OWNER;
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
-use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+use rtdb_fold_contract::restorable_floor::RestorableFloor;
 use rtdb_log::{DurableRoot, LogCursor, MutationError, RtdbLog, StorageRefusal, errors::no_writer};
 use rtdb_store::register::Db;
 use rtdb_writer_retention::{floor_step::held_time, retention::RetentionSnapshot};
@@ -54,7 +54,7 @@ use {
     rtdb_catalog::publish::RootPublish,
 };
 
-use rtdb_fold_persisted::obligations::Disposition;
+use rtdb_fold_contract::obligations::Disposition;
 use rtdb_history::attachment::due::DueSet;
 use super::{AppendAuthority, WriterCore, cut_evidence::ArchiveSource, kept_packets::ArchiveFeed};
 use rtdb_tx::replay::{Committed, CutTip, FrameChain, PendingCut, RootPublished};
@@ -2501,7 +2501,7 @@ impl FlushRead<'_> {
         self.upload_lease_expires().await
     }
 
-    /// Reports this database's `Collect` due item through Pass C's [`rtdb_fold_persisted::obligations::DueReporter`] via
+    /// Reports this database's `Collect` due item through Pass C's [`rtdb_fold_contract::obligations::DueReporter`] via
     /// [`rtdb_reclaim::due_items`], so a pass deletes what the root just published retired whether
     /// or not the writer is still running then.
     pub(super) async fn arm_collect(&self) {

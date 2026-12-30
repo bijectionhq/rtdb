@@ -7,8 +7,9 @@
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_contract::domain_reclaim::DisposalProgress;
 use rtdb_domain::lapse::WitnessedLower;
-use crate::obligations::DueReporter;
+use rtdb_fold_contract::obligations::DueReporter;
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, retirement::Windows};
 use rtdb_frame_evidence::frame_facts::FrameFacts;
 use rtdb_keys::lineage::LineageSecrets;
@@ -18,16 +19,8 @@ use rtdb_storage_encoding::coord::Lsn;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
-use crate::{HeadExtension, catalog::roots::SuccessorSource, restorable_floor::RestorableFloor};
-
-/// What one pass of disposing an ended database reported (SHARD-v2 R1): [`Self::Gone`] once every segment drop settled,
-/// cleanup finished and its permanent disposal receipt is published with its key leases past; otherwise [`Self::Pending`],
-/// which a later pass finishes (a deferred step, a lease or retention not yet past).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DisposalProgress {
-    Gone,
-    Pending,
-}
+use rtdb_fold_contract::restorable_floor::RestorableFloor;
+use crate::{HeadExtension, catalog::roots::SuccessorSource};
 
 /// A database that ended by its drop, for its disposal.
 ///
@@ -57,7 +50,7 @@ impl EndedDatabase {
     pub fn checked(
         database: Uuid, state: Option<&State>, ending: DisposalEnd, last_masking: Lsn, retain_until: Option<Timestamp>,
     ) -> Option<Self> {
-        use crate::obligations::disposal_step::{Claim, LogEnd, attested};
+        use rtdb_fold_contract::obligations::disposal_step::{Claim, LogEnd, attested};
 
         let claim = match ending {
             DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } => Claim::ClosedAt(end),

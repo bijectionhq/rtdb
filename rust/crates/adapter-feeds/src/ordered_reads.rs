@@ -346,7 +346,7 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
         system_time: Timestamp(step::cut_time(cut.recorded_time.map(|time| time.0))),
     }).map_err(|error| {
         if step::cut_retired(at, error.code.name == rtdb_value::error::HISTORY_WINDOW) {
-            Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The requested cut is below the published history floor")
+            Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The requested cut is below the published history floor")
         } else {
             error
         }

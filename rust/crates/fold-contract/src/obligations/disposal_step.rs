@@ -1,6 +1,6 @@
 //! When the disposal of a dropped database is due.
 //!
-//! `verification/verus/w35_c06_steps` mounts this file and `rust/crates/dues` verifies it in place.
+//! `verification/verus/w35_c06_steps` mounts this file and `rust/crates/fold-contract` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -27,9 +27,9 @@ pub(super) fn disposal_time(due: Option<i64>) -> i64 {
     }
 }
 
-pub(crate) enum Claim { ClosedAt(u64), Unborn, Loss }
+pub enum Claim { ClosedAt(u64), Unborn, Loss }
 
-pub(crate) enum LogEnd { Closed(u64), Missing, Other }
+pub enum LogEnd { Closed(u64), Missing, Other }
 
 /// A loss is never a drop, including at the same position as a closed log.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -39,7 +39,7 @@ pub(crate) enum LogEnd { Closed(u64), Missing, Other }
         Claim::Loss => false,
     },
 ))]
-pub(crate) fn attested(claim: Claim, log: LogEnd) -> bool {
+pub fn attested(claim: Claim, log: LogEnd) -> bool {
     match (claim, log) {
         (Claim::ClosedAt(end), LogEnd::Closed(through)) => through == end,
         (Claim::Unborn, LogEnd::Missing) => true,

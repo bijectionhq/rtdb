@@ -19,6 +19,7 @@ storage = [
     "dep:rtdb-cow-tree",
     "dep:rtdb-domain",
     "dep:rtdb-fold-core",
+    "dep:rtdb-fold-contract",
     "dep:rtdb-fold-persisted",
     "dep:rtdb-keys",
     "dep:rtdb-reclaim-ledger",
@@ -35,6 +36,7 @@ verus = [
     "rtdb-budget?/verus",
     "rtdb-domain?/verus",
     "rtdb-fold-core?/verus",
+    "rtdb-fold-contract?/verus",
     "rtdb-fold-persisted?/verus",
     "rtdb-reclaim-ledger?/verus",
     "rtdb-tx-contract?/verus",
@@ -57,6 +59,7 @@ rtdb-budget = { workspace = true, optional = true }
 rtdb-cow-tree = { workspace = true, optional = true }
 rtdb-domain = { workspace = true, optional = true }
 rtdb-fold-core = { workspace = true, optional = true }
+rtdb-fold-contract = { workspace = true, optional = true }
 rtdb-fold-persisted = { workspace = true, optional = true }
 rtdb-keys = { workspace = true, optional = true }
 rtdb-reclaim-ledger = { workspace = true, optional = true }

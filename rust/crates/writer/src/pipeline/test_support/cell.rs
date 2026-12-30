@@ -3,7 +3,8 @@ use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 use rtdb_catalog::Successors;
 use rtdb_unit_store::unit_store::UnitStore;
 
-use rtdb_fold_persisted::domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim};
+use rtdb_fold_contract::domain_reclaim::DisposalProgress;
+use rtdb_fold_persisted::domain_reclaim::{DomainFloor, DomainReclaim};
 
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
@@ -17,7 +18,7 @@ use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::PlaintextTier};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::durable_roots::ForkCut;
+use rtdb_fold_contract::durable_roots::ForkCut;
 use crate::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, pipeline::WriterCore};
 
 use rtdb_fold_persisted::domain_reclaim::EndedDatabase;
@@ -359,7 +360,7 @@ impl Cell {
             units: domain_units.clone(),
             keys: keys.clone(),
             settings: settings.clone(),
-            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
+            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::default()),
             incidents: incidents.clone(),
             reclaim: Arc::new(rtdb_erasure::DomainCollection::new(ByReachability::new(key_retirement()), rtdb_erasure::CollectionParts {
                 cell: rtdb_store::register::Cell::new("cell"),
@@ -385,7 +386,7 @@ impl Cell {
             units: faulty_units,
             keys: keys.clone(),
             settings,
-            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
+            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::default()),
             incidents: incidents.clone(),
             reclaim: Arc::new(FixtureCollection { passes: passes.clone(), reach: ByReachability::new(key_retirement()) }),
             ports: PoolPorts {
@@ -400,7 +401,7 @@ impl Cell {
             rtdb_maintenance::MergeConfig::new(std::env::temp_dir()),
             domain, storage.units().clone(), Arc::clone(storage.page_cache()), Arc::clone(&storage.settings().lineage_secrets),
             Arc::new(FixtureCollection { passes: passes.clone(), reach: ByReachability::new(key_retirement()) }),
-            rtdb_fold_persisted::derived_kinds::DerivedKinds::default().with_sections(Arc::new(rtdb_maintenance::typed_projections::TypedProjections)),
+            rtdb_maintenance::derived_kinds::DerivedKinds::typed(),
             Arc::clone(&storage.settings().memory),
             Arc::clone(&storage.settings().monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), storage.masking_marks().cloned(),
@@ -426,11 +427,11 @@ impl Cell {
 
     /// Creates `CHILD` as `parent`'s declared-loss successor, on its root published through `at`.
     pub async fn loss_successor(&self, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent, inherited: None }, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent, inherited: None }, rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     pub async fn child_for(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.logs.bear_fork(child, parent, at, root, ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        self.logs.bear_fork(child, parent, at, root, ForkCut::Head, rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.
@@ -514,7 +515,7 @@ struct WriterParkedFloor(rtdb_writer_retention::parked_floor::ParkedFloor);
 impl ParkedFloorReader for WriterParkedFloor {
     async fn retention_floor(
         &self, _: &dyn RtdbLog, database: Uuid, root: &DurableRoot, witnessed: rtdb_domain::lapse::WitnessedLower,
-    ) -> Result<rtdb_fold_persisted::restorable_floor::RestorableFloor> {
+    ) -> Result<rtdb_fold_contract::restorable_floor::RestorableFloor> {
         self.0.retention_floor(database, root, witnessed).await
     }
 

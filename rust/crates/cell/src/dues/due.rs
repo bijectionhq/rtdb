@@ -6,7 +6,7 @@
 //! collector fetches its own witness, to let its history go. Nothing wakes the database for it.
 
 #[cfg(test)]
-use rtdb_fold_persisted::obligations::{DeriveInput, Disposition, EndDisposition, derive};
+use rtdb_fold_contract::obligations::{DeriveInput, Disposition, EndDisposition, derive};
 use rtdb_history::attachment::due::{DuePurpose, DueSet};
 
 use rtdb_store::register::Millis;

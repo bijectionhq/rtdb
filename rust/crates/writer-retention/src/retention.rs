@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_fold_persisted::{head::HeadState, persisted::{first_surviving_version_at_or_after, retention_version_at, surviving_data_time}};
-use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+use rtdb_fold_contract::restorable_floor::RestorableFloor;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::coord::{SuspensionFence, Version};
 use rtdb_value::{error::Result, timestamp::Timestamp};

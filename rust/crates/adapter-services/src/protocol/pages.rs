@@ -1049,7 +1049,6 @@ mod tests {
     /// cursor, and the loss ends at the last version that the line cannot name.
     #[tokio::test]
     async fn a_page_names_the_history_that_its_keyed_scan_cannot() {
-        use rtdb_fold_persisted::history::DbHead;
         use rtdb_domain::cell::KeyHashRange;
 
         struct Unsigned(Recording);
@@ -1062,7 +1061,7 @@ mod tests {
             async fn keyed_touches(&self, request: AdapterChangesRequest, _: &KeyedSelection) -> Outcome<AdapterChanges> {
                 let mut page = self.0.touches(request).await?;
                 let AdapterChanges::Touches { named_by, .. } = &mut page else { panic!("the fixture answers with touches") };
-                *named_by = Some(DbHead::genesis([1; 16]).named_line());
+                *named_by = Some(Default::default());
                 Ok(page)
             }
             async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }

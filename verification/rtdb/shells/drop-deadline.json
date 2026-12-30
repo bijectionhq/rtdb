@@ -269,7 +269,7 @@
         "rust/crates/host-config/src/**/*.rs",
         "rust/crates/deploy/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
-        "rust/crates/fold-persisted/src/obligations/**/*.rs",
+        "rust/crates/fold-contract/src/**/*.rs",
         "rust/crates/tx/src/**/*.rs",
         "rust/crates/maintenance/src/**/*.rs",
         "rust/crates/file-rewrite/src/**/*.rs",

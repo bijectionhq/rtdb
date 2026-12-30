@@ -13,7 +13,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, domain_reclaim::PassResources, history::DbHead};
 use rtdb_erase_ledger::erase_ledger::{self, MaskingMarks};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
-use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+use rtdb_fold_contract::restorable_floor::RestorableFloor;
 use rtdb_log::{DurableRoot, RtdbLog};
 use rtdb_writer_retention::standing::Standings;
 use rtdb_observe::IncidentSink;

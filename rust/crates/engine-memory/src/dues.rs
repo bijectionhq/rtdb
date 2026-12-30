@@ -9,7 +9,7 @@ use bijection_effects::WallClock;
 use parking_lot::Mutex;
 use rtdb_domain::typed_tables::IndexActivation;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_fold_persisted::obligations::DueReporter;
+use rtdb_fold_contract::obligations::DueReporter;
 use rtdb_history::attachment::due::{AfterErase, DuePurpose, DueSet, ReportPosition, ScopeJobDue};
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -156,7 +156,7 @@ fn duty_of(purpose: &DuePurpose) -> Result<(Duty, i64)> {
         DuePurpose::Unbound { .. }
         | DuePurpose::ForkEdge { .. } | DuePurpose::LateBirth { .. } | DuePurpose::Dispose { .. }
         | DuePurpose::Awake { .. } => return Err(Anomaly::from_code(
-            rtdb_fold_persisted::obligations::errors::DUE_EXECUTOR, format!("A database in memory has no duty for {:?}", purpose.key()),
+            rtdb_fold_contract::obligations::errors::DUE_EXECUTOR, format!("A database in memory has no duty for {:?}", purpose.key()),
         )),
     })
 }
@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn a_duty_of_a_cell_is_refused() {
-        assert_eq!(duty_of(&DuePurpose::Awake { at_micros: 0 }).unwrap_err().code, rtdb_fold_persisted::obligations::errors::DUE_EXECUTOR);
+        assert_eq!(duty_of(&DuePurpose::Awake { at_micros: 0 }).unwrap_err().code, rtdb_fold_contract::obligations::errors::DUE_EXECUTOR);
         assert_eq!(duty_of(&DuePurpose::Erase { due_at_micros: None }).unwrap(), (Duty::Erase, NOW));
     }
 }

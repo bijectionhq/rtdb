@@ -880,7 +880,7 @@ async fn a_v1_occupancy_file_requires_backfill_before_serving_a_census() {
         occupancy_sections_at(head.snapshot(), &storage, &table, &occupancy::after(None),
             head.cut().basis.position(), storage.read_memory()).await
     };
-    assert_eq!(read(&writer).await.unwrap_err().code, rtdb_index::errors::STAGED_INDEX_UNCOVERED);
+    assert_eq!(read(&writer).await.unwrap_err().code, rtdb_domain::errors::STAGED_INDEX_UNCOVERED);
     let root = writer.flush_read().job_root().unwrap();
     let requests = cell.jobs.section_requests(DATABASE, root).await.unwrap().complete().unwrap();
     let [backfill] = requests.as_slice() else { panic!("expected one missing occupancy section: {requests:?}") };
@@ -1377,7 +1377,8 @@ async fn a_linked_child_holds_the_closing_cut_until_the_parent_decides_again() {
 
 #[tokio::test]
 async fn row_expiry_sweep_seeds_a_fork_at_its_capped_prefix() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, durable_roots::put_birth_root};
+    use rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW;
+    use rtdb_fold_persisted::{persisted::history::ForkFrom, durable_roots::put_birth_root};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1433,7 +1434,7 @@ async fn row_expiry_sweep_fires_on_an_idle_serving_writer() {
 /// no write.
 #[tokio::test]
 async fn the_first_expiring_row_arms_one_due_and_a_failed_arm_refuses_nothing() {
-    use rtdb_fold_persisted::obligations::DueReporter;
+    use rtdb_fold_contract::obligations::DueReporter;
     use rtdb_history::attachment::due::{DueKey, DuePurpose, DueSet, ReportPosition};
 
     #[derive(Default)]
@@ -1444,7 +1445,7 @@ async fn the_first_expiring_row_arms_one_due_and_a_failed_arm_refuses_nothing() 
             if let Some(DuePurpose::RowExpiry { at_micros }) = set.by_key().get(&DueKey::RowExpiry) {
                 self.armed.lock().unwrap().push(*at_micros);
                 if self.silent {
-                    return Box::pin(async { Err(Anomaly::from_code(rtdb_fold_persisted::obligations::errors::DUE_EXECUTOR, "The due queue does not answer")) });
+                    return Box::pin(async { Err(Anomaly::from_code(rtdb_fold_contract::obligations::errors::DUE_EXECUTOR, "The due queue does not answer")) });
                 }
             }
             Box::pin(async { Ok(()) })
@@ -4273,7 +4274,7 @@ async fn a_resend_after_a_rolled_submit_recovers_the_original_batch_seal() {
 /// Takes every timer and keeps none.
 struct SilentTimers;
 
-impl rtdb_fold_persisted::obligations::DueReporter for SilentTimers {
+impl rtdb_fold_contract::obligations::DueReporter for SilentTimers {
     fn report<'a>(&'a self, _: Uuid, _: rtdb_history::attachment::due::ReportPosition, _: &'a rtdb_history::attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
@@ -4470,7 +4471,7 @@ async fn forked_writer(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: 
 
 /// Creates `child` as a fork of `parent`, parked.
 async fn fork_database(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom) {
-    use rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
+    use rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW;
     cell.pass_writes_of(parent);
     let origin = parent.forks().fork_root(child, from).await.unwrap();
     let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
@@ -5027,7 +5028,8 @@ async fn a_fork_names_the_version_that_a_restore_of_its_parent_undid_before_the_
 /// the fork from before its resolution hears that the row ended.
 #[tokio::test(start_paused = true)]
 async fn a_fork_names_a_version_that_a_restore_undid_and_a_pass_emptied_before_it_woke() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::put_birth_root, persisted::history::ForkFrom};
+    use rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW;
+    use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
     use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement};
 
     for under_way in [false, true] {
@@ -5294,8 +5296,8 @@ async fn a_boundary_root_keeps_the_row_a_pending_family_erase_must_name() {
             let ColdRoot::Root(image) = object.decode().unwrap() else { panic!("a root of the fork's own") };
             cell.logs.bear_fork(
                 OTHER, CHILD, durable.cursor().through().0, image.root_publish.root,
-                rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost: CHILD, inherited: None },
-                rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+                rtdb_fold_contract::durable_roots::ForkCut::DeclaredLoss { lost: CHILD, inherited: None },
+                rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW,
             ).await.unwrap();
             cell.logs.declare_loss(CHILD, OTHER).await.unwrap();
             OTHER
@@ -5497,7 +5499,7 @@ async fn an_erase_by_unit_of_a_row_with_a_long_history_reads_only_the_names_of_i
 /// tells the operator, and the due that repeats it stands until one succeeds. A parked database is not woken for it.
 #[tokio::test(start_paused = true)]
 async fn a_fork_that_cannot_name_the_first_row_of_an_erase_tells_the_operator_until_it_can() {
-    use rtdb_fold_persisted::obligations::Disposition;
+    use rtdb_fold_contract::obligations::Disposition;
     use rtdb_history::attachment::due::DueKey;
     use rtdb_fold_persisted::persisted::history::ForkFrom;
 

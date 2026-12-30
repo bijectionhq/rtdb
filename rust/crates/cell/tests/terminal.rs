@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::obligations::{Disposition, DueReporter};
+use rtdb_fold_contract::obligations::{Disposition, DueReporter};
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_cell::lifecycle::acts::{
     BirthPlan, Born, DropEvidence, HeadAuthority, LifecycleActs, RestoreFrontier, SealOp, SealOutcome,

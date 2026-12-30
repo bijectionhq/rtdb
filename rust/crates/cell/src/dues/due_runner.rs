@@ -36,7 +36,7 @@ use uuid::Uuid;
 
 use crate::dues::database_dues::DatabaseDue;
 use rtdb_history::attachment::due::{DuePurpose, DueSet, ReportPosition};
-use rtdb_fold_persisted::obligations::DueReporter;
+use rtdb_fold_contract::obligations::DueReporter;
 use crate::dues::due_queue::{Attempt, DueBucket, DueKind, DueMarker, DueWork, LocalTimerNotices, QueueScan, RangeRevisions, Subscription};
 pub use crate::dues::due_types::MaintenanceWork;
 use rtdb_cell_membership::membership::Membership;

@@ -28,6 +28,7 @@ storage = [
     "dep:rtdb-budget",
     "dep:rtdb-catalog",
     "dep:rtdb-erase-ledger",
+    "dep:rtdb-fold-contract",
     "dep:rtdb-fold-persisted",
     "dep:rtdb-frame-evidence",
     "dep:rtdb-keys",
@@ -41,6 +42,7 @@ verus = [
     "rtdb-budget?/verus",
     "rtdb-domain?/verus",
     "rtdb-erase-ledger?/verus",
+    "rtdb-fold-contract?/verus",
     "rtdb-fold-persisted?/verus",
     "rtdb-frame-evidence?/verus",
     "rtdb-log?/verus",
@@ -61,6 +63,7 @@ rtdb-budget = { workspace = true, optional = true }
 rtdb-catalog = { workspace = true, optional = true }
 rtdb-domain = { workspace = true, optional = true }
 rtdb-erase-ledger = { workspace = true, optional = true }
+rtdb-fold-contract = { workspace = true, optional = true }
 rtdb-fold-persisted = { workspace = true, optional = true }
 rtdb-frame-evidence = { workspace = true, optional = true }
 rtdb-keys = { workspace = true, optional = true }

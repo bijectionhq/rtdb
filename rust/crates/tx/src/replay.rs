@@ -1189,7 +1189,7 @@ impl Committed {
                 let mut state = Self::over(head, catalogs, receipt_retention, first_lsn, None).await?;
                 let point = ForkPoint { cut };
                 let origin = match fork.cut {
-                    rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost, .. } =>
+                    rtdb_fold_contract::durable_roots::ForkCut::DeclaredLoss { lost, .. } =>
                         ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
                     _ => ForkOrigin::Branch { from: cut.basis },
                 };
@@ -3211,7 +3211,7 @@ mod schema_admission_tests {
             RootPublish { fold: [1; 32], ..publish.clone() },
         ] {
             let error = roots::open(object, &wrong, &catalogs).await.err().expect("substituted publication");
-            assert_eq!(error.code, rtdb_fold_persisted::errors::INSTALL_REFUSED);
+            assert_eq!(error.code, rtdb_fold_contract::errors::INSTALL_REFUSED);
         }
         Ok(())
     }
@@ -3681,9 +3681,10 @@ mod stream_index_tests {
 
     #[tokio::test]
     async fn a_fork_child_begins_at_log_position_one_with_versions_above_its_parents() {
+        use rtdb_fold_contract::durable_roots::ForkCut;
         use rtdb_fold_persisted::{
             catalog::roots,
-            durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootBasis, RootCut, RootRef, publication, put_birth_root},
+            durable_roots::{ColdImage, ColdRoot, ForkRoot, RootBasis, RootCut, RootRef, publication, put_birth_root},
         };
         use rtdb_history::lineage::{ForkOrigin, ForkedBirth};
         use rtdb_storage_encoding::coord::{Cut, Lsn as RootLsn, TimedCut};

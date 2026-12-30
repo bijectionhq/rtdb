@@ -173,7 +173,7 @@ pub trait LifecyclePipeline: Send + Sync {
 
 #[async_trait]
 pub trait ReadPipeline: Send + Sync {
-    async fn applied_frontier(&self) -> Result<rtdb_fold_persisted::AppliedFrontier>;
+    async fn applied_frontier(&self) -> Result<rtdb_fold_contract::head::AppliedFrontier>;
 }
 
 struct BasePipeline(Arc<WriterHandle>);
@@ -222,7 +222,7 @@ impl LifecyclePipeline for BasePipeline {
 
 #[async_trait]
 impl ReadPipeline for BasePipeline {
-    async fn applied_frontier(&self) -> Result<rtdb_fold_persisted::AppliedFrontier> { self.0.applied_frontier().await }
+    async fn applied_frontier(&self) -> Result<rtdb_fold_contract::head::AppliedFrontier> { self.0.applied_frontier().await }
 }
 
 #[cfg(test)]

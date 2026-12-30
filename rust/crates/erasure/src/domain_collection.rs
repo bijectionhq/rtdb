@@ -5,7 +5,8 @@
 use std::sync::Arc;
 
 use rtdb_catalog::Successors;
-use rtdb_fold_persisted::{catalog::roots::{FollowedSuccessors, SuccessorSource}, domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim, EndedDatabase}, restorable_floor::RestorableFloor};
+use rtdb_fold_contract::{domain_reclaim::DisposalProgress, restorable_floor::RestorableFloor};
+use rtdb_fold_persisted::{catalog::roots::{FollowedSuccessors, SuccessorSource}, domain_reclaim::{DomainFloor, DomainReclaim, EndedDatabase}};
 use rtdb_log::{DurableRoot, RtdbLog};
 use rtdb_writer_retention::standing::Standings;
 use rtdb_observe::IncidentSink;
@@ -233,7 +234,7 @@ impl DomainReclaim for DomainCollection {
 
 /// Arms what the erase job of an issuer leaves to do. The job runs in the pool that holds the issuer, so it asks as it.
 struct FollowUpDues {
-    reporter: Arc<dyn rtdb_fold_persisted::obligations::DueReporter>,
+    reporter: Arc<dyn rtdb_fold_contract::obligations::DueReporter>,
     cell: String,
 }
 

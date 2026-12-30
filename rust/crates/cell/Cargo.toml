@@ -43,6 +43,7 @@ verus = [
     "rtdb-erase-ledger/verus",
     "rtdb-erasure/verus",
     "rtdb-fold-core?/verus",
+    "rtdb-fold-contract/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-frame-evidence/verus",
     "rtdb-head-look/verus",
@@ -77,6 +78,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-fold-contract.workspace = true
 rtdb-fold-core = { workspace = true, optional = true }
 rtdb-served.workspace = true
 rtdb-series = { workspace = true, optional = true }

@@ -4,9 +4,9 @@ mod scoped_hold_step;
 use scoped_hold_step as step;
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use crate::scoped_hold::{HoldFloor, ScopedHold, ScopedHoldCommand};
+use rtdb_fold_contract::scoped_hold::{HoldFloor, ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
-use crate::scoped_hold::PublicationRow;
+use rtdb_fold_contract::scoped_hold::PublicationRow;
 use {rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}};
 #[cfg(test)]
 use rtdb_storage_encoding::id::{EntityId, TableRef};
@@ -116,8 +116,8 @@ mod tests {
         let key = rtdb_keys::memory::lineage_keys();
         let written = Basis::new([1; 16], 1);
         let request = ScopedHold {
-            id: [1; 16], owner: [2; 32], basis: written, valid_at: Timestamp(1), expires_at: crate::scoped_hold::ExpiresAt(Timestamp(1_000)),
-            publication: PublicationRow { table: docs.clone(), id: EntityId::Integer(7) }, publication_written: crate::scoped_hold::WrittenAt(written),
+            id: [1; 16], owner: [2; 32], basis: written, valid_at: Timestamp(1), expires_at: rtdb_fold_contract::scoped_hold::ExpiresAt(Timestamp(1_000)),
+            publication: PublicationRow { table: docs.clone(), id: EntityId::Integer(7) }, publication_written: rtdb_fold_contract::scoped_hold::WrittenAt(written),
         };
         let meta = DbHead::genesis([1; 16]).advance(Cut { basis: written, system_time: Timestamp(1) })?.hold(
             ScopedHoldCommand::Retain(request), Timestamp(1), HoldFloor(Timestamp::MIN), Some(&Addresses::new(&catalog, &key)),

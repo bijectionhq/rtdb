@@ -1,6 +1,6 @@
 //! The writer lifecycle over the scoped log: wake, park, failover, unmaterialized forks, loss successors and stops.
 
-use rtdb_fold_persisted::durable_roots::ForkCut;
+use rtdb_fold_contract::durable_roots::ForkCut;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_value::error::AnomalyCategory;
 
@@ -75,7 +75,7 @@ async fn an_unmaterialized_chain_can_fork_past_eight_and_keeps_its_depth_across_
         let child = ids[depth];
         let basis = previous.forks().fork_root(child, ForkFrom::Head).await.unwrap();
         let birth = previous.forks().shared_birth(
-            child, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+            child, &basis, rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW,
             rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()
                 .over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
         ).await.unwrap();
@@ -108,7 +108,7 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal() {
     cell.logs.bear_fork(
         CHILD, DATABASE, at, root,
         ForkCut::DeclaredLoss { lost: DATABASE, inherited: None },
-        rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+        rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW,
     ).await.unwrap();
     cell.logs.record_loss(lost).await.unwrap();
 

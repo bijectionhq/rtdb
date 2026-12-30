@@ -599,7 +599,7 @@ fn scope_job_pending(what: &str) -> Anomaly {
 }
 
 fn router_retirement_pending() -> Anomaly {
-    Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The erase still needs its router retirements committed")
+    Anomaly::from_code(rtdb_domain::errors::STAGED_INDEX_UNCOVERED, "The erase still needs its router retirements committed")
 }
 
 #[async_trait]

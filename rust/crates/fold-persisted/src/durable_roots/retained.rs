@@ -10,7 +10,8 @@ use uuid::Uuid;
 
 use super::root_evidence::{LossPath, floor_above, is_kept};
 use super::root_identity::{ends_at, newest_at, pins, stands_as};
-use super::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootCut, RootNamed, RootRef, birth_object, object_at};
+use rtdb_fold_contract::durable_roots::ForkCut;
+use super::{ColdImage, ColdRoot, ForkRoot, RootCut, RootNamed, RootRef, birth_object, object_at};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retained_step;
@@ -289,7 +290,7 @@ impl RegisteredForkBirth {
 fn check_fork_floor(cut: Version, root_floor: Version, parent_floor: Version) -> Result<()> {
     match floor_above(cut.0, root_floor.0, parent_floor.0) {
         None => Ok(()),
-        Some(floor) => Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The fork cut is below its birth floor")
+        Some(floor) => Err(Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The fork cut is below its birth floor")
             .with_context("position", cut.0.into()).with_context("floor", floor.into())),
     }
 }
@@ -317,7 +318,7 @@ mod tests {
     #[test]
     fn fork_floor_covers_the_root_and_the_parent_at_birth() {
         for (root, parent) in [(25, 30), (30, 25)] {
-            assert_eq!(check_fork_floor(Version(29), Version(root), Version(parent)).unwrap_err().code, crate::errors::CUT_RETIRED);
+            assert_eq!(check_fork_floor(Version(29), Version(root), Version(parent)).unwrap_err().code, rtdb_fold_contract::errors::CUT_RETIRED);
             assert!(check_fork_floor(Version(30), Version(root), Version(parent)).is_ok());
         }
     }

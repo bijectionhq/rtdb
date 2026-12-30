@@ -63,7 +63,7 @@ impl ReadAdmission {
 
 pub fn require_floor(floor: u64, position: u64) -> Result<()> {
     if cut_selection::cut_retired(floor, position) {
-        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The read cut is below the floor in force")
+        return Err(Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The read cut is below the floor in force")
             .with_context("position", position.into()).with_context("floor", floor.into()));
     }
     Ok(())

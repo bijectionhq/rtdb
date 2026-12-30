@@ -12,7 +12,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use super::*;
 use crate::decide::LossEvidence;
-use rtdb_fold_persisted::obligations::{Disposition, EndDisposition};
+use rtdb_fold_contract::obligations::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim, receipt_of};
 use crate::lifecycle::region_recovery::import_end_step::{self, Reservation, Stands, Watch, watch};
 use rtdb_cell_registers::name::DatabaseName;

@@ -23,7 +23,7 @@ use rtdb_store::register::{Db, Pool};
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
 use super::{ActDispatch, LifecycleActs, PostSealRecord, TerminalSeal};
-use rtdb_fold_persisted::obligations::Disposition;
+use rtdb_fold_contract::obligations::Disposition;
 use rtdb_history::attachment::due::DueSet;
 use crate::lifecycle::desk::LifecycleAct;
 use rtdb_cell_registers::name::DatabaseName;

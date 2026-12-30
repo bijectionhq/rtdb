@@ -25,7 +25,7 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_log::CommittedPacket;
 use rtdb_value::error::{AfterApply, Anomaly, AnomalyCategory, Result};
 
-use rtdb_fold_persisted::obligations::{Disposition, DueReporter};
+use rtdb_fold_contract::obligations::{Disposition, DueReporter};
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_cell_registers::name::DatabaseName;
 use rtdb_cell_registers::records::{

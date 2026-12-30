@@ -22,6 +22,7 @@ verus = [
     "rtdb-erase-ledger/verus",
     "rtdb-file-rewrite/verus",
     "rtdb-fold-core/verus",
+    "rtdb-fold-contract/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-format/verus",
     "rtdb-gc/verus",
@@ -76,6 +77,7 @@ rtdb-gc.workspace = true
 rtdb-ipc.workspace = true
 rtdb-history.workspace = true
 rtdb-file-rewrite.workspace = true
+rtdb-fold-contract.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true

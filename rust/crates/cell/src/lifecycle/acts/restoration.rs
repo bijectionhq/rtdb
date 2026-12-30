@@ -9,7 +9,7 @@ use rtdb_store::register::Db;
 use rtdb_storage_encoding::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, Remedy, Result};
 use super::*;
-use rtdb_fold_persisted::obligations::Disposition;
+use rtdb_fold_contract::obligations::Disposition;
 use rtdb_store::register::ScopeRef;
 use rtdb_cell_registers::records::{LifecycleOutcome, RestoreReceipt, RestoreRefusal, ServingScope};
 use super::verbs::{quarantined_during, require_live};
@@ -126,7 +126,7 @@ impl OrderPort<'_> {
             }
             Ok(SealOutcome::Equivocated(_)) => Told::Quarantined,
             // The seal reads the cut.
-            Err(error) if [rtdb_writer::errors::CUT_UNSEALABLE, rtdb_fold_persisted::errors::CUT_RETIRED, rtdb_writer::errors::RESTORE_CUT]
+            Err(error) if [rtdb_writer::errors::CUT_UNSEALABLE, rtdb_fold_contract::errors::CUT_RETIRED, rtdb_writer::errors::RESTORE_CUT]
                 .contains(&error.code) => Told::Refused(Reason::NoCut, error),
             Err(error) => Told::Failed(error),
         })

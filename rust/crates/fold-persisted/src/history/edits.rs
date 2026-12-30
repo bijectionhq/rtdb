@@ -11,11 +11,11 @@ use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_storage_encoding::id::Iid;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::{EntityId, TableRef}};
 
+use rtdb_fold_contract::scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, WrittenAt, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
 use crate::{
     branch_table::BranchTable,
     proto,
     schemas::{SCOPED_HOLD_EDIT_ID, SCOPED_HOLD_EDIT_NAME, TABLE_DEFINITIONS_ID, TABLE_DEFINITIONS_NAME},
-    scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, WrittenAt, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand},
 };
 
 use super::{

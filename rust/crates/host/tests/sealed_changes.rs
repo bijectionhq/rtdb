@@ -32,7 +32,7 @@ use rtdb_cell_registers::{
     standing::{Service, Standing, SuspensionCut, SuspensionId, SuspensionParty},
 };
 use rtdb_cell::{head_access::{AdmittedDatabase, HeadAccess}, test_support::claims};
-use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut};
+use rtdb_fold_contract::{durable_roots::ForkCut, head::DEFAULT_HISTORY_WINDOW};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool, Tagged};
 use fixtures::{hosted_cell::HostedCell, sealed::{CellLogs, raise_floor, register_database, sealed_changes_reader, seal_with_hold}};
 use rtdb_submit::submit as adapter;
@@ -777,11 +777,11 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     assert!(raised.floor.position > below);
     assert_eq!(follower.follower_head().unwrap().cut(), stale);
     for (at, min_cut) in [(Some(below), None), (None, Some(below))] {
-        assert_eq!(bounded(at, min_cut).await.err().unwrap().code, rtdb_fold_persisted::errors::CUT_RETIRED);
+        assert_eq!(bounded(at, min_cut).await.err().unwrap().code, rtdb_fold_contract::errors::CUT_RETIRED);
     }
     assert_eq!(
         attachment.query().admit(rtdb_history::attachment::read_selector::ReadSelector::exact(older.basis), Timestamp(200), &cancellation).await.err().unwrap().code,
-        rtdb_fold_persisted::errors::CUT_RETIRED,
+        rtdb_fold_contract::errors::CUT_RETIRED,
     );
 }
 
@@ -1013,7 +1013,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     assert_eq!(writer.speculative_head(Some(epoch), None).await.unwrap().1, generation);
     raise_floor(&cell, db, (floor, newer.system_time.0)).await;
 
-    assert_eq!(held.grant(&cancellation).await.err().unwrap().code, rtdb_fold_persisted::errors::CUT_RETIRED);
+    assert_eq!(held.grant(&cancellation).await.err().unwrap().code, rtdb_fold_contract::errors::CUT_RETIRED);
     let (_, current, live, position) = capture().await.unwrap();
     assert_eq!((live, position), (generation, floor));
     assert!(current.grant(&cancellation).await.is_ok());

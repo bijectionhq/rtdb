@@ -6,7 +6,8 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_blob::{Dated, Listing, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::{domain_reclaim::{DisposalProgress, EndedDatabase}, history::DbHead};
+use rtdb_fold_contract::domain_reclaim::DisposalProgress;
+use rtdb_fold_persisted::{domain_reclaim::EndedDatabase, history::DbHead};
 use rtdb_log::RtdbLog;
 use rtdb_reclaim::{
     CatalogRoot, Claims, ColdManifestInventory, Coverage, KeepReason, MissingColdEvidence, ReachEvidence, ReachReaders,

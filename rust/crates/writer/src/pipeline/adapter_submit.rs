@@ -289,7 +289,7 @@ pub struct EraseSite {
     pub database: uuid::Uuid,
     pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,
     masking_marks: Option<rtdb_erase_ledger::erase_ledger::MaskingMarks>,
-    retirement_due: Option<std::sync::Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
+    retirement_due: Option<std::sync::Arc<dyn rtdb_fold_contract::obligations::DueReporter>>,
 }
 
 impl EraseSite {
@@ -298,7 +298,7 @@ impl EraseSite {
         self.masking_marks.as_ref()
     }
 
-    pub fn erase_dues(&self) -> Option<&dyn rtdb_fold_persisted::obligations::DueReporter> {
+    pub fn erase_dues(&self) -> Option<&dyn rtdb_fold_contract::obligations::DueReporter> {
         self.retirement_due.as_deref()
     }
 }

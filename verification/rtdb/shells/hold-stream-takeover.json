@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/obligations.rs"
+        "rust/crates/fold-contract/src/obligations.rs"
       ],
       "require": {
         "G6 the takeover is the pool's failover wake, due now (\u00a72.10-H.19 G6)": "fn arm_hold_takeover\\(&self, database: Uuid, asker: Uuid\\)[\\s\\S]*?DuePurpose::Awake \\{ at_micros: 0 \\}"

@@ -19,6 +19,7 @@ use {rtdb_value::{
     ordered::{OrderedSet, StructFields},
 }};
 
+use rtdb_fold_contract::scoped_hold::{ExpiresAt, HoldFloor, PublicationAddress, ScopedHold, WrittenAt};
 use crate::{
     branch_table::{BranchTable, CountRange, GroupedCount, HistoryAccess, IndexDefinition},
     history::{Carried, Defined, Map},
@@ -29,7 +30,6 @@ use crate::{
         HEAD_CUT_SNAPSHOT_NAME, HEAD_WITNESS_SNAPSHOT_ID, HEAD_WITNESS_SNAPSHOT_NAME,
         LINEAGE_SNAPSHOT_ID, LINEAGE_SNAPSHOT_NAME, RETENTION_SNAPSHOT_ID, RETENTION_SNAPSHOT_NAME,
     },
-    scoped_hold::{ExpiresAt, HoldFloor, PublicationAddress, ScopedHold, WrittenAt},
     sections::{FlushCut, Punctured, RootPublish, catalog::head_wire, fields::{read_maybe, write_maybe}},
 };
 use {rtdb_domain::scope::ScopeTagColumn, rtdb_storage_encoding::needed::{counted, whole}};

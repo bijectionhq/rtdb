@@ -142,7 +142,7 @@ pub(crate) async fn connect_pool(
 
 /// The logs of the pools of a process, with the one resolver of parent roots that all its openers share.
 pub(crate) fn lifecycle_logs(custody: &Arc<PoolCustody>) -> rtdb_cell_registers::pool_logs::LifecycleLogs<rtdb_fold_persisted::durable_roots::ParentRoots> {
-    let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
+    let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::default());
     rtdb_cell_registers::pool_logs::LifecycleLogs { pools: custody.clone(), parent_roots: Some(roots) }
 }
 
@@ -219,7 +219,7 @@ pub fn node_domain(
     let jobs = Arc::new(DomainJobs::new(
         merge_config,
         domain, opened.units, Arc::clone(opener.page_cache()), Arc::clone(&opened.settings.lineage_secrets),
-        collection.clone(), rtdb_engine::node_assembly::default_derived_kinds(), Arc::clone(&opened.settings.memory),
+        collection.clone(), rtdb_maintenance::derived_kinds::DerivedKinds::typed(), Arc::clone(&opened.settings.memory),
         Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), removal, opener.masking_marks().cloned(),
     ).with_head_codec(runtime.head_codec())
         .with_observer(Arc::new(rtdb_maintenance::incidents::CompactionIncidents::new(Arc::clone(opener.incidents()))))
@@ -257,7 +257,7 @@ pub(crate) fn worker_jobs(
     let jobs = DomainJobs::new(
         merge_config,
         domain, opened.units, page_cache, Arc::clone(&opened.settings.lineage_secrets),
-        Arc::new(ByReachability::without_retirement()), rtdb_engine::node_assembly::default_derived_kinds(),
+        Arc::new(ByReachability::without_retirement()), rtdb_maintenance::derived_kinds::DerivedKinds::typed(),
         Arc::clone(&opened.settings.memory),
         Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), erasure, None,
     ).with_head_codec(crate::database_runtime::install().head_codec());

@@ -18,7 +18,7 @@ use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogFile, PageCache, roots::SuccessorSource};
 use rtdb_erase_ledger::coverage::ErasureCoverage;
 use rtdb_catalog::{Decision, ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
-use rtdb_fold_persisted::derived_kinds::DerivedKinds;
+use crate::derived_kinds::DerivedKinds;
 use rtdb_catalog::derived::DerivedPublisher;
 use rtdb_erase_ledger::erase_ledger;
 use rtdb_fold_persisted::live::LiveIndex;

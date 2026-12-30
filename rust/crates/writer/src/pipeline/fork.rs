@@ -18,7 +18,7 @@ use std::sync::Arc;
 use rtdb_storage_encoding::coord::TimedCut as Cut;
 use rtdb_fold_persisted::persisted::{BasisRequest, history::{ForkFrom, RestorableRange, basis_retired}};
 use rtdb_unit_store::lineage::EdgeOwner;
-use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+use rtdb_fold_contract::restorable_floor::RestorableFloor;
 use rtdb_history::lineage::BirthTerms;
 use rtdb_storage_encoding::coord::{Lsn, Version, WriterEpoch};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog::publish::RootPublish};
@@ -27,7 +27,8 @@ use uuid::Uuid;
 use super::WriterCore;
 use rtdb_writer_retention::retention::RetentionSnapshot;
 use rtdb_fold_persisted::head::settlement::Settlement;
-use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootBasis, RootCut};
+use rtdb_fold_contract::durable_roots::ForkCut;
+use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, ForkRoot, RootBasis, RootCut};
 use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 
@@ -583,7 +584,7 @@ mod bitemporal_o1_tests {
     use crate::pipeline::test_support::{CHILD, Cell, DATABASE};
     use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::durable_roots::put_birth_root;
-    use rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
+    use rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW;
     use rtdb_fold_persisted::persisted::{ReadKey, history::ForkFrom};
     use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
     use rtdb_tx_contract::valid_time::ValidTime;

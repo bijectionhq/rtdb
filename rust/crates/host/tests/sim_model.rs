@@ -2235,7 +2235,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask, swarm: SwarmProf
 
         // Dedicated probes run after collection so they cannot affect docs/acct judgements.
         if swarm.fork(seed) {
-            use rtdb_fold_persisted::{durable_roots::ForkCut, meta::DEFAULT_HISTORY_WINDOW};
+            use rtdb_fold_contract::{durable_roots::ForkCut, head::DEFAULT_HISTORY_WINDOW};
             let exec_on = |db_name: &str, sql: String| {
                 let world = Arc::clone(&world);
                 let db_name = db_name.to_owned();
@@ -3400,7 +3400,7 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
 
 #[test]
 fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
-    use rtdb_fold_persisted::{durable_roots::ForkCut, meta::DEFAULT_HISTORY_WINDOW};
+    use rtdb_fold_contract::{durable_roots::ForkCut, head::DEFAULT_HISTORY_WINDOW};
     use uuid::Uuid;
 
     for seed in 1..=6u64 {

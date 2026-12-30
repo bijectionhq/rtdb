@@ -208,7 +208,7 @@ impl FakeStorage {
             units: units.clone(),
             keys: keys.clone(),
             settings: settings.clone(),
-            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
+            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::default()),
             incidents: self.incidents.clone(),
             reclaim: collection.clone(),
             ports: PoolPorts { masking_marks: Some(masking_marks), write_fence: Some(self.fence.clone()), ..PoolPorts::isolated() },
@@ -216,7 +216,7 @@ impl FakeStorage {
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             rtdb_maintenance::MergeConfig::new(std::env::temp_dir()),
             name.clone(), units.clone(), Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
-            rtdb_fold_persisted::derived_kinds::DerivedKinds::default(), Arc::clone(&settings.memory),
+            rtdb_maintenance::derived_kinds::DerivedKinds::default(), Arc::clone(&settings.memory),
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), opener.masking_marks().cloned(),
         ));

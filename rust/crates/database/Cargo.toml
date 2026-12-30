@@ -21,6 +21,7 @@ verus = [
     "rtdb-domain/verus",
     "rtdb-erase-ledger/verus",
     "rtdb-fold-core/verus",
+    "rtdb-fold-contract/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-frame-evidence/verus",
     "rtdb-history/verus",
@@ -61,6 +62,7 @@ parking_lot.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-erasure.workspace = true
+rtdb-fold-contract.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-fold-persisted = { workspace = true, features = ["parquet"] }

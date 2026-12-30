@@ -617,10 +617,10 @@ impl BoundedCatalog {
     /// The refusal is a fault that no retry passes, not a wrong request: a writer publishes no such root.
     pub fn reincarnate(&self, child: SpaceId, basis: Version) -> Result<Self> {
         if child == self.root.database_id {
-            return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork cannot reuse its source catalog space"));
+            return Err(Anomaly::from_code(rtdb_fold_contract::errors::FORK_PAST_ROOT, "A fork cannot reuse its source catalog space"));
         }
         if !self.image_complete(basis) {
-            return Err(Anomaly::from_code(crate::errors::INSTALL_REFUSED, "The source catalog holds a file past the version of the birth"));
+            return Err(Anomaly::from_code(rtdb_fold_contract::errors::INSTALL_REFUSED, "The source catalog holds a file past the version of the birth"));
         }
         let mut next = self.clone();
         next.tables.clear_pruning_frontiers();

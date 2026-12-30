@@ -9,7 +9,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The default history window, seven days, in microseconds ([`crate::meta::DEFAULT_HISTORY_WINDOW`]).
+/// The default history window, seven days, in microseconds ([`rtdb_fold_contract::head::DEFAULT_HISTORY_WINDOW`]).
 pub(crate) const DEFAULT_WINDOW_MICROS: u64 = 7 * 24 * 60 * 60 * 1_000_000;
 
 #[cfg(verus_keep_ghost)]

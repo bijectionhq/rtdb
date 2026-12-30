@@ -1828,7 +1828,7 @@ class ProtocolsShellTests(ShellCase):
             ("held.at, held.cursor_started", "Some(enrollment.0), held.cursor_started"),
             ("held.cursor_started.map(|time| time.0)", "pin.cursor_started"),
             ("held.expires.0,", "pin.expires,"),
-            ('rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"', 'rtdb_fold_persisted::errors::ROOT_MALFORMED, "The cursor pin has lapsed"'),
+            ('rtdb_fold_contract::errors::CUT_RETIRED, "The cursor pin has lapsed"', 'rtdb_fold_persisted::errors::ROOT_MALFORMED, "The cursor pin has lapsed"'),
             ("let held = meta.pin(&pin.name)", "self.reserve_control(writer_epoch, Record::Beacon)?;\n            let held = meta.pin(&pin.name)"),
             ("held.covers_acknowledgement(requested)", "true"),
             ("return Ok(enrollment);", "let _ = enrollment;"),
