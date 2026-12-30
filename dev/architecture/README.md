@@ -114,7 +114,7 @@ A whole-table guard outside a writer epoch checks Write and unrestricted Read be
 
 ## 1. Foundation
 
-**Crates.** `rtdb-arrow-ipc`, `rtdb-bounds`, `rtdb-budget`, `rtdb-buggify`, `rtdb-clock`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-format-keys`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-guidance`, `rtdb-history`, `rtdb-index`, `rtdb-index-section`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-observe`, `rtdb-read-token`, `rtdb-recovery-proof`, `rtdb-register-schema`, `rtdb-run-plan`, `rtdb-scalar`, `rtdb-schema`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-series`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-storage-encoding`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed-plan`, `rtdb-value`, `rtdb-wire-build`.
+**Crates.** `rtdb-arrow-ipc`, `rtdb-bounds`, `rtdb-budget`, `rtdb-buggify`, `rtdb-clock`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-format-keys`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-guidance`, `rtdb-history`, `rtdb-index`, `rtdb-index-section`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-observe`, `rtdb-read-token`, `rtdb-recovery-proof`, `rtdb-register-schema`, `rtdb-run-plan`, `rtdb-scalar`, `rtdb-schema`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-series`, `rtdb-sql-syntax`, `rtdb-storage-encoding`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed-plan`, `rtdb-value`, `rtdb-wire-build`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-scalar` owns the pure order, number and byte-key primitives below every value and the row arithmetic of `LEAD`, `LAG` and `row_number` (`window_target`), which both engines share, and the microsecond `Timestamp` ([scalar.md](scalar.md)).
@@ -206,8 +206,9 @@ Datum owns the geometry kernel, coordinate spaces, WKB codec, exact and prepared
 `rtdb-recovery-proof` owns what anyone can check about the recovery of a lost Cell from bytes and public keys alone: the certificates, cuts, fences and failover receipts, their COSE codec and the verified values that only their checks make.
 It opens no key, reads no store and waits on nothing, so it has no edge above Foundation.
 `rtdb-observe` defines observation traits and the values they carry.
-`rtdb-sql-ident` owns the single RTDB SQL lexicon and identifier quoting and folding rules used by `rtdb-sql-syntax` and `rtdb-lang`.
-`rtdb-sql-syntax` owns the lexer, recursive-descent + Pratt parser, exact RTDB-only AST, `ParseBudget`, and furthest-failure `SyntaxError`.
+`rtdb-sql-syntax::ident` owns the single SQL lexicon and the identifier quoting and folding rules shared with `rtdb-lang`.
+`rtdb-lang/eval` takes only this dependency-free module.
+The `parser` feature adds the lexer, recursive-descent and Pratt parser, exact RTDB-only AST, `ParseBudget`, and furthest-failure `SyntaxError`.
 `rtdb-lineage` takes its timestamps directly from `rtdb-scalar`.
 `rtdb-seal` owns pure cryptographic sealing constructions (`Frames` and `Record`), key-source typing (`KeySource`, `KeyMaterial<S>`, `Sealed<S>`) and consumer-built AAD `Binding` with no I/O or key storage.
 It also owns the page and chunk descriptors consumed by the unit sealer.

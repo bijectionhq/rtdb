@@ -1,6 +1,6 @@
 //! Hand-written recursive-descent + Pratt expression parser for RTDB SQL (Pass I §3.1).
 //!
-//! One recognizer over [`Lexer`](crate::lexer::Lexer), [`Lexicon`](rtdb_sql_ident::Lexicon),
+//! One recognizer over [`Lexer`](crate::lexer::Lexer), [`Lexicon`](crate::ident::Lexicon),
 //! and [`ParseBudget`](crate::budget::ParseBudget). Builds the exact RTDB AST and reports
 //! furthest-failure [`SyntaxError`] diagnostics.
 
@@ -14,7 +14,7 @@ use crate::lexer::{Lexer, Punct, Token, TokenKind};
 use crate::parser_step as step;
 use crate::precedence::{Level, binds_at, left, right};
 use crate::token_reader::TokenReader;
-use rtdb_sql_ident::KeywordClass;
+use crate::ident::KeywordClass;
 
 /// Parses a semicolon-separated SQL script (one or more statements) under `budget`.
 pub fn parse_script(source: &str, budget: &mut ParseBudget) -> Result<Vec<SpannedStatement>, ParseError> {

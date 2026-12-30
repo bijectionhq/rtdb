@@ -75,7 +75,6 @@
         "rtdb_seal": [],
         "rtdb_session": [],
         "rtdb_sql": [],
-        "rtdb_sql_ident": [],
         "rtdb_sql_indexes": [],
         "rtdb_sql_syntax": [],
         "rtdb_store": [],

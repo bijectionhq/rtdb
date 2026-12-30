@@ -441,7 +441,7 @@ pub(super) fn eval_quote_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result
     let [a] = args else { return Err(str_err("QUOTE_IDENT expects 1 argument")); };
     if is_null(a) { return Ok(Value::Null); }
     let Value::Utf8(s) = a else { return Err(str_err("QUOTE_IDENT requires text input")); };
-    Ok(Value::Utf8(rtdb_sql_ident::quote_ident(s)))
+    Ok(Value::Utf8(rtdb_sql_syntax::ident::quote_ident(s)))
 }
 
 pub(super) fn eval_parse_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -450,7 +450,7 @@ pub(super) fn eval_parse_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result
     let Value::Utf8(s) = first else { return Err(str_err("PARSE_IDENT requires text input")); };
     let strict = !matches!(args.get(1), Some(Value::Bool(false)));
     // `quote_ident` writes an empty name as `""`, and `parse_qualified` reads it back. As an identifier it is refused.
-    let names = rtdb_sql_ident::parse_qualified(s, strict)
+    let names = rtdb_sql_syntax::ident::parse_qualified(s, strict)
         .filter(|names| names.iter().all(|name| !name.is_empty()))
         .ok_or_else(|| str_err("PARSE_IDENT requires a qualified name of quoted or unquoted identifiers"))?;
     Ok(Value::list(names.into_iter().map(Value::Utf8).collect()))
@@ -471,7 +471,7 @@ fn append_formatted_arg(spec: FormatSpecifier, value: &Value, out: &mut String, 
         FormatNullAction::EmitEmpty => {}
         FormatNullAction::FormatValue => match spec {
             FormatSpecifier::String => out.push_str(&format_text(value, ctx)?),
-            FormatSpecifier::Ident => out.push_str(&rtdb_sql_ident::quote_ident(&format_text(value, ctx)?)),
+            FormatSpecifier::Ident => out.push_str(&rtdb_sql_syntax::ident::quote_ident(&format_text(value, ctx)?)),
             _ => {
                 out.push('\'');
                 out.push_str(&format_text(value, ctx)?.replace('\'', "''"));

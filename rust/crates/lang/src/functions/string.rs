@@ -1,7 +1,7 @@
 //! String, identifier-quoting, and regex scalar callables (Pass I §3.2, §3.1).
 //!
-//! `quote_ident` delegates directly to `rtdb_sql_ident::quote_ident`, sharing the single lexicon.
-//! `parse_ident` reads that output back with `rtdb_sql_ident::parse_qualified`.
+//! `quote_ident` delegates directly to `rtdb_sql_syntax::ident::quote_ident`, sharing the single lexicon.
+//! `parse_ident` reads that output back with `rtdb_sql_syntax::ident::parse_qualified`.
 //! `lower` and `upper` carry both text overloads and period-bound overloads in one `FunctionDef`
 //! so the catalog has one canonical name per callable.
 

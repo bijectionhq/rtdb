@@ -111,7 +111,6 @@ default-members = [
     "rust/crates/series",
     "rust/crates/session",
     "rust/crates/sql",
-    "rust/crates/sql-ident",
     "rust/crates/sql-indexes",
     "rust/crates/sql-syntax",
     "rust/crates/storage-encoding",
@@ -221,7 +220,6 @@ rtdb-query-scan = { path = "rust/crates/query-scan" }
 rtdb-xtql = { path = "rust/crates/xtql" }
 rtdb-sql-indexes = { path = "rust/crates/sql-indexes" }
 rtdb-sql = { path = "rust/crates/sql" }
-rtdb-sql-ident = { path = "rust/crates/sql-ident" }
 rtdb-sql-syntax = { path = "rust/crates/sql-syntax" }
 rtdb-index = { path = "rust/crates/index" }
 rtdb-index-section = { path = "rust/crates/index-section" }

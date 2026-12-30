@@ -78,7 +78,7 @@ DEFAULT_EXCLUSIONS = {
     "rtdb-effects": {"rtdb-buggify"},
     **{root: RELATIONAL_ENGINE | {
         "rtdb-cell-ingress", "rtdb-engine", "rtdb-host", "rtdb-query-scan", "rtdb-resolve", "rtdb-session", "rtdb-sql",
-        "rtdb-sql-ident", "rtdb-sql-indexes", "rtdb-sql-syntax", "rtdb-xtql",
+        "rtdb-sql-indexes", "rtdb-sql-syntax", "rtdb-xtql",
         "rtdb-flight-sql", "rtdb-native-api", "rtdb-pgwire",
     } for root in ("rtdb-deploy", "rtdb-host-config")},
     "rtdb-host": {"rtdb-cell-ingress"},

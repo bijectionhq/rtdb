@@ -10,19 +10,18 @@ publish = false
 verify = true
 
 [features]
+parser = ["dep:rtdb-budget", "dep:rtdb-schema-vocab", "dep:rtdb-value", "dep:stacker"]
 verus = [
-    "rtdb-budget/verus",
-    "rtdb-schema-vocab/verus",
-    "rtdb-sql-ident/verus",
-    "rtdb-value/verus",
+    "rtdb-budget?/verus",
+    "rtdb-schema-vocab?/verus",
+    "rtdb-value?/verus",
 ]
 
 [dependencies]
-rtdb-budget.workspace = true
-rtdb-schema-vocab.workspace = true
-rtdb-sql-ident.workspace = true
-rtdb-value.workspace = true
-stacker.workspace = true
+rtdb-budget = { workspace = true, optional = true }
+rtdb-schema-vocab = { workspace = true, optional = true }
+rtdb-value = { workspace = true, optional = true }
+stacker = { workspace = true, optional = true }
 
 [lints]
 workspace = true

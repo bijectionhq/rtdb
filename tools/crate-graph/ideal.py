@@ -18,7 +18,7 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc bounds budget buggify clock codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-section index-witness ipc observe read-token recovery-proof register-schema run-plan scalar schema schema-vocab seal series sql-ident sql-syntax storage-encoding text text-epochs typed-plan value wire-build',
+    'Foundation': 'arrow-ipc bounds budget buggify clock codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-section index-witness ipc observe read-token recovery-proof register-schema run-plan scalar schema schema-vocab seal series sql-syntax storage-encoding text text-epochs typed-plan value wire-build',
     'Data models and wire contracts': 'changes client-api pg-codec read submit tx-contract wire',
     'Transport and security': 'auth identity identity-records net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger scratch served store token-issuer unit-store',
@@ -535,6 +535,8 @@ def from_logkeeper(dep):
 
 # Only the owning feature may activate a port. Weak forwarding to an active port is fine.
 OPTIONAL_PORTS = {
+    **{('rtdb-sql-syntax', dep): 'parser' for dep in ('rtdb-budget', 'rtdb-schema-vocab', 'rtdb-value', 'stacker')},
+    ('rtdb-lang', 'rtdb-sql-syntax'): 'eval',
     ('rtdb-auth', 'bytes'): 'oidc',
     ('rtdb-history', 'rtdb-schema'): 'replication',
     ('rtdb-history', 'bincode'): 'replication',
@@ -737,6 +739,7 @@ def quarantined_edges(packages):
 # These modules consume their inputs without reaching back into their owner.
 # Include test imports here too, as for the forbidden crate edges.
 MODULE_INPUTS = {
+    'rtdb-sql-syntax': {'ident': ''},
     'rtdb-embedded': {'journal/contract': 'rtdb-scalar'},
     'rtdb-writer': {
         'restore_plan': 'rtdb-run-plan',

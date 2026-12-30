@@ -4955,11 +4955,11 @@ rust/crates/sim/tests/cluster/mod.rs	rust/crates/sim	not-shipped	42	0	0	0	0	0	0	
 rust/crates/sim/tests/facade.rs	rust/crates/sim	not-shipped	17	0	0	0	0	0	0	0	17	0	0	0	-
 rust/crates/sim/tests/served_journal.rs	rust/crates/sim	not-shipped	28	0	0	0	0	0	0	0	28	0	0	0	-
 rust/crates/sim/tests/sim_tree.rs	rust/crates/sim	not-shipped	16	0	0	0	0	0	0	0	16	0	0	0	-
-rust/crates/sql-ident/src/lexicon.rs	rust/crates/sql-ident	kernel+test	10	8	0	0	0	0	0	0	1	1	8	0	sql_ident
-rust/crates/sql-ident/src/lib.rs	rust/crates/sql-ident	kernel+test	11	0	0	0	0	0	0	6	5	0	0	0	-
-rust/crates/sql-ident/src/qualified.rs	rust/crates/sql-ident	kernel	3	3	0	0	0	0	0	0	0	0	3	0	sql_ident
-rust/crates/sql-ident/src/quoting.rs	rust/crates/sql-ident	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	sql_ident
-rust/crates/sql-ident/src/unquoted.rs	rust/crates/sql-ident	kernel+test	12	11	0	0	0	0	0	0	1	0	11	0	sql_ident
+rust/crates/sql-syntax/src/ident/lexicon.rs	rust/crates/sql-syntax	kernel+test	10	8	0	0	0	0	0	0	1	1	8	0	sql_ident
+rust/crates/sql-syntax/src/ident/mod.rs	rust/crates/sql-syntax	kernel+test	11	0	0	0	0	0	0	6	5	0	0	0	-
+rust/crates/sql-syntax/src/ident/qualified.rs	rust/crates/sql-syntax	kernel	3	3	0	0	0	0	0	0	0	0	3	0	sql_ident
+rust/crates/sql-syntax/src/ident/quoting.rs	rust/crates/sql-syntax	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	sql_ident
+rust/crates/sql-syntax/src/ident/unquoted.rs	rust/crates/sql-syntax	kernel+test	12	11	0	0	0	0	0	0	1	0	11	0	sql_ident
 rust/crates/sql-indexes/src/common.rs	rust/crates/sql-indexes	kernel	28	0	0	5	0	0	0	23	0	0	0	0	-
 rust/crates/sql-indexes/src/common/common_step.rs	rust/crates/sql-indexes	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w15_c04_steps
 rust/crates/sql-indexes/src/ordered.rs	rust/crates/sql-indexes	kernel+test	33	0	0	0	0	0	0	23	10	0	0	0	-

@@ -10,6 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ideal
 from meta_from_manifests import metadata
+import production_features
 import third_party
 
 
@@ -37,6 +38,19 @@ QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`
 
 
 class Architecture(unittest.TestCase):
+    def test_language_evaluation_uses_identifiers_without_the_parser(self):
+        packages = ideal.workspace(metadata(ideal.REPO))
+        syntax = 'rtdb-sql-syntax'
+        self.assertTrue(ideal.permits('rtdb-lang', syntax, 'normal'))
+        self.assertFalse(ideal.permits('rtdb-ffi-core', 'rtdb-sql', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-ffi-core', 'rtdb-plan', 'normal'))
+        evaluation = production_features.closure(packages, 'rtdb-lang', root_features=('eval', 'verus'))
+        self.assertIn((syntax, 'verus'), evaluation.requests)
+        self.assertNotIn((syntax, 'parser'), evaluation.requests)
+        self.assertFalse(any(owner == syntax for owner, _ in evaluation.active))
+        for root, features in [('rtdb-sql', ()), ('rtdb-ffi-core', ('sql',))]:
+            self.assertIn((syntax, 'parser'), production_features.closure(packages, root, root_features=features).requests)
+
     def test_local_writer_uses_only_the_default_log_port(self):
         dep = dict(name='rtdb-log', kind=None, rename='journal', features=[])
         adapter = dict(dependencies=[dep])
@@ -495,6 +509,7 @@ class Architecture(unittest.TestCase):
 
     def test_internal_modules_cannot_borrow_their_owners_dependencies(self):
         cases = {
+            ('sql-syntax', 'ident'): ['rtdb-budget', 'rtdb-schema-vocab', 'rtdb-value', 'stacker'],
             ('embedded', 'journal/contract'): ['rtdb-value'],
             ('writer', 'record_payload'): ['rtdb-unit-store'],
             ('writer', 'restore_plan'): ['rtdb-effects', 'tokio'],

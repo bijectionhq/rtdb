@@ -27094,12 +27094,12 @@ rust/crates/sim/src/handle.rs	release_on_drop	shell	Polls release once on the sa
 rust/crates/sim/src/handle.rs	retained_floor	shell	Forwards the floor lookup through ask with the RetainedFloor trace tag.
 rust/crates/sim/src/handle.rs	submit	shell	Forwards the submission through ask with the Submit trace tag.
 rust/crates/sim/src/handle.rs	witnessed_time	shell	Forwards the time lookup through ask with the WitnessedTime trace tag.
-rust/crates/sql-ident/src/lib.rs	is_keyword	shell	lexicon::is_keyword_in decides over SPELLINGS
-rust/crates/sql-ident/src/lib.rs	is_unquoted_identifier	shell	qualified::is_unquoted_identifier decides over SPELLINGS
-rust/crates/sql-ident/src/lib.rs	lookup	shell	lexicon::lookup_in decides over ALL_KEYWORDS and SPELLINGS
-rust/crates/sql-ident/src/lib.rs	normalize_ident	shell	Converts the bytes chosen by unquoted::normalize back to UTF-8
-rust/crates/sql-ident/src/lib.rs	parse_qualified	shell	qualified::parse_qualified_bytes decides the byte parts; converts UTF-8
-rust/crates/sql-ident/src/lib.rs	quote_ident	shell	qualified::quote_ident_bytes decides the text; converts UTF-8
+rust/crates/sql-syntax/src/ident/mod.rs	is_keyword	shell	lexicon::is_keyword_in decides over SPELLINGS
+rust/crates/sql-syntax/src/ident/mod.rs	is_unquoted_identifier	shell	qualified::is_unquoted_identifier decides over SPELLINGS
+rust/crates/sql-syntax/src/ident/mod.rs	lookup	shell	lexicon::lookup_in decides over ALL_KEYWORDS and SPELLINGS
+rust/crates/sql-syntax/src/ident/mod.rs	normalize_ident	shell	Converts the bytes chosen by unquoted::normalize back to UTF-8
+rust/crates/sql-syntax/src/ident/mod.rs	parse_qualified	shell	qualified::parse_qualified_bytes decides the byte parts; converts UTF-8
+rust/crates/sql-syntax/src/ident/mod.rs	quote_ident	shell	qualified::quote_ident_bytes decides the text; converts UTF-8
 rust/crates/sql-indexes/src/common.rs	capture	shell	opens the capture of one index at the cut
 rust/crates/sql-indexes/src/common.rs	check_cancellation	shell	asks the token once in each block of rows
 rust/crates/sql-indexes/src/common.rs	conjuncts	shell	walks the operands of nested conjunctions

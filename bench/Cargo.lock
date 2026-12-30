@@ -839,16 +839,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-sql-ident"
-version = "0.1.0"
-
-[[package]]
 name = "rtdb-sql-syntax"
 version = "0.1.0"
 dependencies = [
  "rtdb-budget",
  "rtdb-schema-vocab",
- "rtdb-sql-ident",
  "rtdb-value",
  "stacker",
 ]

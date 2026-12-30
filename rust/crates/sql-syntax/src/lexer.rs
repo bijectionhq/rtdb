@@ -1,9 +1,9 @@
-//! Single RTDB SQL lexer producing spanned tokens over [`Lexicon`](rtdb_sql_ident::Lexicon)
+//! Single RTDB SQL lexer producing spanned tokens over [`Lexicon`](crate::ident::Lexicon)
 //! and [`ParseBudget`](crate::budget::ParseBudget) (Pass I §3.1).
 
 use crate::budget::ParseBudget;
 use crate::diagnostic::{Found, ParseError, Span, SyntaxError};
-use rtdb_sql_ident::{Keyword, Lexicon};
+use crate::ident::{Keyword, Lexicon};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lexer_step;

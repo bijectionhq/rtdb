@@ -166267,263 +166267,6 @@
         "rust/crates/sql/src/expression.rs"
       ]
     },
-    "rust/crates/sql-ident": {
-      "required": {
-        "rtdb_sql_ident::lexicon::Keyword::is_reserved": "rust/crates/sql-ident/src/lexicon.rs",
-        "rtdb_sql_ident::lexicon::first_is_only": "rust/crates/sql-ident/src/lexicon.rs",
-        "rtdb_sql_ident::lexicon::is_keyword_in": "rust/crates/sql-ident/src/lexicon.rs",
-        "rtdb_sql_ident::lexicon::lookup_in": "rust/crates/sql-ident/src/lexicon.rs",
-        "rtdb_sql_ident::lexicon::position": "rust/crates/sql-ident/src/lexicon.rs",
-        "rtdb_sql_ident::lexicon::same_spelling": "rust/crates/sql-ident/src/lexicon.rs",
-        "rtdb_sql_ident::lexicon::spellings_distinct": "rust/crates/sql-ident/src/lexicon.rs",
-        "rtdb_sql_ident::lexicon::spells_keyword": "rust/crates/sql-ident/src/lexicon.rs",
-        "rtdb_sql_ident::lexicon::upper_byte": "rust/crates/sql-ident/src/lexicon.rs",
-        "rtdb_sql_ident::qualified::body_bounds": "rust/crates/sql-ident/src/qualified.rs",
-        "rtdb_sql_ident::qualified::is_unquoted_identifier": "rust/crates/sql-ident/src/qualified.rs",
-        "rtdb_sql_ident::qualified::parse_qualified_bytes": "rust/crates/sql-ident/src/qualified.rs",
-        "rtdb_sql_ident::qualified::quote_ident_bytes": "rust/crates/sql-ident/src/qualified.rs",
-        "rtdb_sql_ident::qualified::spaces_end_unique": "rust/crates/sql-ident/src/qualified.rs",
-        "rtdb_sql_ident::qualified::word_end_unique": "rust/crates/sql-ident/src/qualified.rs",
-        "rtdb_sql_ident::qualified::word_tail_unique": "rust/crates/sql-ident/src/qualified.rs",
-        "rtdb_sql_ident::quoting::escaped_push": "rust/crates/sql-ident/src/quoting.rs",
-        "rtdb_sql_ident::quoting::quote": "rust/crates/sql-ident/src/quoting.rs",
-        "rtdb_sql_ident::quoting::read_quoted": "rust/crates/sql-ident/src/quoting.rs",
-        "rtdb_sql_ident::quoting::round_trip": "rust/crates/sql-ident/src/quoting.rs",
-        "rtdb_sql_ident::unquoted::fold": "rust/crates/sql-ident/src/unquoted.rs",
-        "rtdb_sql_ident::unquoted::fold_range": "rust/crates/sql-ident/src/unquoted.rs",
-        "rtdb_sql_ident::unquoted::is_in_word": "rust/crates/sql-ident/src/unquoted.rs",
-        "rtdb_sql_ident::unquoted::is_space": "rust/crates/sql-ident/src/unquoted.rs",
-        "rtdb_sql_ident::unquoted::is_start": "rust/crates/sql-ident/src/unquoted.rs",
-        "rtdb_sql_ident::unquoted::is_word_byte": "rust/crates/sql-ident/src/unquoted.rs",
-        "rtdb_sql_ident::unquoted::lower_byte": "rust/crates/sql-ident/src/unquoted.rs",
-        "rtdb_sql_ident::unquoted::normalize": "rust/crates/sql-ident/src/unquoted.rs",
-        "rtdb_sql_ident::unquoted::simple": "rust/crates/sql-ident/src/unquoted.rs",
-        "rtdb_sql_ident::unquoted::simple_reads_back": "rust/crates/sql-ident/src/unquoted.rs",
-        "rtdb_sql_ident::unquoted::skip_spaces": "rust/crates/sql-ident/src/unquoted.rs",
-        "rtdb_sql_ident::unquoted::word_end": "rust/crates/sql-ident/src/unquoted.rs"
-      },
-      "controls": {
-        "quoted_ident_leaves_delimiter": {
-          "function": "rtdb_sql_ident::quoting::round_trip",
-          "file": "rust/crates/sql-ident/src/quoting.rs",
-          "find": "Some((ident, (escaped(ident).len() + 1) as nat))",
-          "replace": "Some((ident, escaped(ident).len()))",
-          "defect": "Leave the closing quote unconsumed after decoding an identifier."
-        },
-        "word_end_consumes_delimiter": {
-          "function": "rtdb_sql_ident::qualified::word_end_unique",
-          "file": "rust/crates/sql-ident/src/qualified.rs",
-          "find": "out == word_end_at(bytes, from),",
-          "replace": "out == word_end_at(bytes, from) + 1,",
-          "defect": "Place the word boundary one byte beyond the maximal identifier."
-        },
-        "fold_changes_simple_name": {
-          "function": "rtdb_sql_ident::unquoted::simple_reads_back",
-          "file": "rust/crates/sql-ident/src/unquoted.rs",
-          "find": "folded(ident) == ident,",
-          "replace": "folded(ident) != ident,",
-          "defect": "Change an already normalized unquoted identifier during folding."
-        },
-        "lexicon_is_reserved_broken": {
-          "function": "rtdb_sql_ident::lexicon::Keyword::is_reserved",
-          "file": "rust/crates/sql-ident/src/lexicon.rs",
-          "find": "KeywordClass::Unreserved | KeywordClass::TypeName | KeywordClass::FunctionName => false,",
-          "replace": "KeywordClass::Unreserved | KeywordClass::TypeName | KeywordClass::FunctionName => true,"
-        },
-        "normalization_reverses_quoting": {
-          "function": "rtdb_sql_ident::unquoted::normalize",
-          "file": "rust/crates/sql-ident/src/unquoted.rs",
-          "find": "    if quoted {\n",
-          "replace": "    if !quoted {\n"
-        },
-        "qualified_admits_keywords": {
-          "function": "rtdb_sql_ident::qualified::is_unquoted_identifier",
-          "file": "rust/crates/sql-ident/src/qualified.rs",
-          "find": "    unquoted::simple(ident) && !lexicon::is_keyword_in(spellings, ident)",
-          "replace": "    unquoted::simple(ident)"
-        },
-        "quoting_drops_doubled_quote": {
-          "function": "rtdb_sql_ident::quoting::quote",
-          "file": "rust/crates/sql-ident/src/quoting.rs",
-          "find": "    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert(ident@.subrange(0, i as int) =~= ident@);\n        assert(out@ =~= quoted(ident@));\n    }\n    out\n}",
-          "replace": "    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert(ident@.subrange(0, i as int) =~= ident@);\n        assert(out@ =~= quoted(ident@));\n    }\n    Vec::new()\n}"
-        },
-        "unquoted_lower_past_z": {
-          "function": "rtdb_sql_ident::unquoted::lower_byte",
-          "file": "rust/crates/sql-ident/src/unquoted.rs",
-          "find": "    if byte >= b'A' && byte <= b'Z' { byte + 32 } else { byte }",
-          "replace": "    if byte >= b'A' && byte <= b'_' { byte + 32 } else { byte }"
-        },
-        "words_of_two_lengths_are_spelled_alike": {
-          "function": "rtdb_sql_ident::lexicon::same_spelling",
-          "file": "rust/crates/sql-ident/src/lexicon.rs",
-          "find": "    ensures out <==> a@ == b@,",
-          "replace": "    ensures out <==> a@.len() == b@.len(),",
-          "defect": "Takes two words of different lengths for one."
-        },
-        "a_keyword_stops_at_its_first_right_letter": {
-          "function": "rtdb_sql_ident::lexicon::spells_keyword",
-          "file": "rust/crates/sql-ident/src/lexicon.rs",
-          "find": "if upper_byte(word[k]) != spelling[k] {",
-          "replace": "if upper_byte(word[k]) == spelling[k] {",
-          "defect": "Refuses a word at the first letter that agrees with the keyword."
-        },
-        "a_name_cannot_begin_with_an_underscore": {
-          "function": "rtdb_sql_ident::unquoted::simple",
-          "file": "rust/crates/sql-ident/src/unquoted.rs",
-          "find": "|| first == b'_') {",
-          "replace": "|| first == b'-') {",
-          "defect": "Takes a name that begins with a hyphen for a simple one, and none that begins with an underscore."
-        },
-        "every_word_is_a_keyword": {
-          "function": "rtdb_sql_ident::lexicon::is_keyword_in",
-          "file": "rust/crates/sql-ident/src/lexicon.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n",
-          "defect": "Takes a word that no entry spells for a keyword."
-        },
-        "every_keyword_is_the_first": {
-          "function": "rtdb_sql_ident::lexicon::lookup_in",
-          "file": "rust/crates/sql-ident/src/lexicon.rs",
-          "find": "Some(at) => Some(keywords[at]),",
-          "replace": "Some(_) => Some(keywords[0]),",
-          "defect": "Gives the first keyword for every word that an entry spells."
-        },
-        "a_spelled_entry_is_not_found": {
-          "function": "rtdb_sql_ident::lexicon::position",
-          "file": "rust/crates/sql-ident/src/lexicon.rs",
-          "find": "            return Some(at);\n",
-          "replace": "            return None;\n",
-          "defect": "Says that no entry spells the word once it reaches the one that does."
-        },
-        "a_small_letter_stays_small": {
-          "function": "rtdb_sql_ident::lexicon::upper_byte",
-          "file": "rust/crates/sql-ident/src/lexicon.rs",
-          "find": "{ byte - 32 } else { byte }",
-          "replace": "{ byte } else { byte }",
-          "defect": "Leaves a small letter as it is."
-        },
-        "a_quoted_identifier_is_lost": {
-          "function": "rtdb_sql_ident::qualified::quote_ident_bytes",
-          "file": "rust/crates/sql-ident/src/qualified.rs",
-          "find": "        quoting::quote(ident)\n",
-          "replace": "        Vec::new()\n",
-          "defect": "Renders nothing for an identifier that needs quotes."
-        },
-        "a_dollar_ends_a_word": {
-          "function": "rtdb_sql_ident::unquoted::is_in_word",
-          "file": "rust/crates/sql-ident/src/unquoted.rs",
-          "find": " || (byte >= b'0' && byte <= b'9') || byte == b'$'\n",
-          "replace": " || (byte >= b'0' && byte <= b'9')\n",
-          "defect": "Ends a word at a dollar sign."
-        },
-        "a_tab_is_no_space": {
-          "function": "rtdb_sql_ident::unquoted::is_space",
-          "file": "rust/crates/sql-ident/src/unquoted.rs",
-          "find": "fn is_space(byte: u8) -> bool {\n    byte == b' ' || byte == b'\\t' || ",
-          "replace": "fn is_space(byte: u8) -> bool {\n    byte == b' ' || ",
-          "defect": "Takes a tab for a part of a word."
-        },
-        "the_first_high_byte_starts_no_word": {
-          "function": "rtdb_sql_ident::unquoted::is_start",
-          "file": "rust/crates/sql-ident/src/unquoted.rs",
-          "find": "byte == b'_' || byte >= 128\n",
-          "replace": "byte == b'_' || byte > 128\n",
-          "defect": "Refuses a word that starts with the byte 128."
-        },
-        "an_underscore_needs_quotes": {
-          "function": "rtdb_sql_ident::unquoted::is_word_byte",
-          "file": "rust/crates/sql-ident/src/unquoted.rs",
-          "find": " || (byte >= b'0' && byte <= b'9') || byte == b'_'\n",
-          "replace": " || (byte >= b'0' && byte <= b'9')\n",
-          "defect": "Leaves the underscore out of the bytes of an unquoted name."
-        },
-        "two_equal_spellings_are_not_distinct": {
-          "function": "rtdb_sql_ident::lexicon::spellings_distinct",
-          "file": "rust/crates/sql-ident/src/lexicon.rs",
-          "find": "                return false;\n            }\n            b += 1;",
-          "replace": "                return true;\n            }\n            b += 1;",
-          "defect": "Accepts a list that spells one word twice."
-        },
-        "a_strict_name_ends_the_text": {
-          "function": "rtdb_sql_ident::qualified::parse_qualified_bytes",
-          "file": "rust/crates/sql-ident/src/qualified.rs",
-          "find": "bytes.len() && strict {\n            return None;",
-          "replace": "bytes.len() && strict {\n            return Some(names);",
-          "defect": "Accepts a strict name with other text behind it."
-        },
-        "a_quoted_name_ends_behind_its_quote": {
-          "function": "rtdb_sql_ident::quoting::read_quoted",
-          "file": "rust/crates/sql-ident/src/quoting.rs",
-          "find": "return Some((name, i + 1));",
-          "replace": "return Some((name, i));",
-          "defect": "Ends a quoted name before its closing quote."
-        },
-        "a_folded_word_keeps_its_bytes": {
-          "function": "rtdb_sql_ident::unquoted::fold",
-          "file": "rust/crates/sql-ident/src/unquoted.rs",
-          "find": "assert(out@ =~= folded(raw@));\n    }\n    out\n",
-          "replace": "assert(out@ =~= folded(raw@));\n    }\n    Vec::new()\n",
-          "defect": "Folds every word to nothing."
-        },
-        "a_folded_range_keeps_its_bytes": {
-          "function": "rtdb_sql_ident::unquoted::fold_range",
-          "file": "rust/crates/sql-ident/src/unquoted.rs",
-          "find": "end as int)));\n    }\n    out\n",
-          "replace": "end as int)));\n    }\n    Vec::new()\n",
-          "defect": "Folds every range to nothing."
-        },
-        "spaces_are_passed_over": {
-          "function": "rtdb_sql_ident::unquoted::skip_spaces",
-          "file": "rust/crates/sql-ident/src/unquoted.rs",
-          "find": "is_space(text[at]) {\n        at += 1;\n    }\n    at\n",
-          "replace": "is_space(text[at]) {\n        at += 1;\n    }\n    from\n",
-          "defect": "Stays in front of the spaces."
-        },
-        "a_word_goes_on_to_its_end": {
-          "function": "rtdb_sql_ident::unquoted::word_end",
-          "file": "rust/crates/sql-ident/src/unquoted.rs",
-          "find": "is_in_word(text[at]) {\n        at += 1;\n    }\n    at\n",
-          "replace": "is_in_word(text[at]) {\n        at += 1;\n    }\n    from + 1\n",
-          "defect": "Ends every word behind its first letter."
-        },
-        "sql_ident_quoted_body_ends_before_the_text": {
-          "function": "rtdb_sql_ident::qualified::body_bounds",
-          "file": "rust/crates/sql-ident/src/qualified.rs",
-          "find": "read.1 <= text.len(),",
-          "replace": "read.1 < text.len(),",
-          "defect": "Expects text behind the closing quote."
-        },
-        "sql_ident_spaces_go_on_past_their_end": {
-          "function": "rtdb_sql_ident::qualified::spaces_end_unique",
-          "file": "rust/crates/sql-ident/src/qualified.rs",
-          "find": "out == spaces_end(bytes, from),",
-          "replace": "out < spaces_end(bytes, from),",
-          "defect": "Ends the spaces after the byte at which they stop."
-        },
-        "sql_ident_word_goes_on_past_its_end": {
-          "function": "rtdb_sql_ident::qualified::word_tail_unique",
-          "file": "rust/crates/sql-ident/src/qualified.rs",
-          "find": "out == word_tail_end(bytes, at),",
-          "replace": "out < word_tail_end(bytes, at),",
-          "defect": "Ends a word after the byte at which it stops."
-        },
-        "sql_ident_added_quote_is_not_escaped": {
-          "function": "rtdb_sql_ident::quoting::escaped_push",
-          "file": "rust/crates/sql-ident/src/quoting.rs",
-          "find": "ensures escaped(ident.push(byte)) == escaped(ident) + escape(byte),",
-          "replace": "ensures escaped(ident.push(byte)) == escaped(ident).push(byte),",
-          "defect": "Adds a quote to an identifier without its escape."
-        },
-        "lexicon_word_spells_two_entries": {
-          "function": "rtdb_sql_ident::lexicon::first_is_only",
-          "file": "rust/crates/sql-ident/src/lexicon.rs",
-          "find": "    ensures other == at,",
-          "replace": "    ensures other != at,",
-          "defect": "Says that a word spells a second entry of a table without repeats."
-        }
-      }
-    },
     "rust/crates/sql-indexes": {
       "features": [
         "eval"
@@ -167341,7 +167084,42 @@
       }
     },
     "rust/crates/sql-syntax": {
+      "features": [
+        "parser"
+      ],
       "required": {
+        "rtdb_sql_syntax::ident::lexicon::Keyword::is_reserved": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+        "rtdb_sql_syntax::ident::lexicon::first_is_only": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+        "rtdb_sql_syntax::ident::lexicon::is_keyword_in": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+        "rtdb_sql_syntax::ident::lexicon::lookup_in": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+        "rtdb_sql_syntax::ident::lexicon::position": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+        "rtdb_sql_syntax::ident::lexicon::same_spelling": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+        "rtdb_sql_syntax::ident::lexicon::spellings_distinct": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+        "rtdb_sql_syntax::ident::lexicon::spells_keyword": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+        "rtdb_sql_syntax::ident::lexicon::upper_byte": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+        "rtdb_sql_syntax::ident::qualified::body_bounds": "rust/crates/sql-syntax/src/ident/qualified.rs",
+        "rtdb_sql_syntax::ident::qualified::is_unquoted_identifier": "rust/crates/sql-syntax/src/ident/qualified.rs",
+        "rtdb_sql_syntax::ident::qualified::parse_qualified_bytes": "rust/crates/sql-syntax/src/ident/qualified.rs",
+        "rtdb_sql_syntax::ident::qualified::quote_ident_bytes": "rust/crates/sql-syntax/src/ident/qualified.rs",
+        "rtdb_sql_syntax::ident::qualified::spaces_end_unique": "rust/crates/sql-syntax/src/ident/qualified.rs",
+        "rtdb_sql_syntax::ident::qualified::word_end_unique": "rust/crates/sql-syntax/src/ident/qualified.rs",
+        "rtdb_sql_syntax::ident::qualified::word_tail_unique": "rust/crates/sql-syntax/src/ident/qualified.rs",
+        "rtdb_sql_syntax::ident::quoting::escaped_push": "rust/crates/sql-syntax/src/ident/quoting.rs",
+        "rtdb_sql_syntax::ident::quoting::quote": "rust/crates/sql-syntax/src/ident/quoting.rs",
+        "rtdb_sql_syntax::ident::quoting::read_quoted": "rust/crates/sql-syntax/src/ident/quoting.rs",
+        "rtdb_sql_syntax::ident::quoting::round_trip": "rust/crates/sql-syntax/src/ident/quoting.rs",
+        "rtdb_sql_syntax::ident::unquoted::fold": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+        "rtdb_sql_syntax::ident::unquoted::fold_range": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+        "rtdb_sql_syntax::ident::unquoted::is_in_word": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+        "rtdb_sql_syntax::ident::unquoted::is_space": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+        "rtdb_sql_syntax::ident::unquoted::is_start": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+        "rtdb_sql_syntax::ident::unquoted::is_word_byte": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+        "rtdb_sql_syntax::ident::unquoted::lower_byte": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+        "rtdb_sql_syntax::ident::unquoted::normalize": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+        "rtdb_sql_syntax::ident::unquoted::simple": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+        "rtdb_sql_syntax::ident::unquoted::simple_reads_back": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+        "rtdb_sql_syntax::ident::unquoted::skip_spaces": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+        "rtdb_sql_syntax::ident::unquoted::word_end": "rust/crates/sql-syntax/src/ident/unquoted.rs",
         "rtdb_sql_syntax::infix::infix": "rust/crates/sql-syntax/src/infix.rs",
         "rtdb_sql_syntax::infix::level": "rust/crates/sql-syntax/src/infix.rs",
         "rtdb_sql_syntax::lexer::lexer_step::comment_end": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
@@ -167421,6 +167199,225 @@
         "rtdb_sql_syntax::transaction_option::option_name": "rust/crates/sql-syntax/src/transaction_option.rs"
       },
       "controls": {
+        "quoted_ident_leaves_delimiter": {
+          "function": "rtdb_sql_syntax::ident::quoting::round_trip",
+          "file": "rust/crates/sql-syntax/src/ident/quoting.rs",
+          "find": "Some((ident, (escaped(ident).len() + 1) as nat))",
+          "replace": "Some((ident, escaped(ident).len()))",
+          "defect": "Leave the closing quote unconsumed after decoding an identifier."
+        },
+        "word_end_consumes_delimiter": {
+          "function": "rtdb_sql_syntax::ident::qualified::word_end_unique",
+          "file": "rust/crates/sql-syntax/src/ident/qualified.rs",
+          "find": "out == word_end_at(bytes, from),",
+          "replace": "out == word_end_at(bytes, from) + 1,",
+          "defect": "Place the word boundary one byte beyond the maximal identifier."
+        },
+        "fold_changes_simple_name": {
+          "function": "rtdb_sql_syntax::ident::unquoted::simple_reads_back",
+          "file": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+          "find": "folded(ident) == ident,",
+          "replace": "folded(ident) != ident,",
+          "defect": "Change an already normalized unquoted identifier during folding."
+        },
+        "lexicon_is_reserved_broken": {
+          "function": "rtdb_sql_syntax::ident::lexicon::Keyword::is_reserved",
+          "file": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+          "find": "KeywordClass::Unreserved | KeywordClass::TypeName | KeywordClass::FunctionName => false,",
+          "replace": "KeywordClass::Unreserved | KeywordClass::TypeName | KeywordClass::FunctionName => true,"
+        },
+        "normalization_reverses_quoting": {
+          "function": "rtdb_sql_syntax::ident::unquoted::normalize",
+          "file": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+          "find": "    if quoted {\n",
+          "replace": "    if !quoted {\n"
+        },
+        "qualified_admits_keywords": {
+          "function": "rtdb_sql_syntax::ident::qualified::is_unquoted_identifier",
+          "file": "rust/crates/sql-syntax/src/ident/qualified.rs",
+          "find": "    unquoted::simple(ident) && !lexicon::is_keyword_in(spellings, ident)",
+          "replace": "    unquoted::simple(ident)"
+        },
+        "quoting_drops_doubled_quote": {
+          "function": "rtdb_sql_syntax::ident::quoting::quote",
+          "file": "rust/crates/sql-syntax/src/ident/quoting.rs",
+          "find": "    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert(ident@.subrange(0, i as int) =~= ident@);\n        assert(out@ =~= quoted(ident@));\n    }\n    out\n}",
+          "replace": "    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert(ident@.subrange(0, i as int) =~= ident@);\n        assert(out@ =~= quoted(ident@));\n    }\n    Vec::new()\n}"
+        },
+        "unquoted_lower_past_z": {
+          "function": "rtdb_sql_syntax::ident::unquoted::lower_byte",
+          "file": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+          "find": "    if byte >= b'A' && byte <= b'Z' { byte + 32 } else { byte }",
+          "replace": "    if byte >= b'A' && byte <= b'_' { byte + 32 } else { byte }"
+        },
+        "words_of_two_lengths_are_spelled_alike": {
+          "function": "rtdb_sql_syntax::ident::lexicon::same_spelling",
+          "file": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+          "find": "    ensures out <==> a@ == b@,",
+          "replace": "    ensures out <==> a@.len() == b@.len(),",
+          "defect": "Takes two words of different lengths for one."
+        },
+        "a_keyword_stops_at_its_first_right_letter": {
+          "function": "rtdb_sql_syntax::ident::lexicon::spells_keyword",
+          "file": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+          "find": "if upper_byte(word[k]) != spelling[k] {",
+          "replace": "if upper_byte(word[k]) == spelling[k] {",
+          "defect": "Refuses a word at the first letter that agrees with the keyword."
+        },
+        "a_name_cannot_begin_with_an_underscore": {
+          "function": "rtdb_sql_syntax::ident::unquoted::simple",
+          "file": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+          "find": "|| first == b'_') {",
+          "replace": "|| first == b'-') {",
+          "defect": "Takes a name that begins with a hyphen for a simple one, and none that begins with an underscore."
+        },
+        "every_word_is_a_keyword": {
+          "function": "rtdb_sql_syntax::ident::lexicon::is_keyword_in",
+          "file": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n",
+          "defect": "Takes a word that no entry spells for a keyword."
+        },
+        "every_keyword_is_the_first": {
+          "function": "rtdb_sql_syntax::ident::lexicon::lookup_in",
+          "file": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+          "find": "Some(at) => Some(keywords[at]),",
+          "replace": "Some(_) => Some(keywords[0]),",
+          "defect": "Gives the first keyword for every word that an entry spells."
+        },
+        "a_spelled_entry_is_not_found": {
+          "function": "rtdb_sql_syntax::ident::lexicon::position",
+          "file": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+          "find": "            return Some(at);\n",
+          "replace": "            return None;\n",
+          "defect": "Says that no entry spells the word once it reaches the one that does."
+        },
+        "a_small_letter_stays_small": {
+          "function": "rtdb_sql_syntax::ident::lexicon::upper_byte",
+          "file": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+          "find": "{ byte - 32 } else { byte }",
+          "replace": "{ byte } else { byte }",
+          "defect": "Leaves a small letter as it is."
+        },
+        "a_quoted_identifier_is_lost": {
+          "function": "rtdb_sql_syntax::ident::qualified::quote_ident_bytes",
+          "file": "rust/crates/sql-syntax/src/ident/qualified.rs",
+          "find": "        quoting::quote(ident)\n",
+          "replace": "        Vec::new()\n",
+          "defect": "Renders nothing for an identifier that needs quotes."
+        },
+        "a_dollar_ends_a_word": {
+          "function": "rtdb_sql_syntax::ident::unquoted::is_in_word",
+          "file": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+          "find": " || (byte >= b'0' && byte <= b'9') || byte == b'$'\n",
+          "replace": " || (byte >= b'0' && byte <= b'9')\n",
+          "defect": "Ends a word at a dollar sign."
+        },
+        "a_tab_is_no_space": {
+          "function": "rtdb_sql_syntax::ident::unquoted::is_space",
+          "file": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+          "find": "fn is_space(byte: u8) -> bool {\n    byte == b' ' || byte == b'\\t' || ",
+          "replace": "fn is_space(byte: u8) -> bool {\n    byte == b' ' || ",
+          "defect": "Takes a tab for a part of a word."
+        },
+        "the_first_high_byte_starts_no_word": {
+          "function": "rtdb_sql_syntax::ident::unquoted::is_start",
+          "file": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+          "find": "byte == b'_' || byte >= 128\n",
+          "replace": "byte == b'_' || byte > 128\n",
+          "defect": "Refuses a word that starts with the byte 128."
+        },
+        "an_underscore_needs_quotes": {
+          "function": "rtdb_sql_syntax::ident::unquoted::is_word_byte",
+          "file": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+          "find": " || (byte >= b'0' && byte <= b'9') || byte == b'_'\n",
+          "replace": " || (byte >= b'0' && byte <= b'9')\n",
+          "defect": "Leaves the underscore out of the bytes of an unquoted name."
+        },
+        "two_equal_spellings_are_not_distinct": {
+          "function": "rtdb_sql_syntax::ident::lexicon::spellings_distinct",
+          "file": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+          "find": "                return false;\n            }\n            b += 1;",
+          "replace": "                return true;\n            }\n            b += 1;",
+          "defect": "Accepts a list that spells one word twice."
+        },
+        "a_strict_name_ends_the_text": {
+          "function": "rtdb_sql_syntax::ident::qualified::parse_qualified_bytes",
+          "file": "rust/crates/sql-syntax/src/ident/qualified.rs",
+          "find": "bytes.len() && strict {\n            return None;",
+          "replace": "bytes.len() && strict {\n            return Some(names);",
+          "defect": "Accepts a strict name with other text behind it."
+        },
+        "a_quoted_name_ends_behind_its_quote": {
+          "function": "rtdb_sql_syntax::ident::quoting::read_quoted",
+          "file": "rust/crates/sql-syntax/src/ident/quoting.rs",
+          "find": "return Some((name, i + 1));",
+          "replace": "return Some((name, i));",
+          "defect": "Ends a quoted name before its closing quote."
+        },
+        "a_folded_word_keeps_its_bytes": {
+          "function": "rtdb_sql_syntax::ident::unquoted::fold",
+          "file": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+          "find": "assert(out@ =~= folded(raw@));\n    }\n    out\n",
+          "replace": "assert(out@ =~= folded(raw@));\n    }\n    Vec::new()\n",
+          "defect": "Folds every word to nothing."
+        },
+        "a_folded_range_keeps_its_bytes": {
+          "function": "rtdb_sql_syntax::ident::unquoted::fold_range",
+          "file": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+          "find": "end as int)));\n    }\n    out\n",
+          "replace": "end as int)));\n    }\n    Vec::new()\n",
+          "defect": "Folds every range to nothing."
+        },
+        "spaces_are_passed_over": {
+          "function": "rtdb_sql_syntax::ident::unquoted::skip_spaces",
+          "file": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+          "find": "is_space(text[at]) {\n        at += 1;\n    }\n    at\n",
+          "replace": "is_space(text[at]) {\n        at += 1;\n    }\n    from\n",
+          "defect": "Stays in front of the spaces."
+        },
+        "a_word_goes_on_to_its_end": {
+          "function": "rtdb_sql_syntax::ident::unquoted::word_end",
+          "file": "rust/crates/sql-syntax/src/ident/unquoted.rs",
+          "find": "is_in_word(text[at]) {\n        at += 1;\n    }\n    at\n",
+          "replace": "is_in_word(text[at]) {\n        at += 1;\n    }\n    from + 1\n",
+          "defect": "Ends every word behind its first letter."
+        },
+        "sql_ident_quoted_body_ends_before_the_text": {
+          "function": "rtdb_sql_syntax::ident::qualified::body_bounds",
+          "file": "rust/crates/sql-syntax/src/ident/qualified.rs",
+          "find": "read.1 <= text.len(),",
+          "replace": "read.1 < text.len(),",
+          "defect": "Expects text behind the closing quote."
+        },
+        "sql_ident_spaces_go_on_past_their_end": {
+          "function": "rtdb_sql_syntax::ident::qualified::spaces_end_unique",
+          "file": "rust/crates/sql-syntax/src/ident/qualified.rs",
+          "find": "out == spaces_end(bytes, from),",
+          "replace": "out < spaces_end(bytes, from),",
+          "defect": "Ends the spaces after the byte at which they stop."
+        },
+        "sql_ident_word_goes_on_past_its_end": {
+          "function": "rtdb_sql_syntax::ident::qualified::word_tail_unique",
+          "file": "rust/crates/sql-syntax/src/ident/qualified.rs",
+          "find": "out == word_tail_end(bytes, at),",
+          "replace": "out < word_tail_end(bytes, at),",
+          "defect": "Ends a word after the byte at which it stops."
+        },
+        "sql_ident_added_quote_is_not_escaped": {
+          "function": "rtdb_sql_syntax::ident::quoting::escaped_push",
+          "file": "rust/crates/sql-syntax/src/ident/quoting.rs",
+          "find": "ensures escaped(ident.push(byte)) == escaped(ident) + escape(byte),",
+          "replace": "ensures escaped(ident.push(byte)) == escaped(ident).push(byte),",
+          "defect": "Adds a quote to an identifier without its escape."
+        },
+        "lexicon_word_spells_two_entries": {
+          "function": "rtdb_sql_syntax::ident::lexicon::first_is_only",
+          "file": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+          "find": "    ensures other == at,",
+          "replace": "    ensures other != at,",
+          "defect": "Says that a word spells a second entry of a table without repeats."
+        },
         "an_upper_case_escape_prefix_is_a_word": {
           "function": "rtdb_sql_syntax::lexer::lexer_step::lead",
           "file": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",

@@ -18,7 +18,7 @@ pub struct Ident {
 
 impl Ident {
     pub fn normalized(&self) -> String {
-        rtdb_sql_ident::normalize_ident(&self.value, self.quoted)
+        crate::ident::normalize_ident(&self.value, self.quoted)
     }
 }
 
@@ -33,7 +33,7 @@ fn decoded_identifiers_agree_with_the_qualified_name_reader() {
         let mut ident = Ident { value: decoded.into(), quoted, span: Span::new(0, spelling.len()) };
         let normalized = ident.normalized();
         assert_eq!(normalized, expected);
-        assert_eq!(rtdb_sql_ident::parse_qualified(spelling, true), Some(vec![normalized.clone()]));
+        assert_eq!(crate::ident::parse_qualified(spelling, true), Some(vec![normalized.clone()]));
         ident.value = normalized;
         assert_eq!(ident.normalized(), expected);
     }

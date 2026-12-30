@@ -5724,7 +5724,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-geometry",
  "rtdb-scalar",
- "rtdb-sql-ident",
+ "rtdb-sql-syntax",
  "rtdb-storage-encoding",
  "rtdb-text",
  "rtdb-value",
@@ -6612,10 +6612,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-sql-ident"
-version = "0.1.0"
-
-[[package]]
 name = "rtdb-sql-indexes"
 version = "0.1.0"
 dependencies = [
@@ -6645,7 +6641,6 @@ version = "0.1.0"
 dependencies = [
  "rtdb-budget",
  "rtdb-schema-vocab",
- "rtdb-sql-ident",
  "rtdb-value",
  "stacker",
 ]
