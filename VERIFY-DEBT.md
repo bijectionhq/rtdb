@@ -890,6 +890,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require publication in replica_turn and challenge 24 replica decisions (2026-12-30)** Central verification remains pending for `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `replica_turn` and `replica_publication`.
+  Confirm the last-turn mutation fails the no-writer assertion and each other new control fails its named postcondition.
+
 - [ ] **test(bindings): challenge 39 writer burst decisions (2026-12-30)** Central verification remains pending for `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py writer_burst --full-controls`.
   Confirm each mutation fails only the named function's postcondition.
 

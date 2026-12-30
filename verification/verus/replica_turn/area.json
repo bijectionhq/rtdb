@@ -10,6 +10,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::publication::publication": "rust/crates/database/src/replica/publication.rs",
     "proof::follow_step::notice": "rust/crates/database/src/replica/follow_step.rs",
     "proof::follow_step::turn_end": "rust/crates/database/src/replica/follow_step.rs",
     "proof::follow_step::next_pause": "rust/crates/database/src/replica/follow_step.rs",
@@ -20,6 +21,66 @@
     "proof::follow_step::writer_may_remain": "rust/crates/database/src/replica/follow_step.rs"
   },
   "controls": {
+    "an_ended_replica_requests_a_new_position": {
+      "defect": "A stopped follower asks for a claim when the folded position differs from the kept one.",
+      "mutate": [{"file": "rust/crates/database/src/replica/publication.rs", "find": "} else if follows {", "replace": "} else if follows || folded != claimed {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/publication.rs", "function": "publication", "category": "postcondition not satisfied"}]
+    },
+    "the_last_turn_counts_as_following": {
+      "defect": "The last turn passes the same permission to claim as a successful read.",
+      "mutate": [{"file": "verification/verus/replica_turn/laws.rs", "find": "TurnEnd::Follows | TurnEnd::ReadsAgain", "replace": "TurnEnd::Follows | TurnEnd::ReadsAgain | TurnEnd::Ends"}],
+      "expect": [{"file": "verification/verus/replica_turn/laws.rs", "function": "a_replica_without_a_writer_claims_nothing_new", "category": "assertion failed"}]
+    },
+    "fetch_the_applied_position_again": {
+      "defect": "A notice at the applied position triggers another fetch.",
+      "mutate": [{"file": "rust/crates/database/src/replica/follow_step.rs", "find": "else if lsn <= applied {", "replace": "else if lsn < applied {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/follow_step.rs", "function": "notice", "category": "postcondition not satisfied"}]
+    },
+    "discard_a_new_batch": {
+      "defect": "The replica treats a later batch as already applied.",
+      "mutate": [{"file": "rust/crates/database/src/replica/follow_step.rs", "find": "        Notice::Fetch\n    }", "replace": "        Notice::Applied\n    }"}],
+      "expect": [{"file": "rust/crates/database/src/replica/follow_step.rs", "function": "notice", "category": "postcondition not satisfied"}]
+    },
+    "retry_a_regressed_log": {
+      "defect": "A failed read with a latched regression takes the transient retry path.",
+      "mutate": [{"file": "rust/crates/database/src/replica/follow_step.rs", "find": "else if regressed {\n        TurnEnd::Faulted", "replace": "else if regressed {\n        TurnEnd::ReadsAgain"}],
+      "expect": [{"file": "rust/crates/database/src/replica/follow_step.rs", "function": "turn_end", "category": "postcondition not satisfied"}]
+    },
+    "a_transient_failure_counts_as_success": {
+      "defect": "A failed read without a regression resumes following immediately.",
+      "mutate": [{"file": "rust/crates/database/src/replica/follow_step.rs", "find": "else if !failed {", "replace": "else if !failed || !regressed {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/follow_step.rs", "function": "turn_end", "category": "postcondition not satisfied"}]
+    },
+    "retry_a_successful_read": {
+      "defect": "A successful read schedules a retry.",
+      "mutate": [{"file": "rust/crates/database/src/replica/follow_step.rs", "find": "        TurnEnd::Follows\n    }", "replace": "        TurnEnd::ReadsAgain\n    }"}],
+      "expect": [{"file": "rust/crates/database/src/replica/follow_step.rs", "function": "turn_end", "category": "postcondition not satisfied"}]
+    },
+    "forget_an_uninterrupted_quiet_tail": {
+      "defect": "An idle turn loses the previous pause even though the log did not grow.",
+      "mutate": [{"file": "rust/crates/database/src/replica/follow_step.rs", "find": "if grew { None } else { tail }\n}", "replace": "None\n}"}],
+      "expect": [{"file": "rust/crates/database/src/replica/follow_step.rs", "function": "quiet_pause", "category": "postcondition not satisfied"}]
+    },
+    "a_failed_query_proves_the_writer_stopped": {
+      "defect": "Missing writer evidence ends the replica.",
+      "mutate": [{"file": "rust/crates/database/src/replica/follow_step.rs", "find": "None => true,", "replace": "None => false,"}],
+      "expect": [{"file": "rust/crates/database/src/replica/follow_step.rs", "function": "writer_may_remain", "category": "postcondition not satisfied"}]
+    },
+    "start_at_the_pause_limit": {
+      "defect": "The first wait for a missing mask uses the maximum delay.",
+      "mutate": [{"file": "rust/crates/database/src/replica/follow_step.rs", "find": "None => first,", "replace": "None => most,"}],
+      "expect": [{"file": "rust/crates/database/src/replica/follow_step.rs", "function": "next_pause", "category": "postcondition not satisfied"}]
+    },
+    "round_up_at_half_an_odd_limit": {
+      "defect": "A pause of three jumps to seven when it should double to six.",
+      "mutate": [{"file": "rust/crates/database/src/replica/follow_step.rs", "find": "if before > most / 2 { most }", "replace": "if before >= most / 2 { most }"}],
+      "expect": [{"file": "rust/crates/database/src/replica/follow_step.rs", "function": "next_pause", "category": "postcondition not satisfied"}]
+    },
+    "restart_after_saturation": {
+      "defect": "A pause whose double exceeds the limit restarts at the initial delay.",
+      "mutate": [{"file": "rust/crates/database/src/replica/follow_step.rs", "find": "if before > most / 2 { most }", "replace": "if before > most / 2 { first }"}],
+      "expect": [{"file": "rust/crates/database/src/replica/follow_step.rs", "function": "next_pause", "category": "postcondition not satisfied"}]
+    },
     "a_notice_of_another_log": {
       "defect": "The notice is of another log.",
       "mutate": [

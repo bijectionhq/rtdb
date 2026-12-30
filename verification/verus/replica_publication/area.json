@@ -20,6 +20,66 @@
     "proof::laws::a_head_nobody_claims_answers_nothing": "verification/verus/replica_publication/laws.rs"
   },
   "controls": {
+    "a_claim_covers_a_later_fold": {
+      "defect": "A standing claim covers positions beyond the one it kept.",
+      "mutate": [{"file": "rust/crates/database/src/replica/publication.rs", "find": "if folded == claimed && (stands || !follows) {", "replace": "if folded >= claimed && (stands || !follows) {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/publication.rs", "function": "publication", "category": "postcondition not satisfied"}]
+    },
+    "publish_a_regressed_fold": {
+      "defect": "A claim for a later position allows the replica to publish an older fold.",
+      "mutate": [{"file": "rust/crates/database/src/replica/publication.rs", "find": "if folded == claimed && (stands || !follows) {", "replace": "if folded <= claimed && (stands || !follows) {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/publication.rs", "function": "publication", "category": "postcondition not satisfied"}]
+    },
+    "hide_the_last_covered_fold": {
+      "defect": "A stopped replica suppresses its final covered fold when the claim is due for renewal.",
+      "mutate": [{"file": "rust/crates/database/src/replica/publication.rs", "find": "if folded == claimed && (stands || !follows) {", "replace": "if folded == claimed && stands {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/publication.rs", "function": "publication", "category": "postcondition not satisfied"}]
+    },
+    "renew_a_standing_claim": {
+      "defect": "A live replica asks again for a position its standing claim already covers.",
+      "mutate": [{"file": "rust/crates/database/src/replica/publication.rs", "find": "if folded == claimed && (stands || !follows) {", "replace": "if folded == claimed && !follows {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/publication.rs", "function": "publication", "category": "postcondition not satisfied"}]
+    },
+    "skip_renewal_at_the_same_position": {
+      "defect": "A live replica leaves its lapsed claim unchanged until the folded position moves.",
+      "mutate": [{"file": "rust/crates/database/src/replica/publication.rs", "find": "} else if follows {", "replace": "} else if follows && folded != claimed {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/publication.rs", "function": "publication", "category": "postcondition not satisfied"}]
+    },
+    "a_standing_claim_blocks_a_new_claim": {
+      "defect": "A standing claim for the old position prevents a follower from claiming the new one.",
+      "mutate": [{"file": "rust/crates/database/src/replica/publication.rs", "find": "} else if follows {", "replace": "} else if follows && !stands {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/publication.rs", "function": "publication", "category": "postcondition not satisfied"}]
+    },
+    "a_lapse_masks_a_fault": {
+      "defect": "A lapsed claim hides a latched replica fault.",
+      "mutate": [{"file": "rust/crates/database/src/replica/answer.rs", "find": "if faulted {", "replace": "if faulted && !lapsed {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/answer.rs", "function": "answer", "category": "postcondition not satisfied"}]
+    },
+    "a_loaded_head_masks_a_fault": {
+      "defect": "A loaded replica answers through a latched fault when its claim stands and it has reached the cut.",
+      "mutate": [{"file": "rust/crates/database/src/replica/answer.rs", "find": "if faulted {", "replace": "if faulted && !loaded {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/answer.rs", "function": "answer", "category": "postcondition not satisfied"}]
+    },
+    "a_lagging_head_masks_a_lapse": {
+      "defect": "A replica below the requested cut reports lag even though its claim has lapsed.",
+      "mutate": [{"file": "rust/crates/database/src/replica/answer.rs", "find": "else if lapsed {", "replace": "else if lapsed && required <= applied {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/answer.rs", "function": "answer", "category": "postcondition not satisfied"}]
+    },
+    "answer_before_loading": {
+      "defect": "The position alone authorizes an answer before the head is loaded.",
+      "mutate": [{"file": "rust/crates/database/src/replica/answer.rs", "find": "else if loaded && required <= applied {", "replace": "else if required <= applied {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/answer.rs", "function": "answer", "category": "postcondition not satisfied"}]
+    },
+    "refuse_the_exact_cut": {
+      "defect": "A loaded head exactly at the required cut is reported behind.",
+      "mutate": [{"file": "rust/crates/database/src/replica/answer.rs", "find": "else if loaded && required <= applied {", "replace": "else if loaded && required < applied {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/answer.rs", "function": "answer", "category": "postcondition not satisfied"}]
+    },
+    "refuse_a_later_head": {
+      "defect": "A read treats its minimum cut as an exact position and refuses a fresher head.",
+      "mutate": [{"file": "rust/crates/database/src/replica/answer.rs", "find": "else if loaded && required <= applied {", "replace": "else if loaded && required == applied {"}],
+      "expect": [{"file": "rust/crates/database/src/replica/answer.rs", "function": "answer", "category": "postcondition not satisfied"}]
+    },
     "ended_replica_keeps_following": {
       "defect": "Let an ended replica request a new claim.",
       "mutate": [{"file": "verification/verus/replica_publication/laws.rs", "find": "publication(folded, claimed, stands, false)", "replace": "publication(folded, claimed, stands, true)"}],

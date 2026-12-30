@@ -1500,8 +1500,8 @@ The table says what is registered. A run record says what passed.
 | [`replay_kept`](../verus/replay_kept/area.json) | 2 | 5 | `rust/crates/writer/src/pipeline/replay/kept.rs` |
 | [`replay_run`](../verus/replay_run/area.json) | 6 | 8 | `rust/crates/cell/src/lifecycle/acts/replay_run.rs` |
 | [`replayed_witness`](../verus/replayed_witness/area.json) | 3 | 5 | `rust/crates/fold-persisted/src/witness.rs`, `rust/crates/tx/src/replay/newest_fact.rs` |
-| [`replica_publication`](../verus/replica_publication/area.json) | 6 | 10 | `rust/crates/database/src/replica/answer.rs`, `rust/crates/database/src/replica/publication.rs` |
-| [`replica_turn`](../verus/replica_turn/area.json) | 8 | 9 | `rust/crates/database/src/replica/follow_step.rs` |
+| [`replica_publication`](../verus/replica_publication/area.json) | 6 | 22 | `rust/crates/database/src/replica/answer.rs`, `rust/crates/database/src/replica/publication.rs` |
+| [`replica_turn`](../verus/replica_turn/area.json) | 9 | 21 | `rust/crates/database/src/replica/follow_step.rs`, `rust/crates/database/src/replica/publication.rs` |
 | [`reply_inputs`](../verus/reply_inputs/area.json) | 25 | 31 | `rust/crates/domain/src/birth_terms/audience/layout.rs`, `rust/crates/domain/src/retry_identity/ledger.rs`, `rust/crates/domain/src/retry_identity/receipt.rs`, `rust/crates/domain/src/tenant/layout.rs`, `rust/crates/frame-evidence/src/frame_header/plain_commitment.rs`, `rust/crates/storage-encoding/src/domain_hash.rs`, `rust/crates/trust/src/actor/layout.rs`, `rust/crates/value/src/framing.rs` |
 | [`request_charge`](../verus/request_charge/area.json) | 4 | 5 | `rust/crates/adapter-services/src/protocol/charge/size_step.rs` |
 | [`request_limit`](../verus/request_limit/area.json) | 17 | 27 | `rust/crates/storage-encoding/src/request_limit.rs` |
