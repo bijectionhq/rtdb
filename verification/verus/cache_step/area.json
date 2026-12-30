@@ -26,6 +26,23 @@
     "proof::laws::a_forgotten_copy_stays_forgotten": "verification/verus/cache_step/laws.rs"
   },
   "controls": {
+    "a_served_read_began_a_count_after_the_erase": {
+      "defect": "Claim that a served read began at a later count than the latest erase, though it may begin at that count.",
+      "mutate": [
+        {
+          "file": "verification/verus/cache_step/laws.rs",
+          "find": "ran(events).erased <= ran(events).entry.unwrap().begun,",
+          "replace": "ran(events).erased < ran(events).entry.unwrap().begun,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cache_step/laws.rs",
+          "function": "what_is_served_was_read_after_the_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unsound_cache_repaired": {
       "defect": "Start from a cache that already holds an erased copy.",
       "mutate": [{"file": "verification/verus/cache_step/laws.rs", "find": "requires sound(cache)", "replace": "requires cache.erased <= cache.erases"}],

@@ -14,6 +14,23 @@
     "proof::laws::a_cut_is_less_than_one_tick_away": "verification/verus/cut_tick/laws.rs"
   },
   "controls": {
+    "a_whole_tick_is_cut_further": {
+      "defect": "Claim that a cut always lies below the value, though a multiple of the tick stays.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_tick/laws.rs",
+          "find": "value - tick < to <= value",
+          "replace": "value - tick < to < value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_tick/laws.rs",
+          "function": "a_cut_is_less_than_one_tick_away",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_instant_before_the_epoch_goes_up": {
       "defect": "The instant one nanosecond before the epoch becomes the epoch.",
       "mutate": [

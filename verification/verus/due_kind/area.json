@@ -27,6 +27,23 @@
     "proof::laws::a_disposal_keeps_its_own_work": "verification/verus/due_kind/laws.rs"
   },
   "controls": {
+    "every_wait_tells_once_more": {
+      "defect": "Claim that a later instant always has more tellings, though none may fall in between.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "find": "ensures tellings(after, every, earlier) <= tellings(after, every, later),",
+          "replace": "ensures tellings(after, every, earlier) < tellings(after, every, later),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "function": "rises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_due_that_stays_behind_moves": {
       "defect": "A due that stays with its pool counts as one that follows the database.",
       "mutate": [

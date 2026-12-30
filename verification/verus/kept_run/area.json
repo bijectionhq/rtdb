@@ -32,6 +32,40 @@
     "proof::window_step::window_verdict": "rust/crates/writer/src/speculation/conflict_window/window_step.rs"
   },
   "controls": {
+    "an_empty_walk_moves_on": {
+      "defect": "Claim that every walk ends above its start, also one without a decision.",
+      "mutate": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "find": "==> at == from + positions.len(),",
+          "replace": "==> at == from + positions.len() && from < at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "function": "a_walk_ends_only_on_an_unbroken_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_decision_is_not_passed": {
+      "defect": "Claim that a walk passes only decisions below its end.",
+      "mutate": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "find": "ensures positions.contains(p),",
+          "replace": "ensures positions.contains(p), p < through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "function": "every_decision_up_to_the_end_is_passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "successor_accepts_old_mark": {
       "defect": "Accept an empty suffix from a different generation.",
       "mutate": [

@@ -24,6 +24,23 @@
     "proof::laws::widening_twice_changes_nothing": "verification/verus/catalog_grain/laws.rs"
   },
   "controls": {
+    "two_grains_share_a_floor": {
+      "defect": "Claim one floor for any two ordered times, also where they lie in different grains.",
+      "mutate": [
+        {
+          "file": "verification/verus/catalog_grain/laws.rs",
+          "find": "ensures low_b <= a ==> low_a == low_b,",
+          "replace": "ensures low_b <= b ==> low_a == low_b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/catalog_grain/laws.rs",
+          "function": "a_bound_hides_the_time_in_its_grain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unpublished_times_are_judged": {
       "defect": "The times before publication are taken for the published ones.",
       "mutate": [

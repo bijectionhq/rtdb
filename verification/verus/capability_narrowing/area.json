@@ -45,6 +45,23 @@
     "proof::coverage::pool_allowed": "rust/crates/trust/src/acl/coverage.rs"
   },
   "controls": {
+    "an_inner_range_spans_the_outer_one": {
+      "defect": "Claim that the narrowest range of a chain also spans the widest.",
+      "mutate": [
+        {
+          "file": "verification/verus/capability_narrowing/laws.rs",
+          "find": "ensures outer.spans(inner),",
+          "replace": "ensures outer.spans(inner), inner.spans(outer),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/capability_narrowing/laws.rs",
+          "function": "spans_chain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "key_range_wire_drops_start": {
       "defect": "Widens the serialized grant to begin at the empty key.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/key_range.rs", "find": "Self { start: range.start, end: range.end }", "replace": "Self { start: Vec::new(), end: range.end }"}],

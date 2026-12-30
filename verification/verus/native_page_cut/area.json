@@ -13,6 +13,23 @@
     "proof::laws::pages_are_one_answer": "verification/verus/native_page_cut/laws.rs"
   },
   "controls": {
+    "every_page_brings_a_row": {
+      "defect": "Claim that a page always ends above what was sent, though it may be empty.",
+      "mutate": [
+        {
+          "file": "verification/verus/native_page_cut/laws.rs",
+          "find": "ensures sent + answer.subrange(sent.len() as int, end) == answer.take(end),",
+          "replace": "ensures sent + answer.subrange(sent.len() as int, end) == answer.take(end), sent.len() < end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/native_page_cut/laws.rs",
+          "function": "pages_are_one_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "native_page_cut": {
       "defect": "Leaves the full page capacity available to the following batch.",
       "mutate": [

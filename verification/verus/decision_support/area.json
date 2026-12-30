@@ -17,6 +17,23 @@
     "proof::laws::a_request_says_truly": "verification/verus/decision_support/laws.rs"
   },
   "controls": {
+    "a_closed_request_claims_every_key_written": {
+      "defect": "Say that the request writes the row's key when the naming is closed, without asking about the keys.",
+      "mutate": [
+        {
+          "file": "verification/verus/decision_support/laws.rs",
+          "find": "let written = closed && each_pair(places, ids, wrote);",
+          "replace": "let written = closed || each_pair(places, ids, wrote);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decision_support/laws.rs",
+          "function": "a_request_says_truly",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_family_counts_as_a_closed_list": {
       "defect": "A selection with prefixes says that its list holds every place, and a guard is cleared over places that the caller may not read.",
       "mutate": [

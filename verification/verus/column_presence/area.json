@@ -28,6 +28,23 @@
     "proof::laws::there_is_a_column_of_each_kind": "verification/verus/column_presence/laws.rs"
   },
   "controls": {
+    "one_mark_brings_the_other": {
+      "defect": "Claim that a column with one mark has the opposite mark too.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_presence/laws.rs",
+          "find": "ensures marks(b).contains(mark),",
+          "replace": "ensures marks(b).contains(mark), marks(b).contains(!mark),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_presence/laws.rs",
+          "function": "marks_go_along",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_union_source_is_forgotten": {
       "defect": "An array from a union is taken for one without legs to decode.",
       "mutate": [

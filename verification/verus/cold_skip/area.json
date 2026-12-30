@@ -33,6 +33,23 @@
     "proof::cold_input::enters": "rust/crates/fold-persisted/src/head/cold_input.rs"
   },
   "controls": {
+    "the_standing_cap_precedes_itself": {
+      "defect": "Claim that the cap found is earlier than every cap, itself included.",
+      "mutate": [
+        {
+          "file": "verification/verus/cold_skip/laws.rs",
+          "find": "ensures found.system_time.0 <= caps[i].system_time.0,",
+          "replace": "ensures found.system_time.0 < caps[i].system_time.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cold_skip/laws.rs",
+          "function": "no_later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "cap_below_the_newest_run": {
       "defect": "Let the cap of a fork lie below its newest run.",
       "mutate": [{"file": "verification/verus/cold_skip/laws.rs", "find": " <= newest, newest <= cap.at,", "replace": " <= newest,"}],

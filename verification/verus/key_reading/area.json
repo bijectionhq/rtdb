@@ -51,6 +51,23 @@
     "proof::value::scalar": "rust/crates/storage-encoding/src/index_key/value.rs"
   },
   "controls": {
+    "an_uncut_key_is_refused": {
+      "defect": "Count the whole key as a cut one, though it reads back.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_reading/laws.rs",
+          "find": "requires 0 <= end < code(key).len(),",
+          "replace": "requires 0 <= end <= code(key).len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_reading/laws.rs",
+          "function": "a_cut_key_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "infinity_becomes_nan": {
       "defect": "Both infinities collapse into the shared NaN key.",
       "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "bits & MAGNITUDE > INFINITE", "replace": "bits & MAGNITUDE >= INFINITE"}],

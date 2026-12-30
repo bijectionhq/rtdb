@@ -207,6 +207,57 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "one_active_version_counts_as_two": {
+      "defect": "Read a single active version as two, so the opening read should refuse it.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "exists|i: int, j: int| 0 <= i < j < versions@.len() && at(#[trigger] versions@[i]) && at(#[trigger] versions@[j]));",
+          "replace": "exists|i: int, j: int| 0 <= i <= j < versions@.len() && at(#[trigger] versions@[i]) && at(#[trigger] versions@[j]));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "opening_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_account_without_debt_has_room_left": {
+      "defect": "Claim that an account without debt always holds fewer blocks than its limit, though it can be exactly full.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "debt == 0 ==> blocks <= max,",
+          "replace": "debt == 0 ==> blocks < max,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "debt_names_the_excess",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_total_is_zero": {
+      "defect": "Claim that the one total of a map is zero, whatever its rows hold.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "ensures left == right,\n{\n    let a = choose|keys: Seq<u64>|",
+          "replace": "ensures left == right, left == 0,\n{\n    let a = choose|keys: Seq<u64>|"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "one_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_reopened_account_keeps_its_old_maximum": {
       "defect": "A reopened account keeps the maximum of the deleted one.",
       "mutate": [

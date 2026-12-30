@@ -22,6 +22,23 @@
     "proof::laws::a_row_with_a_wanted_value_satisfies_the_membership": "verification/verus/page_skip/laws.rs"
   },
   "controls": {
+    "every_page_leaves_a_value_out": {
+      "defect": "Claim that a page has fewer values than rows, also where each row has one.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_skip/laws.rs",
+          "find": "0 <= values(rows) <= rows.len(),",
+          "replace": "0 <= values(rows) < rows.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_skip/laws.rs",
+          "function": "as_many_values_as_rows_leave_none_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_that_may_match_is_skipped": {
       "defect": "a page is skipped although it may have a match",
       "mutate": [

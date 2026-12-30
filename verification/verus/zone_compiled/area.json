@@ -34,6 +34,23 @@
     "proof::laws::an_erasure_scan_opens_the_page_of_its_unit": "verification/verus/zone_compiled/laws.rs"
   },
   "controls": {
+    "an_erasure_scan_skips_the_page_of_its_unit": {
+      "defect": "Expect the scan to skip the page that holds a row of its unit.",
+      "mutate": [
+        {
+          "file": "verification/verus/zone_compiled/laws.rs",
+          "find": "assert(opened);",
+          "replace": "assert(!opened);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/zone_compiled/laws.rs",
+          "function": "an_erasure_scan_opens_the_page_of_its_unit",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_empty_page_counts_as_full": {
       "defect": "The summary of no rows does not say that there are none.",
       "mutate": [

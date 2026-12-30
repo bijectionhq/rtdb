@@ -18,6 +18,23 @@
     "proof::laws::an_absent_key_pairs_with_nothing_and_has_one_group": "verification/verus/key_purpose/laws.rs"
   },
   "controls": {
+    "an_absent_key_joins_every_group": {
+      "defect": "Claim that an absent key is grouped with every key, present ones included.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_purpose/laws.rs",
+          "find": "!KeyPurpose::Pair.together(true, other_absent, equal),",
+          "replace": "!KeyPurpose::Pair.together(true, other_absent, equal),\n        KeyPurpose::Group.together(true, other_absent, equal),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_purpose/laws.rs",
+          "function": "an_absent_key_pairs_with_nothing_and_has_one_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "decoded_group_loses_absent_keys": {
       "defect": "Use ordinary equality to decode a grouped key.",
       "mutate": [

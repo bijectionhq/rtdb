@@ -22,6 +22,23 @@
     "proof::laws::a_raise_keeps_no_more": "verification/verus/history_floor/laws.rs"
   },
   "controls": {
+    "a_cap_before_the_record_keeps_it": {
+      "defect": "Drop the premise that the new cap is no earlier, so a cap before the record's time still keeps it.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_floor/laws.rs",
+          "find": "before.0 <= cap.0, within(after, time, lower, before),",
+          "replace": "within(after, time, lower, before),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_floor/laws.rs",
+          "function": "a_lower_cap_ends_no_less",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_renewed_cursor_moves_its_origin": {
       "defect": "A cursor that was renewed counts as kept where its origin moved.",
       "mutate": [

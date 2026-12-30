@@ -17,6 +17,23 @@
     "proof::laws::a_reached_run_holds_the_row": "verification/verus/run_starts/laws.rs"
   },
   "controls": {
+    "the_first_reached_run_holds_no_row": {
+      "defect": "Claim that the run of a row lies after the first run reached.",
+      "mutate": [
+        {
+          "file": "verification/verus/run_starts/laws.rs",
+          "find": "ensures first <= run <= last,",
+          "replace": "ensures first < run <= last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_starts/laws.rs",
+          "function": "a_reached_run_holds_the_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_run_starts_after_its_first_row": {
       "defect": "The first row of a partition is read as the last row of the partition before it.",
       "mutate": [

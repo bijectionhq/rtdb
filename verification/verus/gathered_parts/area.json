@@ -18,6 +18,23 @@
     "proof::laws::a_list_cut_in_order_comes_back": "verification/verus/gathered_parts/laws.rs"
   },
   "controls": {
+    "all_parts_end_before_the_list": {
+      "defect": "Claim that every prefix of the parts ends before the list does, all parts included.",
+      "mutate": [
+        {
+          "file": "verification/verus/gathered_parts/laws.rs",
+          "find": "ensures 0 <= ends[n] <= list.len(),",
+          "replace": "ensures 0 <= ends[n] < list.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/gathered_parts/laws.rs",
+          "function": "a_prefix_is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "last_row_dropped": {
       "defect": "The last row of each part is left out of the judged batch.",
       "mutate": [

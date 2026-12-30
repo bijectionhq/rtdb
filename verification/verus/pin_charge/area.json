@@ -60,6 +60,40 @@
     "proof::laws::what_the_writer_orders_the_fold_accepts": "verification/verus/pin_charge/laws.rs"
   },
   "controls": {
+    "a_later_witness_always_lowers_the_count": {
+      "defect": "Claim that a later witness releases at least one pin, also where none stands.",
+      "mutate": [
+        {
+          "file": "verification/verus/pin_charge/laws.rs",
+          "find": "ensures count(members, placement, carried) <= count(members, placement, judged),",
+          "replace": "ensures count(members, placement, carried) < count(members, placement, judged),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pin_charge/laws.rs",
+          "function": "a_later_witness_below_every_fence_never_raises_the_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pin_outlives_its_witness_by_two": {
+      "defect": "Claim that an accepted pin ends at least two after the carried witness, though the next instant suffices.",
+      "mutate": [
+        {
+          "file": "verification/verus/pin_charge/laws.rs",
+          "find": "        carried < expires,\n",
+          "replace": "        carried + 1 < expires,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pin_charge/laws.rs",
+          "function": "what_the_writer_orders_the_fold_accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_placement_past_its_fence_takes_a_slot": {
       "defect": "Silence replaces the folded witness at the request fence.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs", "find": "!still_live(witnessed, arm.fence.0)", "replace": "!still_live(None, arm.fence.0)"}],

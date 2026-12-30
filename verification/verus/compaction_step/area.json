@@ -149,6 +149,40 @@
     "proof::visit_cells::a_list_has_each_part": "verification/verus/compaction_step/visit_cells.rs"
   },
   "controls": {
+    "a_kept_row_is_never_written": {
+      "defect": "Claim that a merge writes fewer rows than it keeps, also when it keeps none.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/merge_order.rs",
+          "find": "ensures written.len() <= kept_count(kept),",
+          "replace": "ensures written.len() < kept_count(kept),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/merge_order.rs",
+          "function": "no_more_is_written_than_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_version_lies_behind_an_erase": {
+      "defect": "Claim that an erase has been met after any version.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "find": "ensures behind(versions, index + 1) == (behind(versions, index) || versions[index].2),",
+          "replace": "ensures behind(versions, index + 1) == (behind(versions, index) || versions[index].2), behind(versions, index + 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "function": "an_erase_is_met_or_it_was_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "partial_merge_claims_every_file": {
       "defect": "Require coverage of all live files even when the merge receives no horizon.",
       "mutate": [{"file": "verification/verus/compaction_step/laws.rs", "find": "assert(out is Some ==> live.subset_of(taken));", "replace": "assert(live.subset_of(taken));"}],

@@ -16,6 +16,40 @@
     "proof::laws::a_row_lies_under_one_child": "verification/verus/census_tree/laws.rs"
   },
   "controls": {
+    "a_whole_key_repeats_its_row_as_its_table": {
+      "defect": "Claim that the two halves of a whole key are the same, so a row id is also its table.",
+      "mutate": [
+        {
+          "file": "verification/verus/census_tree/laws.rs",
+          "find": "ensures iid@ == iid2@, table@ == table2@,",
+          "replace": "ensures iid@ == iid2@, table@ == table2@, iid@ == table@,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/census_tree/laws.rs",
+          "function": "a_whole_key_names_one_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_lies_under_every_child": {
+      "defect": "Claim that any child byte is the next byte of the key.",
+      "mutate": [
+        {
+          "file": "verification/verus/census_tree/laws.rs",
+          "find": "ensures under(key, path.push(byte)) == (byte == key[path.len() as int]),",
+          "replace": "ensures under(key, path.push(byte)) == (byte == key[path.len() as int]), byte == key[path.len() as int],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/census_tree/laws.rs",
+          "function": "a_row_lies_under_one_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_full_leaf_is_cut": {
       "defect": "A writer cuts a page of 64 rows, which every stored tree keeps as one leaf.",
       "mutate": [

@@ -30,6 +30,23 @@
     "proof::series_members::carry_nanos": "rust/crates/lang/src/series_members.rs"
   },
   "controls": {
+    "a_rising_series_leaves_out_its_start": {
+      "defect": "Claim that each member of a rising series lies above its start, though the first member is the start.",
+      "mutate": [
+        {
+          "file": "verification/verus/series_members/laws.rs",
+          "find": "start <= member(start, step, index) <= end ||",
+          "replace": "start < member(start, step, index) <= end ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/series_members/laws.rs",
+          "function": "a_member_lies_between_the_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_end_makes_no_difference": {
       "defect": "Claim that an inclusive series gives no more than an exclusive one.",
       "mutate": [

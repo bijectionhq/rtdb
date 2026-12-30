@@ -13,6 +13,23 @@
     "proof::laws::a_part_has_one_encoding": "verification/verus/forwarded_part/laws.rs"
   },
   "controls": {
+    "a_part_overflows_its_length": {
+      "defect": "Admit a part of 65536 bytes, whose length does not fit the two length bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/forwarded_part/laws.rs",
+          "find": "requires part matches Some(held) ==> held.len() <= 65535,",
+          "replace": "requires part matches Some(held) ==> held.len() <= 65536,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/forwarded_part/laws.rs",
+          "function": "a_part_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_length_is_cut_short": {
       "defect": "A part longer than its two length bytes can say is written.",
       "mutate": [

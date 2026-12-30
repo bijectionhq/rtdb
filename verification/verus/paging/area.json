@@ -41,6 +41,23 @@
     "proof::laws::cursor_questions_obey_eq": "verification/verus/paging/laws.rs"
   },
   "controls": {
+    "a_stop_lies_after_itself": {
+      "defect": "Compare a stop with itself and claim that it is the later one.",
+      "mutate": [
+        {
+          "file": "verification/verus/paging/laws.rs",
+          "find": "0 <= earlier < later < stops.len(),",
+          "replace": "0 <= earlier <= later < stops.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/paging/laws.rs",
+          "function": "a_reader_never_returns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_that_goes_down_loses_its_rows": {
       "defect": "The page of the law stops where it did and shows no row.",
       "mutate": [

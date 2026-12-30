@@ -15,6 +15,40 @@
     "proof::laws::pieces_do_not_overlap": "verification/verus/arrow_page_cut/laws.rs"
   },
   "controls": {
+    "a_piece_leaves_out_its_first_byte": {
+      "defect": "Place each byte strictly after the start of its piece, so the first byte of a piece lies in none.",
+      "mutate": [
+        {
+          "file": "verification/verus/arrow_page_cut/laws.rs",
+          "find": "start_of(pieces, at) <= byte < start_of(pieces, at) + pieces[at].1,",
+          "replace": "start_of(pieces, at) < byte < start_of(pieces, at) + pieces[at].1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arrow_page_cut/laws.rs",
+          "function": "every_byte_lies_in_one_piece",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "neighbouring_pieces_leave_a_hole": {
+      "defect": "Claim that a hole lies between two pieces, though neighbours touch.",
+      "mutate": [
+        {
+          "file": "verification/verus/arrow_page_cut/laws.rs",
+          "find": "ensures start_of(pieces, a) + pieces[a].1 <= start_of(pieces, b),",
+          "replace": "ensures start_of(pieces, a) + pieces[a].1 < start_of(pieces, b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arrow_page_cut/laws.rs",
+          "function": "pieces_do_not_overlap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "overlapping_blocks_are_cut": {
       "defect": "A block that begins inside the one before it is taken.",
       "mutate": [

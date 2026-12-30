@@ -19,6 +19,23 @@
     "proof::laws::mixing_a_log_position_with_a_version_refuses_the_own_record": "verification/verus/catalog_publish/laws.rs"
   },
   "controls": {
+    "an_erase_at_its_own_position_is_refused": {
+      "defect": "Let the offset be zero, where the record's own position matches and nothing is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "find": "requires catalog_folded <= erase_lsn, 0 < offset,",
+          "replace": "requires catalog_folded <= erase_lsn, 0 <= offset,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "function": "mixing_a_log_position_with_a_version_refuses_the_own_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_forms_coincide_the_wrong_way_round": {
       "defect": "Exchange the catalog and the applied position in the split form.",
       "mutate": [

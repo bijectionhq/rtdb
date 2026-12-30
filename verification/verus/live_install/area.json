@@ -52,6 +52,40 @@
     "proof::relation::a_prefix_holds_no_more": "rust/crates/fold-persisted/src/live/relation.rs"
   },
   "controls": {
+    "a_batch_without_an_address_is_counted": {
+      "defect": "Expect one more batch with rows than the install laid.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_install/laws.rs",
+          "find": "assert(runs@.len() == held.len());",
+          "replace": "assert(runs@.len() == held.len() + 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_install/laws.rs",
+          "function": "addresses_are_whole",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_row_has_a_row_behind_it": {
+      "defect": "Claim that another row follows each row of a table, its last one included.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_install/laws.rs",
+          "find": "table_rows(batches.take(index), rows_of).len() + offset < table_rows(batches, rows_of).len(),",
+          "replace": "table_rows(batches.take(index), rows_of).len() + offset + 1 < table_rows(batches, rows_of).len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_install/laws.rs",
+          "function": "row_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_grouping_always_has_a_table": {
       "defect": "A group of no writes still names a table.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "find": "forall|table: K| !names(self.keys(), table) ==> #[trigger] written(given, table) == Seq::<W>::empty(),", "replace": "forall|table: K| !names(self.keys(), table) ==> #[trigger] written(given, table) == Seq::<W>::empty(), self.keys().len() > 0,"}],

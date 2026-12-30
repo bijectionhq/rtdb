@@ -20,6 +20,23 @@
     "proof::laws::equality_reads_zeros_and_nans_as_one": "verification/verus/cell_scan/laws.rs"
   },
   "controls": {
+    "one_nan_equals_every_number": {
+      "defect": "Claim that a NaN on one side alone makes two cells equal.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_scan/laws.rs",
+          "find": "float_bits::nan(left) && float_bits::nan(right) ==> sql_order(left, right) == Order::Equal,",
+          "replace": "float_bits::nan(left) || float_bits::nan(right) ==> sql_order(left, right) == Order::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_scan/laws.rs",
+          "function": "equality_reads_zeros_and_nans_as_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_zeros_are_two_values": {
       "defect": "Two doubles compare by their own bits, so -0.0 is below +0.0.",
       "mutate": [

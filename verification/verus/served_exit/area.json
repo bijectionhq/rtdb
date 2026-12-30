@@ -26,6 +26,23 @@
     "proof::laws::an_asked_node_serves_on": "verification/verus/served_exit/laws.rs"
   },
   "controls": {
+    "an_exit_at_ten_minutes_waits_longer": {
+      "defect": "Claim that two exits lie more than ten minutes apart, though exactly ten are enough.",
+      "mutate": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "find": "by.now - after(row, tries)->Some_0.at >= 600_000,",
+          "replace": "by.now - after(row, tries)->Some_0.at > 600_000,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "function": "two_exits_are_ten_minutes_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_recent_probe_is_forgotten": {
       "defect": "A node probes again although it probed a moment ago.",
       "mutate": [

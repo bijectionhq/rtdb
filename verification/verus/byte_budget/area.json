@@ -41,6 +41,23 @@
     "proof::laws::one_overdraft_at_a_time_goes_beyond": "verification/verus/byte_budget/laws.rs"
   },
   "controls": {
+    "the_whole_release_exceeds_itself": {
+      "defect": "Claim that every prefix releases less than the whole, the whole itself included.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "ensures released_prefix(drops, end) <= released_prefix(drops, drops.len() as int),",
+          "replace": "ensures released_prefix(drops, end) < released_prefix(drops, drops.len() as int),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "prefix_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "second_repayment_always_keeps_the_turn": {
       "defect": "The last release retains an ordinary permit at a zero balance.",
       "mutate": [

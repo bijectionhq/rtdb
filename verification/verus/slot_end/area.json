@@ -40,6 +40,23 @@
     "proof::displaced::last_instant": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs"
   },
   "controls": {
+    "the_last_mask_ends_the_sample": {
+      "defect": "Claim that the last mask ends the sample as the first one does.",
+      "mutate": [
+        {
+          "file": "verification/verus/slot_end/laws.rs",
+          "find": "ensures folded(SlotEnd::Live, masks) == SlotEnd::At(masks[0]),",
+          "replace": "ensures folded(SlotEnd::Live, masks) == SlotEnd::At(masks[0]), masks[0] == masks.last(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/slot_end/laws.rs",
+          "function": "the_first_mask_ends_the_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_folded_witness_settles_displacement": {
       "defect": "A folded end is treated as certain even though the next edit may identify a standing sample.",
       "mutate": [{"file":"verification/verus/slot_end/laws.rs","find":"assert(found.stands ==> before == after);","replace":"assert(found.folded ==> before == after);"}],
