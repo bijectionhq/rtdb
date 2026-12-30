@@ -1,5 +1,5 @@
 {
-  "summary": "Unit store decisions cover NVMe extent placement and eviction, recovery shipment, sealer admission, plaintext writes, coalesced scans and provider reads and listings. Lineage steps cover pagination, lost records and closed forks. Session steps cover characteristics, pinning, staging and commit transitions.",
+  "summary": "Unit store decisions cover NVMe admission, placement, eviction, read validation and publication, recovery shipment, sealer admission, plaintext writes, coalesced scans and provider reads and listings. Lineage steps cover pagination, lost records and closed forks. Session steps cover characteristics, pinning, staging and commit transitions.",
   "caller_sources": [
     "rust/crates/unit-store/src/unit_store.rs",
     "rust/crates/unit-store/src/nvme_cache.rs",
@@ -15,6 +15,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::nvme_cache_step::accepts_fill": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::needs_write": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::publish": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::can_slice": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::valid_read": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::slice_range": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::extent_end": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::nvme_cache_step::placement": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::nvme_cache_step::small_budget": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::nvme_cache_step::pressure": "rust/crates/unit-store/src/nvme_cache_step.rs",
@@ -139,6 +146,46 @@
       "defect": "A store with only one local tier cannot reuse its sealed ranges.",
       "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "(nvme || tiers) && is_unit", "replace": "(nvme && tiers) && is_unit"}],
       "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "scan_cache_available", "category": "postcondition not satisfied"}]
+    },
+    "nvme_empty_fill": {
+      "defect": "Admit an empty whole object.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "if len == 0 || len > MAX_FILL_BYTES", "replace": "if len > MAX_FILL_BYTES"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "accepts_fill", "category": "postcondition not satisfied"}]
+    },
+    "nvme_wrong_size": {
+      "defect": "Admit fewer bytes than the requested range.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "end - start == len as u64", "replace": "end - start >= len as u64"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "accepts_fill", "category": "postcondition not satisfied"}]
+    },
+    "nvme_stale_fill": {
+      "defect": "Write a queued fill after invalidation.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    queued == current && !duplicate", "replace": "    !duplicate"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "needs_write", "category": "postcondition not satisfied"}]
+    },
+    "nvme_publish_stale": {
+      "defect": "Publish a completed write after invalidation.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    !failed && queued == current", "replace": "    !failed"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "publish", "category": "postcondition not satisfied"}]
+    },
+    "nvme_short_source": {
+      "defect": "Read a whole block shorter than the requested range.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    end <= len as u64 && len <= MAX_SLICE_SOURCE", "replace": "    len <= MAX_SLICE_SOURCE"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "can_slice", "category": "postcondition not satisfied"}]
+    },
+    "nvme_bad_digest": {
+      "defect": "Accept a matching length despite a checksum mismatch.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    actual == expected && matches!(digest_matches, Some(true))", "replace": "    actual == expected"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "valid_read", "category": "postcondition not satisfied"}]
+    },
+    "nvme_double_slice": {
+      "defect": "Slice an exact range hit a second time.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    if whole { requested } else { None }", "replace": "    requested"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "slice_range", "category": "postcondition not satisfied"}]
+    },
+    "nvme_overflow": {
+      "defect": "Truncate an overflowing memory extent.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    start.checked_add(len)", "replace": "    Some(start.saturating_add(len))"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "extent_end", "category": "postcondition not satisfied"}]
     },
     "cache_accepts_empty_extent": {
       "defect": "A zero-length extent consumes a cache entry.",

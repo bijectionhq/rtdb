@@ -1269,6 +1269,12 @@
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/unit-store/src/lineage/fork_fence/gate.rs::a_recovery_over_an_unanswered_end_leaves_a_lease_to_renew"
     },
+    "rust/crates/unit-store/src/nvme_cache.rs::open": {
+      "test": "rust/crates/unit-store/src/nvme_cache.rs::filesystem_worker_populates_an_anonymous_ring"
+    },
+    "rust/crates/unit-store/src/nvme_cache.rs::read": {
+      "test": "rust/crates/unit-store/src/nvme_cache.rs::filesystem_worker_populates_an_anonymous_ring"
+    },
     "rust/crates/unit-store/src/unit_store.rs::start": {
       "test": "rust/crates/unit-store/src/unit_store.rs::a_page_read_submitted_off_runtime_runs_until_its_owner_drops"
     },

@@ -1,4 +1,4 @@
-//! S3-FIFO decisions and half-open free extent bounds.
+//! S3-FIFO admission, read validation, publication and half-open extent bounds.
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -48,4 +48,66 @@ pub(crate) fn promote(freq: u8) -> bool {
 ))]
 pub(crate) fn second_chance(freq: u8) -> Option<u8> {
     if freq == 0 { None } else { Some(freq - 1) }
+}
+
+const MAX_FILL_BYTES: usize = 4 << 20;
+const MAX_SLICE_SOURCE: usize = 256 << 10;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (0 < len && len <= MAX_FILL_BYTES && len as int <= capacity as int
+        && match range {
+            None => true,
+            Some((start, end)) => start as int + len as int == end as int,
+        }),
+))]
+pub(crate) fn accepts_fill(len: usize, capacity: u64, range: Option<(u64, u64)>) -> bool {
+    if len == 0 || len > MAX_FILL_BYTES || len as u64 > capacity { return false; }
+    match range {
+        None => true,
+        Some((start, end)) => start <= end && end - start == len as u64,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (queued == current && !duplicate),
+))]
+pub(crate) fn needs_write(queued: u64, current: u64, duplicate: bool) -> bool {
+    queued == current && !duplicate
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!failed && queued == current),
+))]
+pub(crate) fn publish(failed: bool, queued: u64, current: u64) -> bool {
+    !failed && queued == current
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (end as int <= len as int && len <= MAX_SLICE_SOURCE),
+))]
+pub(crate) fn can_slice(end: u64, len: usize) -> bool {
+    end <= len as u64 && len <= MAX_SLICE_SOURCE
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (actual == expected && digest_matches == Some(true)),
+))]
+pub(crate) fn valid_read(actual: usize, expected: usize, digest_matches: Option<bool>) -> bool {
+    actual == expected && matches!(digest_matches, Some(true))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if whole { requested } else { None }),
+))]
+pub(crate) fn slice_range(whole: bool, requested: Option<(u64, u64)>) -> Option<(u64, u64)> {
+    if whole { requested } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> start as int + len as int > usize::MAX as int,
+        out matches Some(end) ==> end as int == start as int + len as int,
+))]
+pub(crate) fn extent_end(start: usize, len: usize) -> Option<usize> {
+    start.checked_add(len)
 }

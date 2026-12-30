@@ -11,78 +11,13 @@ use parking_lot::Mutex;
 use rtdb_blob::{key::ObjectKey, sha256};
 use sha2::{Digest, Sha256};
 
-use crate::nvme_cache_step::{hit, placement, pressure, promote, second_chance, small_budget};
+use crate::nvme_cache_step::{
+    accepts_fill, can_slice, extent_end, hit, needs_write, placement, pressure, promote, publish,
+    second_chance, slice_range, small_budget, valid_read,
+};
 
 // Keep tiny header reads from growing the RAM index in proportion to device size.
 const MAX_ENTRIES: usize = 262_144;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod decision {
-    #[cfg(verus_keep_ghost)]
-    use vstd::prelude::*;
-
-    const MAX_FILL_BYTES: usize = 4 << 20;
-    const MAX_SLICE_SOURCE: usize = 256 << 10;
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (0 < len && len <= MAX_FILL_BYTES && len as int <= capacity as int
-            && match range {
-                None => true,
-                Some((start, end)) => start as int + len as int == end as int,
-            }),
-    ))]
-    pub(super) fn accepts_fill(len: usize, capacity: u64, range: Option<(u64, u64)>) -> bool {
-        if len == 0 || len > MAX_FILL_BYTES || len as u64 > capacity { return false; }
-        match range {
-            None => true,
-            Some((start, end)) => start <= end && end - start == len as u64,
-        }
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (queued == current && !duplicate),
-    ))]
-    pub(super) fn needs_write(queued: u64, current: u64, duplicate: bool) -> bool {
-        queued == current && !duplicate
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (!failed && queued == current),
-    ))]
-    pub(super) fn publish(failed: bool, queued: u64, current: u64) -> bool {
-        !failed && queued == current
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (end as int <= len as int && len <= MAX_SLICE_SOURCE),
-    ))]
-    pub(super) fn can_slice(end: u64, len: usize) -> bool {
-        end <= len as u64 && len <= MAX_SLICE_SOURCE
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (actual == expected && digest_matches == Some(true)),
-    ))]
-    pub(super) fn valid_read(actual: usize, expected: usize, digest_matches: Option<bool>) -> bool {
-        actual == expected && matches!(digest_matches, Some(true))
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (if whole { requested } else { None }),
-    ))]
-    pub(super) fn slice_range(whole: bool, requested: Option<(u64, u64)>) -> Option<(u64, u64)> {
-        if whole { requested } else { None }
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            out is None <==> start as int + len as int > usize::MAX as int,
-            out matches Some(end) ==> end as int == start as int + len as int,
-    ))]
-    pub(super) fn extent_end(start: usize, len: usize) -> Option<usize> {
-        start.checked_add(len)
-    }
-}
-
 const QUEUE_DEPTH: usize = 16;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -153,7 +88,7 @@ struct Resident {
 impl Resident {
     fn serve(&self, bytes: Bytes, requested: Option<(u64, u64)>) -> Option<Bytes> {
         let _ = self.frequency.fetch_update(Relaxed, Relaxed, |freq| Some(hit(freq)));
-        if let Some((start, end)) = decision::slice_range(self.block.address.range.is_none(), requested) {
+        if let Some((start, end)) = slice_range(self.block.address.range.is_none(), requested) {
             return Some(Bytes::copy_from_slice(bytes.get(start as usize..end as usize)?));
         }
         Some(bytes)
@@ -291,7 +226,7 @@ impl Index {
         self.get(address).or_else(|| {
             let (_, end) = address.range?;
             let whole = self.get(&Address { range: None, ..address.clone() })?;
-            decision::can_slice(end, whole.block.length).then_some(whole)
+            can_slice(end, whole.block.length).then_some(whole)
         }).cloned()
     }
 
@@ -387,7 +322,7 @@ impl Ring {
         let identity = address.identity();
         let mut index = self.index.lock();
         let duplicate = index.get(&address).is_some_and(|old| old.block.digest == digest);
-        if !decision::needs_write(generation, index.generation, duplicate) { return; }
+        if !needs_write(generation, index.generation, duplicate) { return; }
         index.remove(&address);
         let from_ghost = index.ghost.items.contains_key(&identity);
         let Some(offset) = index.reserve(length as u64, self.capacity, from_ghost) else {
@@ -399,7 +334,7 @@ impl Ring {
         let failed = self.port.write(&block, &ciphertext).is_err();
         let mut index = self.index.lock();
         if failed { self.counters.errors.fetch_add(1, Relaxed); }
-        if !decision::publish(failed, generation, index.generation) {
+        if !publish(failed, generation, index.generation) {
             index.release(&block);
             return;
         }
@@ -463,7 +398,7 @@ impl NvmeCache {
         let entry = self.ring.index.lock().candidate(&address)?;
         let block = &entry.block;
         match self.ring.port.read(block).await {
-            Ok(bytes) if decision::valid_read(
+            Ok(bytes) if valid_read(
                 bytes.len(), block.length, (bytes.len() == block.length).then(|| sha256(&bytes) == block.digest),
             ) => {
                 return entry.serve(bytes, address.range);
@@ -499,7 +434,7 @@ impl Scoped {
         if hint == CacheHint::Bypass { return; }
         // Bound both the number and size of outstanding writes.
         let address = self.address(object, range);
-        if !decision::accepts_fill(ciphertext.len(), self.cache.ring.capacity, address.range) { return; }
+        if !accepts_fill(ciphertext.len(), self.cache.ring.capacity, address.range) { return; }
         let fill = Fill {
             address, ciphertext: ciphertext.clone(),
             generation: self.cache.ring.index.lock().generation,
@@ -577,7 +512,7 @@ impl MemoryDisk {
 
     fn extent(block: &Block) -> io::Result<Range<usize>> {
         let start = usize::try_from(block.offset).map_err(|_| io::ErrorKind::InvalidInput)?;
-        Ok(start..decision::extent_end(start, block.length).ok_or(io::ErrorKind::InvalidInput)?)
+        Ok(start..extent_end(start, block.length).ok_or(io::ErrorKind::InvalidInput)?)
     }
 }
 

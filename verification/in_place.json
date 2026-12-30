@@ -209466,17 +209466,20 @@
       "features": [
         "arrow"
       ],
-      "in_part": [
-        "rust/crates/unit-store/src/nvme_cache.rs"
-      ],
       "required": {
-        "rtdb_unit_store::nvme_cache::decision::accepts_fill": "rust/crates/unit-store/src/nvme_cache.rs",
-        "rtdb_unit_store::nvme_cache::decision::needs_write": "rust/crates/unit-store/src/nvme_cache.rs",
-        "rtdb_unit_store::nvme_cache::decision::publish": "rust/crates/unit-store/src/nvme_cache.rs",
-        "rtdb_unit_store::nvme_cache::decision::can_slice": "rust/crates/unit-store/src/nvme_cache.rs",
-        "rtdb_unit_store::nvme_cache::decision::valid_read": "rust/crates/unit-store/src/nvme_cache.rs",
-        "rtdb_unit_store::nvme_cache::decision::slice_range": "rust/crates/unit-store/src/nvme_cache.rs",
-        "rtdb_unit_store::nvme_cache::decision::extent_end": "rust/crates/unit-store/src/nvme_cache.rs",
+        "rtdb_unit_store::nvme_cache_step::accepts_fill": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::can_slice": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::extent_end": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::hit": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::needs_write": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::placement": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::pressure": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::promote": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::publish": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::second_chance": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::slice_range": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::small_budget": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::valid_read": "rust/crates/unit-store/src/nvme_cache_step.rs",
         "rtdb_unit_store::plaintext_cache::plaintext_cache_step::next_page_is_whole": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
         "rtdb_unit_store::allocation::allocation_step::advanced": "rust/crates/unit-store/src/allocation_step.rs",
         "rtdb_unit_store::allocation::allocation_step::data_at": "rust/crates/unit-store/src/allocation_step.rs",
@@ -209913,59 +209916,59 @@
       },
       "controls": {
         "nvme_empty_fill": {
-          "function": "rtdb_unit_store::nvme_cache::decision::accepts_fill",
-          "file": "rust/crates/unit-store/src/nvme_cache.rs",
+          "function": "rtdb_unit_store::nvme_cache_step::accepts_fill",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
           "find": "if len == 0 || len > MAX_FILL_BYTES",
           "replace": "if len > MAX_FILL_BYTES",
           "defect": "Admit an empty whole object."
         },
         "nvme_wrong_size": {
-          "function": "rtdb_unit_store::nvme_cache::decision::accepts_fill",
-          "file": "rust/crates/unit-store/src/nvme_cache.rs",
+          "function": "rtdb_unit_store::nvme_cache_step::accepts_fill",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
           "find": "end - start == len as u64",
           "replace": "end - start >= len as u64",
           "defect": "Admit fewer bytes than the requested range."
         },
         "nvme_stale_fill": {
-          "function": "rtdb_unit_store::nvme_cache::decision::needs_write",
-          "file": "rust/crates/unit-store/src/nvme_cache.rs",
-          "find": "        queued == current && !duplicate",
-          "replace": "        !duplicate",
+          "function": "rtdb_unit_store::nvme_cache_step::needs_write",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "    queued == current && !duplicate",
+          "replace": "    !duplicate",
           "defect": "Write a queued fill after invalidation."
         },
         "nvme_publish_stale": {
-          "function": "rtdb_unit_store::nvme_cache::decision::publish",
-          "file": "rust/crates/unit-store/src/nvme_cache.rs",
-          "find": "        !failed && queued == current",
-          "replace": "        !failed",
+          "function": "rtdb_unit_store::nvme_cache_step::publish",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "    !failed && queued == current",
+          "replace": "    !failed",
           "defect": "Publish a completed write after invalidation."
         },
         "nvme_short_source": {
-          "function": "rtdb_unit_store::nvme_cache::decision::can_slice",
-          "file": "rust/crates/unit-store/src/nvme_cache.rs",
-          "find": "        end <= len as u64 && len <= MAX_SLICE_SOURCE",
-          "replace": "        len <= MAX_SLICE_SOURCE",
+          "function": "rtdb_unit_store::nvme_cache_step::can_slice",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "    end <= len as u64 && len <= MAX_SLICE_SOURCE",
+          "replace": "    len <= MAX_SLICE_SOURCE",
           "defect": "Read a whole block shorter than the requested range."
         },
         "nvme_bad_digest": {
-          "function": "rtdb_unit_store::nvme_cache::decision::valid_read",
-          "file": "rust/crates/unit-store/src/nvme_cache.rs",
-          "find": "        actual == expected && matches!(digest_matches, Some(true))",
-          "replace": "        actual == expected",
+          "function": "rtdb_unit_store::nvme_cache_step::valid_read",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "    actual == expected && matches!(digest_matches, Some(true))",
+          "replace": "    actual == expected",
           "defect": "Accept a matching length despite a checksum mismatch."
         },
         "nvme_double_slice": {
-          "function": "rtdb_unit_store::nvme_cache::decision::slice_range",
-          "file": "rust/crates/unit-store/src/nvme_cache.rs",
-          "find": "        if whole { requested } else { None }",
-          "replace": "        requested",
+          "function": "rtdb_unit_store::nvme_cache_step::slice_range",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "    if whole { requested } else { None }",
+          "replace": "    requested",
           "defect": "Slice an exact range hit a second time."
         },
         "nvme_overflow": {
-          "function": "rtdb_unit_store::nvme_cache::decision::extent_end",
-          "file": "rust/crates/unit-store/src/nvme_cache.rs",
-          "find": "        start.checked_add(len)",
-          "replace": "        Some(start.saturating_add(len))",
+          "function": "rtdb_unit_store::nvme_cache_step::extent_end",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "    start.checked_add(len)",
+          "replace": "    Some(start.saturating_add(len))",
           "defect": "Truncate an overflowing memory extent."
         },
         "admitted_entry_is_withheld": {
