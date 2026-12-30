@@ -29,6 +29,17 @@ pub fn over_children(relation: &Relation, mut f: impl FnMut(&Arc<Relation>) -> R
     }))
 }
 
+/// Fresh ids and column pruning both account for local and correlated reads.
+pub(crate) fn visit_references(node: &Relation, mut read: impl FnMut(ColumnId)) {
+    node.for_each_expression(|expression| {
+        expression.visit(&mut |sub| {
+            if let crate::Expr::Column { id, .. } | crate::Expr::Correlated { id, .. } = sub {
+                read(*id);
+            }
+        });
+    });
+}
+
 /// Column ids no field or expression of the plan uses, for the columns the optimizer adds.
 pub struct Ids(u32);
 
@@ -36,13 +47,7 @@ impl Ids {
     pub fn after(relation: &Relation) -> Result<Self> {
         first_fresh_step(&relation.nodes(), |node| {
             let mut high = highest_node_step(node.schema().fields(), |field| field.id.0);
-            node.for_each_expression(|expression| {
-                expression.visit(&mut |sub| {
-                    if let crate::Expr::Column { id, .. } | crate::Expr::Correlated { id, .. } = sub {
-                        high = highest_column(high, id.0);
-                    }
-                });
-            });
+            visit_references(node, |id| high = highest_column(high, id.0));
             high
         }, exhausted).map(Self)
     }
@@ -195,6 +200,16 @@ mod tests {
         let Some(RelationNode::Let { binding: kept, body: rewritten }) = result else { panic!() };
         assert!(Arc::ptr_eq(&kept, &binding));
         assert!(Arc::ptr_eq(&rewritten, &replacement));
+    }
+
+    #[test]
+    fn fresh_columns_account_for_references_outside_the_local_schema() {
+        use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
+        let predicate = crate::Expr::Correlated {
+            depth: 1, id: ColumnId(8), data_type: LogicalType::Scalar(ScalarType::Bool),
+        };
+        let filtered = Arc::new(Relation::unit()).filter(predicate).unwrap();
+        assert_eq!(Ids::after(&filtered).unwrap().next().unwrap(), ColumnId(9));
     }
 
     #[test]

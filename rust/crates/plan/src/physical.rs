@@ -204,20 +204,46 @@ fn replayable(mut input: &PhysicalNode) -> bool {
 fn replay_source(input: &PhysicalNode) -> ReplaySource<&PhysicalNode> {
     physical_step::replay_source_step(
         input.operator(), input.children().first().map(Arc::as_ref),
-        |expressions| expressions.iter().all(NamedExpr::is_positional),
+        |expressions| replay_all_step(expressions, NamedExpr::is_positional),
         scan_replay_source,
-        |rows| literal_rows(rows.iter()),
-        |pages| literal_rows(pages.iter().flatten()),
+        |rows| literal_rows(rows),
+        |pages| replay_all_step(pages, |rows| literal_rows(rows)),
     )
 }
 
-fn literal_rows<'a>(rows: impl Iterator<Item = &'a Vec<Expr>>) -> bool {
-    rows.flatten().all(|expr| matches!(expr, Expr::Literal(_)))
+/// A replay source must pass every check, stopping at the first rejection.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the replay input index.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: int| 0 <= i < items@.len() ==> #[trigger] check.requires((&items@[i],)),
+    ensures
+        out ==> forall|i: int| 0 <= i < items@.len() ==> #[trigger] check.ensures((&items@[i],), true),
+        !out ==> exists|at: int| 0 <= at < items@.len()
+            && #[trigger] check.ensures((&items@[at],), false)
+            && (forall|i: int| 0 <= i < at ==> #[trigger] check.ensures((&items@[i],), true)),
+))]
+fn replay_all_step<T, F: Fn(&T) -> bool>(items: &[T], check: F) -> bool {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= items@.len(),
+            forall|i: int| 0 <= i < items@.len() ==> #[trigger] check.requires((&items@[i],)),
+            forall|i: int| 0 <= i < at ==> #[trigger] check.ensures((&items@[i],), true),
+        decreases items@.len() - at,
+    ))]
+    while at < items.len() {
+        if !check(&items[at]) { return false; }
+        at += 1;
+    }
+    true
+}
+
+fn literal_rows(rows: &[Vec<Expr>]) -> bool {
+    replay_all_step(rows, |row| replay_all_step(row, |expr| matches!(expr, Expr::Literal(_))))
 }
 
 fn scan_replay_source(scan: &Scan, source: TableSource) -> Option<(bool, bool)> {
-    let literal = |time: &crate::TemporalFilter| time.expressions().into_iter()
-        .all(|expr| matches!(expr, Expr::Literal(_)));
+    let literal = |time: &crate::TemporalFilter| replay_all_step(&time.expressions(), |expr| matches!(expr, Expr::Literal(_)));
     physical_step::scan_bounds_step(
         source.is_stored(), scan.access.is_plain(), scan.predicates.len(),
         || literal(&scan.valid_time), || literal(&scan.system_time),
@@ -424,10 +450,22 @@ mod tests {
     }
 
     #[test]
+    fn replay_checks_empty_inputs_and_stops_at_the_first_computed_cell() {
+        assert!(replay_all_step(&[] as &[u8], |_| panic!()));
+        assert!(literal_rows(&[vec![], vec![Expr::Literal(Value::Null)]]));
+        assert!(!literal_rows(&[vec![Expr::Literal(Value::Null), i64_field(1, "key").expression()]]));
+        assert!(!replay_all_step(&[1, 0, 2], |item| match item {
+            1 => true,
+            0 => false,
+            _ => panic!(),
+        }));
+    }
+
+    #[test]
     fn replay_inspects_only_the_selected_source_and_never_looks_through_a_filter() {
         let classify = |op: PhysicalOperator<'_>| physical_step::replay_source_step(
             op, Some(7), |expressions| expressions.is_empty(), |_, _| panic!(),
-            |rows| literal_rows(rows.iter()), |pages| literal_rows(pages.iter().flatten()),
+            |rows| literal_rows(rows), |pages| replay_all_step(pages, |rows| literal_rows(rows)),
         );
         let expressions = Vec::new();
         for op in [

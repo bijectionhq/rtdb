@@ -121254,6 +121254,7 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::physical::replay_all_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::node_walk::the_stack_holds_the_inputs": "rust/crates/plan/src/node_walk.rs",
         "rtdb_plan::node_walk::within_head": "rust/crates/plan/src/node_walk.rs",
         "rtdb_plan::selection_step::a_step_keeps_the_answer": "rust/crates/plan/src/selection_step.rs",
@@ -121744,6 +121745,13 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_replays_rejected_input": {
+          "function": "rtdb_plan::physical::replay_all_step",
+          "file": "rust/crates/plan/src/physical.rs",
+          "find": "if !check(&items[at]) { return false; }",
+          "replace": "if !check(&items[at]) { return true; }",
+          "defect": "Accept a computed cell, projection or temporal bound as replayable."
+        },
         "plan_bounds_non_numbered_output": {
           "function": "rtdb_plan::physical::numbered_field_step",
           "file": "rust/crates/plan/src/physical.rs",

@@ -134,13 +134,7 @@ fn whole_row_operator(node: &RelationNode) -> Option<Operator> {
 /// The columns that the operator itself reads.
 fn reads(relation: &Relation) -> BTreeSet<ColumnId> {
     let mut read = BTreeSet::new();
-    relation.for_each_expression(|expression| {
-        expression.visit(&mut |sub| {
-            if let crate::Expr::Column { id, .. } | crate::Expr::Correlated { id, .. } = sub {
-                read.insert(*id);
-            }
-        });
-    });
+    crate::rewrite::visit_references(relation, |id| { read.insert(id); });
     if let RelationNode::Window { partition_by, expressions, .. } = relation.node() {
         read.extend(partition_by);
         read.extend(expressions.iter().filter_map(|expression| match expression.function {
