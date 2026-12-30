@@ -52,6 +52,7 @@ impl SpatialRelation {
 /// Region hits score zero and keep leaf order.
 /// Distance hits rank by geodesic distance in metres.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum SpatialArea {
     /// Meets a closed longitude and latitude box, crossing the antimeridian where west > east.
     Within { west: F64, south: F64, east: F64, north: F64 },

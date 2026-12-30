@@ -18,6 +18,7 @@ mod aggregate;
 mod distance;
 mod expiry;
 mod replay;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spatial;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_domain::liveness;
