@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require seven split scan decisions in keyed_index (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `keyed_index`.
+  Confirm solver evidence for the seven newly required functions and the named postcondition failures for all 22 new controls.
+  Least certain are the controls that leave a parameter or a binding unused, which must still compile.
+
 - [ ] **test(bindings): require nine session decisions in four Verus areas (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `infra_engine_steps`, `transaction_basis`, `w14_c09_steps` and `w17_c02_steps`.
   Confirm solver evidence for the nine newly required functions and the named postcondition failures for all 23 new controls.
   Least certain are the controls that leave a parameter or a binding unused, which must still compile.
