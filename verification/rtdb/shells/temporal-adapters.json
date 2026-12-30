@@ -5,8 +5,15 @@
         "rust/crates/value/src/time.rs"
       ],
       "require": {
-        "the default interval spans all representable times": "pub const ALL: Self = Self \\{ lower: Timestamp::MIN, upper: Timestamp::MAX \\};[\\s\\S]*?impl Default for Interval \\{ fn default\\(\\) -> Self \\{ Self::ALL \\} \\}",
         "deserialization takes both endpoints through admission": "fn try_from\\(parts: IntervalParts\\) -> Result<Self> \\{ Self::new\\(parts\\.lower, parts\\.upper\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/time/interval.rs"
+      ],
+      "require": {
+        "the default interval spans all representable times": "pub const ALL: Self = Self \\{ lower: Timestamp::MIN, upper: Timestamp::MAX \\};[\\s\\S]*?impl Default for Interval \\{\\s*(?:#\\[cfg_attr\\(verus_keep_ghost, [^\\n]*\\)\\]\\s*)?fn default\\(\\) -> Self \\{ Self::ALL \\}\\s*\\}"
       }
     },
     {

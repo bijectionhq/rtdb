@@ -52,7 +52,7 @@
         "rust/crates/tx-derive/src/publication/admission.rs"
       ],
       "require": {
-        "publication assembly carries one agreed incarnation to the deciding owner (R94)": "(?s)if let Some\\(expected\\) = part\\.expected_incarnation\\(\\) \\{\\s*if adapter\\.expected_incarnation\\.is_some_and\\(\\|existing\\| existing != expected\\).*?INCARNATION_CHANGED.*?adapter\\.expected_incarnation = Some\\(expected\\);"
+        "publication assembly carries one agreed incarnation to the deciding owner (R94)": "(?s)if let Some\\(expected\\) = part\\.expected_incarnation\\(\\) \\{\\s*let agreed = admission_step::agree_incarnation\\(adapter\\.expected_incarnation, expected\\)\\s*\\.ok_or_else\\(\\|\\| [^;]*?INCARNATION_CHANGED,[^;]*?\\)\\?;\\s*adapter\\.expected_incarnation = Some\\(agreed\\);"
       }
     },
     {

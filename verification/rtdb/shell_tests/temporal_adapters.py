@@ -12,6 +12,8 @@ class TemporalAdapterTests(ShellCase):
              "from_code(rtdb_value::errors::TIMED_LOG_CUTOFF,", "from_code(rtdb_value::errors::TIME_OVERFLOW,"),
             ("the default interval spans all representable times",
              "lower: Timestamp::MIN, upper: Timestamp::MAX", "lower: Timestamp::MAX, upper: Timestamp::MAX"),
+            ("the default interval spans all representable times",
+             "fn default() -> Self { Self::ALL }", "fn default() -> Self { Self { lower: Timestamp(0), ..Self::ALL } }"),
             ("ordered construction receives lower then upper and the range refusal",
              "Self::ordered(lower, upper, reversed_range)", "Self::ordered(upper, lower, reversed_range)"),
             ("range refusal carries the interval code",

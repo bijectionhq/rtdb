@@ -14522,3 +14522,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover `conflict_leaf` in `adapter-api`, `refused` in `read`, `is_reading` in `series`, and `same_kind`, `same_conflict` and `same_route` in `value`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no single edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the four crates.
+- **fix(preflight): seven shell laws follow text that moved into named steps (2026-12-30, by reading).** They belong to `authz-read-release` (2), `global-expectation`, `pool-due-move`, `suspension`, `temporal-adapters` and `window-pending`. `SHELL-LAWS.md` lists them, and four planted errors are new.
+  A throwaway text search found the words that a required law names and its own files lack, and matched the seven new patterns with their sources. Nothing was compiled, tested or proved, and no gate ran.
+  Left red, because the source and not the law may have to change: the law of `log-progress-coordinates` that the writer publishes the applied LSN from the installed state.
+  `install_committed` no longer calls `Observed::serve`, which put the served claim in a log before a reader could see the position. `spec/rtdb.allium` still asks for that order. Decide whether the scoped log makes the claim needless, and then change either the spec and the law or the writer.
+  - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write`.

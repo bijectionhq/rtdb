@@ -5453,7 +5453,9 @@ class TransactionShellTests(ShellCase):
              "expected_incarnation: part.expected_incarnation().map(|incarnation| incarnation.bytes().to_vec()),",
              ("expected_incarnation: None,",)),
             ("publication assembly carries one agreed incarnation to the deciding owner (R94)",
-             'adapter.expected_incarnation = Some(expected);', ("let _ = expected;",)),
+             'adapter.expected_incarnation = Some(agreed);', ("let _ = agreed;",)),
+            ("publication assembly carries one agreed incarnation to the deciding owner (R94)",
+             "agree_incarnation(adapter.expected_incarnation, expected)", ("agree_incarnation(None, expected)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

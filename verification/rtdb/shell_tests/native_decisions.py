@@ -10,6 +10,7 @@ class NativeDecisions(ShellCase):
         plan = "the planned wait uses the full retry floor against the remaining duration"
         sample = "each monotonic interval is consumed once and a completed wait charges its full request"
         for law, original, changed in (
+            (bound, "client_step::statement_budget_ns(statement_timeout.map(|duration| duration.as_nanos()))", "0"),
             (bound, "budget::start(now, key.not_after(), timeout_ns)", "budget::start(now, Timestamp::MAX, 0)"),
             (bound, "self.budget.send_gate(now, cancelled)", "self.budget.send_gate(now, false)"),
             (bound, "budget::SendGate::Cancelled => Err(self.finish_cancelled())",

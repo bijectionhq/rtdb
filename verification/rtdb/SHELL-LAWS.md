@@ -4253,3 +4253,17 @@ They require the index to select a member of a nonempty batch inside the segment
 The `frame-commitment` dependency binds the payload, tag membership and signature check to that same batch.
 The service compares the database from the genesis and the version projected from the authenticated header with the requested cut.
 This check alone does not establish that the cell certified the writer.
+
+## Laws whose text moved into named steps
+
+These laws read text that a later extraction renamed or moved.
+Each keeps its meaning, and no law is deleted.
+
+| Rule | Disposition |
+| --- | --- |
+| `pool-due-move` · a request for dues is judged for a live member of the asking pool; `authz-read-release` · a peer terminal read is minted only for an admitted seal | REBOUND. The answer carries the writer's hold as `Box<dyn WriterHold>`, which `InUse` implements. The order of admission, dispatch, write and release is unchanged. |
+| `authz-read-release` · a gRPC channel takes its one authenticated stream once | REBOUND to the contracted `initial_stream` and `take_stream`. |
+| `global-expectation` · publication assembly carries one agreed incarnation | REBOUND to the contracted `agree_incarnation`. |
+| `window-pending` · the session binds the supplied statement timeout | REBOUND to the contracted `statement_budget_ns`. |
+| `suspension` · the append guard checks the exact recorded effect kind | REBOUND to the public `kind` and `commits_beyond_erasure`. |
+| `temporal-adapters` · the default interval spans all representable times | MOVED to `value/src/time/interval.rs`. |
