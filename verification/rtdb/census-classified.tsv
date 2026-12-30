@@ -5063,7 +5063,7 @@ rust/crates/cell/src/agent/residency.rs	enter	shell	holds the entered seat or as
 rust/crates/cell/src/agent/residency.rs	entropy	shell	gives back the entropy of the key home
 rust/crates/cell/src/agent/residency.rs	evict_idle_for_pressure	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	evict_one_idle_victim	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
-rust/crates/cell/src/agent/residency.rs	finish_held_pass	shell	advances the receipt witness and rechecks the tenure, for left_after to judge
+rust/crates/cell/src/agent/residency.rs	finish_held_pass	shell	Advances the receipt witness and rechecks tenure before handing the job result and receipt observation to receipt_pass_step.
 rust/crates/cell/src/agent/residency.rs	finish_idle_visit	shell	Returns the parking result or logs the failed park and requests an early revisit.
 rust/crates/cell/src/agent/residency.rs	finish_park_seat	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	finish_parked_erases	shell	thin residency orchestration wrapper delegating pure decisions to residency_step

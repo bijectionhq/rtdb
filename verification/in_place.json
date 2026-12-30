@@ -21561,6 +21561,7 @@
         "rtdb_cell::agent::pass_step::begins": "rust/crates/cell/src/agent/pass_step.rs",
         "rtdb_cell::agent::pass_step::failed_pass": "rust/crates/cell/src/agent/pass_step.rs",
         "rtdb_cell::agent::pass_step::fires": "rust/crates/cell/src/agent/pass_step.rs",
+        "rtdb_cell::agent::pass_step::receipt_pass_step": "rust/crates/cell/src/agent/pass_step.rs",
         "rtdb_cell::agent::pass_step::left_after": "rust/crates/cell/src/agent/pass_step.rs",
         "rtdb_cell::agent::pass_step::left_when": "rust/crates/cell/src/agent/pass_step.rs",
         "rtdb_cell::agent::pool_acts::pool_acts_step::act_answer": "rust/crates/cell/src/agent/pool_acts_step.rs",
@@ -25919,6 +25920,27 @@
           "find": "if self.held > 0 { self.held -= 1; }",
           "replace": "if self.held > 1 { self.held -= 1; }",
           "defect": "Counts the last activation as held after it ends."
+        },
+        "receipt_pass_swallows_job_error": {
+          "function": "rtdb_cell::agent::pass_step::receipt_pass_step",
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "(Err(error), _) => Err(error),",
+          "replace": "(Err(_), _) => Ok(Left::More),",
+          "defect": "Converts a failed job into a successful request to retry."
+        },
+        "receipt_pass_missing_catalog": {
+          "function": "rtdb_cell::agent::pass_step::receipt_pass_step",
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "(Ok(_), None) => Ok(Left::More),",
+          "replace": "(Ok(_), None) => Ok(Left::Nothing),",
+          "defect": "Lets unreadable receipt work settle the due."
+        },
+        "receipt_pass_skips_rewrite": {
+          "function": "rtdb_cell::agent::pass_step::receipt_pass_step",
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "Ok(left_after(owed || rewrite, next))",
+          "replace": "Ok(left_after(owed, next))",
+          "defect": "Lets an outstanding rewrite wait until the next receipt ends."
         },
         "cell_agent_drops_future_end": {
           "function": "rtdb_cell::agent::pass_step::left_after",

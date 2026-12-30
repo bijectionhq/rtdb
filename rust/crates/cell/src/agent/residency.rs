@@ -40,7 +40,7 @@ use super::{
     AgentOptions,
     admission::{Activation, Admission, Admitted, Load, store_prefix},
     seat_watch_types::KeySeat,
-    pass_step::{NextEnd, left_after},
+    pass_step::{NextEnd, receipt_pass_step},
     residency_step,
     NodePresence,
 };
@@ -878,7 +878,6 @@ impl NodeServing {
         hold: InUse,
         seat: &Arc<Seat>,
     ) -> Result<crate::peer::MaintenanceProgress> {
-        use crate::peer::MaintenanceProgress;
         let cancellation = seat.bind_maintenance()?;
         // Nothing else records an ancestor's erase in a fork that stays awake. Its feeds name the erase from this record on.
         seat.writer().apply_lineage_masks().await?;
@@ -887,11 +886,10 @@ impl NodeServing {
         // permits compaction. Run that pass before asking for more time.
         // A pass that failed keeps back no receipt work. Its failure ends the fire, once that work is done.
         let passed = self.jobs.pass(db.0, seat.writer(), &seat.planning, &cancellation).await;
-        let owed = !matches!(passed, Ok(false));
         if cancellation.is_cancelled() { return Err(not_held()); }
         self.require_in_tenure(db, &hold).await?;
         let work = self.home_receipt_work(db, seat).await?;
-        self.finish_held_pass(db, hold, seat, &cancellation, (passed, owed), work).await
+        self.finish_held_pass(db, hold, seat, &cancellation, passed, work).await
     }
 
     /// The receipt work of the newest root of `db`, or `None` where its catalog cannot be read now.
@@ -903,17 +901,14 @@ impl NodeServing {
         })
     }
 
-    /// Advances the receipt witness that `work` names, and answers what the pass leaves for its due. `owed` says that a job is
-    /// still owed after the jobs `passed`.
+    /// Advance the receipt witness even on job failure, then report the pass only under the same tenure.
     async fn finish_held_pass(
-        &self, db: Db, hold: InUse, seat: &Seat, cancellation: &CancellationToken, (passed, owed): (Result<bool>, bool),
+        &self, db: Db, hold: InUse, seat: &Seat, cancellation: &CancellationToken, passed: Result<bool>,
         work: Option<ReceiptWork>,
     ) -> Result<crate::peer::MaintenanceProgress> {
-        use crate::peer::MaintenanceProgress;
-        let progress = match work {
-            None => MaintenanceProgress::RetrySoon,
+        let receipts = match work {
+            None => None,
             Some(work) => {
-                let more = owed || work.rewrite_pending;
                 let next = match work.next_witness {
                     Some(next) => match seat.advance_receipt_witness(next).await? {
                         rtdb_writer::writer::ReceiptWitness::NotDue => NextEnd::Ahead(next.0),
@@ -922,14 +917,14 @@ impl NodeServing {
                     },
                     None => NextEnd::Never,
                 };
-                left_after(more, next).into()
+                Some((work.rewrite_pending, next))
             }
         };
         self.reclaim_birth_floor(db).await;
         if cancellation.is_cancelled() { return Err(not_held()); }
         self.require_in_tenure(db, &hold).await?;
         if cancellation.is_cancelled() { return Err(not_held()); }
-        passed.map(|_| progress)
+        receipt_pass_step(passed, receipts).map(Into::into)
     }
 
     async fn reclaim_birth_floor(&self, db: Db) {

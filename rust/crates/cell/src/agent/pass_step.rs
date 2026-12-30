@@ -95,6 +95,33 @@ pub(super) fn left_after(more: bool, next: NextEnd) -> Left {
     }
 }
 
+/// A failed job stays failed even after receipt maintenance.
+/// An unreadable catalog cannot establish that the due is complete.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match passed {
+        Err(error) => out == Err::<Left, E>(error),
+        Ok(owed) => match receipts {
+            None => out == Ok::<Left, E>(Left::More),
+            Some((rewrite, next)) => out == Ok::<Left, E>(
+                if owed || rewrite { Left::More } else {
+                    match next {
+                        NextEnd::Never => Left::Nothing,
+                        NextEnd::Ahead(at) => Left::Until(at),
+                        NextEnd::Reached => Left::More,
+                    }
+                }
+            ),
+        },
+    },
+))]
+pub(super) fn receipt_pass_step<E>(passed: Result<bool, E>, receipts: Option<(bool, NextEnd)>) -> Result<Left, E> {
+    match (passed, receipts) {
+        (Err(error), _) => Err(error),
+        (Ok(_), None) => Ok(Left::More),
+        (Ok(owed), Some((rewrite, next))) => Ok(left_after(owed || rewrite, next)),
+    }
+}
+
 /// What a pass left that its limits may have stopped: then nothing that it says of the rest counts.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -139,4 +166,21 @@ pub(super) fn fires(left: Left, once: bool, now: i64, pause: u32) -> Fires {
 ))]
 pub(super) fn failed_pass<E>(error: E, kept: bool) -> Result<Left, E> {
     if kept { Ok(Left::GoesOn) } else { Err(error) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::{Left, NextEnd, receipt_pass_step};
+
+    #[test]
+    fn only_a_clear_pass_can_wait_for_the_next_receipt() {
+        let ahead = Some((false, NextEnd::Ahead(17)));
+        assert_eq!(receipt_pass_step(Err(5), ahead), Err(5));
+        assert_eq!(receipt_pass_step::<()>(Ok(false), None), Ok(Left::More));
+        assert_eq!(receipt_pass_step::<()>(Ok(true), ahead), Ok(Left::More));
+        assert_eq!(receipt_pass_step::<()>(Ok(false), Some((true, NextEnd::Ahead(17)))), Ok(Left::More));
+        assert_eq!(receipt_pass_step::<()>(Ok(false), ahead), Ok(Left::Until(17)));
+        assert_eq!(receipt_pass_step::<()>(Ok(false), Some((false, NextEnd::Never))), Ok(Left::Nothing));
+        assert_eq!(receipt_pass_step::<()>(Ok(false), Some((false, NextEnd::Reached))), Ok(Left::More));
+    }
 }
