@@ -413,7 +413,7 @@ fn conflict_reason(error: &Anomaly) -> Reason {
         error.kind.retry(), error.code.detail, error.code.is(&rtdb_domain::errors::TABLE_VERSIONS_MOVED),
         error.remedy(), error.diagnostic_code(),
     ) {
-        Some(code) => Reason::Busy(Busy { code: code.to_owned(), class: class_told(error.unapplied_class()) }),
+        Some(diagnostic) => Reason::Busy(Busy { code: diagnostic.to_owned(), class: class_told(error.unapplied_class()) }),
         None => invalid_request(error),
     }
 }
