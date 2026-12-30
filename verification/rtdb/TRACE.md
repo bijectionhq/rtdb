@@ -1374,7 +1374,7 @@ The table says what is registered. A run record says what passed.
 | [`pause_step`](../verus/pause_step/area.json) | 4 | 6 | `rust/crates/domain/src/pause/pause_step.rs` |
 | [`peer_admission`](../verus/peer_admission/area.json) | 8 | 9 | `rust/crates/cell-membership/src/membership/peer_step.rs` |
 | [`peer_identity`](../verus/peer_identity/area.json) | 13 | 17 | `rust/crates/identity/src/peer_step.rs` |
-| [`peer_opening`](../verus/peer_opening/area.json) | 9 | 13 | `rust/crates/cell-ingress/src/opening_step.rs`, `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/open_step.rs` |
+| [`peer_opening`](../verus/peer_opening/area.json) | 11 | 15 | `rust/crates/cell-ingress/src/opening_step.rs`, `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/open_step.rs` |
 | [`peer_order`](../verus/peer_order/area.json) | 14 | 21 | `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/order_step.rs` |
 | [`peer_read_index`](../verus/peer_read_index/area.json) | 8 | 10 | `rust/crates/adapter-services/src/data/service/index_step.rs` |
 | [`pending_resume`](../verus/pending_resume/area.json) | 2 | 3 | `rust/crates/cell/src/lifecycle/acts/pending_resume.rs` |

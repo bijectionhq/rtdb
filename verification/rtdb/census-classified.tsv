@@ -6876,7 +6876,7 @@ rust/crates/cell/src/peer.rs	new	shell	assembles a dialer from network and admis
 rust/crates/cell/src/peer.rs	open	shell	writes the protocol opening and reads admission under the exchange timeout
 rust/crates/cell/src/peer.rs	open_follower_adapter	shell	rechecks the live follower before sending the opening
 rust/crates/cell/src/peer.rs	open_forbidden	shell	constructs the opening refusal
-rust/crates/cell/src/peer.rs	open_ingress_http2	shell	authenticates the routed member before handing off the channel
+rust/crates/cell/src/peer.rs	open_ingress_http2	shell	Passes the certificate scope, pool, role, node and both writer keys to routed_member_step before handing off the channel.
 rust/crates/cell/src/peer.rs	open_writer_adapter	shell	authenticates a writer before sending the relay opening
 rust/crates/cell/src/peer.rs	opens	shell	projects peer roles for may_open
 rust/crates/cell/src/peer.rs	order_refused	shell	preserves whether the refusal had an effect
@@ -6889,7 +6889,7 @@ rust/crates/cell/src/peer.rs	pool_service	shell	Distinguishes served claims, due
 rust/crates/cell/src/peer.rs	read_frame	shell	reads a frame under the Cell peer protocol
 rust/crates/cell/src/peer.rs	read_open	shell	reads a typed protocol opening
 rust/crates/cell/src/peer.rs	request	shell	dials once and passes the request to exchange; open callees: exchange (this file)
-rust/crates/cell/src/peer.rs	request_control_member	shell	authenticates and rechecks the exact registration before sending
+rust/crates/cell/src/peer.rs	request_control_member	shell	Checks the certified scope, role and selected node with control_member_step before rereading the exact live registration.
 rust/crates/cell/src/peer.rs	request_writer_peer	shell	checks the selected member before sending under the dispatch budget
 rust/crates/cell/src/peer.rs	serves_adapter	shell	supplies the default disabled adapter
 rust/crates/cell/src/peer.rs	try_from	shell	decodes the wire outcome and refuses retired variants

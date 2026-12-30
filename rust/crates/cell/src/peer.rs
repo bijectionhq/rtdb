@@ -373,9 +373,10 @@ impl rtdb_cell_records::routing::IngressDialer for Dialer {
         }
         let channel = self.dial_alpn(&member.address, INGRESS_ALPN).await?;
         let peer = channel.peer();
-        if peer.scope.pool() != pool.as_str() || !peer.scope.is_data() || peer.role != PoolRole::Member
-            || peer.node.to_string() != member.node.as_str() || member.writer_key != Some(peer.key)
-        {
+        if !open_step::routed_member_step(
+            pool_of(&peer.scope), peer.scope.pool() == pool.as_str(), peer.role == PoolRole::Member,
+            peer.node.to_string() == member.node.as_str(), member.writer_key, peer.key,
+        ) {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::PEER_IDENTITY, "The peer does not hold the routed member's identity"));
         }
         let peer = channel.relay_member(pool.as_str())?;
@@ -442,7 +443,9 @@ impl Dialer {
         let addr = member.addr();
         let channel = self.dial(addr).await?;
         let peer = channel.peer();
-        if peer.role != PoolRole::Control || !peer.scope.is_control() || peer.node.to_string() != member.node().as_str() {
+        if !open_step::control_member_step(
+            pool_of(&peer.scope), peer.role == PoolRole::Control, peer.node.to_string() == member.node().as_str(),
+        ) {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::PEER_IDENTITY, "The control peer does not hold the advertised identity"));
         }
         let current = Membership::resolve_control(records, self.wall(), ControlQuery::Exact(member.node())).await?;
@@ -785,6 +788,32 @@ mod tests {
         for request in reads.into_iter().chain([request]) {
             assert_eq!(serde_json::from_slice::<Request>(&serde_json::to_vec(&request).unwrap()).unwrap(), request);
         }
+    }
+
+    #[test]
+    fn ingress_requires_the_routed_member_and_its_exact_writer_key() {
+        use open_step::routed_member_step;
+
+        let key = [7; 32];
+        let mut other = key;
+        other[31] = 8;
+        assert!(routed_member_step(PoolOf::Data, true, true, true, Some(key), key));
+        assert!(!routed_member_step(PoolOf::Data, true, true, true, None, key));
+        assert!(!routed_member_step(PoolOf::Data, true, true, true, Some(other), key));
+        assert!(!routed_member_step(PoolOf::Control, true, true, true, Some(key), key));
+        assert!(!routed_member_step(PoolOf::Data, false, true, true, Some(key), key));
+        assert!(!routed_member_step(PoolOf::Data, true, false, true, Some(key), key));
+        assert!(!routed_member_step(PoolOf::Data, true, true, false, Some(key), key));
+    }
+
+    #[test]
+    fn control_dispatch_requires_control_scope_role_and_selected_node() {
+        use open_step::control_member_step;
+
+        assert!(control_member_step(PoolOf::Control, true, true));
+        assert!(!control_member_step(PoolOf::Data, true, true));
+        assert!(!control_member_step(PoolOf::Control, false, true));
+        assert!(!control_member_step(PoolOf::Control, true, false));
     }
 
     #[test]

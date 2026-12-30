@@ -1139,7 +1139,7 @@ rust/crates/cell/src/observed/observation_step.rs	rust/crates/cell	kernel	10	6	1
 rust/crates/cell/src/observed_line.rs	rust/crates/cell	kernel	3	0	0	0	0	0	0	3	0	0	0	0	-
 rust/crates/cell/src/observed_line/observed_line_step.rs	rust/crates/cell	kernel	5	3	0	0	0	0	0	0	0	2	3	0	w12_csde_steps
 rust/crates/cell/src/passes.rs	rust/crates/cell	kernel+test	10	0	0	0	0	0	1	4	5	0	0	0	-
-rust/crates/cell/src/peer.rs	rust/crates/cell	kernel+test	84	0	0	4	0	0	5	36	34	5	0	0	-
+rust/crates/cell/src/peer.rs	rust/crates/cell	kernel+test	86	0	0	4	0	0	5	36	36	5	0	0	-
 rust/crates/cell/src/peer/ask_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	ask_step;peer_opening;peer_order;w42_a19_steps
 rust/crates/cell/src/peer/control_client.rs	rust/crates/cell	kernel	25	0	0	2	0	0	0	22	0	1	0	0	-
 rust/crates/cell/src/peer/control_client_step.rs	rust/crates/cell	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w17_c01_steps
@@ -1157,7 +1157,7 @@ rust/crates/cell/src/peer/node/lifecycle_read.rs	rust/crates/cell	kernel	2	0	0	2
 rust/crates/cell/src/peer/node/node_step.rs	rust/crates/cell	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w18_c06_steps
 rust/crates/cell/src/peer/node/node_w42_step.rs	rust/crates/cell	kernel	4	2	0	0	0	0	0	0	0	2	2	0	w42_a19_steps
 rust/crates/cell/src/peer/node/terminal.rs	rust/crates/cell	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
-rust/crates/cell/src/peer/open_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	peer_opening
+rust/crates/cell/src/peer/open_step.rs	rust/crates/cell	kernel	5	3	0	0	0	0	0	0	0	2	3	0	peer_opening
 rust/crates/cell/src/peer/order_step.rs	rust/crates/cell	kernel	11	4	3	0	0	0	0	0	0	4	7	0	peer_order
 rust/crates/cell/src/peer/peer_step.rs	rust/crates/cell	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w13_c09_steps
 rust/crates/cell/src/peer/peer_w50_step.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w50_a17_steps

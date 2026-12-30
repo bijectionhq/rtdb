@@ -52,3 +52,29 @@ pub(super) fn may_open(own: PoolOf, from: PoolOf, same_cell: bool, same_pool: bo
         _ => false,
     }
 }
+
+/// The ingress must reach the data member named by the route, including its certified writer key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (scope is Data && same_pool && member && same_node && routed == Some(certified)),
+))]
+pub(super) fn routed_member_step(
+    scope: PoolOf, same_pool: bool, member: bool, same_node: bool, routed: Option<[u8; 32]>, certified: [u8; 32],
+) -> bool {
+    if !matches!(scope, PoolOf::Data) || !same_pool || !member || !same_node { return false; }
+    let Some(key) = routed else { return false };
+    if key == certified {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(key =~= certified); }
+        true
+    } else {
+        false
+    }
+}
+
+/// A Control request may proceed to the roster recheck only for the selected Control node.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (scope is Control && control_role && same_node),
+))]
+pub(super) fn control_member_step(scope: PoolOf, control_role: bool, same_node: bool) -> bool {
+    matches!(scope, PoolOf::Control) && control_role && same_node
+}

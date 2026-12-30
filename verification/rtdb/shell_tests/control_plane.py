@@ -2277,6 +2277,11 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
+            "membership", "control dispatch compares the selected live roster registration after TLS and before exchange",
+            "pool_of(&peer.scope), peer.role == PoolRole::Control, peer.node.to_string() == member.node().as_str(),",
+            ("pool_of(&peer.scope), peer.role == PoolRole::Control, true,",),
+        )
+        self.check_rejected_replacements(
             "membership", "data peer admission checks the authenticated scope and tests the lease after the exact key read",
             "let advertisement = records.read_member(pool, &NodeId::new(peer.node.to_string())).await?;\n        let now = rtdb_cell_registers::timing::wall_millis(wall);",
             ("let now = rtdb_cell_registers::timing::wall_millis(wall);\n        let advertisement = records.read_member(pool, &NodeId::new(peer.node.to_string())).await?;",),

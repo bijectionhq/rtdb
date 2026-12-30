@@ -15,7 +15,9 @@
   ],
   "required_functions": {
     "proof::ask_step::may_ask": "rust/crates/cell/src/peer/ask_step.rs",
+    "proof::open_step::control_member_step": "rust/crates/cell/src/peer/open_step.rs",
     "proof::open_step::may_open": "rust/crates/cell/src/peer/open_step.rs",
+    "proof::open_step::routed_member_step": "rust/crates/cell/src/peer/open_step.rs",
     "proof::opening_step::select_ingress": "rust/crates/cell-ingress/src/opening_step.rs",
     "proof::opening_step::admissible_limits": "rust/crates/cell-ingress/src/opening_step.rs",
     "proof::opening_step::reserve_connection": "rust/crates/cell-ingress/src/opening_step.rs",
@@ -25,6 +27,40 @@
     "proof::laws::a_reader_carries_no_call": "verification/verus/peer_opening/laws.rs"
   },
   "controls": {
+    "control_accepts_a_different_node": {
+      "defect": "Accept any Control node even when the roster selected another.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/open_step.rs",
+          "find": "matches!(scope, PoolOf::Control) && control_role && same_node",
+          "replace": "matches!(scope, PoolOf::Control) && control_role"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/open_step.rs",
+          "function": "control_member_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ingress_accepts_an_absent_writer_key": {
+      "defect": "Allow a route without a writer key to identify the certified member.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/open_step.rs",
+          "find": "let Some(key) = routed else { return false };",
+          "replace": "let Some(key) = routed else { return true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/open_step.rs",
+          "function": "routed_member_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "any_pool_reads_the_records_of_control": {
       "defect": "Let any actor ask Control for its records.",
       "mutate": [{"file": "rust/crates/cell/src/peer/ask_step.rs", "find": "Asks::Records => own_control && from_data,", "replace": "Asks::Records => own_control,"}],
