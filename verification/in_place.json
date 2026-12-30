@@ -122975,6 +122975,36 @@
           "file": "rust/crates/plan/src/rules/columns.rs",
           "find": "None => false,\n        Some(count) => !needs_witness(operator, count),",
           "replace": "None => true,\n        Some(count) => !needs_witness(operator, count),"
+        },
+        "toggle_nested_candidate_scope": {
+          "function": "rtdb_plan::constants::candidate_scope",
+          "file": "rust/crates/plan/src/constants.rs",
+          "find": "if mark_dependent { true } else { inherited }",
+          "replace": "if mark_dependent { !inherited } else { inherited }"
+        },
+        "forget_earlier_row_read": {
+          "function": "rtdb_plan::constants::reads_row",
+          "file": "rust/crates/plan/src/constants.rs",
+          "find": "    seen || column || correlated || row_copy",
+          "replace": "    (seen && column) || correlated || row_copy"
+        },
+        "ask_logical_operands_for_values": {
+          "function": "rtdb_plan::can_fail::binary_demand",
+          "file": "rust/crates/plan/src/can_fail.rs",
+          "find": "if logical { Asks::Truths }",
+          "replace": "if logical { Asks::Values }"
+        },
+        "lose_child_join_condition": {
+          "function": "rtdb_plan::optimize::merge_rewrite_flags",
+          "file": "rust/crates/plan/src/optimize.rs",
+          "find": "seen.2 | child.2",
+          "replace": "seen.2 | child.1"
+        },
+        "reuse_empty_join_demand": {
+          "function": "rtdb_plan::rules::columns::reusable_demand",
+          "file": "rust/crates/plan/src/rules/columns.rs",
+          "find": "Some(count) => !needs_witness(operator, count),",
+          "replace": "Some(count) => count == 0 || !needs_witness(operator, count),"
         }
       },
       "in_part": [
