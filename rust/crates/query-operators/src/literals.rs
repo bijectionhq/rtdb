@@ -172,12 +172,12 @@ fn bound_table_cell<'a>(expression: &Expr, execution: &'a ExpressionExecution) -
     let (source, row) = execution.parameters.arrow_input(*index)?;
     let array = source.as_record_batch().columns().get(*index)?;
     let field = source.schema().fields().get(*index)?;
-    let valid = literals_step::plain_cell_step(plain_field(array, field), || array.is_valid(row))?;
-    literals_step::cell_type_step(valid, field.is_nullable(), || {
+    let valid = literals_step::plain_cell_step(plain_field(array, field), || array.is_valid(row));
+    literals_step::bound_cell_step((array, row), valid, field.is_nullable(), || {
         rtdb_columnar::from_field(field).map(|ty| {
             literals_step::parameter_type_step(execution.parameters.types(), *index, |declared| &ty == declared)
         })
-    }).then_some((array, row))
+    })
 }
 
 fn cell_payload(array: &arrow_array::ArrayRef, row: usize) -> Option<usize> {

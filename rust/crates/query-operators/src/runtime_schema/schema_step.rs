@@ -460,6 +460,34 @@ fn runtime_input_checks_stop_before_the_item_after_a_refusal() {
     assert_eq!(check_inputs_step(&[0, 1, 2], check), Err(7));
 }
 
+/// A filter must type-check before any aggregate ordering expression is examined.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        filter matches Some(expr) ==> call_requires(check, (expr,)),
+        filter is None ==> call_requires(order, ()),
+        filter matches Some(expr) && call_ensures(check, (expr,), Ok::<(), E>(())) ==> call_requires(order, ()),
+    ensures match filter {
+        None => call_ensures(order, (), out),
+        Some(expr) => (out is Err && call_ensures(check, (expr,), out))
+            || (call_ensures(check, (expr,), Ok::<(), E>(())) && call_ensures(order, (), out)),
+    },
+))]
+pub(super) fn aggregate_modifiers_step<T, E, C: FnOnce(T) -> Result<(), E>, O: FnOnce() -> Result<(), E>>(
+    filter: Option<T>, check: C, order: O,
+) -> Result<(), E> {
+    if let Some(expr) = filter { check(expr)?; }
+    order()
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn aggregate_ordering_waits_for_the_optional_filter() {
+    assert_eq!(aggregate_modifiers_step(None::<u8>, |_| panic!(), || Err(2)), Err(2));
+    assert_eq!(aggregate_modifiers_step(Some(3), Err, || panic!()), Err(3));
+    assert_eq!(aggregate_modifiers_step(Some(3), |_| Ok(()), || Err(5)), Err(5));
+    assert_eq!(aggregate_modifiers_step(Some(3), |_| Ok(()), || Ok::<_, u8>(())), Ok(()));
+}
+
 /// An absent argument gets the empty type.
 /// An argument error takes precedence over errors in the filter or ordering.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -571,7 +599,7 @@ fn replacement_typing_requires_both_the_function_and_literal_arguments() {
     assert_eq!(call_type_step(false, true, || Some(7)), CallRule::Replacement(7));
 }
 
-/// Changed argument types require a fresh overload selection, including its refusal.
+/// Changed input types require a fresh field lookup or overload selection, including any refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         agrees ==> call_requires(declared, ()),

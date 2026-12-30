@@ -77,6 +77,7 @@
     "proof::schema_step::merge_declaration": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::resolved_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::emit_child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::aggregate_modifiers_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::emit_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::aggregate_input_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::case_branch_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -84,6 +85,23 @@
     "proof::schema_step::between_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
+    "runtime_filter_skips_ordering": {
+      "defect": "Skip the ordering expressions after a successful filter check.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if let Some(expr) = filter { check(expr)?; }",
+          "replace": "if let Some(expr) = filter { return check(expr); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "aggregate_modifiers_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "charge_first_parameter_twice": {
       "defect": "Charge the first parameter twice when reversing the reservation order.",
       "mutate": [{"file": "verification/verus/w19_c06_steps/laws.rs", "find": "== bytes + schema_step::parameter_bytes(other as int) + schema_step::parameter_bytes(one as int)", "replace": "== bytes + schema_step::parameter_bytes(one as int) + schema_step::parameter_bytes(one as int)"}],

@@ -23497,7 +23497,7 @@ rust/crates/query-operators/src/list_collection.rs	retain_ordered_list_span	shel
 rust/crates/query-operators/src/list_collection.rs	retain_view	shell	checks the view for compaction and excess backing using the charged and visible sizes
 rust/crates/query-operators/src/list_collection.rs	shared_source	shell	matches the exact row iterator and borrows the eligible source and scalar child
 rust/crates/query-operators/src/literals.rs	borrowed_cell	shell	Passes plain_cell_step validity through the non-null cell_type_step check and supplies the adopted reservation to singleton
-rust/crates/query-operators/src/literals.rs	bound_table_cell	shell	Uses plain_cell_step before passing validity, nullability and parameter_type_step to cell_type_step
+rust/crates/query-operators/src/literals.rs	bound_table_cell	shell	Passes plain_cell_step validity, field nullability and parameter_type_step to bound_cell_step to retain the source cell.
 rust/crates/query-operators/src/literals.rs	bound_values_nulls	shell	Polls cancellation and supplies each Arrow candidate and lazy payload to bound_measure_step under the signed offset limit
 rust/crates/query-operators/src/literals.rs	cell_payload	shell	Supplies validity and lazy UTF-8 or binary lengths to cell_payload_step for null and fixed-width accounting
 rust/crates/query-operators/src/literals.rs	columns	shell	Projects the Arrow column count from page_at and applies page_extent for absent pages.
@@ -23703,7 +23703,7 @@ rust/crates/query-operators/src/row_batch_policy.rs	local	shell	dispatches each 
 rust/crates/query-operators/src/row_batch_policy.rs	projection_policy	shell	collects expression and input properties for the projection rule
 rust/crates/query-operators/src/row_batch_policy.rs	sort_policy	shell	passes computed key presence and arity to the sort rule
 rust/crates/query-operators/src/runtime_schema.rs	aggregate_schema	shell	Collects group fields and aggregate_types together in their declared order
-rust/crates/query-operators/src/runtime_schema.rs	aggregate_types	shell	Supplies argument and filter typing to aggregate_input_step and checks order expressions with check_inputs_step before reduction.
+rust/crates/query-operators/src/runtime_schema.rs	aggregate_types	shell	Supplies argument typing to aggregate_input_step and sequences the filter and check_inputs_step with aggregate_modifiers_step.
 rust/crates/query-operators/src/runtime_schema.rs	aggregates	shell	Borrows the types selected by aggregate_step and reports a runtime plan error for another node
 rust/crates/query-operators/src/runtime_schema.rs	appended_schema	shell	Uses check_inputs_step for window ordering and effect arguments before adding output fields, widening outer unnest elements with null_extend.
 rust/crates/query-operators/src/runtime_schema.rs	binary_type	shell	binary_rule of the verified schema_step decides; one answer for each rule
@@ -23714,7 +23714,7 @@ rust/crates/query-operators/src/runtime_schema.rs	check_temporal	shell	types eac
 rust/crates/query-operators/src/runtime_schema.rs	child	shell	Clones the input selected by child_step or reports a missing runtime child
 rust/crates/query-operators/src/runtime_schema.rs	coalesce_type	shell	Maps expression_type over the arguments for try_coalesce_type to decide
 rust/crates/query-operators/src/runtime_schema.rs	collect	shell	declares of the verified schema_step decides; walks the relation with the parameters that each node binds
-rust/crates/query-operators/src/runtime_schema.rs	composite_type	shell	Types collection elements and field selectors against the runtime input
+rust/crates/query-operators/src/runtime_schema.rs	composite_type	shell	Types collection elements against the runtime input and uses call_result_step to resolve fields when the input type changes.
 rust/crates/query-operators/src/runtime_schema.rs	conditional_type	shell	Supplies CASE comparison and result typing to case_branch_step and joins results or delegates to coalesce_type
 rust/crates/query-operators/src/runtime_schema.rs	declare	shell	Looks up the parameter slot and supplies the logical type join to merge_declaration.
 rust/crates/query-operators/src/runtime_schema.rs	declared	shell	Uses has_parameters to skip declaration collection for zero width and wraps the declarations in Arc.

@@ -26,6 +26,7 @@
     "proof::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::seal_step::finish_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
+    "proof::literals_step::bound_cell_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::plain_cell_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::prepared_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_row": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -106,6 +107,23 @@
     "proof::literals_step::cell_payload_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
+    "query_bound_cell_keeps_mismatch": {
+      "defect": "Keep an incompatible Arrow parameter as a bound cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if cell_type_step(valid, nullable, check) { Some(cell) } else { None }",
+          "replace": "if !cell_type_step(valid, nullable, check) { Some(cell) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "bound_cell_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w21_c18_ignore_frame": {
       "defect": "Check an unsealed frame as though no frame were present.",
       "mutate": [{"file": "verification/verus/w21_c18_steps/laws.rs", "find": "cut_step::tip_shape(sealed, true)", "replace": "cut_step::tip_shape(sealed, false)"}],

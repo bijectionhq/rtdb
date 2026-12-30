@@ -749,6 +749,37 @@ pub(super) fn cell_type_step<E, F: FnOnce() -> Result<bool, E>>(valid: bool, nul
     matches!(check(), Ok(true))
 }
 
+/// Preserve the exact source cell only for a plain, admissible value of the declared type.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires validity matches Some(valid) && (valid || nullable) ==> call_requires(check, ()),
+    ensures match validity {
+        None => out is None,
+        Some(valid) => match out {
+            Some(kept) => kept == cell && (valid || nullable) && call_ensures(check, (), Ok::<bool, E>(true)),
+            None => !(valid || nullable) || exists|res: Result<bool, E>|
+                #[trigger] call_ensures(check, (), res) && (res == Ok::<bool, E>(false) || res is Err),
+        },
+    },
+))]
+pub(super) fn bound_cell_step<T, E, F: FnOnce() -> Result<bool, E>>(
+    cell: T, validity: Option<bool>, nullable: bool, check: F,
+) -> Option<T> {
+    let valid = validity?;
+    if cell_type_step(valid, nullable, check) { Some(cell) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn bound_cells_preserve_the_source_and_row_only_after_admission() {
+    let cell = (3, 5);
+    let skipped = || -> Result<bool, u8> { panic!() };
+    assert_eq!(bound_cell_step(cell, None, true, skipped), None);
+    assert_eq!(bound_cell_step(cell, Some(false), false, skipped), None);
+    assert_eq!(bound_cell_step(cell, Some(false), true, || Ok::<_, u8>(true)), Some(cell));
+    assert_eq!(bound_cell_step(cell, Some(true), false, || Ok::<_, u8>(false)), None);
+    assert_eq!(bound_cell_step(cell, Some(true), true, || Err(7)), None);
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn arrow_type_checks_decline_invalid_cells_and_failed_decodes() {

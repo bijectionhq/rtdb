@@ -350,8 +350,10 @@ fn check_temporal(filter: &rtdb_plan::TemporalFilter, emitter: &Emitter<'_>) -> 
 fn aggregate_types(expression: &rtdb_plan::AggregateExpr, input: &Schema, global: bool, emitter: &Emitter<'_>) -> Result<crate::AggregateTypes> {
     let argument = expression.argument.as_ref().map(|argument| expression_type(argument, input, emitter));
     let input_type = schema_step::aggregate_input_step(argument, L::Nothing, || {
-        if let Some(filter) = &expression.filter { expression_type(filter, input, emitter)?; }
-        schema_step::check_inputs_step(&expression.order_by, |order| expression_type(&order.expr, input, emitter).map(drop))
+        schema_step::aggregate_modifiers_step(
+            expression.filter.as_ref(), |filter| expression_type(filter, input, emitter).map(drop),
+            || schema_step::check_inputs_step(&expression.order_by, |order| expression_type(&order.expr, input, emitter).map(drop)),
+        )
     })?;
     crate::reduction::aggregate_types(expression, input_type, global, emitter.mode)
 }
@@ -438,7 +440,9 @@ fn composite_type(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Result<
         }).collect::<Result<_>>()?),
         Expr::Field { expr, name, data_type } => {
             let ty = child(expr)?;
-            if ty == expr.data_type() { data_type.clone() } else { rtdb_plan::field_type(&ty, name) }
+            return schema_step::call_result_step(
+                ty == expr.data_type(), || data_type.clone(), || Ok(rtdb_plan::field_type(&ty, name)),
+            );
         }
         Expr::Subscript { expr, index, .. } => scalar_result_type(rtdb_plan::ScalarId::Nth, &[child(expr)?, child(index)?])?,
         _ => predicate_type(expr, input, emitter)?,
