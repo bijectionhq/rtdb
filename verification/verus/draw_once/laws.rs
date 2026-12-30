@@ -12,7 +12,7 @@ pub fn a_repeat_never_draws_again<P, E, F: FnOnce(&[usize]) -> Result<P, E>>(dra
     -> (out: Result<(Vec<(usize, usize)>, Vec<(usize, usize)>), E>)
     requires
         old(draws).well(),
-        forall|fresh: &[usize]| fresh@.len() > 0 && old(draws).undrawn_of(rows@, fresh@) ==> #[trigger] draw.requires((fresh,)),
+        forall|fresh: &[usize]| fresh@.len() > 0 && old(draws).undrawn_of(rows@, fresh@) ==> #[trigger] call_requires(draw, (fresh,)),
     ensures
         final(draws).well(),
         out matches Ok((first, second)) ==> first@ == second@,

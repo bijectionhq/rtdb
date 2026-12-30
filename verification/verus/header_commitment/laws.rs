@@ -45,16 +45,16 @@ fn foreign_is_refused<Idle>(body: Option<[u8; 32]>, other: Option<[u8; 32]>, res
 fn sealed_header<T, D, B, E, Idle, State: FnOnce(&T) -> Result<Option<[u8; 32]>, E>>(
     held: Decided<T, D, B>, state: State,
 ) -> (out: Option<(Option<Commitment<Idle>>, B)>)
-    requires state.requires((&held.decision(),)),
+    requires call_requires(state, (&held.decision(),)),
     ensures
         out matches Some((header, body)) ==> held.body() == Some(body) && exists|digest: Option<[u8; 32]>|
-            #[trigger] state.ensures((&held.decision(),), Ok(digest)) && commits(header, digest),
+            #[trigger] call_ensures(state, (&held.decision(),), Ok(digest)) && commits(header, digest),
 {
     let (sealed, _rest) = held.seal(state);
     match sealed {
         Some((Ok(digest), body)) => {
             let header = of_decision::<Idle>(digest);
-            assert(state.ensures((&held.decision(),), Ok(digest)) && commits(header, digest));
+            assert(call_ensures(state, (&held.decision(),), Ok(digest)) && commits(header, digest));
             Some((header, body))
         }
         _ => None,
@@ -77,12 +77,12 @@ fn names_what_its_body_reads<T, D, B, E, Idle, Encode: FnOnce(&T, &D) -> Result<
     Ghost(read): Ghost<spec_fn(B) -> Option<T>>, Ghost(statement): Ghost<spec_fn(T) -> Option<[u8; 32]>>,
 ) -> (out: Option<(Option<Commitment<Idle>>, B)>)
     requires
-        held.deferred() matches Some(parts) ==> encode.requires((&held.decision(), &parts)),
-        state.requires((&held.decision(),)),
+        held.deferred() matches Some(parts) ==> call_requires(encode, (&held.decision(), &parts)),
+        call_requires(state, (&held.decision(),)),
         held.body() matches Some(body) ==> keeps_the_statement(held.decision(), body, read, statement),
-        forall|parts: &D, body: B| #[trigger] encode.ensures((&held.decision(), parts), Ok(body)) ==>
+        forall|parts: &D, body: B| #[trigger] call_ensures(encode, (&held.decision(), parts), Ok(body)) ==>
             keeps_the_statement(held.decision(), body, read, statement),
-        forall|digest: Option<[u8; 32]>| #[trigger] state.ensures((&held.decision(),), Ok(digest)) ==>
+        forall|digest: Option<[u8; 32]>| #[trigger] call_ensures(state, (&held.decision(),), Ok(digest)) ==>
             digest == statement(held.decision()),
     ensures
         out matches Some((header, body)) ==> (read(body) matches Some(back) && commits(header, statement(back))),
@@ -96,7 +96,7 @@ fn names_what_its_body_reads<T, D, B, E, Idle, Encode: FnOnce(&T, &D) -> Result<
         if let Some((header, body)) = sealed_g {
             assert(keeps_the_statement(decision, body, read, statement));
             let digest = choose|digest: Option<[u8; 32]>|
-                #[trigger] state.ensures((&decision,), Ok(digest)) && commits(header, digest);
+                #[trigger] call_ensures(state, (&decision,), Ok(digest)) && commits(header, digest);
             assert(digest == statement(decision));
         }
     }
@@ -107,13 +107,13 @@ fn names_what_its_body_reads<T, D, B, E, Idle, Encode: FnOnce(&T, &D) -> Result<
 fn header_commits_record<B, K, O, Idle, Commit: FnOnce(&B, &K, &O) -> Option<[u8; 32]>>(
     binding: &B, key: &K, outcome: O, commit: Commit,
 ) -> (header: Option<Commitment<Idle>>)
-    requires commit.requires((binding, key, &outcome)),
+    requires call_requires(commit, (binding, key, &outcome)),
     ensures header matches Some(header) ==> exists|digest: [u8; 32]|
-        #[trigger] commit.ensures((binding, key, &outcome), Some(digest)) && header == Commitment::<Idle>::Decision(digest),
+        #[trigger] call_ensures(commit, (binding, key, &outcome), Some(digest)) && header == Commitment::<Idle>::Decision(digest),
 {
     match stated(Some(binding), key, Some(outcome), commit) {
         Ok(Some(digest)) => {
-            assert(commit.ensures((binding, key, &outcome), Some(digest)));
+            assert(call_ensures(commit, (binding, key, &outcome), Some(digest)));
             Some(Commitment::Decision(digest))
         }
         _ => None,

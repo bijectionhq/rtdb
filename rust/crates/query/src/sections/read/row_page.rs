@@ -47,13 +47,13 @@ impl<R, K> RowPage<R, K> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires
             old(self).sound(), old(self).shown().len() < old(self).limit(),
-            key.requires((&row,)), shown.requires((row,)),
+            call_requires(key, (&row,)), call_requires(shown, (row,)),
         ensures
             final(self).sound(), final(self).limit() == old(self).limit(),
             final(self).shown().len() == old(self).shown().len() + 1,
             final(self).shown().drop_last() == old(self).shown(),
-            shown.ensures((row,), final(self).shown().last()),
-            final(self).resume() matches Some(at) ==> key.ensures((&row,), at),
+            call_ensures(shown, (row,), final(self).shown().last()),
+            final(self).resume() matches Some(at) ==> call_ensures(key, (&row,), at),
     ))]
     pub fn push<S, P: FnOnce(&S) -> K, V: FnOnce(S) -> R>(&mut self, row: S, key: P, shown: V) {
         let last = if self.rows.len() + 1 == self.limit { Some(key(&row)) } else { None };

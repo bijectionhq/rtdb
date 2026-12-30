@@ -178,7 +178,7 @@ impl<S: Memo> Node for Arc<TrieNode<S>> {
 /// The tree at `root` with `rows` added ([`insert_step::insert_rows`]). Its new nodes are made by [`stored`].
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        insert.size_error.requires(()),
+        call_requires(insert.size_error, ()),
         total_read(insert.read_iid),
         well(*root, iid_at_of(insert.read_iid)),
         all_in_path(rows@, path_of(*root), iid_at_of(insert.read_iid)),
@@ -209,7 +209,7 @@ where
 /// The tree at `root` with one row added, whose IID the caller has read ([`insert_step::insert_row`]).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        insert.size_error.requires(()),
+        call_requires(insert.size_error, ()),
         total_read(insert.read_iid),
         well(*root, iid_at_of(insert.read_iid)),
         iid@ == iid_at_of(insert.read_iid)(row),

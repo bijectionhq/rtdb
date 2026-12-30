@@ -894,6 +894,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Run the bindings gate and full controls for `restore_floor` centrally.
   The two new laws and ten controls cover certified imports, empty histories and the checks on loss evidence.
 
+- [ ] **fix(verus): use call predicates for `FnOnce` contracts in seven mounted files (2026-12-30, unverified).**
+  The change replaces `f.requires(args)` and `f.ensures(args, out)` by `call_requires` and `call_ensures`, and no control quotes a replaced line.
+  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `draw_once`, `header_commitment`, `w42_a12_steps`, `page_room`, `receipt_visibility`, `retained_watch_ack`, `system_time`, `trie_insert` and `trie_node`.
+  Run `python3 verification/in_place.py rust/crates/<crate>` for `tx-contract`, `query` and `format`.
+
 - [ ] **fix(bindings): follow the call predicates in the receipt depth and uncertified writer controls (2026-12-30, unverified).**
   Run `python3 -B verification/rtdb/check_verus_bindings.py`, `python3 -B verification/rtdb/run_area.py codec --full-controls` and the full controls of `verification/rtdb/dependencies/packet_cover` centrally.
   Confirm that `receipt_depth_contract` fails `writer_receipt` and `check_uncertified` fails `check`, each with a failed assertion.

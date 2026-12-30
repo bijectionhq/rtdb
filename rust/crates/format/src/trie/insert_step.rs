@@ -205,7 +205,7 @@ verus! {
     {
         &&& callback_matches(insert.read_iid, model_of::<E, N>(read, iid_at))
         &&& stores::<N, C>(insert.store)
-        &&& insert.size_error.requires(())
+        &&& call_requires(insert.size_error, ())
     }
 
     /// `out` is `node` with `rows` added: nothing lost, nothing twice, nothing else, and each row where its IID leads.

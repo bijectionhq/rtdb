@@ -62,18 +62,18 @@ impl<G, E> Ordered<G, E> {
     /// conversion without changing the branch to a different decision.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires
-            self matches Ordered::Otherwise { failed } ==> guards.requires((failed,)),
-            self matches Ordered::Refused { error } ==> refusal.requires((error,)),
+            self matches Ordered::Otherwise { failed } ==> call_requires(guards, (failed,)),
+            self matches Ordered::Refused { error } ==> call_requires(refusal, (error,)),
         ensures match self {
             Ordered::Then => out == Ok(Ordered::Then),
             Ordered::Otherwise { failed } => match out {
-                Ok(Ordered::Otherwise { failed: x }) => guards.ensures((failed,), Ok(x)),
-                Err(e) => guards.ensures((failed,), Err(e)),
+                Ok(Ordered::Otherwise { failed: x }) => call_ensures(guards, (failed,), Ok(x)),
+                Err(e) => call_ensures(guards, (failed,), Err(e)),
                 _ => false,
             },
             Ordered::Refused { error } => match out {
-                Ok(Ordered::Refused { error: x }) => refusal.ensures((error,), Ok(x)),
-                Err(e) => refusal.ensures((error,), Err(e)),
+                Ok(Ordered::Refused { error: x }) => call_ensures(refusal, (error,), Ok(x)),
+                Err(e) => call_ensures(refusal, (error,), Err(e)),
                 _ => false,
             },
         },

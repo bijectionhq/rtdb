@@ -13,12 +13,12 @@ fn encoded_point_selects_only_its_root(checkpoint: Option<&[u8]>, rooted: bool, 
 fn a_different_tag_cannot_substitute_for_a_checkpoint(
     rooted: bool, digest: &[u8], root: &[u8], supplied: &[u8], checkpoint: impl FnOnce() -> Vec<u8>,
 )
-    requires checkpoint.requires(()),
+    requires call_requires(checkpoint, ()),
 {
     let accepted = crate::fence_evidence_w29_step::head_matches(rooted, digest, root, supplied, checkpoint);
     if accepted {
         assert(rooted && digest@ == root@);
-        let ghost bytes = choose|bytes: Vec<u8>| #[trigger] checkpoint.ensures((), bytes)
+        let ghost bytes = choose|bytes: Vec<u8>| #[trigger] call_ensures(checkpoint, (), bytes)
             && supplied@ == seq![1u8] + bytes@;
         assert(supplied@.len() > 0 && supplied@[0] == 1);
     }
