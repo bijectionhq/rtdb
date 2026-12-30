@@ -1012,6 +1012,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 -B verification/rtdb/run_area.py <area> --full-controls` for the six areas.
 
+- [ ] **test(bindings): require ordered window hits and candidate coverage in one_table (2026-12-30)** Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py one_table --full-controls` centrally.
+  Confirm both required window proofs and the expected failures of the eleven new controls.
+  The range provider still supplies ordered enumeration and the caller supplies the predicate contract.
+
 - [ ] **test(bindings): require 13 keyed index comparisons, range and edit functions (2026-12-30)** Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py keyed_index --full-controls` centrally.
   Confirm evidence for the 13 functions already required across `one_table`, `w19_c03_steps` and `write_touch` in the separate `keyed_index` harness.
   Confirm that each of the 23 new controls fails only the named postcondition.

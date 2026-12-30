@@ -2,6 +2,7 @@
 
 use crate::keyed::{
     Edited, Ordered, Rows, Shown, Stored, alter, between, change_one, defined_entry, map_probe, map_replace, only, owned, picked, rejected,
+    window_result,
 };
 use std::collections::BTreeMap;
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
@@ -53,6 +54,41 @@ pub proof fn ordered_search<K: Ordered, V, M: Shown<K, V>, T: Fn(&K, &V) -> bool
         assert(map.held(k) == Some(*entries[j].1));
         assert(call_ensures(test, entries[j], false));
     }
+}
+
+/// A hit supplies the stored value at an in-range key and satisfies the caller's predicate.
+proof fn window_hit<K: Ord + Ordered, V, T: Fn(&K, &V) -> bool>(
+    map: &BTreeMap<K, V>, after: Option<&K>, through: Option<&K>, test: T, key: &K, value: &V,
+    accepts: spec_fn(K, V) -> bool,
+)
+    requires
+        window_result(map, after, through, test, Some((key, value))),
+        forall|k: &K, v: &V, out: bool| #[trigger] call_ensures(test, (k, v), out) ==> out == accepts(*k, *v),
+    ensures
+        map.held(*key) == Some(*value),
+        between(after, through, *key),
+        accepts(*key, *value),
+{
+    assert(call_ensures(test, (key, value), true));
+}
+
+/// Any passing candidate rules out both a miss and a hit at a later key.
+proof fn window_cannot_skip_match<K: Ord + Ordered, V, T: Fn(&K, &V) -> bool>(
+    map: &BTreeMap<K, V>, after: Option<&K>, through: Option<&K>, test: T, found: Option<(&K, &V)>,
+    candidate: K, value: V, accepts: spec_fn(K, V) -> bool,
+)
+    requires
+        window_result(map, after, through, test, found),
+        forall|k: &K, v: &V, out: bool| #[trigger] call_ensures(test, (k, v), out) ==> out == accepts(*k, *v),
+        map.held(candidate) == Some(value),
+        between(after, through, candidate),
+        accepts(candidate, value),
+    ensures match found {
+        Some((key, _)) => !candidate.below(key),
+        None => false,
+    },
+{
+    assert(!call_ensures(test, (&candidate, &value), false));
 }
 
 /// A stored-key view reads entries through the caller's owned, borrowed or paired names.

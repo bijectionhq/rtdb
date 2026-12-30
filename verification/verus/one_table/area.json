@@ -14,6 +14,8 @@
     "proof::keyed::first_in_window": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::first_passing": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::laws::ordered_search": "verification/verus/one_table/laws.rs",
+    "proof::laws::window_hit": "verification/verus/one_table/laws.rs",
+    "proof::laws::window_cannot_skip_match": "verification/verus/one_table/laws.rs",
     "proof::keyed::alter": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::laws::two_edits_in_order": "verification/verus/one_table/laws.rs",
     "proof::keyed::change_one": "rust/crates/storage-encoding/src/keyed.rs",
@@ -135,8 +137,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "    found\n",
-          "replace": "    None\n"
+          "find": "assert(picked(test, entries.remaining(), found));\n    }\n    found\n}",
+          "replace": "assert(picked(test, entries.remaining(), found));\n    }\n    None\n}"
         }
       ],
       "expect": [
@@ -163,6 +165,61 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "range_supplies_an_unrelated_value": {
+      "defect": "The range provider guarantees key membership without preserving the stored value.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "map.held(*(#[trigger] rows[i]).0) == Some(*rows[i].1)", "replace": "map.held(*(#[trigger] rows[i]).0) is Some"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "first_in_bounds", "category": "assertion failed"}]
+    },
+    "range_supplies_rows_past_the_end": {
+      "defect": "The range provider may enumerate rows beyond the upper cut.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "between(after, through, *rows[i].0)", "replace": "between(after, None, *rows[i].0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "first_in_bounds", "category": "assertion failed"}]
+    },
+    "range_omits_the_upper_endpoint": {
+      "defect": "The range provider may skip the last eligible key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "between(after, through, key)\n        ==> exists|i: int| 0 <= i < rows.len()", "replace": "between(after, through, key) && through != Some(&key)\n        ==> exists|i: int| 0 <= i < rows.len()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "first_in_bounds", "category": "assertion failed"}]
+    },
+    "range_enumerates_in_reverse": {
+      "defect": "The first passing position can now have a larger key than a later match.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "(#[trigger] rows[i]).0.below((#[trigger] rows[j]).0) ==> i < j", "replace": "(#[trigger] rows[i]).0.below((#[trigger] rows[j]).0) ==> j < i"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "first_in_bounds", "category": "assertion failed"}]
+    },
+    "window_hit_substitutes_a_value": {
+      "defect": "A hit need only name an occupied key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "map.held(*key) == Some(*value) && between(after, through, *key)", "replace": "(map.held(*key) is Some) && between(after, through, *key)"}],
+      "expect": [{"file": "verification/verus/one_table/laws.rs", "function": "window_hit", "category": "postcondition not satisfied"}]
+    },
+    "window_hit_ignores_start": {
+      "defect": "The result contract allows a hit at or before the exclusive lower bound.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "map.held(*key) == Some(*value) && between(after, through, *key)", "replace": "map.held(*key) == Some(*value) && between(None, through, *key)"}],
+      "expect": [{"file": "verification/verus/one_table/laws.rs", "function": "window_hit", "category": "postcondition not satisfied"}]
+    },
+    "window_hit_drops_acceptance": {
+      "defect": "A hit need not pass the predicate.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "            &&& call_ensures(test, (key, value), true)\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/one_table/laws.rs", "function": "window_hit", "category": "assertion failed"}]
+    },
+    "window_hit_skips_earlier_matches": {
+      "defect": "A bounded scan need not rule out earlier passing entries.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "&& other.below(key) ==> call_ensures(test,", "replace": "&& (through is None) && other.below(key) ==> call_ensures(test,"}],
+      "expect": [{"file": "verification/verus/one_table/laws.rs", "function": "window_cannot_skip_match", "category": "postcondition not satisfied"}]
+    },
+    "window_miss_skips_last_candidate": {
+      "defect": "A miss need not exclude a passing row at the inclusive upper bound.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "None => forall|other: K| #[trigger] map.held(other) is Some && between(after, through, other)", "replace": "None => forall|other: K| #[trigger] map.held(other) is Some && between(after, through, other) && through != Some(&other)"}],
+      "expect": [{"file": "verification/verus/one_table/laws.rs", "function": "window_cannot_skip_match", "category": "postcondition not satisfied"}]
+    },
+    "hit_is_read_as_a_rejection": {
+      "defect": "The reader treats a returned row as a failed predicate call.",
+      "mutate": [{"file": "verification/verus/one_table/laws.rs", "find": "assert(call_ensures(test, (key, value), true));", "replace": "assert(call_ensures(test, (key, value), false));"}],
+      "expect": [{"file": "verification/verus/one_table/laws.rs", "function": "window_hit", "category": "assertion failed"}]
+    },
+    "passing_candidate_can_be_rejected": {
+      "defect": "The reader accepts a negative predicate decision for a known match.",
+      "mutate": [{"file": "verification/verus/one_table/laws.rs", "find": "assert(!call_ensures(test, (&candidate, &value), false));", "replace": "assert(call_ensures(test, (&candidate, &value), false));"}],
+      "expect": [{"file": "verification/verus/one_table/laws.rs", "function": "window_cannot_skip_match", "category": "assertion failed"}]
     },
     "search_skips_a_lower_key": {
       "defect": "The ordered search places a lower key beyond its stopping position.",

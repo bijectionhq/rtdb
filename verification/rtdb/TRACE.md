@@ -1309,7 +1309,7 @@ The table says what is registered. A run record says what passed.
 | [`one_page`](../verus/one_page/area.json) | 1 | 5 | `rust/crates/plan/src/one_page.rs` |
 | [`one_parent`](../verus/one_parent/area.json) | 6 | 6 | `rust/crates/format/src/run_index/one_parent.rs` |
 | [`one_step`](../verus/one_step/area.json) | 7 | 9 | `rust/crates/tx/src/transact/one_step.rs` |
-| [`one_table`](../verus/one_table/area.json) | 19 | 25 | `rust/crates/storage-encoding/src/keyed.rs` |
+| [`one_table`](../verus/one_table/area.json) | 21 | 36 | `rust/crates/storage-encoding/src/keyed.rs` |
 | [`one_type`](../verus/one_type/area.json) | 5 | 9 | `rust/crates/columnar/src/one_type.rs` |
 | [`open_units`](../verus/open_units/area.json) | 6 | 7 | `rust/crates/query/src/erase/open_units.rs` |
 | [`opening_step`](../verus/opening_step/area.json) | 19 | 25 | `rust/crates/dr-export/src/image_export/cut_step.rs`, `rust/crates/writer/src/pipeline/seat/opening_step.rs`, `rust/crates/writer/src/pipeline/seat/seat_step.rs`, `rust/crates/writer/src/pipeline/seat/warm_prefix.rs` |
