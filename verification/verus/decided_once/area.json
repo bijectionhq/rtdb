@@ -24,6 +24,20 @@
     "silent"
   ],
   "required_functions": {
+    "proof::cut::Cut::is_at": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::cut::Cut::position": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::cut::TimedCut::predecessor_time": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::witness::HeadWitness::covers": "rust/crates/fold-persisted/src/witness.rs",
+    "proof::retained::Retained::after_restore": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retained::Retained::try_map": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::ledger::RetryIdentity::expired": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::expired": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::BoundedIdentity::horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::open_horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::opens_prefix": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::big_endian::bytes_value": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
     "proof::cut::Cut::database_id": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::cut::Cut::new": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::cut::Cut::version": "rust/crates/storage-encoding/src/coord/cut.rs",
@@ -91,6 +105,121 @@
     "proof::fork_cap::ForkCap::leaves": "rust/crates/catalog/src/fork_cap.rs"
   },
   "controls": {
+    "cut_ignores_position": {
+      "defect": "Accept a different version on the same database.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "find": "let same = self.version.0 == position && self.database.0 == database;", "replace": "let same = self.database.0 == database;"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "function": "is_at", "category": "postcondition not satisfied"}]
+    },
+    "cut_rejects_genesis": {
+      "defect": "Reject matching cuts at position zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "find": "let same = self.version.0 == position && self.database.0 == database;", "replace": "let same = position != 0 && self.version.0 == position && self.database.0 == database;"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "function": "is_at", "category": "postcondition not satisfied"}]
+    },
+    "cut_truncates_high_bit": {
+      "defect": "Lose the high bit of the log position.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "find": "pub fn position(self) -> u64 {\n        self.version.0", "replace": "pub fn position(self) -> u64 {\n        self.version.0 & 0x7fff_ffff_ffff_ffff"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "function": "position", "category": "postcondition not satisfied"}]
+    },
+    "first_decision_has_no_time": {
+      "defect": "Treat the first real decision as another genesis placeholder.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "find": "if self.basis.position() == 0 { None } else { Some(self.system_time) }", "replace": "if self.basis.position() <= 1 { None } else { Some(self.system_time) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "function": "predecessor_time", "category": "postcondition not satisfied"}]
+    },
+    "genesis_supplies_time": {
+      "defect": "Use the placeholder timestamp as a predecessor at genesis.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "find": "if self.basis.position() == 0 { None } else { Some(self.system_time) }", "replace": "Some(self.system_time)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "function": "predecessor_time", "category": "postcondition not satisfied"}]
+    },
+    "missing_floor_covers_held": {
+      "defect": "Allow an empty replacement to cover a witnessed floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/witness.rs", "find": "(None, Some(_)) => false,", "replace": "(None, Some(_)) => true,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/witness.rs", "function": "covers", "category": "postcondition not satisfied"}]
+    },
+    "equal_floor_owes_again": {
+      "defect": "Reject a replacement that preserves the exact floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/witness.rs", "find": "(Some(next), Some(prior)) => prior.0 <= next.0,", "replace": "(Some(next), Some(prior)) => prior.0 < next.0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/witness.rs", "function": "covers", "category": "postcondition not satisfied"}]
+    },
+    "older_floor_covers_newer": {
+      "defect": "Accept a replacement whose floor went backwards.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/witness.rs", "find": "(Some(next), Some(prior)) => prior.0 <= next.0,", "replace": "(Some(next), Some(prior)) => next.0 <= prior.0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/witness.rs", "function": "covers", "category": "postcondition not satisfied"}]
+    },
+    "redact_surviving_receipt": {
+      "defect": "Redact the surviving body and retain the undone one.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "find": "if undone { return Self::Redacted { position, system_time }; }", "replace": "if !undone { return Self::Redacted { position, system_time }; }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "function": "after_restore", "category": "postcondition not satisfied"}]
+    },
+    "restore_loses_position": {
+      "defect": "Give a newly redacted receipt the genesis position.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "find": "if undone { return Self::Redacted { position, system_time }; }", "replace": "if undone { return Self::Redacted { position: 0, system_time }; }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "function": "after_restore", "category": "postcondition not satisfied"}]
+    },
+    "open_redaction_as_expiry": {
+      "defect": "Turn the recording time of a redaction into an expiry deadline.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "find": "Self::Redacted { position, system_time } => Retained::Redacted { position, system_time },", "replace": "Self::Redacted { system_time, .. } => Retained::Expired { horizon: system_time },"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "function": "try_map", "category": "postcondition not satisfied"}]
+    },
+    "open_expiry_as_redaction": {
+      "defect": "Replace an expired receipt with a redaction at genesis.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "find": "Self::Expired { horizon } => Retained::Expired { horizon },", "replace": "Self::Expired { horizon } => Retained::Redacted { position: 0, system_time: horizon },"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "function": "try_map", "category": "postcondition not satisfied"}]
+    },
+    "invert_inherited_expiry": {
+      "defect": "Refuse an inherited key exactly when its deadline has yet to be reached or is absent.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "self.expired_horizon(witnessed).is_some()", "replace": "self.expired_horizon(witnessed).is_none()"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "expired", "category": "postcondition not satisfied"}]
+    },
+    "floor_must_pass_deadline": {
+      "defect": "Keep a receipt live when the floor equals its deadline.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "(Some(h), Some(w)) => w.0 >= h.0,", "replace": "(Some(h), Some(w)) => w.0 > h.0,"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "expired", "category": "postcondition not satisfied"}]
+    },
+    "silence_expires_retry": {
+      "defect": "Expire a bounded retry without any witnessed floor.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "(Some(h), Some(w)) => w.0 >= h.0,\n        _ => false,", "replace": "(Some(h), Some(w)) => w.0 >= h.0,\n        (Some(_), None) => true,\n        _ => false,"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "expired", "category": "postcondition not satisfied"}]
+    },
+    "perpetual_has_epoch_deadline": {
+      "defect": "Give a perpetual key an expiry at the epoch.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "Self::Perpetual(_) => None,", "replace": "Self::Perpetual(_) => Some(Timestamp(0)),"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "horizon", "category": "postcondition not satisfied"}]
+    },
+    "bounded_becomes_perpetual": {
+      "defect": "Drop the deadline carried by a bounded identity.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "Self::Bounded(bounded) => Some(bounded.horizon()),", "replace": "Self::Bounded(_) => None,"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "horizon", "category": "postcondition not satisfied"}]
+    },
+    "bounded_deadline_is_epoch": {
+      "defect": "Read every bounded deadline as the epoch.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "open_horizon(&self.bytes)", "replace": "Timestamp(0)"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "horizon", "category": "postcondition not satisfied"}]
+    },
+    "lose_deadline_low_bit": {
+      "defect": "Round odd deadlines down by one microsecond.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "Timestamp((word & i64::MAX as u64) as i64)", "replace": "Timestamp((word & 0x7fff_ffff_ffff_fffeu64) as i64)"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "open_horizon", "category": "postcondition not satisfied"}]
+    },
+    "tag_implies_positive_deadline": {
+      "defect": "Exclude the tagged encoding of the epoch from the round trip.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "ensures opens(bytes) >= 0, prefix(opens(bytes)) == bytes.take(8),", "replace": "ensures opens(bytes) > 0, prefix(opens(bytes)) == bytes.take(8),"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "opens_prefix", "category": "postcondition not satisfied"}]
+    },
+    "word_round_trip_consumes_suffix": {
+      "defect": "Claim that rebuilding the prefix also reproduces the nonce.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures bytes(value(data)) == data.take(8),", "replace": "ensures bytes(value(data)) == data,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "bytes_value", "category": "postcondition not satisfied"}]
+    },
+    "require_suffix_after_word": {
+      "defect": "Refuse an input containing exactly one complete word.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "if data.len() < 8 { return None; }", "replace": "if data.len() <= 8 { return None; }"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "leak_word_into_nonce": {
+      "defect": "Leave the last deadline byte in the remaining input.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "Some((n, &data[8..]))", "replace": "Some((n, &data[7..]))"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
     "unreached_horizon_expires": {
       "defect": "Return the deadline before the witness reaches it.",
       "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "if expired(horizon, witnessed) { horizon } else { None }", "replace": "horizon"}],

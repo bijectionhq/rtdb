@@ -907,7 +907,7 @@ The table says what is registered. A run record says what passed.
 | [`coercion`](../verus/coercion/area.json) | 7 | 7 | `rust/crates/storage-encoding/src/coercion.rs` |
 | [`cold_line`](../verus/cold_line/area.json) | 5 | 9 | `rust/crates/erasure/src/asked_step.rs` |
 | [`cold_offload`](../verus/cold_offload/area.json) | 5 | 15 | `rust/crates/maintenance/src/compact/offload_step.rs` |
-| [`cold_skip`](../verus/cold_skip/area.json) | 14 | 15 | `rust/crates/catalog/src/fork_cap.rs`, `rust/crates/catalog/src/manifest/span.rs`, `rust/crates/catalog/src/manifest/standing.rs`, `rust/crates/fold-persisted/src/head/cold_input.rs` |
+| [`cold_skip`](../verus/cold_skip/area.json) | 15 | 32 | `rust/crates/catalog/src/fork_cap.rs`, `rust/crates/catalog/src/manifest/span.rs`, `rust/crates/catalog/src/manifest/standing.rs`, `rust/crates/fold-persisted/src/head/cold_input.rs` |
 | [`collection_steps`](../verus/collection_steps/area.json) | 53 | 55 | `rust/crates/gc/src/disposal_plan.rs`, `rust/crates/gc/src/ring_step.rs`, `rust/crates/reclaim-ledger/src/collection/drop_step.rs`, `rust/crates/reclaim-ledger/src/collection/key_step.rs` |
 | [`column_charge`](../verus/column_charge/area.json) | 18 | 19 | `rust/crates/columnar/src/charge_step.rs` |
 | [`column_need`](../verus/column_need/area.json) | 4 | 7 | `rust/crates/plan/src/column_need.rs` |
@@ -957,7 +957,7 @@ The table says what is registered. A run record says what passed.
 | [`database_address`](../verus/database_address/area.json) | 14 | 28 | `rust/crates/adapter-services/src/cell/heads/address_step.rs` |
 | [`date_shift`](../verus/date_shift/area.json) | 8 | 9 | `rust/crates/lang/src/date_shift.rs` |
 | [`dated_file`](../verus/dated_file/area.json) | 23 | 25 | `rust/crates/format-keys/src/dated_file.rs`, `rust/crates/format/src/bloom/probe_step.rs`, `rust/crates/format/src/trie/reach_step.rs`, `rust/crates/format/src/trie/select_step.rs` |
-| [`decided_once`](../verus/decided_once/area.json) | 65 | 69 | `rust/crates/catalog/src/fork_cap.rs`, `rust/crates/domain/src/retry_identity/ledger.rs`, `rust/crates/fold-persisted/src/witness.rs`, `rust/crates/storage-encoding/src/coord/cut.rs`, `rust/crates/tx-derive/src/model/granted.rs`, `rust/crates/tx/src/replay/quiet.rs`, `rust/crates/tx/src/transact/held.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/row_step.rs`, `rust/crates/value/src/database/identity.rs` |
+| [`decided_once`](../verus/decided_once/area.json) | 79 | 92 | `rust/crates/catalog/src/fork_cap.rs`, `rust/crates/domain/src/retry_identity/ledger.rs`, `rust/crates/fold-persisted/src/witness.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/storage-encoding/src/coord/cut.rs`, `rust/crates/tx-derive/src/model/granted.rs`, `rust/crates/tx/src/replay/quiet.rs`, `rust/crates/tx/src/transact/held.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/row_step.rs`, `rust/crates/value/src/database/identity.rs` |
 | [`decimal20`](../verus/decimal20/area.json) | 13 | 21 | `rust/crates/scalar/src/decimal20.rs`, `rust/crates/scalar/src/lex.rs` |
 | [`decimal_coefficient`](../verus/decimal_coefficient/area.json) | 15 | 18 | `rust/crates/scalar/src/native_order.rs`, `rust/crates/scalar/src/scalar_order.rs`, `rust/crates/storage-encoding/src/order/coefficient.rs`, `rust/crates/storage-encoding/src/order/key.rs` |
 | [`decimal_join`](../verus/decimal_join/area.json) | 2 | 5 | `rust/crates/storage-encoding/src/logical/decimal_join.rs` |

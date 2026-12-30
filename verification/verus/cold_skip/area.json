@@ -17,6 +17,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::fork_cap::ForkCap::within": "rust/crates/catalog/src/fork_cap.rs",
     "proof::fork_cap::ForkCap::tightest": "rust/crates/catalog/src/fork_cap.rs",
     "proof::standing::may_stand": "rust/crates/catalog/src/manifest/standing.rs",
     "proof::laws::each_admits": "verification/verus/cold_skip/laws.rs",
@@ -33,6 +34,91 @@
     "proof::cold_input::enters": "rust/crates/fold-persisted/src/head/cold_input.rs"
   },
   "controls": {
+    "equal_times_choose_later_position": {
+      "defect": "At equal system times, take the less restrictive position.",
+      "mutate": [{"file": "rust/crates/catalog/src/fork_cap.rs", "find": "other.system_time.0 == self.system_time.0 && other.position < self.position", "replace": "other.system_time.0 == self.system_time.0 && other.position > self.position"}],
+      "expect": [{"file": "rust/crates/catalog/src/fork_cap.rs", "function": "within", "category": "postcondition not satisfied"}]
+    },
+    "valid_time_union": {
+      "defect": "Keep the later of two finite valid-time limits.",
+      "mutate": [{"file": "rust/crates/catalog/src/fork_cap.rs", "find": "(Some(a), Some(b)) => if b.0 < a.0 { Some(b) } else { Some(a) },", "replace": "(Some(a), Some(b)) => if b.0 > a.0 { Some(b) } else { Some(a) },"}],
+      "expect": [{"file": "rust/crates/catalog/src/fork_cap.rs", "function": "within", "category": "postcondition not satisfied"}]
+    },
+    "unbounded_right_erases_limit": {
+      "defect": "Drop the first valid-time limit when the second cap has none.",
+      "mutate": [{"file": "rust/crates/catalog/src/fork_cap.rs", "find": "(Some(a), None) => Some(a),", "replace": "(Some(_), None) => None,"}],
+      "expect": [{"file": "rust/crates/catalog/src/fork_cap.rs", "function": "within", "category": "postcondition not satisfied"}]
+    },
+    "unbounded_left_erases_limit": {
+      "defect": "Ignore the second valid-time limit when the first cap has none.",
+      "mutate": [{"file": "rust/crates/catalog/src/fork_cap.rs", "find": "(None, b) => b,", "replace": "(None, _) => None,"}],
+      "expect": [{"file": "rust/crates/catalog/src/fork_cap.rs", "function": "within", "category": "postcondition not satisfied"}]
+    },
+    "summary_starts_too_late": {
+      "defect": "Take the later start and hide the earlier run.",
+      "mutate": [{"file": "rust/crates/catalog/src/manifest/span.rs", "find": "least_from: if other.least_from < self.least_from { other.least_from } else { self.least_from },", "replace": "least_from: if other.least_from > self.least_from { other.least_from } else { self.least_from },"}],
+      "expect": [{"file": "rust/crates/catalog/src/manifest/span.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
+    "summary_understates_latest_start": {
+      "defect": "Understate the latest start across the two runs.",
+      "mutate": [{"file": "rust/crates/catalog/src/manifest/span.rs", "find": "most_from: if self.most_from < other.most_from { other.most_from } else { self.most_from },", "replace": "most_from: if self.most_from > other.most_from { other.most_from } else { self.most_from },"}],
+      "expect": [{"file": "rust/crates/catalog/src/manifest/span.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
+    "summary_loses_least_recency": {
+      "defect": "Ignore a lower recency bound in the second run.",
+      "mutate": [{"file": "rust/crates/catalog/src/manifest/span.rs", "find": "least_recency: if other.least_recency < self.least_recency { other.least_recency } else { self.least_recency },", "replace": "least_recency: self.least_recency,"}],
+      "expect": [{"file": "rust/crates/catalog/src/manifest/span.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
+    "summary_loses_newest_version": {
+      "defect": "Leave the second run out of the newest version calculation.",
+      "mutate": [{"file": "rust/crates/catalog/src/manifest/span.rs", "find": "through: if self.through < other.through { other.through } else { self.through },", "replace": "through: self.through,"}],
+      "expect": [{"file": "rust/crates/catalog/src/manifest/span.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
+    "summary_invents_last_version": {
+      "defect": "Use a maximal version that encloses both runs but may belong to neither.",
+      "mutate": [{"file": "rust/crates/catalog/src/manifest/span.rs", "find": "through: if self.through < other.through { other.through } else { self.through },", "replace": "through: u64::MAX,"}],
+      "expect": [{"file": "rust/crates/catalog/src/manifest/span.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
+    "summary_invents_settlement": {
+      "defect": "Report zero settlement even when both runs have settled an erase.",
+      "mutate": [{"file": "rust/crates/catalog/src/manifest/span.rs", "find": "settled: if other.settled < self.settled { other.settled } else { self.settled },", "replace": "settled: 0,"}],
+      "expect": [{"file": "rust/crates/catalog/src/manifest/span.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
+    "skip_single_cut": {
+      "defect": "Skip the only cut in an inclusive point read.",
+      "mutate": [{"file": "rust/crates/catalog/src/manifest/standing.rs", "find": "from <= to && least_from <= to && floor <= recency", "replace": "from < to && least_from <= to && floor <= recency"}],
+      "expect": [{"file": "rust/crates/catalog/src/manifest/standing.rs", "function": "may_stand", "category": "postcondition not satisfied"}]
+    },
+    "skip_at_first_version": {
+      "defect": "Skip a run whose first version starts exactly at the last requested cut.",
+      "mutate": [{"file": "rust/crates/catalog/src/manifest/standing.rs", "find": "from <= to && least_from <= to && floor <= recency", "replace": "from <= to && least_from < to && floor <= recency"}],
+      "expect": [{"file": "rust/crates/catalog/src/manifest/standing.rs", "function": "may_stand", "category": "postcondition not satisfied"}]
+    },
+    "skip_later_start": {
+      "defect": "Test the first version against the start of the window and miss versions starting inside it.",
+      "mutate": [{"file": "rust/crates/catalog/src/manifest/standing.rs", "find": "from <= to && least_from <= to && floor <= recency", "replace": "from <= to && least_from <= from && floor <= recency"}],
+      "expect": [{"file": "rust/crates/catalog/src/manifest/standing.rs", "function": "may_stand", "category": "postcondition not satisfied"}]
+    },
+    "reject_floor_equality": {
+      "defect": "Require the first version to start strictly above the floor.",
+      "mutate": [{"file": "rust/crates/catalog/src/manifest/standing.rs", "find": "-> bool {\n    floor <= least_from\n}", "replace": "-> bool {\n    floor < least_from\n}"}],
+      "expect": [{"file": "rust/crates/catalog/src/manifest/standing.rs", "function": "holds_none_below", "category": "postcondition not satisfied"}]
+    },
+    "archive_unrecorded_fork_input": {
+      "defect": "Admit an uncapped file on a fork with no recorded admission.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/cold_input.rs", "find": "!capped && !(forked && admitted == 0) }", "replace": "!capped }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/head/cold_input.rs", "function": "enters", "category": "postcondition not satisfied"}]
+    },
+    "exclude_unforked_zero_admission": {
+      "defect": "Require recorded admission even on an unforked database.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/cold_input.rs", "find": "!capped && !(forked && admitted == 0) }", "replace": "!capped && admitted != 0 }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/head/cold_input.rs", "function": "enters", "category": "postcondition not satisfied"}]
+    },
+    "local_file_uses_end_version": {
+      "defect": "Judge a locally written file by its end version instead of its admission.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/cold_input.rs", "find": "if inherited { through } else { admitted }", "replace": "through"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/head/cold_input.rs", "function": "judged_at", "category": "postcondition not satisfied"}]
+    },
     "an_earlier_cap_is_unread": {
       "defect": "Read the last cap for every cap before it.",
       "mutate": [{"file": "verification/verus/cold_skip/laws.rs", "find": "    if i < n - 1 { each_admits(caps, n - 1, capped_at, time, position, i); }\n", "replace": ""}],
