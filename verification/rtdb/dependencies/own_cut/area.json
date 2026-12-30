@@ -135,6 +135,227 @@
     "proof::basis::bits": "verification/rtdb/dependencies/own_cut/basis.rs"
   },
   "controls": {
+    "adjacent_cut_refused": {
+      "defect": "Reject a boundary at the exact successor of its recorded end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if next != at.0 { return Err(Misplaced::NotAdjacent); }",
+          "replace": "if next == at.0 { return Err(Misplaced::NotAdjacent); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frontier_excluded": {
+      "defect": "Leave the transaction at the opened frontier uncovered.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "matches!(frontier, Some(root) if position.0 <= root.0)",
+          "replace": "matches!(frontier, Some(root) if position.0 < root.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pending_head_frozen": {
+      "defect": "Freeze a matching head despite an outstanding cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if pending { return Err(OwnError::Pending); }",
+          "replace": "if pending { return Ok(key); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_boundary_opens": {
+      "defect": "Let an empty boundary immediately after the frontier open the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if opened && root.0.checked_add(1) == Some(position.0) && cut.through_tx().is_some() {",
+          "replace": "if opened && root.0.checked_add(1) == Some(position.0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "successor_skips_record": {
+      "defect": "Skip the first record after the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "head.checked_add(1)",
+          "replace": "head.checked_add(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "own_cut_loses_version": {
+      "defect": "Report an own cut as freezing no transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut.rs",
+          "find": "Self::Own { through_tx } => Some(*through_tx),",
+          "replace": "Self::Own { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut.rs",
+          "function": "through_tx",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "section_drops_frozen_key": {
+      "defect": "Write an empty boundary even when a transaction was frozen.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "let through_tx = self.through_tx();",
+          "replace": "let through_tx = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_pair_refused": {
+      "defect": "Reject a recorded empty boundary that agrees with the local boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "(None, None) => Some(None),",
+          "replace": "(None, None) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inline_limit_spills": {
+      "defect": "Allocate a page for a head that exactly fits inline.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+          "find": "if size <= INLINE { 0 } else { 1 + (size - 1) / WIDTH }",
+          "replace": "if size < INLINE { 0 } else { 1 + (size - 1) / WIDTH }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_slot_missing": {
+      "defect": "Omit the first page of every paged head.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+          "find": "if slot >= count(bytes.len()) { return None; }",
+          "replace": "if slot == 0 || slot >= count(bytes.len()) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+          "function": "page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_last_page_refused": {
+      "defect": "Require a full page even for the final slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+          "find": "if slot + 1 != total && bytes.len() != WIDTH { return None; }",
+          "replace": "if bytes.len() != WIDTH { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_discards_payload": {
+      "defect": "Construct a frame with no payload regardless of the supplied bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
+          "find": "Self { family, schema, bytes }",
+          "replace": "Self { family, schema, bytes: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
+          "function": "from_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "family_misreported_as_schema": {
+      "defect": "Report a family mismatch as a schema mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
+          "find": "if self.family() != family { return Err(Mismatch::Family); }",
+          "replace": "if self.family() != family { return Err(Mismatch::Schema); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
+          "function": "open_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_version_never_ends_the_cut": {
       "defect": "Bytes always follow the transaction of a cut.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs", "find": "ensures version(prefix(v) + tip) == Some((v, tip)),", "replace": "ensures version(prefix(v) + tip) == Some((v, tip)), tip.len() > 0,"}],

@@ -181,6 +181,380 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx-derive/src/model/granted.rs"
   },
   "controls": {
+    "cut_resets_position": {
+      "defect": "Construct every cut at version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
+          "find": "version: Version(version),",
+          "replace": "version: Version(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_anonymous_database": {
+      "defect": "Erase the identity of the database named by the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
+          "find": "        self.database.0\n",
+          "replace": "        [0u8; 16]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
+          "function": "database_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_reads_genesis": {
+      "defect": "Return the genesis version for a later cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
+          "find": "        self.version\n",
+          "replace": "        Version(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "last_signed_id_refused": {
+      "defect": "Reject the largest representable signed transaction identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "find": "if version.0 > i64::MAX as u64 { return None; }",
+          "replace": "if version.0 >= i64::MAX as u64 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "function": "from_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_reuses_first_id": {
+      "defect": "Build the transaction key with the first identifier regardless of version.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "find": "Some(TransactionKey { tx_id: TxId::from_version(version)?, system_time })",
+          "replace": "Some(TransactionKey { tx_id: TxId(0), system_time })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "function": "from_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_before_log": {
+      "defect": "Treat transaction zero as preceding the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "find": "if self.tx_id.0 < 0 { return None; }",
+          "replace": "if self.tx_id.0 <= 0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_clock_refused": {
+      "defect": "Reject a later transaction that shares its predecessor's timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "find": "previous.tx_id.0 < self.tx_id.0 && previous.system_time.0 <= self.system_time.0",
+          "replace": "previous.tx_id.0 < self.tx_id.0 && previous.system_time.0 < self.system_time.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_order_refused": {
+      "defect": "Require a predecessor even for the first batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "if !key.advances(previous) { return None; }",
+          "replace": "if previous.is_none() || !key.advances(previous) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opened_clock_forgets_latest": {
+      "defect": "Reopen the clock without its flushed head as the latest key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "BatchClock { flushed, latest: flushed }",
+          "replace": "BatchClock { flushed, latest: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_id_blames_predecessor": {
+      "defect": "Classify a before-log key as a stale predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "let Some(at) = order.key.version() else { return Err(AdvanceError::BeforeLog); };",
+          "replace": "let Some(at) = order.key.version() else { return Err(AdvanceError::StalePredecessor); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_flush_skipped": {
+      "defect": "Skip the first available key when there is no previous flush.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "        Boundary(Some(key))",
+          "replace": "        if self.flushed.is_none() { Boundary(None) } else { Boundary(Some(key)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tip_equality_refused": {
+      "defect": "Reject an opened position exactly at the writer tip.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "if opened <= self.head { Ok(Kept",
+          "replace": "if opened < self.head { Ok(Kept"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "matching_image_refused": {
+      "defect": "Refuse service when the replay image equals the opened position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "if replayed.image() > opened { return None; }",
+          "replace": "if replayed.image() >= opened { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "serving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_offset_ignored": {
+      "defect": "Use the physical position as the version on an offset stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+          "find": "at.checked_add_signed(offset)",
+          "replace": "Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inverse_adds_offset": {
+      "defect": "Add the stream offset again when recovering the physical position.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+          "find": "let at = (version as i128) - (offset as i128);",
+          "replace": "let at = (version as i128) + (offset as i128);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "visit_requires_gap": {
+      "defect": "Reject an image whose cut is exactly the replay start.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "if image < start {",
+          "replace": "if image <= start {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "visit_keeps_old_epoch": {
+      "defect": "Apply a record without adopting its newer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "            head: position,\n            epoch,",
+          "replace": "            head: position,\n            epoch: self.epoch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coverage_overwrites_epoch": {
+      "defect": "Use the covered root position as the visit's epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "            epoch: self.epoch,\n            covered,",
+          "replace": "            epoch: root,\n            covered,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "covering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_requires_extra_record": {
+      "defect": "Require one record beyond the image before finishing replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "if applied != self.head || self.head < self.image || !kept {",
+          "replace": "if applied != self.head || self.head <= self.image || !kept {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "replayed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "origin_follows_image": {
+      "defect": "Report the image cut as the replay origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn start(&self) -> u64 { self.start }",
+          "replace": "pub fn start(&self) -> u64 { self.image }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "image_follows_head": {
+      "defect": "Report the final applied head as the opened image.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn image(&self) -> u64 { self.image }",
+          "replace": "pub fn image(&self) -> u64 { self.head }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_follows_origin": {
+      "defect": "Report the replay origin as the first retained position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn floor(&self) -> u64 { self.floor }",
+          "replace": "pub fn floor(&self) -> u64 { self.start }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "one_more_erasure_id_is_always_legal": {
       "defect": "The next erasure id is legal even when an earlier id names its operation.",
       "mutate": [{"file": "rust/crates/tx/src/transact/erasure_ids.rs", "find": "forall|x: u32| #[trigger] member(ids, n + 1, x) == (member(ids, n, x) || x == q),", "replace": "forall|x: u32| #[trigger] member(ids, n + 1, x) == (member(ids, n, x) || x == q), legal(position, ids, n + 1),"}],
