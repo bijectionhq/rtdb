@@ -207,7 +207,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fault-sites"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d#8cb94c60ff9301001306b5a010c3360d2f25f33d"
+source = "git+https://github.com/bijectionhq/datum.git?rev=9fa0c996b8c653f5df2a8d037cf1a456542cbaac#9fa0c996b8c653f5df2a8d037cf1a456542cbaac"
 
 [[package]]
 name = "find-msvc-tools"

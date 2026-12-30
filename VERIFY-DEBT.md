@@ -15103,3 +15103,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Each edits the body, never the contract.
   A text search found each edit once, inside its function. Nothing was compiled, tested or proved, so each expected failure is a claim.
   - [ ] Run the 36 new controls of these crates centrally and confirm that each breaks the postcondition of its function.
+- **fix(bindings): move both lockfiles to the promoted Datum and Logkeeper pins (2026-12-30, edited by hand, unverified).**
+  `Cargo.toml` named Datum `9fa0c996` and Logkeeper `7adab900` while the lockfiles held the earlier pins, so `datum_sources.geometry` refused every area that mounts Datum geometry.
+  The two pins hold the same `geometry` tree, so no control over it changes.
+  - [ ] Fetch the new Datum commit or set `DATUM_OBJECTS`, then run `cargo metadata --locked --format-version 1` in the root and in `bench`, and `python3 -B verification/rtdb/check_verus_bindings.py`.
