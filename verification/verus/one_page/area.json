@@ -10,6 +10,40 @@
     "proof::one_page::one_page": "rust/crates/plan/src/one_page.rs"
   },
   "controls": {
+    "the_inner_offset_is_lost": {
+      "defect": "A page of a page without an offset of its own starts at the first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/one_page.rs",
+          "find": "        None => inner.offset,\n",
+          "replace": "        None => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/one_page.rs",
+          "function": "one_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_inner_count_is_dropped": {
+      "defect": "A page over a counted page is fused and reads rows past the inner count.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/one_page.rs",
+          "find": "inner.offset.is_some(), inner.fetch.is_some())",
+          "replace": "inner.offset.is_some(), false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/one_page.rs",
+          "function": "one_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_inner_count_is_kept": {
       "defect": "The page takes no count, and LIMIT 10 gives every row.",
       "mutate": [

@@ -16,6 +16,91 @@
     "proof::production::directed": "rust/crates/scalar/src/key_order.rs"
   },
   "controls": {
+    "equal_ranks_are_less": {
+      "defect": "Two keys of one family are ordered before their values are compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_order.rs",
+          "find": "    if left < right {\n        Some(Order::Less)\n    } else if left > right {",
+          "replace": "    if left <= right {\n        Some(Order::Less)\n    } else if left > right {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_order.rs",
+          "function": "by_rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_absent_keys_compare_by_value": {
+      "defect": "Two absent keys are sent on to a comparison of values that neither has.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_order.rs",
+          "find": "(true, true) => Some(Order::Equal),",
+          "replace": "(true, true) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_order.rs",
+          "function": "by_absence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nulls_last_ignored_on_the_left": {
+      "defect": "An absent left key sorts first under NULLS LAST.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_order.rs",
+          "find": "(true, false) => Some(if nulls_first { Order::Less } else { Order::Greater }),",
+          "replace": "(true, false) => Some(Order::Less),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_order.rs",
+          "function": "by_absence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_present_keys_tie": {
+      "defect": "Two present keys tie without a look at their values.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_order.rs",
+          "find": "(false, false) => None,",
+          "replace": "(false, false) => Some(Order::Equal),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_order.rs",
+          "function": "by_absence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ascending_is_reversed": {
+      "defect": "The two directions change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_order.rs",
+          "find": "    if !descending {\n        return order;",
+          "replace": "    if descending {\n        return order;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_order.rs",
+          "function": "directed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "equal_ranks_decide": {
       "defect": "Keys of one family are ordered as if their ranks differed, so their values are never compared.",
       "mutate": [{

@@ -11,6 +11,40 @@
     "proof::laws::the_joined_type_holds_both": "verification/verus/decimal_join/laws.rs"
   },
   "controls": {
+    "the_scale_of_the_left_type_is_kept": {
+      "defect": "The fraction digits of a finer right type are cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/logical/decimal_join.rs",
+          "find": "let scale = if left.1 >= right.1 { left.1 } else { right.1 };",
+          "replace": "let scale = left.1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/logical/decimal_join.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_precision_below_the_range_wraps": {
+      "defect": "A precision below the least `i32` is cut to its low 32 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/logical/decimal_join.rs",
+          "find": "precision < i32::MIN as i64 || precision > i32::MAX as i64",
+          "replace": "precision > i32::MAX as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/logical/decimal_join.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_joined_type_is_the_left_one": {
       "defect": "Two decimal types are joined as the left one alone.",
       "mutate": [

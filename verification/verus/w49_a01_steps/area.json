@@ -15,6 +15,23 @@
     "proof::laws::put_requires_the_requested_units": "verification/verus/w49_a01_steps/laws.rs"
   },
   "controls": {
+    "w49-a01-accept-missing-image": {
+      "defect": "A put without an image is accepted and one with the asked units is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w49_step.rs",
+          "find": "matches!(units_agree, Some(true))",
+          "replace": "units_agree.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w49_step.rs",
+          "function": "accept_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w49-a01-missing-image": {
       "defect": "Accept a missing put image in both replay and its contract.",
       "mutate": [

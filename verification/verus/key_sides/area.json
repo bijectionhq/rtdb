@@ -12,6 +12,57 @@
     "proof::key_sides::key_side": "rust/crates/plan/src/key_sides.rs"
   },
   "controls": {
+    "a_left_operand_is_of_the_right": {
+      "defect": "An operand over left columns is computed for right rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "find": "    } else if operand.of_left {\n        Some(Side::Left)",
+          "replace": "    } else if operand.of_left {\n        Some(Side::Right)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "function": "side_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_constant_is_a_key": {
+      "defect": "An operand that reads no column is taken for a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "find": "    if operand.volatile || !operand.reads {\n        None",
+          "replace": "    if operand.volatile {\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "function": "side_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_operand_of_no_side_is_a_key": {
+      "defect": "An equality whose second operand has no side is taken for a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "find": "        _ => None,\n",
+          "replace": "        _ => first,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "function": "key_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_volatile_operand_is_a_key": {
       "defect": "The two sides of random() + a = b draw once for each row and not for each pair.",
       "mutate": [

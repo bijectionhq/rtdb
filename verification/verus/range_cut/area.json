@@ -15,6 +15,40 @@
     "proof::production::cuts_answer": "rust/crates/storage-encoding/src/index_key/cut.rs"
   },
   "controls": {
+    "an_equality_starts_after_the_bound": {
+      "defect": "The range of an equality holds no entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/index_key/cut.rs",
+          "find": "pub fn lower_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::Before,",
+          "replace": "pub fn lower_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::After,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/index_key/cut.rs",
+          "function": "lower_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equality_stops_before_the_bound": {
+      "defect": "The range of an equality ends below its own entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/index_key/cut.rs",
+          "find": "pub fn upper_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::After,",
+          "replace": "pub fn upper_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::Before,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/index_key/cut.rs",
+          "function": "upper_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_inequality_has_one_range": {
       "defect": "Claim that one range answers an inequality.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/cut.rs", "find": "    requires !(relation is NotEq),\n    ensures\n        (keeps_above(", "replace": "    ensures\n        (keeps_above("}],

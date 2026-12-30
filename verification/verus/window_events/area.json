@@ -10,7 +10,41 @@
     "proof::window_events::oldest_first": "rust/crates/adapter-feeds/src/feeds/window_events.rs"
   },
   "controls": {
-    "the_newest_event_first": {
+    "the_oldest_event_is_missed": {
+      "defect": "The page leaves out the oldest event of a history that it holds whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/window_events.rs",
+          "find": "    let mut at = held.len();\n",
+          "replace": "    let mut at = if held.len() > 0 { held.len() - 1 } else { 0 };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/window_events.rs",
+          "function": "oldest_first",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "events_outside_the_page_are_delivered": {
+      "defect": "The page delivers what its window does not hold and leaves out what it does.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/window_events.rs",
+          "find": "        if held[at].is_some() {\n",
+          "replace": "        if held[at].is_none() {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/window_events.rs",
+          "function": "oldest_first",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_event_outside_the_page_is_named": {
       "defect": "The page names an event that it does not hold.",
       "mutate": [
         {
@@ -27,8 +61,8 @@
         }
       ]
     },
-    "the_oldest_event_is_missed": {
-      "defect": "The walk stops before the oldest event of the history.",
+    "the_newest_event_is_missed": {
+      "defect": "The walk stops before the newest event of the history.",
       "mutate": [
         {
           "file": "rust/crates/adapter-feeds/src/feeds/window_events.rs",

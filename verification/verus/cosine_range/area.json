@@ -12,6 +12,40 @@
     "proof::cosine_range::in_range": "rust/crates/storage-encoding/src/cosine_range.rs"
   },
   "controls": {
+    "a_distance_above_one_is_the_farthest": {
+      "defect": "Every vector past a right angle is at distance 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/cosine_range.rs",
+          "find": "if bits <= 0x4000_0000_0000_0000 { return bits; }",
+          "replace": "if bits <= 0x3ff0_0000_0000_0000 { return bits; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/cosine_range.rs",
+          "function": "in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_positive_nan_is_the_farthest": {
+      "defect": "A distance that is no number is told as 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/cosine_range.rs",
+          "find": "return if bits <= 0x7ff0_0000_0000_0000 { 0x4000_0000_0000_0000 } else { bits };",
+          "replace": "return 0x4000_0000_0000_0000;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/cosine_range.rs",
+          "function": "in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_distance_below_zero_stays": {
       "defect": "COSINE_DISTANCE_F32 of a vector and itself is below 0, and such a row comes before every other.",
       "mutate": [

@@ -12,6 +12,57 @@
     "proof::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
   },
   "controls": {
+    "a_volatile_right_operand_is_stable": {
+      "defect": "A call with a volatile second input is evaluated once for the statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/volatility.rs",
+          "find": "(Self::Volatile, _) | (_, Self::Volatile) => Self::Volatile,",
+          "replace": "(Self::Volatile, _) => Self::Volatile,\n            (_, Self::Volatile) => Self::Stable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/volatility.rs",
+          "function": "combine",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "immutable_inputs_are_not_folded": {
+      "defect": "Two immutable inputs give a stable call, so no constant is folded.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/volatility.rs",
+          "find": "(Self::Immutable, Self::Immutable) => Self::Immutable,",
+          "replace": "(Self::Immutable, Self::Immutable) => Self::Stable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/volatility.rs",
+          "function": "combine",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stable_input_is_refused": {
+      "defect": "A stable input is treated as one that changes within the statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/volatility.rs",
+          "find": "!matches!(self, Self::Volatile)",
+          "replace": "matches!(self, Self::Immutable)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/volatility.rs",
+          "function": "is_stable_or_less",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fold_a_stable_input": {
       "defect": "A run-dependent value can be folded at bind time.",
       "mutate": [{

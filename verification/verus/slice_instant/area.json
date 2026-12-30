@@ -10,6 +10,40 @@
     "proof::instant::contains_instant": "rust/crates/index/src/derive/instant.rs"
   },
   "controls": {
+    "the_first_slice_is_not_looked_at": {
+      "defect": "An instant in the first slice is held by none, so its row stays in the total.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/instant.rs",
+          "find": "    next > 0 && at < slices[next - 1].1\n",
+          "replace": "    next > 1 && at < slices[next - 1].1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/instant.rs",
+          "function": "contains_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_end_bounds_every_slice": {
+      "defect": "An instant in a later slice is judged by the end of the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/instant.rs",
+          "find": "    next > 0 && at < slices[next - 1].1\n",
+          "replace": "    next > 0 && at < slices[0].1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/instant.rs",
+          "function": "contains_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_end_of_a_slice_is_in_it": {
       "defect": "The instant at which a slice ends counts as held by it.",
       "mutate": [

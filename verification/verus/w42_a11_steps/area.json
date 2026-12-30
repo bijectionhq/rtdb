@@ -15,6 +15,23 @@
     "proof::lib_w42_step::padding": "rust/crates/ipc/src/lib_w42_step.rs"
   },
   "controls": {
+    "w42-a11-lib-no-padding": {
+      "defect": "A message is not aligned.",
+      "mutate": [
+        {
+          "file": "rust/crates/ipc/src/lib_w42_step.rs",
+          "find": "zeros.split_at(gap)",
+          "replace": "zeros.split_at(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/ipc/src/lib_w42_step.rs",
+          "function": "padding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w42-a11-retain-full-gap": {
       "defect": "A shorter alignment request retains the original padding length.",
       "mutate": [{"file": "verification/verus/w42_a11_steps/laws.rs", "find": "shorter) == prefix(zeros, shorter)", "replace": "shorter) == prefix(zeros, gap)"}],

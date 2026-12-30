@@ -11,6 +11,57 @@
     "proof::laws::a_writer_goes_on_only_over_one_history": "verification/verus/replay_kept/laws.rs"
   },
   "controls": {
+    "an_extension_drops_the_prefix": {
+      "defect": "A record that this build does not read costs the records applied below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/kept.rs",
+          "find": "Stopped::Extension => Keeps::Prefix,",
+          "replace": "Stopped::Extension => Keeps::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/kept.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_regressed_log_is_no_fault": {
+      "defect": "A log that lost an applied record is replayed from a root as if nothing were wrong.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/kept.rs",
+          "find": "Stopped::Regressed => Keeps::Fault,",
+          "replace": "Stopped::Regressed => Keeps::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/kept.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_prefix_is_kept": {
+      "defect": "A replay goes on above records that are no longer held.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/kept.rs",
+          "find": "            } else {\n                Keeps::Nothing",
+          "replace": "            } else {\n                Keeps::Prefix"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/kept.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_applied_prefix_hides_a_contradiction": {
       "defect": "A replay that applied some records keeps them although the log holds two histories.",
       "mutate": [

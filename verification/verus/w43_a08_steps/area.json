@@ -16,6 +16,23 @@
     "proof::laws::grant_and_locator": "verification/verus/w43_a08_steps/laws.rs"
   },
   "controls": {
+    "w43-a08-cell-exclude-descendant": {
+      "defect": "A locator below the granted directory is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_w43_step.rs",
+          "find": "    descendant || same\n}\n",
+          "replace": "    same\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_w43_step.rs",
+          "function": "is_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w43-a08-exclude-equal-locator": {
       "defect": "Reject a locator equal to the grant even for a strictly narrower database.",
       "mutate": [{"file": "verification/verus/w43_a08_steps/laws.rs", "find": "(locator_equal != locator_below)", "replace": "locator_below"}],

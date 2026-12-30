@@ -12,6 +12,57 @@
     "proof::laws::a_frame_fits_both_columns": "verification/verus/run_limit/laws.rs"
   },
   "controls": {
+    "ends_of_32_bits_count_as_unsigned": {
+      "defect": "A frame states an end that a signed 32-bit integer does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/run_limit.rs",
+          "find": "fn largest_end(width: EndWidth) -> usize {\n    match width { EndWidth::Int16 => 0x7fff, EndWidth::Int32 => 0x7fff_ffff,",
+          "replace": "fn largest_end(width: EndWidth) -> usize {\n    match width { EndWidth::Int16 => 0x7fff, EndWidth::Int32 => 0xffff_ffff,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/run_limit.rs",
+          "function": "largest_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_column_without_values_has_no_limit": {
+      "defect": "The width of the ends is ignored where the column names no values.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/run_limit.rs",
+          "find": "if column.children.len() != 2 { return own; }",
+          "replace": "if column.children.len() != 2 { return usize::MAX; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/run_limit.rs",
+          "function": "most_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_widest_member_bounds_the_frame": {
+      "defect": "A struct takes the frame that its narrowest member cannot count.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/run_limit.rs",
+          "find": "if below < most { most = below; }",
+          "replace": "if below > most { most = below; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/run_limit.rs",
+          "function": "most_rows",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "ends_of_16_bits_count_as_unsigned": {
       "defect": "Ends of 16 bits count twice as far as they do.",
       "mutate": [

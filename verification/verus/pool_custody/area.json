@@ -15,6 +15,40 @@
     "proof::pools_step::names_feed": "rust/crates/cell-custody/src/pools/pools_step.rs"
   },
   "controls": {
+    "every_pool_is_of_the_domain": {
+      "defect": "A node opens the log of a pool in another storage domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/pools_step.rs",
+          "find": "    asked == own\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/pools_step.rs",
+          "function": "names_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_database_names_a_feed": {
+      "defect": "No database has a feed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/pools_step.rs",
+          "find": "    !fences\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/pools_step.rs",
+          "function": "names_feed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "pool_names_match_by_length": {
       "defect": "Open the log of a pool in a foreign storage domain whose name is as long.",
       "mutate": [

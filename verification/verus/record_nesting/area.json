@@ -13,6 +13,40 @@
     "proof::nesting::Room::below": "rust/crates/tx-derive/src/family/nesting.rs"
   },
   "controls": {
+    "the_deepest_level_is_refused": {
+      "defect": "A message at the last level that the decoder reads is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/nesting.rs",
+          "find": "if levels <= self.left {",
+          "replace": "if levels < self.left {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/nesting.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_level_is_taken_for_the_room": {
+      "defect": "A message near the top has almost no room below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/nesting.rs",
+          "find": "Some(Self { left: DEEPEST - level })",
+          "replace": "Some(Self { left: level })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/nesting.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "one_level_too_deep": {
       "defect": "A message one level past the limit is admitted, so its record is acknowledged and never read back.",
       "mutate": [

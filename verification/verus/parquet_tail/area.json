@@ -14,6 +14,74 @@
     "proof::laws::a_footer_is_cut_from_its_file": "verification/verus/parquet_tail/laws.rs"
   },
   "controls": {
+    "the_tail_is_not_counted": {
+      "defect": "A footer as long as the file is placed before the file starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "find": "if length < 8 + size {",
+          "replace": "if length < size {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "function": "footer_place",
+          "category": "possible arithmetic underflow/overflow"
+        }
+      ]
+    },
+    "the_footer_runs_to_the_end_of_the_file": {
+      "defect": "The length field and the closing magic are read as part of the footer.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "find": "    Ok(start..end)",
+          "replace": "    Ok(start..length)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "function": "footer_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_length_is_read_backwards": {
+      "defect": "The length of the footer is read with its high byte first.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "find": "let field = [tail[0], tail[1], tail[2], tail[3]];",
+          "replace": "let field = [tail[3], tail[2], tail[1], tail[0]];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "function": "footer_place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_footer_right_after_the_magic_is_refused": {
+      "defect": "A file that holds its footer alone is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "find": "if start < 4 {",
+          "replace": "if start <= 4 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "function": "footer_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_footer_leaves_a_spare_byte": {
       "defect": "Ask for a byte between the head of a file and its footer.",
       "mutate": [{"file": "verification/verus/parquet_tail/laws.rs", "find": "assert(footer@.len() + 12 <= file@.len());", "replace": "assert(footer@.len() + 13 <= file@.len());"}],

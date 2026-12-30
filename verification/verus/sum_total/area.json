@@ -15,6 +15,40 @@
     "proof::production::narrow": "rust/crates/scalar/src/sum_total.rs"
   },
   "controls": {
+    "a_negative_count_answers_null": {
+      "defect": "A net count below zero reads as no contributor.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/sum_total.rs",
+          "find": "pub fn integer_total(contributors: i128, sum: i128) -> Option<i128> {\n    if contributors == 0 {",
+          "replace": "pub fn integer_total(contributors: i128, sum: i128) -> Option<i128> {\n    if contributors <= 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/sum_total.rs",
+          "function": "integer_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sum_in_range_is_the_bound": {
+      "defect": "A sum that fits is answered as the end of the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/sum_total.rs",
+          "find": "    if low <= sum && sum <= high { Some(sum) } else { None }",
+          "replace": "    if low <= sum && sum <= high { Some(high) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/sum_total.rs",
+          "function": "narrow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "empty_answers_zero": {
       "defect": "A measure with no contributor answers zero instead of NULL.",
       "mutate": [

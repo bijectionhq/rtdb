@@ -15,6 +15,23 @@
     "proof::laws::one_effect_alone_leaves_nothing_behind": "verification/verus/w37_c08_steps/laws.rs"
   },
   "controls": {
+    "w37_c08_storage_lower_effect_is_unapplied": {
+      "defect": "An unspecified effect is told as one that left nothing behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/storage/storage_step.rs",
+          "find": "fn is_unapplied(effect: i32, not_applied: i32) -> bool {\n    effect == not_applied",
+          "replace": "fn is_unapplied(effect: i32, not_applied: i32) -> bool {\n    effect <= not_applied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/storage/storage_step.rs",
+          "function": "is_unapplied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reuse_first_effect": {
       "defect": "Check the first refusal twice when comparing distinct effect codes.",
       "mutate": [{"file": "verification/verus/w37_c08_steps/laws.rs", "find": "unapplied(other, not_applied)", "replace": "unapplied(one, not_applied)"}],

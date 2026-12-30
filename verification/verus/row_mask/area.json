@@ -13,6 +13,57 @@
     "proof::row_mask::RowMask::at": "rust/crates/eval/src/row_mask.rs"
   },
   "controls": {
+    "one_row_is_its_place": {
+      "defect": "The place in a mask of one row is taken for the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/row_mask.rs",
+          "find": "Self::One(row) => *row,",
+          "replace": "Self::One(_) => place,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/row_mask.rs",
+          "function": "at",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "all_rows_count_as_one": {
+      "defect": "A mask of a whole batch counts one row.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/row_mask.rs",
+          "find": "Self::All(n) => *n,",
+          "replace": "Self::All(_) => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/row_mask.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "listed_rows_are_not_counted": {
+      "defect": "A mask that lists its rows counts none.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/row_mask.rs",
+          "find": "Self::Indices(v) => v.len(),",
+          "replace": "Self::Indices(_) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/row_mask.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "one_row_counts_as_its_number": {
       "defect": "A mask of one row counts as many rows as the number of that row says.",
       "mutate": [
