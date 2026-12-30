@@ -1410,12 +1410,12 @@
     },
     "adapter_set_keeps_old_payload": {
       "defect": "Preserve the old entry even when the caller supplies a replacement.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "== defined_entry(key, other, old(self).held(other), Some(made)),", "replace": "== old(self).held(other),"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(key, other, old(self).held(other), Some(made)),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == key && old(self).held(key) != Some(made)),", "replace": "forall|other: K| #[trigger] final(self).held(other) == old(self).held(other),"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "write_and_read", "category": "postcondition not satisfied"}]
     },
     "adapter_take_keeps_entry": {
       "defect": "Return the old value without removing the key.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "== defined_entry(*key, other, old(self).held(other), None),", "replace": "== old(self).held(other),"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == *key && out is Some),", "replace": "forall|other: K| #[trigger] final(self).held(other) == old(self).held(other),"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "take_and_read", "category": "postcondition not satisfied"}]
     },
     "adapter_take_wrong_payload": {
@@ -1435,12 +1435,12 @@
     },
     "adapter_enter_skips_edit": {
       "defect": "Report the expected change bit while leaving the entire set unchanged.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "        membership_transition(old(self).has(item), false, out, final(self).has(item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false),", "replace": "        forall|other: T| #[trigger] final(self).has(other) == old(self).has(other),"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "membership_transition(old(self).has(item), false, out, final(self).has(item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == item && out),", "replace": "forall|other: T| #[trigger] final(self).has(other) == old(self).has(other),"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_enter_pair", "category": "postcondition not satisfied"}]
     },
     "adapter_leave_skips_edit": {
       "defect": "Report the expected change bit while leaving the entire set unchanged.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "        membership_transition(old(self).has(*item), true, out, final(self).has(*item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true),", "replace": "        forall|other: T| #[trigger] final(self).has(other) == old(self).has(other),"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "membership_transition(old(self).has(*item), true, out, final(self).has(*item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == *item && out),", "replace": "forall|other: T| #[trigger] final(self).has(other) == old(self).has(other),"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_leave_pair", "category": "postcondition not satisfied"}]
     },
     "adapter_get_can_miss": {
@@ -1450,12 +1450,12 @@
     },
     "adapter_set_loses_peers": {
       "defect": "Require only the new entry and drop preservation of all other keys.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "ensures forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(key, other, old(self).held(other), Some(made)),", "replace": "ensures final(self).held(key) == Some(made),"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(key, other, old(self).held(other), Some(made)),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == key && old(self).held(key) != Some(made)),", "replace": "final(self).held(key) == Some(made),"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "write_and_read", "category": "postcondition not satisfied"}]
     },
     "adapter_take_can_miss": {
       "defect": "Allow removal to discard a present value without returning it.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "out == old(self).held(*key),", "replace": "out is Some ==> out == old(self).held(*key),"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "out == old(self).held(*key),\n        forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == *key && out is Some),", "replace": "out is Some ==> out == old(self).held(*key),\n        forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "take_and_read", "category": "postcondition not satisfied"}]
     },
     "adapter_first_where_skips_earlier": {
@@ -1470,12 +1470,12 @@
     },
     "adapter_enter_loses_peers": {
       "defect": "Constrain only the edited member after enter and forget every peer.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "#[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false)", "replace": "other == item ==> #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false)"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == item && out),", "replace": "forall|other: T| other == item ==> #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false),"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_enter_pair", "category": "postcondition not satisfied"}]
     },
     "adapter_leave_loses_peers": {
       "defect": "Constrain only the edited member after leave and forget every peer.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "#[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true)", "replace": "other == *item ==> #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true)"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == *item && out),", "replace": "forall|other: T| other == *item ==> #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true),"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_leave_pair", "category": "postcondition not satisfied"}]
     },
     "adapter_none_starts_full": {
@@ -1495,12 +1495,12 @@
     },
     "adapter_set_skips_target": {
       "defect": "Preserve peer keys while leaving the written value unconstrained.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(key, other, old(self).held(other), Some(made)),", "replace": "forall|other: K| other != key ==> #[trigger] final(self).held(other) == old(self).held(other),"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(key, other, old(self).held(other), Some(made)),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == key && old(self).held(key) != Some(made)),", "replace": "forall|other: K| other != key ==> #[trigger] final(self).held(other) == old(self).held(other),"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "write_and_read", "category": "postcondition not satisfied"}]
     },
     "adapter_take_loses_peers": {
       "defect": "Clear the requested key without preserving other entries.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),", "replace": "final(self).held(*key) is None,"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == *key && out is Some),", "replace": "final(self).held(*key) is None,"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "take_and_read", "category": "postcondition not satisfied"}]
     },
     "adapter_first_where_outside_window": {
@@ -1515,12 +1515,12 @@
     },
     "adapter_enter_loses_change_bit": {
       "defect": "Keep the membership edit but leave its change bit unconstrained.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "        out == !old(self).has(item),\n        membership_transition(old(self).has(item), false, out, final(self).has(item)),\n", "replace": ""}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "out == !old(self).has(item),\n        membership_transition(old(self).has(item), false, out, final(self).has(item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == item && out),", "replace": "forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false),"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_enter_pair", "category": "postcondition not satisfied"}]
     },
     "adapter_leave_loses_change_bit": {
       "defect": "Keep the membership edit but leave its change bit unconstrained.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "        out == old(self).has(*item),\n        membership_transition(old(self).has(*item), true, out, final(self).has(*item)),\n", "replace": ""}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "out == old(self).has(*item),\n        membership_transition(old(self).has(*item), true, out, final(self).has(*item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == *item && out),", "replace": "forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true),"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_leave_pair", "category": "postcondition not satisfied"}]
     },
     "adapter_is_none_false_positive": {
