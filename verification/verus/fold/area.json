@@ -194,6 +194,166 @@
     "proof::laws::a_skipped_decision_is_not_shown": "verification/verus/fold/laws.rs"
   },
   "controls": {
+    "acknowledge_position_zero": {
+      "defect": "A matching readback earns an acknowledgement at the sentinel position.",
+      "mutate": [{"file": "verification/verus/fold/ack.rs", "find": "    at > 0 && at <= durable_through && at <= applied_through && readback_matches\n}", "replace": "    at <= durable_through && at <= applied_through && readback_matches\n}"}],
+      "expect": [{"file": "verification/verus/fold/ack.rs", "function": "may_acknowledge", "category": "postcondition not satisfied"}]
+    },
+    "acknowledge_ahead_of_durability": {
+      "defect": "An applied record earns an acknowledgement before it is durable.",
+      "mutate": [{"file": "verification/verus/fold/ack.rs", "find": "    at > 0 && at <= durable_through && at <= applied_through && readback_matches\n}", "replace": "    at > 0 && at <= applied_through && readback_matches\n}"}],
+      "expect": [{"file": "verification/verus/fold/ack.rs", "function": "may_acknowledge", "category": "postcondition not satisfied"}]
+    },
+    "acknowledge_mismatched_readback": {
+      "defect": "A durable applied record earns an acknowledgement despite a different readback.",
+      "mutate": [{"file": "verification/verus/fold/ack.rs", "find": "    at > 0 && at <= durable_through && at <= applied_through && readback_matches\n}", "replace": "    at > 0 && at <= durable_through && at <= applied_through\n}"}],
+      "expect": [{"file": "verification/verus/fold/ack.rs", "function": "may_acknowledge", "category": "postcondition not satisfied"}]
+    },
+    "exclude_the_durable_tip": {
+      "defect": "The last durable record must wait for another durable record.",
+      "mutate": [{"file": "verification/verus/fold/ack.rs", "find": "    at > 0 && at <= durable_through && at <= applied_through && readback_matches\n}", "replace": "    at > 0 && at < durable_through && at <= applied_through && readback_matches\n}"}],
+      "expect": [{"file": "verification/verus/fold/ack.rs", "function": "may_acknowledge", "category": "postcondition not satisfied"}]
+    },
+    "exclude_the_applied_tip": {
+      "defect": "The last applied record must wait for another application.",
+      "mutate": [{"file": "verification/verus/fold/ack.rs", "find": "    at > 0 && at <= durable_through && at <= applied_through && readback_matches\n}", "replace": "    at > 0 && at <= durable_through && at < applied_through && readback_matches\n}"}],
+      "expect": [{"file": "verification/verus/fold/ack.rs", "function": "may_acknowledge", "category": "postcondition not satisfied"}]
+    },
+    "regress_at_the_frontier": {
+      "defect": "A reader exactly at the frontier reports regression.",
+      "mutate": [{"file": "verification/verus/fold/ready.rs", "find": "if linearizable && head < cut {", "replace": "if linearizable && head <= cut {"}],
+      "expect": [{"file": "verification/verus/fold/ready.rs", "function": "readiness", "category": "postcondition not satisfied"}]
+    },
+    "writer_overrides_regression": {
+      "defect": "A writer can serve a sealed cut even after the frontier falls behind it.",
+      "mutate": [{"file": "verification/verus/fold/ready.rs", "find": "if linearizable && head < cut {", "replace": "if linearizable && !writer && head < cut {"}],
+      "expect": [{"file": "verification/verus/fold/ready.rs", "function": "readiness", "category": "postcondition not satisfied"}]
+    },
+    "reader_claims_the_seal": {
+      "defect": "A reader without writer authority becomes writable at the sealed cut.",
+      "mutate": [{"file": "verification/verus/fold/ready.rs", "find": "if writer && matches!(sealed_mine, Some(sealed) if sealed == cut) {", "replace": "if matches!(sealed_mine, Some(sealed) if sealed == cut) {"}],
+      "expect": [{"file": "verification/verus/fold/ready.rs", "function": "readiness", "category": "postcondition not satisfied"}]
+    },
+    "writer_needs_no_seal": {
+      "defect": "A writer becomes writable without a seal for its cut.",
+      "mutate": [{"file": "verification/verus/fold/ready.rs", "find": "if writer && matches!(sealed_mine, Some(sealed) if sealed == cut) {", "replace": "if writer {"}],
+      "expect": [{"file": "verification/verus/fold/ready.rs", "function": "readiness", "category": "postcondition not satisfied"}]
+    },
+    "fresh_below_the_frontier": {
+      "defect": "A linearizable read behind the frontier reports fresh.",
+      "mutate": [{"file": "verification/verus/fold/ready.rs", "find": "if linearizable && cut == head {", "replace": "if linearizable && cut <= head {"}],
+      "expect": [{"file": "verification/verus/fold/ready.rs", "function": "readiness", "category": "postcondition not satisfied"}]
+    },
+    "fresh_without_linearizability": {
+      "defect": "A read at the frontier reports fresh without a linearizable head.",
+      "mutate": [{"file": "verification/verus/fold/ready.rs", "find": "if linearizable && cut == head {", "replace": "if cut == head {"}],
+      "expect": [{"file": "verification/verus/fold/ready.rs", "function": "readiness", "category": "postcondition not satisfied"}]
+    },
+    "replay_at_the_target": {
+      "defect": "Replay continues after reaching the requested cut.",
+      "mutate": [{"file": "verification/verus/fold/ready.rs", "find": "if cut < target {\n        return Readiness::Replaying { cut, target };", "replace": "if cut <= target {\n        return Readiness::Replaying { cut, target };"}],
+      "expect": [{"file": "verification/verus/fold/ready.rs", "function": "readiness", "category": "postcondition not satisfied"}]
+    },
+    "replay_to_the_frontier": {
+      "defect": "Replay reports the head as its target even when the caller requested another cut.",
+      "mutate": [{"file": "verification/verus/fold/ready.rs", "find": "if cut < target {\n        return Readiness::Replaying { cut, target };", "replace": "if cut < target {\n        return Readiness::Replaying { cut, target: head };"}],
+      "expect": [{"file": "verification/verus/fold/ready.rs", "function": "readiness", "category": "postcondition not satisfied"}]
+    },
+    "report_target_as_cut": {
+      "defect": "A reader past the target reports the requested version as its actual cut.",
+      "mutate": [{"file": "verification/verus/fold/ready.rs", "find": "    Readiness::AtCut(cut)\n}", "replace": "    Readiness::AtCut(target)\n}"}],
+      "expect": [{"file": "verification/verus/fold/ready.rs", "function": "readiness", "category": "postcondition not satisfied"}]
+    },
+    "skip_comparison_at_the_target": {
+      "defect": "A retained record at the target escapes comparison.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "if recorded {\n        return Resume::Verify;", "replace": "if recorded && applied < target {\n        return Resume::Verify;"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "resume", "category": "postcondition not satisfied"}]
+    },
+    "verify_an_absent_record": {
+      "defect": "An installed checkpoint must compare a missing record at its own cut.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "if recorded {\n        return Resume::Verify;", "replace": "if recorded || applied == target {\n        return Resume::Verify;"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "resume", "category": "postcondition not satisfied"}]
+    },
+    "stop_before_the_target": {
+      "defect": "Replay declares an earlier checkpoint current.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "    if applied == target {\n        Resume::Current", "replace": "    if applied <= target {\n        Resume::Current"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "resume", "category": "postcondition not satisfied"}]
+    },
+    "restart_without_a_trim": {
+      "defect": "A reader restarts from a checkpoint even though its request is still retained.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "if requested_from >= floor {\n        return TrimProgress::Unavailable;", "replace": "if requested_from >= floor {\n        return TrimProgress::Restart;"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "after_trim", "category": "postcondition not satisfied"}]
+    },
+    "keep_an_unverified_prefix": {
+      "defect": "A reader keeps its prefix without a retained record to compare.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "} else if requested_from == checkpoint && verify == Some(checkpoint) {", "replace": "} else if requested_from == checkpoint {"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "after_trim", "category": "postcondition not satisfied"}]
+    },
+    "keep_a_prefix_across_a_gap": {
+      "defect": "A comparison at the checkpoint preserves a prefix that ends too early.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "} else if requested_from == checkpoint && verify == Some(checkpoint) {", "replace": "} else if verify == Some(checkpoint) {"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "after_trim", "category": "postcondition not satisfied"}]
+    },
+    "resume_past_the_target": {
+      "defect": "An unsupported frame beyond the requested target allows resumption.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "at <= target && following(applied) == Some(at)", "replace": "following(applied) == Some(at)"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "resumable", "category": "postcondition not satisfied"}]
+    },
+    "finish_ahead_of_the_visit": {
+      "defect": "Replay certifies a state applied beyond the last visited position.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "if applied != self.head || self.head < self.image || !kept {", "replace": "if applied < self.head || self.head < self.image || !kept {"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "replayed", "category": "postcondition not satisfied"}]
+    },
+    "require_a_visit_beyond_the_image": {
+      "defect": "A replay cannot finish exactly at the image cut.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "if applied != self.head || self.head < self.image || !kept {", "replace": "if applied != self.head || self.head <= self.image || !kept {"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "replayed", "category": "postcondition not satisfied"}]
+    },
+    "install_an_unpositioned_root": {
+      "defect": "Replay accepts a publication that does not cover the folded prefix.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/roots.rs", "find": "Some(Refused::Unpositioned)", "replace": "None"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/roots.rs", "function": "refused", "category": "postcondition not satisfied"}]
+    },
+    "install_a_root_over_live_rows": {
+      "defect": "Replay accepts a publication whose cover still has live rows.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/roots.rs", "find": "Some(Refused::RowsLive)", "replace": "None"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/roots.rs", "function": "refused", "category": "postcondition not satisfied"}]
+    },
+    "install_conflicting_root_facts": {
+      "defect": "Replay accepts changed facts for a known root.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/roots.rs", "find": "Some(Refused::Conflicting)", "replace": "None"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/roots.rs", "function": "refused", "category": "postcondition not satisfied"}]
+    },
+    "install_a_root_from_another_chain": {
+      "defect": "Replay installs a root despite a frame chain mismatch.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/roots.rs", "find": "Some(Refused::OtherChain)", "replace": "None"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/roots.rs", "function": "refused", "category": "postcondition not satisfied"}]
+    },
+    "journal_a_different_publication": {
+      "defect": "A held root counts as evidence for another publication.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/roots.rs", "find": "    through < applied_at && applied_at <= head && same\n}", "replace": "    through < applied_at && applied_at <= head\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/roots.rs", "function": "journals", "category": "postcondition not satisfied"}]
+    },
+    "journal_beyond_the_prefix": {
+      "defect": "A publication beyond the prefix head counts as journalled.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/roots.rs", "find": "    through < applied_at && applied_at <= head && same\n}", "replace": "    through < applied_at && same\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/roots.rs", "function": "journals", "category": "postcondition not satisfied"}]
+    },
+    "accept_a_stale_publication_cut": {
+      "defect": "Replay accepts an explicit cut behind the frontier.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/roots.rs", "find": "None => through < applied && through + 1 == applied,\n        Some(at) => at == frontier,", "replace": "None => through < applied && through + 1 == applied,\n        Some(at) => at <= frontier,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/roots.rs", "function": "positioned", "category": "postcondition not satisfied"}]
+    },
+    "publish_an_earlier_slot": {
+      "defect": "A publication for an earlier slot takes the admitted slot.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/roots.rs", "find": "if requested == admitted { Some(publication) }", "replace": "if requested <= admitted { Some(publication) }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/roots.rs", "function": "publication_slot", "category": "postcondition not satisfied"}]
+    },
+    "forget_pending_metadata": {
+      "defect": "Replay discards a metadata edit newer than the uploaded image.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/roots.rs", "find": "Some(version) if version > frontier => Some(version),", "replace": "Some(version) if version > frontier => None,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/roots.rs", "function": "pending_metadata", "category": "postcondition not satisfied"}]
+    },
     "an_entry_is_read_from_one_line_alone": {
       "defect": "Two lines are said to agree after an entry though only one of them is read with it.",
       "mutate": [{"file": "verification/verus/fold/line_log.rs", "find": "                        entered(left.entries, (at, value), through);\n", "replace": ""}],
