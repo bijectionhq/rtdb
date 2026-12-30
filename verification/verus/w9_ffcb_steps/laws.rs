@@ -100,8 +100,13 @@ fn history_state_machine_invariants_hold(a: u64, b: u64, t: i64) {
     assert(wcv3 is Wait);
 }
 
-/// Arrow IPC writer bounds, 64-byte alignment padding, span tracking, and schema prefix states.
-fn ipc_write_state_machine_invariants_hold(len: usize, pos: u64, dicts: usize, target: usize, pending: usize, inp: usize) {
+/// Fragment refusal identity, Arrow IPC writer bounds, alignment, spans, and schema prefix states.
+fn ipc_write_state_machine_invariants_hold(
+    len: usize, pos: u64, dicts: usize, target: usize, pending: usize, inp: usize,
+    bytes: &[u8], reason: u64,
+) {
+    let refused = write_step::fragment_write_result(Err(reason), bytes);
+    assert(refused == Err(reason));
     let lwf0 = write_step::limited_write_fits(0, 0, 0);
     assert(lwf0);
     let lwf1 = write_step::limited_write_fits(u64::MAX, 1, u64::MAX);

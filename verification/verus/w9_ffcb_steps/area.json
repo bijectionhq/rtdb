@@ -145,6 +145,11 @@
       "mutate": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "find": "    let wcv2 = history_step::wait_cut_verdict(true, 0, 1, true);\n", "replace": "    let wcv2 = history_step::wait_cut_verdict(true, 0, 1, false);\n"}],
       "expect": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "function": "history_state_machine_invariants_hold", "category": "assertion failed"}]
     },
+    "law_replace_fragment_refusal": {
+      "defect": "Replace the original fragment append refusal with a fixed error while still reporting failure.",
+      "mutate": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "find": "    let refused = write_step::fragment_write_result(Err(reason), bytes);\n", "replace": "    let refused = write_step::fragment_write_result(Err(0u64), bytes);\n"}],
+      "expect": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "function": "ipc_write_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
     "law_ignore_last_write_byte": {
       "defect": "Treat a one-byte write at the maximum position as empty.",
       "mutate": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "find": "    let lwf1 = write_step::limited_write_fits(u64::MAX, 1, u64::MAX);\n", "replace": "    let lwf1 = write_step::limited_write_fits(u64::MAX, 0, u64::MAX);\n"}],
