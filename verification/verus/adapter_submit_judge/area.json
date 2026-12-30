@@ -252,6 +252,46 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "law_total_requires_both_modes": {
+      "defect": "Require both keep and fold before refusing a covered total.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(refuses == ((keep || fold) && projected));", "replace": "assert(refuses == ((keep && fold) && projected));"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "typed_total", "category": "assertion failed"}]
+    },
+    "law_projection_ignores_filters": {
+      "defect": "Ignore a covered field used only by a filter.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "|| overlap(outside, filters@) || (exists|i: int|", "replace": "|| (exists|i: int|"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "projection_inputs", "category": "assertion failed"}]
+    },
+    "law_floor_reports_late": {
+      "defect": "Report a time below the inclusive lower bound as late.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(floor == WindowDecision::Outside(WindowSide::Early));", "replace": "assert(floor == WindowDecision::Outside(WindowSide::Late));"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_time_below_not_before_is_early", "category": "assertion failed"}]
+    },
+    "law_ceiling_admits_equality": {
+      "defect": "Admit the exclusive upper bound itself.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(ceiling == WindowDecision::Outside(WindowSide::Late));", "replace": "assert(assigned == before ==> ceiling == WindowDecision::Admitted);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_time_at_or_past_before_is_late", "category": "assertion failed"}]
+    },
+    "law_inverted_window_admits": {
+      "defect": "Admit a time in an inverted window.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(decision is Outside);", "replace": "assert(decision is Admitted);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "an_inverted_window_would_admit_no_time", "category": "assertion failed"}]
+    },
+    "law_admission_reports_error": {
+      "defect": "Pair an admitted decision with a window refusal.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert((decided == WindowDecision::Admitted) <==> (told is Ok));", "replace": "assert((decided == WindowDecision::Admitted) <==> (told is Err));"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "the_judge_and_the_window_agree", "category": "assertion failed"}]
+    },
+    "law_first_debit_always_crosses": {
+      "defect": "Place every first crossing at debit zero.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(crate::prefix::first_at(steps, exposure as int, found.at@));", "replace": "assert(crate::prefix::first_at(steps, exposure as int, 0));"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "first_crossing", "category": "assertion failed"}]
+    },
+    "law_unread_means_unbounded": {
+      "defect": "Treat a failed bounds read as a successful search with no bound.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let found = match crate::verdict::gathered(asked) { Ok(found) => found, Err(_) => return Err(()) };", "replace": "let found = match crate::verdict::gathered(asked) { Ok(found) => found, Err(_) => return Ok(None) };"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "judged_bounds", "category": "postcondition not satisfied"}]
+    },
     "upper_bound_opens_window": {
       "defect": "The exclusive end is used as the first admissible instant.",
       "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let at_start = window.judge(not_before);", "replace": "let at_start = window.judge(before);"}],

@@ -194,6 +194,21 @@
     "proof::laws::a_skipped_decision_is_not_shown": "verification/verus/fold/laws.rs"
   },
   "controls": {
+    "law_fold_stops_before_end": {
+      "defect": "End the replay fold before the replayed head.",
+      "mutate": [{"file": "verification/verus/fold/laws.rs", "find": "head == replayed.end(),", "replace": "head < replayed.end(),"}],
+      "expect": [{"file": "verification/verus/fold/laws.rs", "function": "visited_fold", "category": "postcondition not satisfied"}]
+    },
+    "law_acknowledge_before_offset": {
+      "defect": "Acknowledge a version below the log offset.",
+      "mutate": [{"file": "verification/verus/fold/laws.rs", "find": "ensures !acknowledges_version(version, offset, durable, applied, readback),", "replace": "ensures acknowledges_version(version, offset, durable, applied, readback),"}],
+      "expect": [{"file": "verification/verus/fold/laws.rs", "function": "a_version_without_a_record_is_refused", "category": "postcondition not satisfied"}]
+    },
+    "law_fresh_at_raw_head": {
+      "defect": "Report the raw log head as the fresh version despite a positive offset.",
+      "mutate": [{"file": "verification/verus/fold/laws.rs", "find": "== Readiness::Fresh(aligned_version(head, offset)),", "replace": "== Readiness::Fresh(head),"}],
+      "expect": [{"file": "verification/verus/fold/laws.rs", "function": "a_reader_at_the_head_frontier_is_fresh", "category": "postcondition not satisfied"}]
+    },
     "acknowledge_position_zero": {
       "defect": "A matching readback earns an acknowledgement at the sentinel position.",
       "mutate": [{"file": "verification/verus/fold/ack.rs", "find": "    at > 0 && at <= durable_through && at <= applied_through && readback_matches\n}", "replace": "    at <= durable_through && at <= applied_through && readback_matches\n}"}],

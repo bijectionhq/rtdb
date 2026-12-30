@@ -53,6 +53,21 @@
     "proof::floor_step::readable_position": "rust/crates/writer-retention/src/retention/floor_step.rs"
   },
   "controls": {
+    "law_projection_requires_log_growth": {
+      "defect": "Require the log to grow before a projection can stand.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "assert(stands ==> frozen.same_log && frozen.end <= frozen.now && frozen.same_line);", "replace": "assert(stands ==> frozen.same_log && frozen.end < frozen.now && frozen.same_line);"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_projection_requires_the_same_history", "category": "assertion failed"}]
+    },
+    "law_standing_floor_requires_changed_pins": {
+      "defect": "Require a change to the pins for a floor to stand.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "&& frozen.same_pins && frozen.same_scoped);", "replace": "&& !frozen.same_pins && frozen.same_scoped);"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_floor_is_dropped_when_any_hold_changed", "category": "assertion failed"}]
+    },
+    "law_extension_drops_floor": {
+      "defect": "Drop a floor on log growth alone with all holds unchanged.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "assert(stands);", "replace": "assert(frozen.end < frozen.now ==> !stands);"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "more_records_alone_drop_no_floor", "category": "assertion failed"}]
+    },
     "ignore_lane_time": {
       "defect": "Consult the process pin twice and lose an older lane reader.",
       "mutate": [{"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "if let Some(at) = lane {", "replace": "if let Some(at) = pin {"}],

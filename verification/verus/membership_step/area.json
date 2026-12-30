@@ -43,6 +43,16 @@
     "proof::laws::a_process_waits_only_so_long": "verification/verus/membership_step/laws.rs"
   },
   "controls": {
+    "law_missing_snapshot_proves_absence": {
+      "defect": "Treat a missing snapshot as proof that a writer is absent.",
+      "mutate": [{"file": "verification/verus/membership_step/laws.rs", "find": "let by_node = lookup_by_node(None::<SnapshotView<'_, u64, u64>>, &node, now);\n    assert(by_key is Unknown);", "replace": "let by_node = lookup_by_node(None::<SnapshotView<'_, u64, u64>>, &node, now);\n    assert(by_key is Absent);"}],
+      "expect": [{"file": "verification/verus/membership_step/laws.rs", "function": "a_missing_snapshot_is_unknown", "category": "assertion failed"}]
+    },
+    "law_stale_snapshot_proves_absence": {
+      "defect": "Infer that a node is absent from a stale snapshot.",
+      "mutate": [{"file": "verification/verus/membership_step/laws.rs", "find": "let by_node = lookup_by_node(Some(snapshot), &node, now);\n    assert(by_key is Unknown);\n    assert(by_node is Unknown);", "replace": "let by_node = lookup_by_node(Some(snapshot), &node, now);\n    assert(by_key is Unknown);\n    assert(by_node is Absent);"}],
+      "expect": [{"file": "verification/verus/membership_step/laws.rs", "function": "a_stale_snapshot_is_unknown_never_absent", "category": "assertion failed"}]
+    },
     "renewal_reports_every_outcome_as_foreign": {
       "defect": "Displace the agent on every renewal outcome, including a successful write.",
       "mutate": [{"file": "verification/verus/membership_step/laws.rs", "find": "let ghost written = outcome;\n    let next = renew_step(&current, now, prior_expiry, outcome);", "replace": "let ghost written = outcome;\n    let next = renew_step(&current, now, prior_expiry, RenewWriteOutcome::ConflictForeignPresent);"}],

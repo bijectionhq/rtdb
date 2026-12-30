@@ -261,6 +261,21 @@
     "proof::laws::a_refusal_tells_what_was_wrong": "verification/verus/told/laws.rs"
   },
   "controls": {
+    "law_feed_changes_start": {
+      "defect": "Require the feed to resume from a different position.",
+      "mutate": [{"file": "verification/verus/told/laws.rs", "find": "assert(read.after == open.after);", "replace": "assert(read.after != open.after);"}],
+      "expect": [{"file": "verification/verus/told/laws.rs", "function": "a_feed_keeps_its_start", "category": "assertion failed"}]
+    },
+    "law_sealed_read_changes_epoch": {
+      "defect": "Read a sealed range under a different writer epoch.",
+      "mutate": [{"file": "verification/verus/told/laws.rs", "find": "assert(read.after == open.after && read.writer_epoch == range.writer_epoch);", "replace": "assert(read.after == open.after && read.writer_epoch != range.writer_epoch);"}],
+      "expect": [{"file": "verification/verus/told/laws.rs", "function": "a_sealed_read_keeps_its_epoch", "category": "assertion failed"}]
+    },
+    "law_summary_collapses_recency": {
+      "defect": "Report the minimum recency as the maximum.",
+      "mutate": [{"file": "verification/verus/told/laws.rs", "find": "assert(told.min_recency == Some(sent.min_recency) && told.max_recency == Some(sent.max_recency));", "replace": "assert(told.min_recency == Some(sent.min_recency) && told.max_recency == Some(sent.min_recency));"}],
+      "expect": [{"file": "verification/verus/told/laws.rs", "function": "a_cold_summary_keeps_its_bounds", "category": "assertion failed"}]
+    },
     "named_cut_wrong_database": {
       "defect": "Check a named cut against the zero database regardless of its owner.",
       "mutate": [{"file": "verification/verus/told/laws.rs", "find": "named_of(form, cut.database)", "replace": "named_of(form, [0u8; 16])"}],

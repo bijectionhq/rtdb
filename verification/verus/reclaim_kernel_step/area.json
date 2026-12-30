@@ -147,6 +147,46 @@
     "proof::laws::a_way_follows_births": "verification/verus/reclaim_kernel_step/laws.rs"
   },
   "controls": {
+    "law_retirement_requires_extra_tick": {
+      "defect": "Require the witness to pass strictly beyond the hold deadline before retirement.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "if matches!(step, Disposal::Retire { .. }) {\n        assert(match witness_lower {\n            Some(lower) => until <= lower,", "replace": "if matches!(step, Disposal::Retire { .. }) {\n        assert(match witness_lower {\n            Some(lower) => until < lower,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "retiring_a_held_drop_needs_a_witnessed_lower_bound_at_its_deadline", "category": "assertion failed"}]
+    },
+    "law_fork_below_cut_skips": {
+      "defect": "Let an unsealed fork below its inherited cut skip coverage.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "EndingStep::UnsealedFork { end_position, inherited_cut } => end_position == inherited_cut,", "replace": "EndingStep::UnsealedFork { end_position, inherited_cut } => end_position <= inherited_cut,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "only_unborn_and_an_unsealed_fork_at_its_cut_skip_coverage", "category": "assertion failed"}]
+    },
+    "law_loss_skips_coverage": {
+      "defect": "Exempt a lost database from coverage.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(!drop_skips && !loss_skips);", "replace": "assert(!drop_skips && loss_skips);"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_drop_and_a_loss_never_skip_coverage", "category": "assertion failed"}]
+    },
+    "law_uncertified_drop_awaits_hold": {
+      "defect": "Wait for a hold on an unheld drop whose coverage is unknown.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(step is AwaitCoverage);", "replace": "assert(step is AwaitHeld);"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_drop_on_uncertified_coverage_awaits_coverage", "category": "assertion failed"}]
+    },
+    "law_missing_witness_expires_hold": {
+      "defect": "Expire a hold without a witnessed time.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "let held = retention_hold_step(Some(until), false, false, None);\n    assert(held == Some(until));", "replace": "let held = retention_hold_step(Some(until), false, false, None);\n    assert(held is None);"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_hold_without_a_keeper_witness_is_kept", "category": "assertion failed"}]
+    },
+    "law_early_witness_shortens_hold": {
+      "defect": "Replace the deadline with the earlier witnessed time.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "let held = retention_hold_step(Some(until), false, false, Some(lower));\n    assert(held == Some(until));", "replace": "let held = retention_hold_step(Some(until), false, false, Some(lower));\n    assert(held == Some(lower));"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_witnessed_lower_bound_below_the_deadline_keeps_the_hold", "category": "assertion failed"}]
+    },
+    "law_lapse_requires_exact_deadline": {
+      "defect": "Deny lapse after the witness has advanced beyond the deadline.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "if matches!(held, None) {\n        assert(match witness_lower {\n            Some(lower) => until <= lower,", "replace": "if matches!(held, None) {\n        assert(match witness_lower {\n            Some(lower) => until == lower,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_hold_lapses_only_on_a_witnessed_lower_bound_at_its_deadline", "category": "assertion failed"}]
+    },
+    "law_loss_past_end": {
+      "defect": "Certify a loss past its end when the durable point is later.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(end < durable ==> live_through == end);", "replace": "assert(end < durable ==> live_through == durable);"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_checked_loss_is_certified_through_its_durable_point_never_past_its_end", "category": "assertion failed"}]
+    },
     "count_excluded_endpoint": {
       "defect": "Count the excluded upper endpoint among the unseen IDs.",
       "mutate": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "find": "ensures remaining(size, Seq::empty()) == size,", "replace": "ensures remaining(size, Seq::empty()) == size + 1,"}],
