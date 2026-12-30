@@ -133,7 +133,7 @@ fn take_out(runs: &mut Vec<(i64, i64)>, start: usize, end: usize) {
 
 /// Maximal disjoint half-open runs defined by newer versions of one row.
 /// Adjacent runs coalesce, including runs contributed by invisible edits.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[derive(Clone, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ValidCoverage {
     runs: Vec<(i64, i64)>,

@@ -10,7 +10,7 @@ use crate::router_rules;
 
 /// Exact neighbour ranks on a bounded sample at one generation's activation cut.
 /// Each trial records the probe-order position of each exact cosine neighbour's leaf.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct RouterCalibration {
     pub(super) activated_at: Version,

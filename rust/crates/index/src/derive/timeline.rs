@@ -49,7 +49,7 @@ impl Timeline {
 }
 
 /// The versions of one row taken so far, newest first.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[derive(Clone, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct Timeline {
     covered: ValidCoverage,
