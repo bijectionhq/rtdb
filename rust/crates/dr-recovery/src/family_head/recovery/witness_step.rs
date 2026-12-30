@@ -14,9 +14,8 @@
 use vstd::prelude::*;
 
 /// Decision for recording a parked cut certificate in the recovery witness.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParkedRecordStep {
     Done,
     Write,
@@ -24,9 +23,8 @@ pub enum ParkedRecordStep {
 }
 
 /// Decision for relinquishing an exposure slot on a recovery witness.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GiveUpStep {
     CorruptScope,
     DoneKeep,
@@ -51,9 +49,8 @@ pub open spec fn replay_mark_spec<T>(previous: Option<(bool, T)>) -> Option<T> {
 }
 
 /// Overall structural validation verdict for a canonical `FamilyState`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FamilyStateVerdict {
     InvalidOrder,
     BrokenChain,
@@ -62,9 +59,8 @@ pub enum FamilyStateVerdict {
 }
 
 /// Resolution after a create-only immutable witness put was superseded by an existing item.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImmutableCreateOutcome {
     Matched,
     Diverged,

@@ -14,8 +14,7 @@ use vstd::prelude::*;
 
 /// One region's outcome for a bucket, with an outage's start in microseconds (`RegionalSettlement`).
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Regional {
     Pending,
     UnavailableSince(i64),
@@ -25,8 +24,7 @@ pub(crate) enum Regional {
 /// What the journal read of one registered bucket (`BucketSettlement`): its primary and secondary region, the escrow's
 /// irreversible expiry and the other issued material.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Facts {
     pub primary: Regional,
     pub secondary: Regional,
@@ -36,8 +34,7 @@ pub(crate) struct Facts {
 
 /// The decision without the outages' starts, which the caller gathers for an unavailable answer.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Answer {
     Pending,
     Unavailable,

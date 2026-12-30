@@ -24,9 +24,8 @@
 use vstd::prelude::*;
 
 /// What the witness does with a loss decision against a serving writer generation.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GrantStep {
     /// The first loss of this generation is recorded with its reader grant.
     Admit,
@@ -38,9 +37,8 @@ pub enum GrantStep {
 }
 
 /// What the witness does with a certified cut of a whole Cell.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: witness_record
 pub enum PublicationStep {
     Publish,
@@ -51,9 +49,8 @@ pub enum PublicationStep {
 }
 
 /// What the witness does with a restore exposure when one is registered for the same loss, source, cut and replacement.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: witness_record
 pub enum ExposureStep {
     /// The registered one is this one.
@@ -64,9 +61,8 @@ pub enum ExposureStep {
 }
 
 /// What the witness does with a request on a page of recovery buckets.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageStep {
     /// The page already says what the request asks for.
     Keep,

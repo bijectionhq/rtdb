@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// The writer generation of the Cell, compared with the loss that asks for the fence.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CellWriters {
     /// `admitted` says that Control admitted exactly this loss.
     Serving { generation: u64, admitted: bool },
@@ -19,9 +18,8 @@ pub enum CellWriters {
     Retired { generation: u64, same_loss: bool },
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FenceStep {
     /// The fence of this loss stands, and a retry gets it.
     Standing,
