@@ -22,6 +22,11 @@
     "proof::frames::Misread::reason": "rust/crates/format/src/batch_ipc/frames.rs"
   },
   "controls": {
+    "only_an_empty_frame_ends_itself": {
+      "defect": "Claim that a frame that is an end of itself has no bytes.",
+      "mutate": [{"file": "rust/crates/format/src/batch_ipc/frames.rs", "find": "            ==> ends(whole, #[trigger] rest.skip(width)),", "replace": "            ==> ends(whole, #[trigger] rest.skip(width)), whole.len() == 0,"}],
+      "expect": [{"file": "rust/crates/format/src/batch_ipc/frames.rs", "function": "an_end_of_an_end", "category": "postcondition not satisfied"}]
+    },
     "the_low_byte_is_written_first": {
       "defect": "Claim that a big-endian number starts with its low byte.",
       "mutate": [{"file": "rust/crates/format/src/batch_ipc/frames.rs", "find": "be_number(be_bytes(n)) == n,", "replace": "be_number(be_bytes(n)) == n, be_bytes(n)[0] == n as u8,"}],

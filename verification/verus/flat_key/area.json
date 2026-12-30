@@ -59,6 +59,21 @@
     "proof::gather::a_sum_forgets_the_order": "rust/crates/storage-encoding/src/gather.rs"
   },
   "controls": {
+    "only_keys_exchange": {
+      "defect": "Claim that a head that exchanges with another is a key and never a field name.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "    ensures exchanges(place_rule(rest), a, b),", "replace": "    ensures exchanges(place_rule(rest), a, b), a is Key,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "function": "key_heads_exchange", "category": "postcondition not satisfied"}]
+    },
+    "only_keys_chain": {
+      "defect": "Claim that a head that chains with others is a key and never a field name.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "    ensures chains(place_rule(rest), a, b, c),", "replace": "    ensures chains(place_rule(rest), a, b, c), a is Key,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "function": "key_heads_chain", "category": "postcondition not satisfied"}]
+    },
+    "only_keys_share_a_rank": {
+      "defect": "Claim that two heads that tie are keys and never field names.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "            _ => true,\n        },", "replace": "            _ => true,\n        }, a is Key,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "function": "equal_heads_share_rank", "category": "postcondition not satisfied"}]
+    },
     "utc_discards_fractional_seconds": {
       "defect": "Round every resolved UTC reading to a whole second.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/order/date_order.rs", "find": "        local.skipped() is None,\n", "replace": "        local.skipped() is None, local.resolved().nano() == 0,\n"}],

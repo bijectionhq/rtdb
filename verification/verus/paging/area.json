@@ -41,6 +41,16 @@
     "proof::laws::cursor_questions_obey_eq": "verification/verus/paging/laws.rs"
   },
   "controls": {
+    "a_page_past_the_cursor_has_a_row": {
+      "defect": "Claim that a page behind the cursor is never empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "find": "    ensures past(rows, after, first),", "replace": "    ensures past(rows, after, first), rows.len() > 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "function": "all_past", "category": "postcondition not satisfied"}]
+    },
+    "a_merge_takes_one_row": {
+      "defect": "Claim that a merge takes a row only before it told any.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "find": "        told.push(rows[count]).to_multiset() == told.to_multiset().insert(rows[count]),", "replace": "        told.push(rows[count]).to_multiset() == told.to_multiset().insert(rows[count]), told.len() == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "function": "takes", "category": "postcondition not satisfied"}]
+    },
     "a_full_page_takes_no_tied_row": {
       "defect": "Claim that a page is never full when a tied row joins it.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "find": "ensures fits(told.push(row), size, first),", "replace": "ensures fits(told.push(row), size, first), told.len() < size,"}],

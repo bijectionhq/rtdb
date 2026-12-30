@@ -12,6 +12,11 @@
     "proof::laws::in_range_row_has_one_owner": "verification/verus/live_row_address/laws.rs"
   },
   "controls": {
+    "contiguous_rows_have_one_chunk": {
+      "defect": "Claim that contiguous rows stand in one chunk.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/row_address.rs", "find": "        ensures ordered_starts(chunks),", "replace": "        ensures ordered_starts(chunks), chunks.len() <= 1,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/row_address.rs", "function": "contiguous_starts_are_ordered", "category": "postcondition not satisfied"}]
+    },
     "one_chunk_starts_before_itself": {
       "defect": "Order the start of a chunk strictly below itself.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/row_address.rs", "find": "ensures chunks[left].0 <= chunks[right].0,", "replace": "ensures chunks[left].0 <= chunks[right].0, chunks[left].0 < chunks[right].0,"}],

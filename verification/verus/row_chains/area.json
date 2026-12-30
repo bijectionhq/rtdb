@@ -34,6 +34,11 @@
     "proof::laws::a_known_key_grows_by_its_row": "verification/verus/row_chains/laws.rs"
   },
   "controls": {
+    "sound_runs_hold_no_row": {
+      "defect": "Claim that a sound index holds no row.",
+      "mutate": [{"file": "rust/crates/query-operators/src/row_chains.rs", "find": "        ensures self.chains().sound(),", "replace": "        ensures self.chains().sound(), self.chains().count() == 0,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/row_chains.rs", "function": "its_chains_are_sound", "category": "postcondition not satisfied"}]
+    },
     "the_earlier_rows_are_unproved": {
       "defect": "Lead a key to its rows by the last row alone.",
       "mutate": [{"file": "verification/verus/row_chains/laws.rs", "find": "        a_key_leads_to_exactly_its_rows(rest, key);\n", "replace": ""}],

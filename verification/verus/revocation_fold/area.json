@@ -30,6 +30,11 @@
     "proof::principal_revocation::TerminalPrincipalRevocation::unidentified": "rust/crates/domain/src/principal_revocation.rs"
   },
   "controls": {
+    "a_walk_of_revocations_is_empty": {
+      "defect": "Claim that the walk of the revocations lists no row.",
+      "mutate": [{"file": "rust/crates/domain/src/principal_revocation.rs", "find": "    ensures listed(held, walk),", "replace": "    ensures listed(held, walk), walk.len() == 0,"}],
+      "expect": [{"file": "rust/crates/domain/src/principal_revocation.rs", "function": "a_walk_lists_every_row", "category": "postcondition not satisfied"}]
+    },
     "default_rows_may_already_revoke_a_principal": {
       "defect": "The initial snapshot admits well-formed rows from before the first observation.",
       "mutate": [{

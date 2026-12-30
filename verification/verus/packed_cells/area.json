@@ -24,6 +24,11 @@
     "proof::laws::a_moved_cut_moves_a_byte": "verification/verus/packed_cells/laws.rs"
   },
   "controls": {
+    "packed_bytes_hold_no_cell": {
+      "defect": "Claim that packed bytes hold no cell.",
+      "mutate": [{"file": "rust/crates/format/src/packed_cells.rs", "find": "            self.cells() == cells_of(self.ends(), self.bytes()),", "replace": "            self.cells() == cells_of(self.ends(), self.bytes()), self.cells().len() == 0,"}],
+      "expect": [{"file": "rust/crates/format/src/packed_cells.rs", "function": "its_cells_are_cut_from_its_bytes", "category": "postcondition not satisfied"}]
+    },
     "an_added_cell_holds_all_bytes_before_it": {
       "defect": "Put the bytes of every earlier cell in the added one.",
       "mutate": [{"file": "rust/crates/format/src/packed_cells.rs", "find": "cells_of(offsets, data).push(more),", "replace": "cells_of(offsets, data).push(data + more),"}],

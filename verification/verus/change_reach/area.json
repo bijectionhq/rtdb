@@ -53,6 +53,11 @@
     "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
   },
   "controls": {
+    "every_stamp_is_zero": {
+      "defect": "Claim that a position whose stamp is its word is zero.",
+      "mutate": [{"file": "rust/crates/typed-index/src/seek/reach.rs", "find": "    ensures position_spec(position as nat) == big_endian::bytes(position),", "replace": "    ensures position_spec(position as nat) == big_endian::bytes(position), position == 0,"}],
+      "expect": [{"file": "rust/crates/typed-index/src/seek/reach.rs", "function": "stamp_is_word", "category": "postcondition not satisfied"}]
+    },
     "change_reach_expiry_window_term": {
       "defect": "Gives an open window where no term bounds the expiry, so rows without one are left out.",
       "mutate": [{"file": "rust/crates/read/src/filter/term.rs", "find": "if terms.is_empty() { None } else { Some(window) }", "replace": "Some(window)"}],

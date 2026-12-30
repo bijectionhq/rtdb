@@ -128,6 +128,11 @@
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "an_empty_or_rejects_no_id": {
+      "defect": "Claim that an Or that rejects an id has a term.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "    ensures rejects_id(Filter::Or(terms), held),", "replace": "    ensures rejects_id(Filter::Or(terms), held), terms@.len() > 0,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "or_rejects_id", "category": "postcondition not satisfied"}]
+    },
     "a_conjunction_always_holds": {
       "defect": "Claim the wanted truth of a conjunction that does not have it.",
       "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "out == (all_of(terms, row, terms@.len()) == Some(want)),", "replace": "out == (all_of(terms, row, terms@.len()) == Some(want)), out,"}],

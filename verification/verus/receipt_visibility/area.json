@@ -227,6 +227,11 @@
     "proof::recorded::origin_sized": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
+    "every_refusal_label_is_the_default": {
+      "defect": "Claim that every declared label is the fallback.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/refusal_label.rs", "find": "    ensures declares(table, same, fallback, tag),", "replace": "    ensures declares(table, same, fallback, tag), fallback == Some(tag),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/refusal_label.rs", "function": "one_label", "category": "postcondition not satisfied"}]
+    },
     "one_more_item_never_counts": {
       "defect": "Leave the next item out of its own rank.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/sequence.rs", "find": "ensures rank(items.push(next), item, count) == rank(items, item, count),", "replace": "ensures rank(items.push(next), item, count) == rank(items, item, count), rank(items.push(next), item, count + 1) == rank(items, item, count),"}],

@@ -159,6 +159,16 @@
     "proof::marker_bytes::nonzero_predecessor_marker": "rust/crates/history/src/basis/marker_bytes.rs"
   },
   "controls": {
+    "a_projected_history_has_no_record": {
+      "defect": "Claim that a history whose records are all named is empty.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "find": "    ensures projects(records, project, named_seq(records, project)),", "replace": "    ensures projects(records, project, named_seq(records, project)), records.len() == 0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "function": "total_named_projects", "category": "postcondition not satisfied"}]
+    },
+    "a_matching_history_has_no_record": {
+      "defect": "Claim that a history that matches its expected names is empty.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "find": "        named_seq(records, project) == expected,", "replace": "        named_seq(records, project) == expected, records.len() == 0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "function": "named_seq_matches", "category": "postcondition not satisfied"}]
+    },
     "storage_skip_compact_history": {
       "defect": "Search the full slice twice and miss the only restore covering the query.",
       "mutate": [{"file": "verification/verus/restore_spans/storage.rs", "find": "    let selected = newest(&compact, &full, id, id, Asked::Undone(R + 1));", "replace": "    let selected = newest(&full, &full, id, id, Asked::Undone(R + 1));"}],

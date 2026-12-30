@@ -91,6 +91,16 @@
     "proof::laws::the_parts_come_one_by_one": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "every_slice_start_has_a_newer_version": {
+      "defect": "Claim that a newer version always bounds the start of a slice.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/window_step.rs", "find": "    ensures exists|start: int| #[trigger] starts_at(history, kept, p, from, start),", "replace": "    ensures exists|start: int| #[trigger] starts_at(history, kept, p, from, start), bound is Some,"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/window_step.rs", "function": "a_bound_starts_the_slice", "category": "postcondition not satisfied"}]
+    },
+    "every_slice_end_has_a_newer_version": {
+      "defect": "Claim that a newer version always bounds the end of a slice.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/window_step.rs", "find": "    ensures exists|end: int| #[trigger] ends_at(history, kept, p, to, end),", "replace": "    ensures exists|end: int| #[trigger] ends_at(history, kept, p, to, end), bound is Some,"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/window_step.rs", "function": "a_bound_ends_the_slice", "category": "postcondition not satisfied"}]
+    },
     "every_newer_version_meets_the_window": {
       "defect": "List a version at its place in the whole history, as if every newer one met the window.",
       "mutate": [{"file": "rust/crates/changes/src/changes/window_step.rs", "find": "ensures 0 <= k < meeting.len(), meeting[k].0 == i, meeting[k].1 == history[i],", "replace": "ensures 0 <= k < meeting.len(), meeting[k].0 == i, meeting[k].1 == history[i], k == i,"}],

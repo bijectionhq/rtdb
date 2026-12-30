@@ -17,6 +17,11 @@
     "proof::laws::a_reached_run_holds_the_row": "verification/verus/run_starts/laws.rs"
   },
   "controls": {
+    "rising_starts_are_never_absent": {
+      "defect": "Claim that a rising list of starts has a run.",
+      "mutate": [{"file": "rust/crates/query-operators/src/run_starts.rs", "find": "    ensures cut::descends(starts, |start: usize| start <= index, 0, starts.len() as int),", "replace": "    ensures cut::descends(starts, |start: usize| start <= index, 0, starts.len() as int), starts.len() > 0,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/run_starts.rs", "function": "rising_descends", "category": "postcondition not satisfied"}]
+    },
     "a_partition_starts_inside_another": {
       "defect": "Say that a partition starts inside another one.",
       "mutate": [{"file": "verification/verus/run_starts/laws.rs", "find": "assert(!(one.0 < starts[i] < one.1));", "replace": "assert(one.0 < starts[i] < one.1);"}],

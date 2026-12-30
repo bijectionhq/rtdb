@@ -32,6 +32,11 @@
     "proof::laws::a_fixed_total_stands_until_its_boundary": "verification/verus/section_blocks/laws.rs"
   },
   "controls": {
+    "prefixes_start_without_deltas": {
+      "defect": "Claim that the prefixes begin only over an empty block.",
+      "mutate": [{"file": "rust/crates/index-section/src/section/blocks.rs", "find": "    ensures prefixes_inv(deltas, Seq::empty(), 0),", "replace": "    ensures prefixes_inv(deltas, Seq::empty(), 0), deltas.len() == 0,"}],
+      "expect": [{"file": "rust/crates/index-section/src/section/blocks.rs", "function": "prefixes_init", "category": "postcondition not satisfied"}]
+    },
     "the_first_prefix_is_the_last": {
       "defect": "Claim that no delta is left once a prefix is cut.",
       "mutate": [{"file": "rust/crates/index-section/src/section/blocks.rs", "find": "prefixes_inv(deltas, prev.push((at, taken)), taken),", "replace": "prefixes_inv(deltas, prev.push((at, taken)), taken), taken == deltas.len(),"}],

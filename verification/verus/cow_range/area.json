@@ -16,6 +16,16 @@
     "proof::laws::a_key_has_one_child": "verification/verus/cow_range/laws.rs"
   },
   "controls": {
+    "a_fenced_page_has_no_row": {
+      "defect": "Claim that a page whose fences are read has no row.",
+      "mutate": [{"file": "rust/crates/cow-tree/src/cow_page/page_range.rs", "find": "            ==> fences.0@ == fences_of(count, fences_at)[row as int].0 && fences.1@ == fences_of(count, fences_at)[row as int].1,", "replace": "            ==> fences.0@ == fences_of(count, fences_at)[row as int].0 && fences.1@ == fences_of(count, fences_at)[row as int].1, count == 0,"}],
+      "expect": [{"file": "rust/crates/cow-tree/src/cow_page/page_range.rs", "function": "total_fences_projects", "category": "postcondition not satisfied"}]
+    },
+    "a_keyed_page_has_no_row": {
+      "defect": "Claim that a page whose keys are read has no row.",
+      "mutate": [{"file": "rust/crates/cow-tree/src/cow_page/page_range.rs", "find": "            ==> stored@ == keys_of(count, key_at)[row as int],", "replace": "            ==> stored@ == keys_of(count, key_at)[row as int], count == 0,"}],
+      "expect": [{"file": "rust/crates/cow-tree/src/cow_page/page_range.rs", "function": "total_keys_projects", "category": "postcondition not satisfied"}]
+    },
     "a_child_is_its_own_neighbour": {
       "defect": "Compare a child with itself instead of with a later child.",
       "mutate": [{"file": "verification/verus/cow_range/laws.rs", "find": "        ordered(rows), 0 <= i < j < rows.len(),\n        !lex::before(rows[i].1, key), !lex::before(key, rows[j].0),", "replace": "        ordered(rows), 0 <= i <= j < rows.len(),\n        !lex::before(rows[i].1, key), !lex::before(key, rows[j].0),"}],

@@ -224,6 +224,11 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "only_the_zero_word_is_its_own": {
+      "defect": "Claim that two equal words are zero.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/scope.rs", "find": "        requires word(a) == word(b),\n        ensures a == b,", "replace": "        requires word(a) == word(b),\n        ensures a == b, a == 0,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/scope.rs", "function": "word_injects", "category": "postcondition not satisfied"}]
+    },
     "a_pushed_part_is_written_first": {
       "defect": "Write the last part of a scope in front of the others as well.",
       "mutate": [{"file": "rust/crates/bounds/src/bound/scope.rs", "find": "list_bytes(parts) + part_bytes(part),", "replace": "list_bytes(parts) + part_bytes(part), list_bytes(parts.push(part)) == part_bytes(part) + list_bytes(parts),"}],

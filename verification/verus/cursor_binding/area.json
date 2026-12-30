@@ -28,6 +28,11 @@
     "proof::binding::a_seal_names_one_page": "rust/crates/read/src/query/binding.rs"
   },
   "controls": {
+    "one_row_key_has_no_place": {
+      "defect": "Claim that a row key names a row only at an empty place.",
+      "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "    ensures place == other, id == named,", "replace": "    ensures place == other, id == named, place.len() == 0,"}],
+      "expect": [{"file": "rust/crates/read/src/query/binding.rs", "function": "one_key_names_one_row", "category": "postcondition not satisfied"}]
+    },
     "a_joined_text_never_starts_empty": {
       "defect": "Promise that the first part of a joined text holds a byte.",
       "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "    requires a.len() == c.len(), a + b == c + d,\n    ensures a == c, b == d,\n", "replace": "    requires a.len() == c.len(), a + b == c + d,\n    ensures a == c, b == d, a.len() > 0,\n"}],

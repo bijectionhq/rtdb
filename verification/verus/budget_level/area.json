@@ -70,6 +70,11 @@
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "one_step_is_the_first": {
+      "defect": "Claim that a step is watched only before any other was seen.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "    ensures watched(level, before, seen, seen.push(now), least),", "replace": "    ensures watched(level, before, seen, seen.push(now), least), seen.len() == 0,"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "one_step", "category": "postcondition not satisfied"}]
+    },
     "sheets_that_agree_above_are_one": {
       "defect": "Take two sheets that agree at and above a level for one sheet.",
       "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "covered(level, after) == covered(level, before),", "replace": "covered(level, after) == covered(level, before), before == after,"}],

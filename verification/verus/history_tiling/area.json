@@ -15,6 +15,16 @@
     "proof::laws::pages_only_rise": "verification/verus/history_tiling/laws.rs"
   },
   "controls": {
+    "only_the_first_page_tiles": {
+      "defect": "Claim that a span that follows those before it is the first one.",
+      "mutate": [{"file": "rust/crates/format/src/entity_history/tiling.rs", "find": "    ensures follows(spans.take(i), spans[i], limit),", "replace": "    ensures follows(spans.take(i), spans[i], limit), i == 0,"}],
+      "expect": [{"file": "rust/crates/format/src/entity_history/tiling.rs", "function": "tiles_at", "category": "postcondition not satisfied"}]
+    },
+    "accepted_tiles_are_empty": {
+      "defect": "Claim that an accepted tiling holds no span.",
+      "mutate": [{"file": "rust/crates/format/src/entity_history/tiling.rs", "find": "        ensures tiles(spans, limit),", "replace": "        ensures tiles(spans, limit), spans.len() == 0,"}],
+      "expect": [{"file": "rust/crates/format/src/entity_history/tiling.rs", "function": "accepted", "category": "postcondition not satisfied"}]
+    },
     "a_span_follows_itself": {
       "defect": "Accept the same span again behind itself.",
       "mutate": [{"file": "rust/crates/format/src/entity_history/tiling.rs", "find": "ensures tiles(spans.push(span), limit),", "replace": "ensures tiles(spans.push(span), limit), follows(spans.push(span), span, limit),"}],

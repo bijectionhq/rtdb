@@ -94,6 +94,21 @@
     "proof::codec_step::payload_plan": "rust/crates/tx-derive/src/record_codec/codec_step.rs"
   },
   "controls": {
+    "the_last_witness_row_is_the_first": {
+      "defect": "Claim that a witness is appended only to a frame without rows.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/record_codec/record_frame.rs", "find": "        + big_endian::bytes(w.2 as u64), n) == w,", "replace": "        + big_endian::bytes(w.2 as u64), n) == w, n == 0,"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/record_codec/record_frame.rs", "function": "last_row", "category": "postcondition not satisfied"}]
+    },
+    "a_witness_field_starts_the_frame": {
+      "defect": "Claim that a field stands only at the start of the frame.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/record_codec/record_frame.rs", "find": "    ensures n == big_endian::value(data.subrange(p, p + 8)),", "replace": "    ensures n == big_endian::value(data.subrange(p, p + 8)), p == 0,"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/record_codec/record_frame.rs", "function": "field", "category": "postcondition not satisfied"}]
+    },
+    "equal_heads_are_empty": {
+      "defect": "Claim that two heads of one length that agree have no bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "    requires a + x == b + y, a.len() == b.len(),\n    ensures a == b, x == y,", "replace": "    requires a + x == b + y, a.len() == b.len(),\n    ensures a == b, x == y, a.len() == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "heads", "category": "postcondition not satisfied"}]
+    },
     "a_longer_frame_is_the_same_frame": {
       "defect": "Claim that a frame that grew has the bytes that it had.",
       "mutate": [{"file": "rust/crates/tx-derive/src/record_codec/record_frame.rs", "find": "==> #[trigger] row(after, i) == row(before, i),", "replace": "==> #[trigger] row(after, i) == row(before, i), before == after,"}],

@@ -61,6 +61,16 @@
     "proof::laws::two_artefacts_have_two_names": "verification/verus/table_name/laws.rs"
   },
   "controls": {
+    "a_name_has_no_members": {
+      "defect": "Claim that a table name that was read to its end has no members.",
+      "mutate": [{"file": "rust/crates/format-keys/src/table_name.rs", "find": "            ==> held == named && text.skip(end) == rest,", "replace": "            ==> held == named && text.skip(end) == rest, held.len() == 0,"}],
+      "expect": [{"file": "rust/crates/format-keys/src/table_name.rs", "function": "read_members_done", "category": "postcondition not satisfied"}]
+    },
+    "every_artefact_has_version_zero": {
+      "defect": "Claim that an assembled artefact name states version zero.",
+      "mutate": [{"file": "rust/crates/format-keys/src/table_name.rs", "find": "        text == artefact_text(owned, text.subrange(end + 1, kind_end), ordinal, text.subrange(digits + 1, stop), version),", "replace": "        text == artefact_text(owned, text.subrange(end + 1, kind_end), ordinal, text.subrange(digits + 1, stop), version), version == 0,"}],
+      "expect": [{"file": "rust/crates/format-keys/src/table_name.rs", "function": "artefact_assembled", "category": "postcondition not satisfied"}]
+    },
     "one_based_digit": {
       "defect": "Count a single digit from one.",
       "mutate": [{"file": "rust/crates/format-keys/src/key_number.rs", "find": "assert(counts(text[0]) == value);", "replace": "assert(counts(text[0]) == value + 1);"}],

@@ -13,6 +13,11 @@
     "proof::join_order::further_tests": "rust/crates/plan/src/join_order.rs"
   },
   "controls": {
+    "an_empty_stack_has_no_plan": {
+      "defect": "Claim that a plan without pending nodes has no nodes.",
+      "mutate": [{"file": "rust/crates/plan/src/join_order.rs", "find": "        held_size(nodes, pending) == 0,", "replace": "        held_size(nodes, pending) == 0, nodes.len() == 0,"}],
+      "expect": [{"file": "rust/crates/plan/src/join_order.rs", "function": "empty_stack", "category": "postcondition not satisfied"}]
+    },
     "a_pushed_node_has_no_size": {
       "defect": "Push a node without its size.",
       "mutate": [{"file": "rust/crates/plan/src/join_order.rs", "find": "held_size(nodes, pending.push(node)) == held_size(nodes, pending) + size_of_run(nodes, node as int),", "replace": "held_size(nodes, pending.push(node)) == held_size(nodes, pending),"}],

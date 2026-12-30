@@ -50,6 +50,16 @@
     "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
   },
   "controls": {
+    "any_two_times_are_one": {
+      "defect": "Claim that two timestamps that are compared are equal.",
+      "mutate": [{"file": "rust/crates/scalar/src/timestamp_order.rs", "find": "        a.cmp_spec(&b) == time_order(a, b),", "replace": "        a.cmp_spec(&b) == time_order(a, b), a == b,"}],
+      "expect": [{"file": "rust/crates/scalar/src/timestamp_order.rs", "function": "time_cmp_is_order", "category": "postcondition not satisfied"}]
+    },
+    "any_two_table_names_are_one": {
+      "defect": "Claim that two table names that are compared are one name.",
+      "mutate": [{"file": "rust/crates/domain/src/typed_tables/table_name.rs", "find": "        x.cmp_spec(&y) == name_order(x, y),", "replace": "        x.cmp_spec(&y) == name_order(x, y), one_name(x, y),"}],
+      "expect": [{"file": "rust/crates/domain/src/typed_tables/table_name.rs", "function": "table_name_specs", "category": "postcondition not satisfied"}]
+    },
     "schema_determines_table": {
       "defect": "All tables within a schema compare equal.",
       "mutate": [{"file": "rust/crates/domain/src/typed_tables/table_name.rs", "find": "    two_texts(a.name@, b.name@);", "replace": "    two_texts(a.name@, b.name@);\n    assert(a.schema@ == b.schema@ ==> name_order(a, b) == Ordering::Equal);"}],

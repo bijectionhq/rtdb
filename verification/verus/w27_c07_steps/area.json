@@ -35,6 +35,31 @@
     "proof::laws::the_two_gauges_have_two_names": "verification/verus/w27_c07_steps/laws.rs"
   },
   "controls": {
+    "only_a_leaf_groups_with_itself": {
+      "defect": "Claim that a value grouped with itself has no members.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "    ensures grouped(equals, ways, a, a),", "replace": "    ensures grouped(equals, ways, a, a), a.members.len() == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "a_group_is_reflexive", "category": "postcondition not satisfied"}]
+    },
+    "only_leaves_group_both_ways": {
+      "defect": "Claim that two values grouped both ways have no members.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "    ensures grouped(equals, ways, b, a),", "replace": "    ensures grouped(equals, ways, b, a), a.members.len() == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "a_group_is_symmetric", "category": "postcondition not satisfied"}]
+    },
+    "only_leaves_group_through_a_third": {
+      "defect": "Claim that values grouped through a third have no members.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "    ensures grouped(equals, ways, a, c),", "replace": "    ensures grouped(equals, ways, a, c), a.members.len() == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "a_group_is_transitive", "category": "postcondition not satisfied"}]
+    },
+    "only_the_first_tree_member_is_smaller": {
+      "defect": "Claim that a member below its tree is the first one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/tree.rs", "find": "    ensures is_smaller_than(parent.members[at], parent),", "replace": "    ensures is_smaller_than(parent.members[at], parent), at == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/tree.rs", "function": "member_decreases", "category": "postcondition not satisfied"}]
+    },
+    "a_transitive_member_list_never_ends": {
+      "defect": "Claim that the order of members is compared only before the end of the list.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/tree.rs", "find": "            ==> order_from(rule, a, b, at) == Order::Equal && order_from(rule, b, c, at) == Order::Equal,", "replace": "            ==> order_from(rule, a, b, at) == Order::Equal && order_from(rule, b, c, at) == Order::Equal, at < a.len(),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/tree.rs", "function": "members_are_transitive", "category": "postcondition not satisfied"}]
+    },
     "forget_omission": {
       "defect": "Discard the shed boundary before admitting the next piece.",
       "mutate": [{"file": "verification/verus/w27_c07_steps/laws.rs", "find": "!admitted(at, through, Some(shed))", "replace": "!admitted(at, through, None)"}],

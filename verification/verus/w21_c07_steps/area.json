@@ -78,6 +78,11 @@
     "proof::laws::one_counter_has_one_tenure_and_actor": "verification/verus/w21_c07_steps/laws.rs"
   },
   "controls": {
+    "only_the_first_epoch_is_between_itself": {
+      "defect": "Claim that a tenure that stands between itself has epoch zero.",
+      "mutate": [{"file": "rust/crates/bounds/src/owner_counter/address.rs", "find": "    ensures other == tenure,", "replace": "    ensures other == tenure, tenure.epoch == 0,"}],
+      "expect": [{"file": "rust/crates/bounds/src/owner_counter/address.rs", "function": "between_one_tenure", "category": "postcondition not satisfied"}]
+    },
     "actor_first_byte": {
       "defect": "A shared first byte merges different counter owners.",
       "mutate": [{"file": "rust/crates/bounds/src/owner_counter/actor.rs", "find": "        assert(shown(a) == a.bytes() && shown(b) == b.bytes());", "replace": "        assert(shown(a) == a.bytes() && shown(b) == b.bytes());\n        assert(shown(a)[0] == shown(b)[0] ==> a == b);"}],

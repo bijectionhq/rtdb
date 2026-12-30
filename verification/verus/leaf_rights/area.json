@@ -45,6 +45,11 @@
     "proof::bits::RoleRights::holds_lifecycle": "rust/crates/trust/src/access/bits.rs"
   },
   "controls": {
+    "only_no_rights_meet_no_bit": {
+      "defect": "Claim that a set that shares nothing with the empty set is empty.",
+      "mutate": [{"file": "rust/crates/trust/src/access/bits.rs", "find": "    ensures bits & 0u16 == 0,", "replace": "    ensures bits & 0u16 == 0, bits == 0,"}],
+      "expect": [{"file": "rust/crates/trust/src/access/bits.rs", "function": "nothing_meets_no_bit", "category": "postcondition not satisfied"}]
+    },
     "all_rights_share_one_bit": {
       "defect": "Give two rights the same bit.",
       "mutate": [{"file": "rust/crates/trust/src/rights/set.rs", "find": "1u16 << one != 0,", "replace": "1u16 << one != 0, 1u16 << one == 1u16 << at,"}],

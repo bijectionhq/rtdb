@@ -29,6 +29,31 @@
     "proof::persisted::read_set::spans::selected": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs"
   },
   "controls": {
+    "any_two_keys_are_in_order": {
+      "defect": "Claim that the first of three keys is always below the last.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "find": "        !lex::before(b, a) && lex::before(b, c) ==> lex::before(a, c),", "replace": "        !lex::before(b, a) && lex::before(b, c) ==> lex::before(a, c), lex::before(a, c),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "function": "around", "category": "postcondition not satisfied"}]
+    },
+    "keys_apart_have_one_tail": {
+      "defect": "Claim that two keys whose heads differ have the same tail.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "find": "    ensures lex::before(h + t, g + s),", "replace": "    ensures lex::before(h + t, g + s), t == s,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "function": "first_apart", "category": "postcondition not satisfied"}]
+    },
+    "every_head_is_a_whole_id": {
+      "defect": "Claim that a head of an id is the whole id.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "find": "        lex::before(filled(head, 255), id) == lex::before(head, id.take(head.len() as int)),", "replace": "        lex::before(filled(head, 255), id) == lex::before(head, id.take(head.len() as int)), head.len() == 16,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "function": "headed", "category": "postcondition not satisfied"}]
+    },
+    "every_id_stands_in_the_cell": {
+      "defect": "Claim that an id compared with a cell stands in it.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "find": "        lex::before(big_endian::bytes(cell), id.take(8)) == (cell < big_endian::value(id)),", "replace": "        lex::before(big_endian::bytes(cell), id.take(8)) == (cell < big_endian::value(id)), big_endian::value(id) == cell,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "function": "cell_order", "category": "postcondition not satisfied"}]
+    },
+    "separated_ranges_always_join": {
+      "defect": "Claim that the next range always joins the last one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "find": "    ensures separated(out),", "replace": "    ensures separated(out), both is Some,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "function": "apart", "category": "postcondition not satisfied"}]
+    },
     "spans_never_overlap": {
       "defect": "Promise that a new span never covers what an earlier one does.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "find": "    ensures covered(spans.push(next), test) == (covered(spans, test) || test(next)),\n", "replace": "    ensures covered(spans.push(next), test) == (covered(spans, test) || test(next)), test(next) ==> !covered(spans, test),\n"}],

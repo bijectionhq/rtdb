@@ -36,6 +36,11 @@
     "proof::laws::a_key_has_one_algorithm": "verification/verus/der_form/laws.rs"
   },
   "controls": {
+    "every_input_states_its_version": {
+      "defect": "Claim that an input always states a version.",
+      "mutate": [{"file": "rust/crates/crypto/src/der_step.rs", "find": "    ensures exists|v: Option<Seq<u8>>| (v matches Some(w) ==> fits(w)) && input == #[trigger] versioned(v, rest),", "replace": "    ensures exists|v: Option<Seq<u8>>| (v matches Some(w) ==> fits(w)) && input == #[trigger] versioned(v, rest), version is Some,"}],
+      "expect": [{"file": "rust/crates/crypto/src/der_step.rs", "function": "has_version", "category": "postcondition not satisfied"}]
+    },
     "zeros_in_front_are_a_magnitude": {
       "defect": "One of the two numbers may have zeros in front.",
       "mutate": [

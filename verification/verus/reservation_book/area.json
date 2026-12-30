@@ -54,6 +54,11 @@
     "proof::laws::a_restored_book_admits_no_earlier_turn": "verification/verus/reservation_book/laws.rs"
   },
   "controls": {
+    "a_walk_of_turns_is_empty": {
+      "defect": "Claim that the walk of a reservation book lists no turn.",
+      "mutate": [{"file": "rust/crates/tx/src/reservation/book.rs", "find": "    ensures walks(all, turns),", "replace": "    ensures walks(all, turns), all.len() == 0,"}],
+      "expect": [{"file": "rust/crates/tx/src/reservation/book.rs", "function": "turns_walk", "category": "postcondition not satisfied"}]
+    },
     "default_book_starts_after_a_turn": {
       "defect": "The default book counts a turn that nobody was granted.",
       "mutate": [

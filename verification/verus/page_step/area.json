@@ -14,6 +14,11 @@
     "proof::laws::single_delete": "verification/verus/page_step/laws.rs"
   },
   "controls": {
+    "a_shorter_page_is_the_whole_page": {
+      "defect": "Claim that the first writes of a page are all of its writes.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs", "find": "    ensures placed(at.take(first), rows, first, says),", "replace": "    ensures placed(at.take(first), rows, first, says), at.take(first) == at,"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs", "function": "shorter", "category": "postcondition not satisfied"}]
+    },
     "a_write_never_takes_the_next_row": {
       "defect": "Pass over the first row that a write can take.",
       "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs", "find": "ensures next <= at[write] < rows,", "replace": "ensures next < at[write] < rows,"}],

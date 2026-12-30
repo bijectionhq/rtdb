@@ -52,6 +52,16 @@
     "proof::row_history::sought_rows": "rust/crates/query/src/judge/row_history.rs"
   },
   "controls": {
+    "the_basis_is_the_whole_history": {
+      "defect": "Claim that no version follows the basis.",
+      "mutate": [{"file": "rust/crates/index/src/derive/row_changes.rs", "find": "    ensures on_top(history, basis, version, at),", "replace": "    ensures on_top(history, basis, version, at), basis == history.len(),"}],
+      "expect": [{"file": "rust/crates/index/src/derive/row_changes.rs", "function": "on_top_of_the_basis", "category": "postcondition not satisfied"}]
+    },
+    "a_view_grows_only_when_empty": {
+      "defect": "Claim that a version is pushed only on an empty view.",
+      "mutate": [{"file": "rust/crates/index/src/derive/moves.rs", "find": "            == (finds(view, at, source) || found(held, at, source)),", "replace": "            == (finds(view, at, source) || found(held, at, source)), view.len() == 0,"}],
+      "expect": [{"file": "rust/crates/index/src/derive/moves.rs", "function": "pushed", "category": "postcondition not satisfied"}]
+    },
     "later_edits_record_nothing_new": {
       "defect": "Claim that every slice was recorded before the later edits.",
       "mutate": [{"file": "rust/crates/index/src/derive/moves.rs", "find": "==> known(held, out, basis, later),", "replace": "==> known(held, out, basis, later), forall|slice: Slice| #[trigger] recorded(out, slice, later) ==> recorded(from, slice, count),"}],

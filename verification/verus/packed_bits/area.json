@@ -44,6 +44,16 @@
     "proof::filter_frame::bits_for": "rust/crates/format-keys/src/trie/filter_frame.rs"
   },
   "controls": {
+    "only_the_first_probe_is_marked": {
+      "defect": "Claim that a marked probe is the first one.",
+      "mutate": [{"file": "rust/crates/format-keys/src/trie/filter_step.rs", "find": "    ensures 0 <= placed(probe, marks.size(), i) < marks.size() && marks.bits()[placed(probe, marks.size(), i)],", "replace": "    ensures 0 <= placed(probe, marks.size(), i) < marks.size() && marks.bits()[placed(probe, marks.size(), i)], i == 0,"}],
+      "expect": [{"file": "rust/crates/format-keys/src/trie/filter_step.rs", "function": "marks_first_at", "category": "postcondition not satisfied"}]
+    },
+    "only_no_bits_have_one_form": {
+      "defect": "Claim that packed bits in the one form are empty.",
+      "mutate": [{"file": "rust/crates/scalar/src/packed_bits.rs", "find": "        ensures one_form(self.packed(), self.size()),", "replace": "        ensures one_form(self.packed(), self.size()), self.size() == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/packed_bits.rs", "function": "its_words_are_the_one_form", "category": "postcondition not satisfied"}]
+    },
     "a_probe_marks_nothing_new": {
       "defect": "Claim that marking one more place of a probe changes no bit.",
       "mutate": [{"file": "rust/crates/format-keys/src/trie/filter_step.rs", "find": "ensures marks_first(after, probe, (count + 1) as u64),", "replace": "ensures marks_first(after, probe, (count + 1) as u64), before.bits() == after.bits(),"}],
