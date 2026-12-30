@@ -798,7 +798,7 @@
     },
     "rust/crates/database/src/read_progress.rs::changed": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/database/src/replica.rs::a_closed_replica_wins_over_simultaneous_feed_and_cut_deadlines"
+      "test": "rust/crates/database/src/replica.rs::a_final_replica_publication_wakes_only_eligible_waiters_at_closure_and_deadline"
     },
     "rust/crates/database/src/replica.rs::run": {
       "model": "DatabaseAndSessionConcurrency",
@@ -814,7 +814,7 @@
     },
     "rust/crates/database/src/replica.rs::wait_for_cut": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/database/src/replica.rs::a_closed_replica_wins_over_simultaneous_feed_and_cut_deadlines"
+      "test": "rust/crates/database/src/replica.rs::a_final_replica_publication_wakes_only_eligible_waiters_at_closure_and_deadline"
     },
     "rust/crates/database/src/serving.rs::changes_with_storage": {
       "model": "DatabaseAndSessionConcurrency",

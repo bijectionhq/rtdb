@@ -39,6 +39,22 @@ ReplicaWake(ready, closed, expired) ==
   ELSE IF expired THEN "deadline"
   ELSE "pending"
 
+\* All three readers saw position zero before the last sender closed at expiry.
+\* With no loaded head or fault, only an end can satisfy wait_for_cut.
+\* A feed notices a changed position or end, while a projected cut retries on every publication.
+FinalReplicaPublication ==
+  \A sent \in BOOLEAN :
+    \A advanced, ended \in (IF sent THEN BOOLEAN ELSE {FALSE}) :
+      LET position == IF advanced THEN 1 ELSE 0
+          feed == ReplicaWake(<<position, ended>> # <<0, FALSE>>, TRUE, TRUE)
+          direct == ReplicaWake(ended, TRUE, TRUE)
+          projected == ReplicaWake(sent, TRUE, TRUE)
+      IN <<feed, direct, projected>> =
+           CASE ended -> <<"progress", "progress", "progress">>
+             [] advanced /\ ~ended -> <<"progress", "closed", "progress">>
+             [] sent /\ ~advanced /\ ~ended -> <<"closed", "closed", "progress">>
+             [] ~sent -> <<"closed", "closed", "closed">>
+
 \* changes_with_storage gives each poll_attachment its own applied watch.
 \* An empty unbounded page waits until progress or the original deadline.
 \* At expiry, closure prevents a final read unless a publication is still unseen.

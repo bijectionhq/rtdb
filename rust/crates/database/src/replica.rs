@@ -991,31 +991,41 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_closed_replica_wins_over_simultaneous_feed_and_cut_deadlines() {
+    async fn a_final_replica_publication_wakes_only_eligible_waiters_at_closure_and_deadline() {
         let clock = rtdb_effects::system::monotonic();
-        let (head, watch) = watch::channel(applied(0, false));
-        let until = clock.now() + READ_CUT_WAIT;
-        let mut waiting = Box::pin(wait_for_cut(&watch, 1, clock.as_ref(), until));
-        let mut feed = AppliedProgress::follow(clock.clone(), watch.clone());
-        let mut page = Box::pin(feed.changed(until));
-        let mut projected = ReadCutProgress::Replica(watch.clone());
-        let attempts = Cell::new(0);
-        let mut admit = Box::pin(projected.admit(clock.as_ref(), READ_CUT_WAIT, || {
-            attempts.set(attempts.get() + 1);
-            ready(Err::<(), _>(behind(1, 0)))
-        }));
-        assert!(futures::poll!(&mut waiting).is_pending());
-        assert!(futures::poll!(&mut page).is_pending());
-        assert!(futures::poll!(&mut admit).is_pending());
-        assert_eq!(attempts.get(), 1);
+        for last in [None, Some((0, false)), Some((1, false)), Some((0, true)), Some((1, true))] {
+            let (head, watch) = watch::channel(applied(0, false));
+            let until = clock.now() + READ_CUT_WAIT;
+            let mut waiting = Box::pin(wait_for_cut(&watch, 1, clock.as_ref(), until));
+            let mut feed = AppliedProgress::follow(clock.clone(), watch.clone());
+            let mut page = Box::pin(feed.changed(until));
+            let mut projected = ReadCutProgress::Replica(watch.clone());
+            let attempts = Cell::new(0);
+            let mut admit = Box::pin(projected.admit(clock.as_ref(), READ_CUT_WAIT, || {
+                attempts.set(attempts.get() + 1);
+                ready(Err::<(), _>(behind(1, 0)))
+            }));
+            assert!(futures::poll!(&mut waiting).is_pending());
+            assert!(futures::poll!(&mut page).is_pending());
+            assert!(futures::poll!(&mut admit).is_pending());
+            assert_eq!(attempts.get(), 1);
 
-        clock.sleep_until(until).await;
-        assert!(clock.now() >= until);
-        drop(head);
-        assert_eq!(waiting.await.err().expect("a closed watch must refuse the read").code, crate::errors::REPLICA_CLOSED);
-        assert_eq!(page.await.unwrap_err().code, crate::errors::REPLICA_CLOSED);
-        assert_eq!(admit.await.unwrap_err().code, crate::errors::REPLICA_CLOSED);
-        assert_eq!(attempts.get(), 1);
+            clock.sleep_until(until).await;
+            assert!(clock.now() >= until);
+            if let Some((position, ended)) = last {
+                head.send_replace(applied(position, ended));
+            }
+            drop(head);
+
+            let cut = waiting.await.map(|state| (state.position.0, state.ended)).map_err(|error| error.code);
+            assert_eq!(cut, last.filter(|(_, ended)| *ended).ok_or(crate::errors::REPLICA_CLOSED), "{last:?}");
+            let progress = page.await.map_err(|error| error.code);
+            let changed = last.is_some_and(|update| update != (0, false));
+            assert_eq!(progress, changed.then_some(()).ok_or(crate::errors::REPLICA_CLOSED), "{last:?}");
+            let refusal = admit.await.unwrap_err();
+            assert_eq!(refusal.code, if last.is_some() { behind(1, 0).code } else { crate::errors::REPLICA_CLOSED }, "{last:?}");
+            assert_eq!(attempts.get(), if last.is_some() { 2 } else { 1 }, "{last:?}");
+        }
     }
 
     #[tokio::test(start_paused = true)]
