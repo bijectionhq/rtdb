@@ -10,7 +10,7 @@ verus! {
 fn recovery_keeps_the_resident_epoch<P, E, O: Copy, W>(
     seat: &mut Phase<P, E, O, W, WriterMode>, epoch: u64,
 )
-    requires old(seat).serving() is Some,
+    requires old(seat).serving_spec() is Some,
 {
     let before = seat.serving_epoch();
     seat.recover();
@@ -39,7 +39,7 @@ fn recovery_after_departure<P, E, O: Copy, W>(
 
 /// An interrupted flush keeps the park in force and refuses a second park.
 fn recovery_during_parking<P, E, O: Copy, W>(seat: &mut Phase<P, E, O, W, WriterMode>)
-    requires old(seat).serving() is Some, old(seat).admits_batches(),
+    requires old(seat).serving_spec() is Some, old(seat).admits_batches(),
 {
     let first = seat.hold_batches();
     assert(first is Some);
@@ -52,7 +52,7 @@ fn recovery_during_parking<P, E, O: Copy, W>(seat: &mut Phase<P, E, O, W, Writer
 
 /// After a failed write no caller gets the writer to decide with, although it is still on its seat.
 fn a_failed_writer_keeps_its_seat_and_decides_nothing<P, E, O: Copy, W>(seat: &mut Phase<P, E, O, W, WriterMode>)
-    requires old(seat).serving() is Some,
+    requires old(seat).serving_spec() is Some,
 {
     seat.recover();
     let deciding = seat.serving_writer();
@@ -65,9 +65,9 @@ fn a_failed_writer_keeps_its_seat_and_decides_nothing<P, E, O: Copy, W>(seat: &m
 
 /// A second failure keeps the same credential, prefix and admission state while decisions remain suspended.
 fn repeated_failures_preserve_the_seat<P, E, O: Copy, W>(seat: &mut Phase<P, E, O, W, WriterMode>)
-    requires old(seat).serving() is Some,
+    requires old(seat).serving_spec() is Some,
     ensures
-        final(seat).serving() == old(seat).serving(),
+        final(seat).serving_spec() == old(seat).serving_spec(),
         final(seat).opened_spec() == old(seat).opened_spec(),
         final(seat).health_spec() == old(seat).health_spec(),
         final(seat).admits_batches() == old(seat).admits_batches(),

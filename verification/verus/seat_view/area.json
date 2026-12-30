@@ -50,7 +50,7 @@
       "mutate": [
         {
           "file": "verification/verus/seat_view/laws.rs",
-          "find": "    requires seat.serving() is Some,\n    ensures seat.health_spec() is Ready,",
+          "find": "    requires seat.serving_spec() is Some,\n    ensures seat.health_spec() is Ready,",
           "replace": "    ensures seat.health_spec() is Ready,"
         }
       ],
