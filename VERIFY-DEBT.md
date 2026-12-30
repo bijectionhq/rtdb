@@ -15047,3 +15047,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Five controls challenge them: 4 edit a body and one adds a false conclusion to `digest_eq_spec`.
   A text search found each edit once in its source. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py <area> --full-controls` for the two areas.
+- **test(bindings): challenge `projection::key_order` in `segment_collection` (2026-12-30, by reading).** It was the last required function that no control of its own area named. It takes no input, so its control adds a closed false conclusion: the version 1 sorts below the version 0.
+  A text search found the edit once in its source. Nothing was compiled, tested or proved, and no gate ran, so the expected failure is a claim.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py segment_collection --full-controls`.

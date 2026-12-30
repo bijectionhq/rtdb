@@ -305,6 +305,23 @@
     "proof::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs"
   },
   "controls": {
+    "a_later_version_sorts_first": {
+      "defect": "Claim that the later of two versions sorts first.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "        key_obeys_cmp_spec::<u64>(),\n",
+          "replace": "        key_obeys_cmp_spec::<u64>(),\n        <u64 as OrdSpec>::cmp_spec(&1u64, &0u64) is Less,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "function": "key_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "last_byte_alone_names_a_root": {
       "defect": "Refuse a root digest whose last byte is zero.",
       "mutate": [
