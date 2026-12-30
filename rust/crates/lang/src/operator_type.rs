@@ -38,8 +38,7 @@ pub enum Span {
 }
 
 /// A type that an operator takes or gives. The width of a time and the name of a zone decide nothing here.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Kind {
     Number(Number),
@@ -79,8 +78,7 @@ pub enum Computation {
 }
 
 /// An operator over two types: what computes it, and the type of the result.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Operator {
     pub computation: Computation,

@@ -26,7 +26,6 @@ use rtdb_scalar::arithmetic::whole_result;
 #[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::coercion::{fits, most};
 #[cfg(verus_keep_ghost)]
-#[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::held::{Shown, shown};
 #[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::logical::units;
@@ -34,8 +33,7 @@ use rtdb_storage_encoding::logical::units;
 use vstd::prelude::*;
 
 /// A value that an operator of a row computed.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Computed {
     Integer { width: Width, value: i64 },
@@ -57,8 +55,7 @@ pub enum Elsewhere {
     BetweenDates,
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Outcome {
     Done(Computed),

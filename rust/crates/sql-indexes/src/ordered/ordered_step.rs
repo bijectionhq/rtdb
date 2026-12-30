@@ -18,8 +18,7 @@ pub(super) open spec fn current(spec: Seq<u8>) -> bool { spec.len() == 1 && spec
 }
 
 /// Why an ordered index is not declared.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Undeclared {
     Columns,
@@ -28,8 +27,7 @@ pub(super) enum Undeclared {
 }
 
 /// The side of a comparison that is the leading column.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Side {
     Left,
