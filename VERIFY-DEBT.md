@@ -14555,3 +14555,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   `dev/architecture/logkeeper-verifier-split.md` still describes the tenure evidence and the files of the segment protocol.
   - [ ] Decide whether split votes are still reported, or the law and the alert go.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest`, `python3 -B verification/rtdb/proof_index.py --write` and `cargo test --locked -p rtdb-cell seal_history`.
+- **test(bindings): 49 planted errors, one in each of 49 contracted functions (2026-12-30, by reading).** A text search found no function that is required, here or in an area, and lacks a control. So each edit goes to a function that had one control over `verification/in_place.json` and the area registers, and breaks its contract in another way.
+  They cover 16 crates: `adapter-api`, `blob`, `bounds`, `cell`, `format`, `grpc-transport`, `history`, `index-section`, `log`, `plan`, `reclaim-ledger`, `scalar`, `served`, `tx-derive`, `value` and `writer`.
+  A text search found each edit once, inside the function that must fail, and equal to no edit registered before in `in_place.json`. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 16 crates.
