@@ -50,6 +50,142 @@
     "proof::total_canonical": "verification/verus/owner_counter_step/proof.rs"
   },
   "controls": {
+    "a_tenure_is_written_for_owner_zero": {
+      "defect": "The tenure is written for owner zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "find": "step::write_tenure(database, owner, epoch)",
+          "replace": "step::write_tenure(database, 0, epoch)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "function": "tenure_round_trip",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_read_tenure_is_rewritten_for_owner_zero": {
+      "defect": "A tenure that was read is written back for owner zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "find": "step::write_tenure(id, home, opened)",
+          "replace": "step::write_tenure(id, 0, opened)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "function": "tenure_canonical",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_settlement_loses_its_witness": {
+      "defect": "The settlement is written with time zero for its witness.",
+      "mutate": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "find": "Settle(stored, lo)",
+          "replace": "Settle(stored, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "function": "action_round_trip",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_action_is_rewritten_as_a_retirement": {
+      "defect": "Whatever action was read is written back as a retirement.",
+      "mutate": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "find": "let written = step::write_action(action);",
+          "replace": "let written = step::write_action(step::Action::Retire(()));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "function": "action_canonical",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_edit_is_read_with_an_invented_witness": {
+      "defect": "The edit is read with a witness that its fields do not hold.",
+      "mutate": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "find": "if let Some(decision) = step::edit(actor, rows, settlement, witnessed)",
+          "replace": "if let Some(decision) = step::edit(actor, rows, settlement, Some(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "function": "edit_canonical",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_second_add_is_dropped": {
+      "defect": "The second add of a batch adds nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "find": "owner_counters_step::add_amount(amount, delta)",
+          "replace": "owner_counters_step::add_amount(amount, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "function": "same_batch_add_reopens_pending",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_image_is_rewritten_as_retired": {
+      "defect": "Whatever image was read is written back as a retired one.",
+      "mutate": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "find": "step::write_image(&image)",
+          "replace": "step::write_image(&Image::Retired)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "function": "image_canonical",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_read_total_is_rewritten_as_zero": {
+      "defect": "A total that was read is written back as zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "find": "let written = step::write_total(total);",
+          "replace": "let written = step::write_total(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "function": "total_canonical",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "zero_epoch_is_a_tenure": {
       "defect": "A missing epoch becomes an active tenure.",
       "mutate": [

@@ -86,6 +86,91 @@
     "proof::witnessed::WitnessedUpper::as_timestamp": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
+    "a_reading_is_widened_by_nothing": {
+      "defect": "The reading is widened under the policy of a clock that is never wrong.",
+      "mutate": [
+        {
+          "file": "verification/verus/clock_policy/laws.rs",
+          "find": ".widen_once(bounds)",
+          "replace": ".widen_once(ClockBounds { max_behind_us: 0, max_ahead_us: 0, max_rate_ppm: 0 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/clock_policy/laws.rs",
+          "function": "a_widened_reading_ends_nothing_early",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_record_keeps_one_margin_twice": {
+      "defect": "The record holds the margin ahead in the place of the margin behind.",
+      "mutate": [
+        {
+          "file": "verification/verus/clock_policy/laws.rs",
+          "find": "bounds.to_be_bytes()",
+          "replace": "ClockBounds { max_behind_us: bounds.max_ahead_us, max_ahead_us: bounds.max_ahead_us, max_rate_ppm: bounds.max_rate_ppm }.to_be_bytes()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/clock_policy/laws.rs",
+          "function": "a_policy_survives_its_record",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_replay_drops_the_first_observation": {
+      "defect": "The replay in the other order folds one observation twice and the other never.",
+      "mutate": [
+        {
+          "file": "verification/verus/clock_policy/laws.rs",
+          "find": "other.max_floor(one)",
+          "replace": "other.max_floor(other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/clock_policy/laws.rs",
+          "function": "a_replay_order_moves_no_floor",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_stamp_takes_its_floor": {
+      "defect": "The second stamp is given at its floor, not at the witnessed ceiling.",
+      "mutate": [
+        {
+          "file": "verification/verus/clock_policy/laws.rs",
+          "find": "stamp(ceiling, other)",
+          "replace": "stamp(Some(other), other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/clock_policy/laws.rs",
+          "function": "a_stamp_takes_nothing_from_its_floor",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_round_forgets_the_margin_ahead": {
+      "defect": "The round takes the raw reading for its floor.",
+      "mutate": [
+        {
+          "file": "verification/verus/clock_policy/laws.rs",
+          "find": "TimeWindow::from_readings(lo, hi, ahead_us, behind_us)",
+          "replace": "TimeWindow::from_readings(lo, hi, 0, behind_us)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/clock_policy/laws.rs",
+          "function": "a_round_judges_no_deadline_past_early",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_policy_out_of_order_stands": {
       "defect": "Takes a policy that lets a clock lag further than it may lead.",
       "mutate": [

@@ -27,6 +27,108 @@
     "proof::laws::a_series_is_named_beside_an_erase_for_a_standing_sample": "verification/verus/range_change/laws.rs"
   },
   "controls": {
+    "a_child_routes_by_its_own_name": {
+      "defect": "A successor takes the requested bytes again, not the key of its parent.",
+      "mutate": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "find": "feed_key(key, child)",
+          "replace": "feed_key(input, child)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "function": "birth_is_stable",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_overlap_forgets_the_other_range": {
+      "defect": "The shared range is taken of one range with itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "find": "let shared = one.shared(other);",
+          "replace": "let shared = one.shared(one);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "function": "overlap_is_exact",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_key_is_sought_past_the_end": {
+      "defect": "The end of the range is dropped before the key is looked up.",
+      "mutate": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "find": "let held = range.contains(key);",
+          "replace": "let held = requested(low, None).contains(key);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "function": "a_range_that_is_passed_over_holds_no_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_named_erase_ends_the_range_too": {
+      "defect": "The range tells of an erase of which the history of the row tells as well.",
+      "mutate": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "find": "erase.ends_range()",
+          "replace": "RowErase { named: false, in_page: erase.in_page, in_lane: erase.in_lane }.ends_range()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "function": "each_erase_is_told_once",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "rows_go_again_without_a_told_erase": {
+      "defect": "A reader who is not told of the erase is taken for one who is.",
+      "mutate": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "find": "puts_range_again(one_row, false)",
+          "replace": "puts_range_again(one_row, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "function": "rows_go_again_only_after_a_told_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_erase_is_not_seen_beside_a_removal": {
+      "defect": "The erase beside the removal is left out.",
+      "mutate": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "find": "Removed { erased: true, stands }",
+          "replace": "Removed { erased: false, stands }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "function": "a_series_is_named_beside_an_erase_for_a_standing_sample",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "lose_the_stop_of_an_owned_interval": {
       "defect": "A finite intersection becomes unbounded on return.",
       "mutate": [

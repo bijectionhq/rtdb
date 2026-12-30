@@ -28,6 +28,40 @@
     "proof::principal_step::AccountProof::proves_account": "rust/crates/trust/src/principal/principal_step.rs"
   },
   "controls": {
+    "a_name_without_a_rule_enters_as_typed": {
+      "defect": "The typed name is let in, not the name that was proved.",
+      "mutate": [
+        {
+          "file": "verification/verus/login_rules/laws.rs",
+          "find": "    let out = lets_in(rules, typed, who);\n    assert(!gives(rules@, Some(who))) by {\n        assert forall|at: int| !decides(rules@",
+          "replace": "    let out = match typed { Some(name) => lets_in(rules, typed, name), None => false };\n    assert(!gives(rules@, Some(who))) by {\n        assert forall|at: int| !decides(rules@"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/login_rules/laws.rs",
+          "function": "no_rule_lets_nobody_in",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_typed_name_brings_a_weaker_method": {
+      "defect": "The rules are read for the typed name, not for the name that was proved.",
+      "mutate": [
+        {
+          "file": "verification/verus/login_rules/laws.rs",
+          "find": "    let out = lets_in(rules, typed, who);\n    assert(!gives(rules@, Some(who))) by {\n        assert forall|at: int| !(decides(rules@",
+          "replace": "    let out = match typed { Some(name) => lets_in(rules, typed, name), None => false };\n    assert(!gives(rules@, Some(who))) by {\n        assert forall|at: int| !(decides(rules@"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/login_rules/laws.rs",
+          "function": "no_weaker_method_by_another_name",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "membership_requires_account_proof": {
       "defect": "Exclude the embedded owner by requiring account proof for membership.",
       "mutate": [
