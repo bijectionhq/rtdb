@@ -282,6 +282,11 @@
     "proof::witnessed_time_step::recorded_floor": "rust/crates/writer/src/witnessed_time_step.rs",
     "proof::witnessed_time_step::still_pending": "rust/crates/writer/src/witnessed_time_step.rs",
     "proof::applied_watch_step::reached": "rust/crates/writer/src/applied_watch_step.rs",
+    "proof::publish_order::HeldNow::of": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::keeper::LogCursor::log_id": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::keeper::LogCursor::through": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::rtdb_log::LogCursor::database": "rust/crates/log/src/proof/cursor.rs",
+    "proof::rtdb_log::LogCursor::through": "rust/crates/log/src/proof/cursor.rs",
     "proof::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
   },
   "controls": {
@@ -6439,6 +6444,36 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "held_now_cursor": {
+      "defect": "Use the sending epoch as the acknowledged log position.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs", "find": "Self::from_position(end.database(), epoch, end.through())", "replace": "Self::from_position(end.database(), epoch, rtdb_storage_encoding::coord::Lsn(epoch.0))"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs", "function": "of", "category": "postcondition not satisfied"}]
+    },
+    "the_tenure_is_read_from_the_position": {
+      "defect": "Takes the position of the cursor for the tenure of the writer.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs", "find": "Self::from_position(end.database(), epoch, end.through())", "replace": "Self::from_position(end.database(), rtdb_storage_encoding::coord::WriterEpoch(end.through().0), end.through())"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs", "function": "of", "category": "postcondition not satisfied"}]
+    },
+    "held_cursor_log_id": {
+      "defect": "Lose the identity of the acknowledged log.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "{ LogId(self.id.0) }", "replace": "{ LogId(0) }"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "log_id", "category": "postcondition not satisfied"}]
+    },
+    "held_cursor_end": {
+      "defect": "Lose the acknowledged log position.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "            { self.through }", "replace": "            { Lsn(0) }"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "through", "category": "postcondition not satisfied"}]
+    },
+    "held_cursor_database": {
+      "defect": "Return the default database after checking the log identity.",
+      "mutate": [{"file": "rust/crates/log/src/proof/cursor.rs", "find": "        out\n    }", "replace": "        DatabaseId([0; 16])\n    }"}],
+      "expect": [{"file": "rust/crates/log/src/proof/cursor.rs", "function": "database", "category": "postcondition not satisfied"}]
+    },
+    "held_cursor_through": {
+      "defect": "Return the first position for every acknowledged cursor.",
+      "mutate": [{"file": "rust/crates/log/src/proof/cursor.rs", "find": "{ Lsn(self.0.through().0) }", "replace": "{ Lsn(0) }"}],
+      "expect": [{"file": "rust/crates/log/src/proof/cursor.rs", "function": "through", "category": "postcondition not satisfied"}]
     },
     "held_now_position": {
       "defect": "Lose the end that the log acknowledged when recording current ownership.",

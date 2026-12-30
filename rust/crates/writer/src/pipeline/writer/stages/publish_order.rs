@@ -10,6 +10,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use super::rtdb_log::LogCursor;
 use crate::acknowledged::Settled;
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_storage_encoding::coord::WriterEpoch;
@@ -86,6 +87,16 @@ verus! {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl HeldNow {
+    /// The caller asked the seat whether it still owns the append acknowledged by this cursor.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.owner() == end.spec_database(),
+        out.tenure() == epoch,
+        out.at() == end.spec_through(),
+    ))]
+    pub(crate) fn of(end: &LogCursor, epoch: WriterEpoch) -> Self {
+        Self::from_position(end.database(), epoch, end.through())
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.owner() == database,
         out.tenure() == epoch,

@@ -6302,10 +6302,10 @@ rust/crates/writer/src/pipeline/writer/revocations_step.rs	rust/crates/writer	ke
 rust/crates/writer/src/pipeline/writer/route_step.rs	rust/crates/writer	kernel+test	6	2	0	0	0	0	0	0	2	2	2	0	burst_route
 rust/crates/writer/src/pipeline/writer/router_pass.rs	rust/crates/writer	kernel+test	17	0	0	1	0	0	0	15	1	0	0	0	-
 rust/crates/writer/src/pipeline/writer/router_pass_step.rs	rust/crates/writer	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w22_c07_steps
-rust/crates/writer/src/pipeline/writer/stages.rs	rust/crates/writer	kernel+test	14	0	0	6	0	1	0	4	3	0	0	0	-
+rust/crates/writer/src/pipeline/writer/stages.rs	rust/crates/writer	kernel+test	13	0	0	6	0	0	0	4	3	0	0	0	-
 rust/crates/writer/src/pipeline/writer/stages/answer.rs	rust/crates/writer	kernel+test	15	4	5	0	0	0	0	3	3	0	9	0	retained_watch_ack
 rust/crates/writer/src/pipeline/writer/stages/binding.rs	rust/crates/writer	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	retained_watch_ack
-rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	rust/crates/writer	kernel+test	16	13	0	0	0	0	0	0	2	1	13	0	retained_watch_ack
+rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	rust/crates/writer	kernel+test	17	14	0	0	0	0	0	0	2	1	14	0	retained_watch_ack
 rust/crates/writer/src/pipeline/writer/stages/queue.rs	rust/crates/writer	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	retained_watch_ack
 rust/crates/writer/src/pipeline/writer/stages/reply.rs	rust/crates/writer	kernel	2	2	0	0	0	0	0	0	0	0	2	0	retained_watch_ack
 rust/crates/writer/src/pipeline/writer/stages/sparse.rs	rust/crates/writer	kernel	3	3	0	0	0	0	0	0	0	0	3	0	retained_watch_ack

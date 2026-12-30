@@ -14184,6 +14184,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run `cargo test --locked -p rtdb-writer recovery::` once the crate compiles.
   - [ ] Run the Verus area `projection_replay` with its controls.
   - [ ] Run `python3 verification/in_place.py rust/crates/writer --verify` and `--controls`.
+    On 2026-12-30 Verus 0.2026.11.20.9da409b verified all 18 required functions in the `publish_order`, `rtdb_log` and `keeper` modules of `retained_watch_ack` with one thread.
+    The mounted proof of `HeldNow::of` uses the RTDB cursor accessors over arbitrary log identities and positions.
+    All seven targeted controls failed their named postconditions, including substituting the epoch for the position and the position for the epoch.
+    The in-place run at `89efc38c67d` stopped before writer verification because the `unit-store` contracts of `accepts_fill` and `can_slice` refer to private constants.
   - [ ] Run `python3 verification/rtdb/census.py`.
 - **refactor(deps): ten thin edges between crates are gone, and `rtdb-run-plan` holds the plan loop (Pass-27A, 2026-12-29, by reading).** Nothing was compiled, tested or proved. The Python gates `ideal.py`, `error_codes.py --check`, `check_inventory.py` and `shell_gate.py` ran and report nothing that `main` did not report before.
   Moved: `token-issuer/src/token_keys*` to `rtdb-writer`; `effects/src/plan*` to the new crate `rtdb-run-plan`, which `rtdb-effects` re-exports as `plan`; `cell-custody/src/read_only_reclaim.rs` to `rtdb-host`; the founder resolver to `cell/src/family_founder.rs`; `history/src/identity/{audience*,statement*}` to `rtdb_domain::birth_terms`, which `rtdb_history::lineage` re-exports; `held_for` with four functions of `lapse/clock_step.rs` to `rtdb-effects` (`held_step.rs`); `DEFAULT_MAX_BEHIND_US` to `rtdb_value::time`.

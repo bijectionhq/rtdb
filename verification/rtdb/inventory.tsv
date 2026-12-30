@@ -6087,6 +6087,7 @@ rust/crates/log/src/database_scope/whole_chain.rs	whole_chain	verus	retire	r-w1-
 rust/crates/log/src/ended/drop_read.rs	uncovered_extent	verus	retire	r-w1-core	Retired with the uncovered_extent area	design	retired
 rust/crates/log/src/log_address.rs	w40_c05_steps	verus	keep	r-w1-core	W40-C05: Order answers, service groups, terminal submit replies and replication pages. (w40_c05_steps)	inferred	active
 rust/crates/log/src/log_address/log_address_w40_step.rs	w40_c05_steps	verus	keep	r-w1-core	W40-C05: Order answers, service groups, terminal submit replies and replication pages. (w40_c05_steps)	design	active
+rust/crates/log/src/proof/cursor.rs	retained_watch_ack	verus	keep	r-w2-fold	The held writer takes the database and acknowledged end from the verified log cursor.	design	active
 rust/crates/log/src/proof/cursor.rs	writer_opening	verus	keep	r-w3-reclaim	An opening preserves the applied prefix and requests exactly the floor predecessor and any installed position.	design	active
 rust/crates/log/src/refusal.rs	w16_c07_steps	verus	keep	r-w1-core	W16-C07: Pure decisions for refusal codes, join traversal, selection forms, spilled join frames, pool reads and attested key buckets. (w16_c07_steps)	inferred	active
 rust/crates/log/src/refusal.rs	w35_c06_steps	verus	keep	r-w1-core	W35-C06: Pure decisions for exact distances and search margins, failed reads of evidence, placed rows and their valid times, group charges and undated disposals. (w35_c06_steps)	inferred	active

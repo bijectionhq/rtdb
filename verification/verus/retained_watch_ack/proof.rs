@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_storage_encoding;
 extern crate self as logkeeper_contract;
-extern crate self as rtdb_log;
+extern crate self as logkeeper;
 extern crate self as rtdb_history;
 extern crate self as rtdb_frame_evidence;
 extern crate self as rtdb_value;
@@ -178,6 +178,33 @@ mod speculation { pub type HeadDecision = crate::Payload<23>; }
 mod packs;
 #[path = "../../../rust/crates/writer/src/pipeline/kept_packets_step.rs"]
 mod kept_packets_step;
+// Any log identity and position may reach RTDB's cursor adapter.
+mod keeper {
+    use crate::line::Lsn;
+    use vstd::prelude::*;
+
+    verus! {
+        pub struct LogId(pub u128);
+        pub struct LogCursor { id: LogId, through: Lsn }
+
+        impl LogCursor {
+            pub closed spec fn identity(&self) -> LogId { self.id }
+            pub closed spec fn position(&self) -> Lsn { self.through }
+
+            pub fn log_id(&self) -> (out: LogId)
+                ensures out == self.identity()
+            { LogId(self.id.0) }
+
+            pub fn through(&self) -> (out: Lsn)
+                ensures out == self.position()
+            { self.through }
+        }
+    }
+}
+pub use keeper::LogCursor;
+#[path = "../../../rust/crates/log/src/proof/cursor.rs"]
+mod rtdb_log;
+
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"]
 mod publish_order;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/answer.rs"]

@@ -24,27 +24,15 @@ use super::*;
 use answer::{AcknowledgedEnd, Answer};
 use publish_order::Released;
 use rtdb_domain::retry_identity::RetryIdentity;
+use rtdb_log::{self, CommittedPacket, VerifiedAppend};
 
 /// What the log acknowledged, on its way to Apply. The tenure tells which writer sent it: its records carry the epoch of the
 /// generation that took them, which a roll moves.
 pub(in crate::pipeline) struct Accepted {
     pub(super) tenure: AppendAuthority,
     pub(super) batch: crate::acknowledged::Acknowledged<Append>,
-    pub(super) verified: rtdb_log::VerifiedAppend,
-    pub(super) packet: rtdb_log::CommittedPacket,
-}
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-impl publish_order::HeldNow {
-    /// The caller asked the seat whether it still owns the append acknowledged by this cursor.
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_spec(out => ensures
-        out.owner() == end.spec_database(),
-        out.tenure() == epoch,
-        out.at() == end.spec_through(),
-    ))]
-    pub(super) fn of(end: &rtdb_log::LogCursor, epoch: rtdb_storage_encoding::coord::WriterEpoch) -> Self {
-        Self::from_position(end.database(), epoch, end.through())
-    }
+    pub(super) verified: VerifiedAppend,
+    pub(super) packet: CommittedPacket,
 }
 
 impl Accepted {
