@@ -1,4 +1,5 @@
 {
+  "requires": ["native-before-lookup"],
   "checks": [
     {
       "paths": [
@@ -31,7 +32,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "native attachment refusal after an ordered receipt keeps prior use indeterminate": "pub async fn transact\\(&self, request: NativeWrite\\) -> std::result::Result<NativeReceipt, WriteEnd> \\{\\s*let ports = &self\\.ports;\\s*(?://[^\\n]*\\s*)*let request = self\\.admitted_write\\(request\\)\\.map_err\\(\\|error\\| WriteEnd::before\\(error, Key::Uncompared\\)\\)\\?;\\s*let visibility = ports\\.principal\\.decision_visibility\\(ports\\.database\\.name\\(\\)\\);\\s*let receipt = self\\.transaction_writer\\(\\)\\.transact\\(request, visibility, ports\\.cancellation\\)\\.await\\?;\\s*confirm_transact_reply\\(receipt, \\|\\| self\\.check_still_attached\\(\\)\\)\\s*\\}[\\s\\S]*?fn confirm_transact_reply\\(receipt: NativeReceipt, check_attachment: impl FnOnce\\(\\) -> Result<\\(\\)>\\) -> std::result::Result<NativeReceipt, WriteEnd> \\{\\s*admission_step::release_receipt\\(receipt, check_attachment\\(\\)\\)\\.map_err\\(WriteEnd::behind\\)\\s*\\}"
+        "native attachment refusal after an ordered receipt keeps prior use indeterminate": "pub async fn transact\\(&self, request: NativeWrite\\) -> std::result::Result<NativeReceipt, WriteEnd> \\{\\s*let ports = &self\\.ports;\\s*(?://[^\\n]*\\s*)*let request = session_access::before_lookup\\(self\\.admitted_write\\(request\\)\\)\\s*\\.map_err\\(\\|\\(error, key\\)\\| WriteEnd::before\\(error, key\\)\\)\\?;\\s*let visibility = ports\\.principal\\.decision_visibility\\(ports\\.database\\.name\\(\\)\\);\\s*let receipt = self\\.transaction_writer\\(\\)\\.transact\\(request, visibility, ports\\.cancellation\\)\\.await\\?;\\s*confirm_transact_reply\\(receipt, \\|\\| self\\.check_still_attached\\(\\)\\)\\s*\\}[\\s\\S]*?fn confirm_transact_reply\\(receipt: NativeReceipt, check_attachment: impl FnOnce\\(\\) -> Result<\\(\\)>\\) -> std::result::Result<NativeReceipt, WriteEnd> \\{\\s*admission_step::release_receipt\\(receipt, check_attachment\\(\\)\\)\\.map_err\\(WriteEnd::behind\\)\\s*\\}"
       }
     },
     {

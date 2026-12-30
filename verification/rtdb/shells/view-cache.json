@@ -1,4 +1,5 @@
 {
+  "requires": ["native-before-lookup"],
   "checks": [
     {
       "paths": [
@@ -423,7 +424,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "an admitted receipt read checks its attachment before and after the read": "pub async fn tx_status\\([^{]*\\{\\s*let ports = &self\\.ports;\\s*self\\.check_still_attached\\(\\)\\.map_err\\(\\|error\\| WriteEnd::before\\(error, Key::Uncompared\\)\\)\\?;\\s*let receipt = self\\s*\\.transaction_writer\\(\\)\\s*\\.tx_status\\(&key, anchor\\.as_ref\\(\\), ports\\.cancellation\\)\\s*\\.await\\?;\\s*confirm_transact_reply\\(receipt, \\|\\| self\\.check_still_attached\\(\\)\\)\\s*\\}[\\s\\S]*?fn confirm_transact_reply\\(receipt: NativeReceipt, check_attachment: impl FnOnce\\(\\) -> Result<\\(\\)>\\) -> std::result::Result<NativeReceipt, WriteEnd> \\{\\s*admission_step::release_receipt\\(receipt, check_attachment\\(\\)\\)\\.map_err\\(WriteEnd::behind\\)\\s*\\}"
+        "an admitted receipt read checks its attachment before and after the read": "pub async fn tx_status\\([^{]*\\{\\s*let ports = &self\\.ports;\\s*session_access::before_lookup\\(self\\.check_still_attached\\(\\)\\)\\s*\\.map_err\\(\\|\\(error, key\\)\\| WriteEnd::before\\(error, key\\)\\)\\?;\\s*let receipt = self\\s*\\.transaction_writer\\(\\)\\s*\\.tx_status\\(&key, anchor\\.as_ref\\(\\), ports\\.cancellation\\)\\s*\\.await\\?;\\s*confirm_transact_reply\\(receipt, \\|\\| self\\.check_still_attached\\(\\)\\)\\s*\\}[\\s\\S]*?fn confirm_transact_reply\\(receipt: NativeReceipt, check_attachment: impl FnOnce\\(\\) -> Result<\\(\\)>\\) -> std::result::Result<NativeReceipt, WriteEnd> \\{\\s*admission_step::release_receipt\\(receipt, check_attachment\\(\\)\\)\\.map_err\\(WriteEnd::behind\\)\\s*\\}"
       }
     },
     {

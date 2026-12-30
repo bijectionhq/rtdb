@@ -1,0 +1,10 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/session/src/admission/session_access.rs"],
+      "require": {
+        "a refusal before lookup preserves the reason and leaves the key uncompared": "pub\\(super\\) fn before_lookup<T, E>\\(admission: Result<T, E>\\) -> Result<T, \\(E, Key\\)> \\{\\s*match admission \\{\\s*Ok\\(value\\) => Ok\\(value\\),\\s*Err\\(reason\\) => Err\\(\\(reason, Key::Uncompared\\)\\),\\s*\\}\\s*\\}"
+      }
+    }
+  ]
+}

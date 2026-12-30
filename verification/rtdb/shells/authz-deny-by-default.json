@@ -197,7 +197,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "native wire preselection permits scoped admission to enforce labels": "fn authorize_database_request\\(principal: &Principal, name: &str, needed: impl Into<RightSet>, now: Timestamp\\) -> Result<\\(\\)> \\{\\s*let needed = needed\\.into\\(\\);\\s*(?://[^\\n]*\\s*)*let result = admission_step::request_source\\(\\s*principal\\.role_session\\(\\),\\s*\\|capability\\| admission_step::request_answer\\(\\s*capability\\.check\\(WallTime::from_micros\\(now\\.0\\)\\), needed\\.is_subset_of\\(capability\\.held_rights\\(\\)\\),\\s*\\),\\s*\\|\\| admission_step::configured_answer\\(principal\\.authorize_scoped\\(name, needed\\)\\),\\s*\\);\\s*let read_only = matches!\\(&result, Err\\(Some\\(reason\\)\\) if reason\\.code == rtdb_trust::principal::errors::READ_ONLY_GRANT\\);\\s*admission_step::request_result\\(result, read_only, catalog_not_admitted\\)\\s*\\}"
+        "native wire preselection permits scoped admission to enforce labels": "fn authorize_database_request\\(principal: &Principal, name: &str, needed: impl Into<RightSet>, now: Timestamp\\) -> Result<\\(\\)> \\{\\s*let needed = needed\\.into\\(\\);\\s*(?://[^\\n]*\\s*)*let result = admission_step::request_source\\(\\s*principal\\.role_session\\(\\),\\s*\\|capability\\| admission_step::request_answer\\(\\s*capability\\.check\\(WallTime::from_micros\\(now\\.0\\)\\), needed\\.is_subset_of\\(capability\\.held_rights\\(\\)\\),\\s*\\),\\s*\\|\\| admission_step::configured_answer\\(principal\\.authorize_scoped\\(name, needed\\)\\),\\s*\\);\\s*let read_only = admission_step::read_only_refusal\\(&result, \\|reason\\| \\{\\s*reason\\.code == rtdb_trust::principal::errors::READ_ONLY_GRANT\\s*\\}\\);\\s*admission_step::request_result\\(result, read_only, catalog_not_admitted\\)\\s*\\}"
       }
     },
     {
@@ -205,6 +205,7 @@
         "rust/crates/session/src/admission/admission_step.rs"
       ],
       "require": {
+        "only a named refusal reaches the read-only predicate": "pub\\(super\\) fn read_only_refusal<'a, E, F: FnOnce\\(&'a E\\) -> bool>\\(\\s*answer: &'a Result<\\(\\), Option<E>>, is_read_only: F,\\s*\\) -> bool \\{\\s*match answer \\{\\s*Err\\(Some\\(reason\\)\\) => is_read_only\\(reason\\),\\s*Ok\\(\\(\\)\\) \\| Err\\(None\\) => false,\\s*\\}\\s*\\}",
         "configured preselection discards only a successful scope and preserves refusal": "pub\\(super\\) fn configured_answer<T, E>\\(grant: Result<T, E>\\) -> Result<\\(\\), Option<E>> \\{\\s*match grant \\{\\s*Ok\\(_\\) => Ok\\(\\(\\)\\),\\s*Err\\(reason\\) => Err\\(Some\\(reason\\)\\),\\s*\\}\\s*\\}",
         "a capability decides preselection alone and configured grants answer only without one": "pub\\(super\\) fn request_source<C, E, F, G>\\(capability: Option<C>, check: F, configured: G\\) -> Result<\\(\\), Option<E>>\\s*where[^{]*\\{\\s*match capability \\{\\s*Some\\(permit\\) => check\\(permit\\),\\s*None => configured\\(\\),\\s*\\}\\s*\\}",
         "role preselection requires a current capability and all requested rights": "pub\\(crate\\) fn request_answer<E>\\(current: Result<\\(\\), E>, holds_rights: bool\\) -> Result<\\(\\), Option<E>> \\{\\s*match current \\{\\s*Err\\(refused\\) => Err\\(Some\\(refused\\)\\),\\s*Ok\\(\\(\\)\\) => if holds_rights \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(None\\) \\},\\s*\\}\\s*\\}",

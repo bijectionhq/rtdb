@@ -5337,8 +5337,19 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, original, mutants)
 
+    def test_native_refusal_before_lookup_leaves_the_key_uncompared(self):
+        self.check_rejected_replacements(
+            "native-before-lookup", "a refusal before lookup preserves the reason and leaves the key uncompared",
+            "Err(reason) => Err((reason, Key::Uncompared)),",
+            ("Err(reason) => Err((reason, Key::Compared)),",),
+        )
+
     def test_native_transact_keeps_prior_use_after_refusing_a_reply(self):
         law = "native attachment refusal after an ordered receipt keeps prior use indeterminate"
+        self.check_rejected_replacements(
+            "scoped-delivery", law, "session_access::before_lookup(self.admitted_write(request))",
+            ("self.admitted_write(request).map_err(|error| (error, Key::Compared))",),
+        )
         self.check_rejected_replacements(
             "scoped-delivery", law,
             ".transact(request, visibility, ports.cancellation).await?;\n        confirm_transact_reply(receipt, || self.check_still_attached())",

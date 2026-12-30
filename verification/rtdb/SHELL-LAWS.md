@@ -687,6 +687,11 @@ The controls omit the call, change its writer epoch, ignore a failure or open th
 
 ## Session send admission and receipt release
 
+After `1de2cbaf568`, `authz-deny-by-default` follows the read-only grant check into `admission_step::read_only_refusal`.
+Only a named refusal reaches the predicate, and the caller compares its code with `READ_ONLY_GRANT`.
+`authz-erasure`, `scoped-delivery` and `view-cache` require `native-before-lookup` to preserve the refusal and return `Key::Uncompared` before a native write or receipt lookup.
+The callers pass both values to `WriteEnd::before`.
+
 After `8869137bc74`, `window-pending` follows the submission budget into `Budget::send_gate`.
 Cancellation takes precedence over the zero-wait deadline check, and only `Send` admits another attempt.
 The controls bypass cancellation, change the wait and let a lapsed call proceed.
