@@ -19,6 +19,108 @@
     "proof::laws::every_row_comes_out_once": "verification/verus/stable_order/laws.rs"
   },
   "controls": {
+    "a_chain_follows_the_places": {
+      "defect": "A row that stands before another one is said to have the lower place, whatever their keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "ensures leads(later, a, c),",
+          "replace": "ensures leads(later, a, c), a < c,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "function": "chained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_more_row_is_kept": {
+      "defect": "The row behind the run is said to be in its order.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "ensures placed(later, now, from, to),\n{\n    assert forall|i: int, j: int|",
+          "replace": "ensures placed(later, now, from, to + 1),\n{\n    assert forall|i: int, j: int|"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_left_row_goes_first_unasked": {
+      "defect": "The left row is taken without a look at whether it stands after the right one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "        !takes_right && right < to ==> !later(runs[left], runs[right]),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "function": "merge_takes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_right_run_is_in_no_order": {
+      "defect": "What is left of the right run is taken for ordered when the merge ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "requires placed(later, runs, mid, to), merging(",
+          "replace": "requires merging("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "function": "merge_ends",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_order_of_the_places_is_not_asked": {
+      "defect": "Two rows are compared without telling which one came out first.",
+      "mutate": [
+        {
+          "file": "verification/verus/stable_order/laws.rs",
+          "find": "0 <= i < j < len,",
+          "replace": "0 <= i < len, 0 <= j < len,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stable_order/laws.rs",
+          "function": "rows_are_sorted_and_stable",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_row_behind_the_input_comes_out": {
+      "defect": "The place behind the last row is taken for a row.",
+      "mutate": [
+        {
+          "file": "verification/verus/stable_order/laws.rs",
+          "find": "rows.len() as int), row < rows.len(),",
+          "replace": "rows.len() as int), row <= rows.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stable_order/laws.rs",
+          "function": "every_row_comes_out_once",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "two_rows_stay_as_they_are": {
       "defect": "two rows are not sorted",
       "mutate": [

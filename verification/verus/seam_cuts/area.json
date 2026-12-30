@@ -34,6 +34,91 @@
     "proof::laws::no_position_is_lost": "verification/verus/seam_cuts/laws.rs"
   },
   "controls": {
+    "every_position_is_kept": {
+      "defect": "A position on the seam is said to lengthen what is kept.",
+      "mutate": [
+        {
+          "file": "datum/geometry/src/arcs/seam.rs",
+          "find": "else { off_seam(e, positions).push(p) },",
+          "replace": "else { off_seam(e, positions).push(p) },\n        off_seam(e, positions.push(p)).len() > off_seam(e, positions).len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "datum/geometry/src/arcs/seam.rs",
+          "function": "one_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ends_are_not_checked": {
+      "defect": "The two longitudes of the antimeridian are told apart without a western end below zero.",
+      "mutate": [
+        {
+          "file": "datum/geometry/src/arcs/seam.rs",
+          "find": "proof fn sides_are_apart(e: Ends, p: Pos)\n    requires true_ends(e),",
+          "replace": "proof fn sides_are_apart(e: Ends, p: Pos)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "datum/geometry/src/arcs/seam.rs",
+          "function": "sides_are_apart",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_first_step_north_is_left_out": {
+      "defect": "A latitude that the first step north passes is said to be passed by a later step.",
+      "mutate": [
+        {
+          "file": "verification/verus/seam_cuts/laws.rs",
+          "find": "y.ieee_le(run[to]@[1]),\n    ensures exists|i: int| from <= i < to",
+          "replace": "y.ieee_le(run[to]@[1]),\n    ensures exists|i: int| from < i < to"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seam_cuts/laws.rs",
+          "function": "northward_passes_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_step_south_is_left_out": {
+      "defect": "A latitude that the first step south passes is said to be passed by a later step.",
+      "mutate": [
+        {
+          "file": "verification/verus/seam_cuts/laws.rs",
+          "find": "run[to]@[1].ieee_le(y),\n    ensures exists|i: int| from <= i < to",
+          "replace": "run[to]@[1].ieee_le(y),\n    ensures exists|i: int| from < i < to"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seam_cuts/laws.rs",
+          "function": "southward_passes_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_way_back_starts_after_the_turn": {
+      "defect": "The step that turns is left out of the way back.",
+      "mutate": [
+        {
+          "file": "verification/verus/seam_cuts/laws.rs",
+          "find": "exists|i: int| turn - 1 <= i < run.len() - 1",
+          "replace": "exists|i: int| turn <= i < run.len() - 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seam_cuts/laws.rs",
+          "function": "a_cut_runs_back_over_itself",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_position_on_the_seam_stays": {
       "defect": "Claim that a position on the seam is kept with the others.",
       "mutate": [

@@ -43,6 +43,108 @@
     "proof::flat_keys_step::read_cell_step": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs"
   },
   "controls": {
+    "byte_cells_of_one_length_are_equal": {
+      "defect": "Two byte cells are taken for equal by their lengths.",
+      "mutate": [
+        {
+          "file": "verification/verus/slot_table/laws.rs",
+          "find": "(KeyCell::Bytes(a), KeyCell::Bytes(b)) => a@ == b@,",
+          "replace": "(KeyCell::Bytes(a), KeyCell::Bytes(b)) => a@.len() == b@.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/slot_table/laws.rs",
+          "function": "equal_cells_share_a_hash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_free_cell_is_always_counted": {
+      "defect": "Fewer cells are said to be taken than were looked at, also where none was.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "        count(cells, to) <= to,\n",
+          "replace": "        count(cells, to) < to,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_counts_before_its_cell": {
+      "defect": "A new pair is counted in the cells that stand before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "count(cells, to) + if at < to { 1nat }",
+          "replace": "count(cells, to) + if at <= to { 1nat }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "counted_one_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "taken_cells_count_nothing": {
+      "defect": "Cells are counted as none without a look at whether they are taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "requires to <= cells.len(), forall|at: int| 0 <= at < to ==> !#[trigger] taken(cells, at),",
+          "replace": "requires to <= cells.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "counted_none",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_walk_leaves_two_cells": {
+      "defect": "A walk over pairs is said to leave one more cell than the vacant one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "ensures steps(from, at, cells.len() as int) + 1 < cells.len(),",
+          "replace": "ensures steps(from, at, cells.len() as int) + 2 < cells.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "a_walk_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_search_ends_at_a_pair": {
+      "defect": "The cell where a search ends may be taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "!taken(cells, end), taken(cells, at), full_between(cells, from, at),",
+          "replace": "taken(cells, at), full_between(cells, from, at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "a_vacant_cell_ends_the_search",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_batch_is_sized_as_empty": {
       "defect": "The index ignores the expected row count and can need growth before the batch ends.",
       "mutate": [{"file": "verification/verus/slot_table/laws.rs", "find": "size_for(expected)", "replace": "size_for(0)"}],

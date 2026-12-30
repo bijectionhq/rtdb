@@ -32,6 +32,108 @@
     "proof::laws::a_fixed_total_stands_until_its_boundary": "verification/verus/section_blocks/laws.rs"
   },
   "controls": {
+    "a_sum_is_split_outside_its_range": {
+      "defect": "A range is split at a place behind its end.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "find": "requires lo <= mid <= hi,",
+          "replace": "requires lo <= mid,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "function": "sums_join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blocks_go_on_behind_the_range": {
+      "defect": "Blocks behind the last one of the range are added.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "find": "block_of(first) < to <= block_of(past - 1) + 1,",
+          "replace": "block_of(first) < to,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "function": "blocks_so_far",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_empty_range_has_blocks": {
+      "defect": "A range without an entry is added block by block.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "find": "requires 0 <= first < past,\n    ensures block_sum",
+          "replace": "requires 0 <= first <= past,\n    ensures block_sum"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "function": "the_blocks_add_up_to_the_range",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_first_entry_of_a_range_has_any_value": {
+      "defect": "The first entry of the section may add something else than its sign.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "find": "0 <= lo <= past <= section.len(),\n        forall|i: int| 0 <= i <",
+          "replace": "0 <= lo <= past <= section.len(),\n        forall|i: int| 0 < i <"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "function": "range_so_far",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_entry_of_a_count_has_any_value": {
+      "defect": "A count is taken over a section whose first entry may add something else than its sign.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "find": "0 <= first < past <= section.len(),\n        forall|i: int| 0 <= i <",
+          "replace": "0 <= first < past <= section.len(),\n        forall|i: int| 0 < i <"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "function": "a_count_adds_the_signs_of_its_range",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_sum_reaches_over_the_cut": {
+      "defect": "A kept sum may hold entries above the cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "find": "((#[trigger] entries[i]).0 <= cut) == (i < taken),",
+          "replace": "((#[trigger] entries[i]).0 <= cut ==> i < taken),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "function": "what_stands_adds_up",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_empty_reach_holds_the_last_position": {
       "defect": "the reach of nothing holds the last position",
       "mutate": [

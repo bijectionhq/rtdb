@@ -37,6 +37,40 @@
     "proof::laws::arcs_with_a_common_vertex_meet": "verification/verus/arc_signs/laws.rs"
   },
   "controls": {
+    "every_three_points_turn": {
+      "defect": "Three points of which two are the same one are said to turn.",
+      "mutate": [
+        {
+          "file": "datum/geometry/src/arcs/signs.rs",
+          "find": "ensures (s.turn)(x, z, y) == -(s.turn)(x, y, z),",
+          "replace": "ensures (s.turn)(x, z, y) == -(s.turn)(x, y, z), (s.turn)(x, y, z) != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "datum/geometry/src/arcs/signs.rs",
+          "function": "swapped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_turn_is_never_zero": {
+      "defect": "A turn with a common vertex is said to have a side.",
+      "mutate": [
+        {
+          "file": "datum/geometry/src/arcs/signs.rs",
+          "find": "(s.turn)(d, a, c) == (s.turn)(c, d, a),",
+          "replace": "(s.turn)(d, a, c) == (s.turn)(c, d, a), (s.turn)(c, d, a) != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "datum/geometry/src/arcs/signs.rs",
+          "function": "four_turns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "swapping_arcs_reverses_crossing": {
       "defect": "Swapping the two arcs reverses the crossing decision.",
       "mutate": [{"file": "verification/verus/arc_signs/laws.rs", "find": "ensures crosses(s, a, b, c, d) == crosses(s, c, d, a, b),", "replace": "ensures crosses(s, a, b, c, d) != crosses(s, c, d, a, b),"}],

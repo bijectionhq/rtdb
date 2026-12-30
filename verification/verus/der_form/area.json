@@ -36,6 +36,91 @@
     "proof::laws::a_key_has_one_algorithm": "verification/verus/der_form/laws.rs"
   },
   "controls": {
+    "zeros_in_front_are_a_magnitude": {
+      "defect": "One of the two numbers may have zeros in front.",
+      "mutate": [
+        {
+          "file": "verification/verus/der_form/laws.rs",
+          "find": "requires is_magnitude(a), is_magnitude(b), padded(a) == padded(b),",
+          "replace": "requires is_magnitude(a), 1 <= b.len() <= 32, padded(a) == padded(b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/der_form/laws.rs",
+          "function": "one_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_numbers_of_a_signature_change_places": {
+      "defect": "A signature is said to have the form of the one with its two numbers exchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/der_form/laws.rs",
+          "find": "ensures der_signature(r, s) == der_signature(r2, s2),",
+          "replace": "ensures der_signature(r, s) == der_signature(s2, r2),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/der_form/laws.rs",
+          "function": "a_signature_has_one_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_of_any_length": {
+      "defect": "The second version may be longer than a length can state.",
+      "mutate": [
+        {
+          "file": "verification/verus/der_form/laws.rs",
+          "find": "        b.version matches Some(version) ==> version.len() <= u32::MAX,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/der_form/laws.rs",
+          "function": "one_version",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_key_is_the_subject": {
+      "defect": "The key that two readings find is said to be the subject as well.",
+      "mutate": [
+        {
+          "file": "verification/verus/der_form/laws.rs",
+          "find": "ensures a.key == b.key,",
+          "replace": "ensures a.key == b.key, a.key == b.subject,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/der_form/laws.rs",
+          "function": "one_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_certificate_is_read": {
+      "defect": "A certificate that the reader refuses is taken for one whose key was found.",
+      "mutate": [
+        {
+          "file": "verification/verus/der_form/laws.rs",
+          "find": "assert(found matches Some(found) ==> found@ == key@);",
+          "replace": "assert(found is Some && found->0@ == key@);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/der_form/laws.rs",
+          "function": "a_certificate_stands_for_its_own_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "one_form_is_asked_twice": {
       "defect": "The second algorithm is asked with the form of the first.",
       "mutate": [
