@@ -890,6 +890,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- **test(bindings): require SQL widening and SUM helpers in aggregate_types (2026-12-30, unverified).**
+  Six mounted functions now require solver evidence in this area.
+  The 14 new controls cover operand selection, numeric membership, decimal promotion, NULL totals and range checks.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/run_area.py aggregate_types --full-controls` centrally.
+
 - **test(controls): 52 more planted errors in decisions that had one (2026-12-30, by reading).** A text search over the contracts under `rust/crates` found no required function without a control in some register.
   These edits therefore break another arm, bound or condition of 52 functions that had exactly one distinct edit in all registers: 24 in `tx`, 9 each in `cell` and `unit-store`, 6 in `cell-membership` and 4 in `erasure`.
   All edit a body whose contract is written apart from it, and none gives the same source as the edit that the function had.

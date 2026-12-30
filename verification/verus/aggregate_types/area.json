@@ -1,5 +1,5 @@
 {
-  "summary": "An aggregate over flat cells reads cells of the type of its argument, and an exact integer sum becomes an answer of the declared type once, or is refused where the type does not hold it.",
+  "summary": "SQL arithmetic tracks REAL and signed integer legs and converts selected operands. Mixed exact sums preserve decimal precision and scale. An aggregate over flat cells reads cells of the type of its argument, and an exact integer sum becomes an answer of the declared type once, or is refused where the type does not hold it.",
   "caller_sources": [
     "rust/crates/sql/src/expression.rs",
     "rust/crates/query-operators/src/reduction.rs",
@@ -9,6 +9,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::expression_step::widen_operand_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::sum_widens": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::lowering_step::mixes_exact": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::sum_step::numeric_leg_step": "rust/crates/sql/src/expression/sum_step.rs",
+    "proof::sum_total::integer_total": "rust/crates/scalar/src/sum_total.rs",
+    "proof::sum_total::narrow": "rust/crates/scalar/src/sum_total.rs",
     "proof::sum_step::include_scalar": "rust/crates/sql/src/expression/sum_step.rs",
     "proof::sum_step::cast_shape": "rust/crates/sql/src/expression/sum_step.rs",
     "proof::laws::mixed_sum_keeps_its_promoted_digits": "verification/verus/aggregate_types/laws.rs",
@@ -18,6 +24,76 @@
     "proof::laws::an_aggregate_has_one_kind": "verification/verus/aggregate_types/laws.rs"
   },
   "controls": {
+    "selected_operand_skips_conversion": {
+      "defect": "A selected operand keeps its original value even when conversion would fail.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if widen { convert(operand) } else { Ok(operand) }","replace":"Ok(operand)"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"widen_operand_step","category":"postcondition not satisfied"}]
+    },
+    "unselected_operand_calls_converter": {
+      "defect": "The converter runs even when its precondition is only guaranteed for a selected operand.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if widen { convert(operand) } else { Ok(operand) }","replace":"convert(operand)"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"widen_operand_step","category":"precondition not satisfied"}]
+    },
+    "real_leg_erases_signed_membership": {
+      "defect": "A REAL leg clears an earlier signed integer leg.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/sum_step.rs","find":"ScalarType::F32 => (true, seen.1),","replace":"ScalarType::F32 => (true, false),"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/sum_step.rs","function":"numeric_leg_step","category":"postcondition not satisfied"}]
+    },
+    "signed_leg_erases_real_membership": {
+      "defect": "A signed integer leg clears an earlier REAL leg.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/sum_step.rs","find":"ScalarType::I64 => (seen.0, true),","replace":"ScalarType::I64 => (false, true),"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/sum_step.rs","function":"numeric_leg_step","category":"postcondition not satisfied"}]
+    },
+    "double_triggers_real_widening": {
+      "defect": "DOUBLE counts as REAL when selecting arithmetic conversions.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/sum_step.rs","find":"ScalarType::F32 => (true, seen.1),","replace":"ScalarType::F32 | ScalarType::F64 => (true, seen.1),"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/sum_step.rs","function":"numeric_leg_step","category":"postcondition not satisfied"}]
+    },
+    "unsigned_leg_counts_as_signed": {
+      "defect": "An unsigned 64-bit leg triggers the signed arithmetic path.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/sum_step.rs","find":"ScalarType::I64 => (seen.0, true),","replace":"ScalarType::I64 | ScalarType::U64 => (seen.0, true),"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/sum_step.rs","function":"numeric_leg_step","category":"postcondition not satisfied"}]
+    },
+    "last_sum_leg_overrides_promotion": {
+      "defect": "A later homogeneous leg resets a mixed sum to the last input kind.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"_ => SumInputs::Mixed,","replace":"_ => right,"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"sum_widens","category":"postcondition not satisfied"}]
+    },
+    "decimal_pair_requires_mixed_cast": {
+      "defect": "Two decimal legs spuriously request a mixed cast.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"(SumInputs::Decimals, SumInputs::Decimals) => SumInputs::Decimals,","replace":"(SumInputs::Decimals, SumInputs::Decimals) => SumInputs::Mixed,"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"sum_widens","category":"postcondition not satisfied"}]
+    },
+    "mixed_cast_invents_missing_shape": {
+      "defect": "A mixed input receives a default decimal shape when promotion supplies none.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/lowering_step.rs","find":"SumInputs::Mixed => decimal,","replace":"SumInputs::Mixed => match decimal { Some(shape) => Some(shape), None => Some((38, 0)) },"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/lowering_step.rs","function":"mixes_exact","category":"postcondition not satisfied"}]
+    },
+    "homogeneous_sum_forces_cast": {
+      "defect": "A homogeneous sum passes through a decimal cast intended for mixed inputs.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/lowering_step.rs","find":"SumInputs::Decimals | SumInputs::Integers => None,","replace":"SumInputs::Decimals | SumInputs::Integers => decimal,"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/lowering_step.rs","function":"mixes_exact","category":"postcondition not satisfied"}]
+    },
+    "cancelling_terms_answer_null": {
+      "defect": "Nonempty contributions that cancel to zero answer NULL.",
+      "mutate": [{"file":"rust/crates/scalar/src/sum_total.rs","find":"pub fn integer_total(contributors: i128, sum: i128) -> Option<i128> {\n    if contributors == 0","replace":"pub fn integer_total(contributors: i128, sum: i128) -> Option<i128> {\n    if contributors == 0 || sum == 0"}],
+      "expect": [{"file":"rust/crates/scalar/src/sum_total.rs","function":"integer_total","category":"postcondition not satisfied"}]
+    },
+    "empty_measure_exposes_residual_sum": {
+      "defect": "A zero net count exposes a residual total when that total is nonzero.",
+      "mutate": [{"file":"rust/crates/scalar/src/sum_total.rs","find":"pub fn integer_total(contributors: i128, sum: i128) -> Option<i128> {\n    if contributors == 0","replace":"pub fn integer_total(contributors: i128, sum: i128) -> Option<i128> {\n    if contributors == 0 && sum == 0"}],
+      "expect": [{"file":"rust/crates/scalar/src/sum_total.rs","function":"integer_total","category":"postcondition not satisfied"}]
+    },
+    "minimum_integer_is_refused": {
+      "defect": "A total equal to the smallest representable integer is rejected.",
+      "mutate": [{"file":"rust/crates/scalar/src/sum_total.rs","find":"if low <= sum && sum <= high { Some(sum) } else { None }","replace":"if low < sum && sum <= high { Some(sum) } else { None }"}],
+      "expect": [{"file":"rust/crates/scalar/src/sum_total.rs","function":"narrow","category":"postcondition not satisfied"}]
+    },
+    "positive_overflow_is_accepted": {
+      "defect": "Narrowing accepts totals above the upper bound.",
+      "mutate": [{"file":"rust/crates/scalar/src/sum_total.rs","find":"if low <= sum && sum <= high { Some(sum) } else { None }","replace":"if low <= sum { Some(sum) } else { None }"}],
+      "expect": [{"file":"rust/crates/scalar/src/sum_total.rs","function":"narrow","category":"postcondition not satisfied"}]
+    },
     "an_integer_leg_is_taken_as_a_decimal": {
       "defect": "The integer leg of a mixed sum is counted as a second decimal.",
       "mutate": [
