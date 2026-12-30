@@ -650,6 +650,7 @@ impl Agent {
     /// Runs the due runner until cancellation, then gives in-flight claims a bounded window to
     /// return before dropping the runner so `HostDriver::stop_components` finishes within
     /// `STOP_WITHIN` even when registers or peers are partitioned.
+    /// See `RTDB.Cell.AgentSchedule.drop_after_recall`.
     async fn run_due_runner(&self, cancellation: CancellationToken) {
         const DUE_RUNNER_STOP_WITHIN: Duration = Duration::from_secs(2);
         let running = Arc::clone(&self.due_runner).run(cancellation.clone());
@@ -670,6 +671,7 @@ impl Agent {
 
     /// Reports X-7 keeper-witnessed lower bounds to Control even when zero databases, writers, forks,
     /// or installations are held on this pool node.
+    /// See `RTDB.Cell.AgentSchedule.incident_after_report`.
     async fn run_idle_reclamation(&self, cancellation: CancellationToken) {
         let stop = stopped_by(&cancellation, &self.exit);
         run_passes(every(self.residency.monotonic(), IDLE_RECLAMATION_INTERVAL), stop, || {
@@ -711,6 +713,7 @@ impl Agent {
         }).await;
     }
 
+    /// See `RTDB.Cell.AgentSchedule.visits_in_order`.
     async fn visit_due(&self, cancellation: &CancellationToken) {
         for db_id in self.residency.take_due() {
             if agent_step::stops_visits(cancellation.is_cancelled(), self.exit.is_cancelled()) { return; }

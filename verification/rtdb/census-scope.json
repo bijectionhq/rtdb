@@ -512,9 +512,21 @@
       "model": "CellConcurrency",
       "test": "rust/crates/cell/src/agent.rs::displaced_drain_marks_node_draining"
     },
+    "rust/crates/cell/src/agent.rs::run_due_runner": {
+      "model": "HostLifecycle",
+      "test": "rust/crates/cell/src/dues/due_runner/tests.rs::cancelled_director_drains_both_slots_before_another_run_can_enter"
+    },
+    "rust/crates/cell/src/agent.rs::run_idle_reclamation": {
+      "model": "Passes",
+      "test": "rust/crates/cell/src/passes.rs::a_stop_wins_over_a_pass_that_is_due_at_the_same_time"
+    },
     "rust/crates/cell/src/agent.rs::run_writer_tick": {
       "model": "Passes",
       "test": "rust/crates/cell/src/agent.rs::displaced_drain_marks_node_draining"
+    },
+    "rust/crates/cell/src/agent.rs::visit_due": {
+      "model": "Passes",
+      "test": "rust/crates/cell/src/passes.rs::a_stop_drops_the_pass_where_it_stands"
     },
     "rust/crates/cell/src/agent/key_watch.rs::look_at_key": {
       "model": "CellConcurrency",
