@@ -62,7 +62,7 @@ pub enum Expr {
     Unary { op: UnaryOp, expr: Box<Expr> },
     Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> },
     Call { dispatch: ComputeDispatch, args: Vec<Expr>, return_type: LogicalType },
-    Cast { expr: Box<Expr>, plan: rtdb_lang::CastPlan },
+    Cast { expr: Box<Expr>, plan: Box<rtdb_lang::CastPlan> },
     Case { branches: Vec<(Expr, Expr)>, otherwise: Box<Expr> },
     /// Evaluates the operand once before testing ordered equality alternatives, including a null operand.
     SimpleCase { operand: Box<Expr>, branches: Vec<(Expr, Expr)>, otherwise: Box<Expr> },
@@ -334,13 +334,13 @@ impl Expr {
     /// Constructs a validated [`Expr::Cast`] planned through [`rtdb_lang::CastPlan::plan`].
     pub fn cast(expr: Self, target: rtdb_lang::CastTarget) -> Result<Self> {
         let plan = rtdb_lang::CastPlan::plan(&expr.data_type(), &target)?;
-        Ok(Self::Cast { expr: Box::new(expr), plan })
+        Ok(Self::Cast { expr: Box::new(expr), plan: Box::new(plan) })
     }
 
     /// Constructs an [`Expr::Cast`] deferring validation when source legs are unknown/parameters.
     pub fn cast_target(expr: Self, target: rtdb_lang::CastTarget) -> Self {
         let plan = rtdb_lang::CastPlan::deferred(&expr.data_type(), &target);
-        Self::Cast { expr: Box::new(expr), plan }
+        Self::Cast { expr: Box::new(expr), plan: Box::new(plan) }
     }
 
     /// A cast as a statement writes it. One that the table of casts does not have is refused here, so that the binder can say

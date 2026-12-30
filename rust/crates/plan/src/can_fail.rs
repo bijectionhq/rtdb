@@ -15,11 +15,53 @@ use can_fail_step::{self as step, Totality};
 /// [`crate::failure_step::never_fails`] decides each operator.
 pub fn infallible(expression: &Expr) -> bool {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
-        crate::backfill::shows_backfill(expression) || asked(expression).into_iter().all(|(asks, operands)| {
-            let operands: Vec<_> = operands.into_iter().map(|operand| known(asks, operand)).collect();
-            never_fails(asks, &operands)
-        })
+        if crate::backfill::shows_backfill(expression) {
+            return true;
+        }
+        match expression {
+            Expr::Literal(_)
+            | Expr::Column { .. }
+            | Expr::Parameter { .. }
+            | Expr::Correlated { .. }
+            | Expr::DurationLiteral(_) => never_fails(Asks::Nothing, &[]),
+            Expr::Unary { op, expr } => {
+                let asks = asked_of_one(*op);
+                never_fails(asks, &[known(asks, expr)])
+            }
+            Expr::Binary { op, left, right } => match asked_of_two_kind(*op) {
+                Asks::Unknown => never_fails(Asks::Unknown, &[]),
+                asks => never_fails(asks, &[known(asks, left), known(asks, right)]),
+            },
+            Expr::Between { operand, low, high, .. } => never_fails(
+                Asks::Bounds,
+                &[known(Asks::Bounds, operand), known(Asks::Bounds, low), known(Asks::Bounds, high)],
+            ),
+            Expr::Field { expr, .. } => never_fails(Asks::Values, &[known(Asks::Values, expr)]),
+            Expr::Cast { expr, plan } => {
+                let asks = Asks::Cast { total: plan.is_total_for(&expr.data_type()) };
+                never_fails(asks, &[known(asks, expr)])
+            }
+            Expr::Like { expr, pattern, escape, .. }
+                if matches!(pattern.as_ref(), Expr::Literal(Value::Utf8(pattern)) if !escapes_its_end(pattern, *escape)) =>
+            {
+                never_fails(Asks::Texts, &[known(Asks::Texts, expr)])
+            }
+            Expr::Like { .. } => never_fails(Asks::Unknown, &[]),
+            _ => asked(expression).into_iter().all(|(asks, operands)| {
+                let operands: Vec<_> = operands.into_iter().map(|operand| known(asks, operand)).collect();
+                never_fails(asks, &operands)
+            }),
+        }
     })
+}
+
+fn asked_of_two_kind(op: BinaryOp) -> Asks {
+    match op {
+        BinaryOp::And | BinaryOp::Or => Asks::Truths,
+        BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom => Asks::Comparison,
+        op if op.relation().is_some() => Asks::Comparison,
+        _ => Asks::Unknown,
+    }
 }
 
 /// What `expression` asks of its operands. A CASE with an operand compares it, and then has one of its values.

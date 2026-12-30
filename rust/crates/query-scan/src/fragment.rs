@@ -319,10 +319,10 @@ mod tests {
 
     #[test]
     fn a_fragment_carries_neither_the_points_nor_the_index_claim_of_its_scan() {
-        let claim = Some(rtdb_plan::AccessClaim {
+        let claim = Some(Box::new(rtdb_plan::AccessClaim {
             kind: rtdb_schema_vocab::index_declaration::KindId::literal("sql-ordered"), declaration_name: "by_age".into(), declaration_generation: 1,
             shape: rtdb_plan::ClaimShape::Narrow, cost: 30, payload: vec![2, 9, 9],
-        });
+        }));
         for access in [
             rtdb_plan::ScanAccess::Full { claim: claim.clone() },
             rtdb_plan::ScanAccess::Points { iids: [Iid([1; 16])].into(), claim },

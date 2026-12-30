@@ -36,7 +36,7 @@ fn monomorphic_comparison_cast_and_case_keep_arrow_buffers() {
     let baseline = budget.used_bytes();
     let cast = Expr::Cast {
         expr: Box::new(x),
-        plan: rtdb_lang::CastPlan::plan(&ty, &rtdb_lang::CastTarget::Logical(ty.clone())).unwrap(),
+        plan: Box::new(rtdb_lang::CastPlan::plan(&ty, &rtdb_lang::CastTarget::Logical(ty.clone())).unwrap()),
     };
     let program = Program::bind_builtin(&cast, &schema).unwrap();
     let Column::Arrow { array: source, .. } = &batch.columns[0] else {
@@ -359,7 +359,7 @@ fn a_repeat_after_a_failure_never_draws_again() {
     let ty = LogicalType::Scalar(ScalarType::I64);
     let eighths = Expr::binary(BinaryOp::Multiply, random.clone(), Expr::Literal(Value::F64(8.0)));
     let plan = rtdb_lang::CastPlan::plan(&eighths.data_type(), &rtdb_lang::CastTarget::Logical(ty)).unwrap();
-    let draw = Expr::Cast { expr: Box::new(eighths), plan };
+    let draw = Expr::Cast { expr: Box::new(eighths), plan: Box::new(plan) };
     let joined = |op, other| Expr::binary(op, Expr::binary(BinaryOp::GtEq, Expr::binary(BinaryOp::Divide, int(1), draw.clone()), int(0)),
         Expr::Literal(Value::Bool(other)));
     let both = joined(BinaryOp::And, true);
@@ -715,8 +715,8 @@ fn arrow_casts_keep_sql_overflow_null_and_display_semantics() {
         for (target, physical) in targets {
             let expr = Expr::Cast {
                 expr: Box::new(Expr::column(ColumnId(0), input.clone())),
-                plan: CastPlan::plan(&input, &CastTarget::Logical(LogicalType::Scalar(target)))
-                    .unwrap(),
+                plan: Box::new(CastPlan::plan(&input, &CastTarget::Logical(LogicalType::Scalar(target)))
+                    .unwrap()),
             };
             assert_eq!(
                 assert_arrow_row_parity(&expr, &schema, &batch, &ctx),
@@ -728,11 +728,11 @@ fn arrow_casts_keep_sql_overflow_null_and_display_semantics() {
     let input = LogicalType::Scalar(ScalarType::I64);
     let expr = Expr::Cast {
         expr: Box::new(Expr::column(ColumnId(0), input.clone())),
-        plan: CastPlan::plan(
+        plan: Box::new(CastPlan::plan(
             &input,
             &CastTarget::Logical(LogicalType::Scalar(ScalarType::I8)),
         )
-        .unwrap(),
+        .unwrap()),
     };
     let program =
         Program::bind_builtin(&expr, &Schema::new(vec![int_field(0, "x")]).unwrap()).unwrap();
@@ -893,7 +893,7 @@ fn searched_case_batches_short_circuited_boolean_and_arithmetic_operands() {
     );
     let take = Expr::Cast {
         expr: Box::new(Expr::binary(BinaryOp::Add, x.clone(), one)),
-        plan: CastPlan::plan(&ty, &CastTarget::Logical(ty.clone())).unwrap(),
+        plan: Box::new(CastPlan::plan(&ty, &CastTarget::Logical(ty.clone())).unwrap()),
     };
     let expr = Expr::Case {
         branches: vec![(

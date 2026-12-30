@@ -44,12 +44,46 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Ar
     let relation = narrowed(relation, required)?;
     let Some(operator) = operator_of(relation.node()) else { return Ok(relation) };
     let read = reads(&relation);
-    let pruned = over_children(&relation, |input| prune(Arc::clone(input), &asked_of(operator, required, &read, input)))?;
+    let pruned = over_children(&relation, |input| {
+        if let Some(reused) = reuse_child_required(operator, required, &read, input) {
+            prune(Arc::clone(input), reused)
+        } else {
+            prune(Arc::clone(input), &asked_of(operator, required, &read, input))
+        }
+    })?;
     let rewritten = match pruned {
         Some(node) => Some(Arc::new(Relation::new(schema_over(&relation, &node)?, node)?)),
         None => None,
     };
     Ok(columns_step::with_child(relation, rewritten))
+}
+
+fn reuse_child_required<'a>(
+    operator: Operator,
+    required: &'a BTreeSet<ColumnId>,
+    read: &'a BTreeSet<ColumnId>,
+    input: &Relation,
+) -> Option<&'a BTreeSet<ColumnId>> {
+    let matches_set = |candidate: &BTreeSet<ColumnId>| {
+        let mut count = 0usize;
+        for field in input.schema().fields() {
+            let need = asked(operator, required.contains(&field.id), read.contains(&field.id));
+            if need != candidate.contains(&field.id) {
+                return false;
+            }
+            if need {
+                count += 1;
+            }
+        }
+        !needs_witness(operator, count)
+    };
+    if matches_set(required) {
+        Some(required)
+    } else if matches_set(read) {
+        Some(read)
+    } else {
+        None
+    }
 }
 
 /// `None` for a node whose inputs stay as they are.
@@ -83,7 +117,13 @@ fn whole_row_operator(node: &RelationNode) -> Option<Operator> {
 /// The columns that the operator itself reads.
 fn reads(relation: &Relation) -> BTreeSet<ColumnId> {
     let mut read = BTreeSet::new();
-    relation.for_each_expression(|expression| read.extend(expression.referenced_columns()));
+    relation.for_each_expression(|expression| {
+        expression.visit(&mut |sub| {
+            if let crate::Expr::Column { id, .. } | crate::Expr::Correlated { id, .. } = sub {
+                read.insert(*id);
+            }
+        });
+    });
     if let RelationNode::Window { partition_by, expressions, .. } = relation.node() {
         read.extend(partition_by);
         read.extend(expressions.iter().filter_map(|expression| match expression.function {
@@ -98,11 +138,14 @@ fn reads(relation: &Relation) -> BTreeSet<ColumnId> {
 fn narrowed(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Arc<Relation>> {
     match relation.node() {
         RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
+            let kept = expressions.iter().filter(|named: &&NamedExpr| {
+                stays(required.contains(&named.field.id), named.expr.is_volatile())
+            }).count();
+            if columns_step::reuse_projection(kept, relation.schema().len()) { return Ok(relation); }
             let expressions: Vec<_> = expressions.iter().filter_map(|named: &NamedExpr| {
                 let keep = stays(required.contains(&named.field.id), named.expr.is_volatile());
                 columns_step::projection_output(named, keep)
             }).cloned().collect();
-            if columns_step::reuse_projection(expressions.len(), relation.schema().len()) { return Ok(relation); }
             let schema = Schema::new(expressions.iter().map(|named| named.field.clone()).collect())?;
             let input = Arc::clone(input);
             let node = match relation.node() {
@@ -117,6 +160,9 @@ fn narrowed(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Ar
 }
 
 fn narrow_scan(relation: &Arc<Relation>, scan: &crate::Scan, required: &BTreeSet<ColumnId>) -> Result<Arc<Relation>> {
+    if scan.columns.iter().all(|field| required.contains(&field.id)) && scan.nullness.is_subset(required) {
+        return Ok(Arc::clone(relation));
+    }
     // Its predicates read the rows of the table that it shows.
     let columns = asked_of(Operator::Passing, required, &reads(relation), relation);
     let values = scan.columns.iter().all(|field| columns.contains(&field.id));

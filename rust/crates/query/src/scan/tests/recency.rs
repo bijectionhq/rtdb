@@ -72,8 +72,8 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
             descriptor_scan(snapshot, table.clone(), Arc::clone(&storage));
         let analysis = crate::analysis::AnalysisNode::scan_for_test("xtdb", "public.docs", false, &memory);
         execution.analysis = Some(Arc::clone(&analysis));
-        scan.valid_time = TemporalFilter::At(at(superseded.0 + 100));
-        scan.system_time = TemporalFilter::At(at(superseded.0 + 200));
+        scan.valid_time = TemporalFilter::At(Box::new(at(superseded.0 + 100)));
+        scan.system_time = TemporalFilter::At(Box::new(at(superseded.0 + 200)));
         let mut cursor = ScanCursor::open(scan, execution, None).await?;
         let page = cursor.next_batch().await?.unwrap();
         assert_eq!(page.len, 1);

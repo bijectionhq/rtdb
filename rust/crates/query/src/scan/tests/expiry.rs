@@ -17,7 +17,7 @@ fn instant(micros: i64) -> Value {
     Value::instant(micros, TimeUnit::Microsecond, "UTC")
 }
 
-fn at(micros: i64) -> TemporalFilter { TemporalFilter::At(Expr::Literal(instant(micros))) }
+fn at(micros: i64) -> TemporalFilter { TemporalFilter::At(Box::new(Expr::Literal(instant(micros)))) }
 
 fn iid(row: i64) -> Iid { Iid([row as u8 * 0x20; 16]) }
 

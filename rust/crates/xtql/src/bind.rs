@@ -236,10 +236,10 @@ impl Compiler<'_, '_> {
         let filter = match filter {
             None => PTemporal::Default,
             Some(TemporalFilter::All) => PTemporal::All,
-            Some(TemporalFilter::At(at)) => PTemporal::At(self.temporal_endpoint(at, parameters)?),
+            Some(TemporalFilter::At(at)) => PTemporal::At(Box::new(self.temporal_endpoint(at, parameters)?)),
             Some(TemporalFilter::In { from, to }) => PTemporal::FromTo {
-                from: self.optional_temporal_endpoint(from.as_ref(), parameters)?,
-                to: self.optional_temporal_endpoint(to.as_ref(), parameters)?,
+                from: Box::new(self.optional_temporal_endpoint(from.as_ref(), parameters)?),
+                to: Box::new(self.optional_temporal_endpoint(to.as_ref(), parameters)?),
             },
         };
         if filter.is_drawn() {

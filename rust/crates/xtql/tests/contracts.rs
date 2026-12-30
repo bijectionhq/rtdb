@@ -298,7 +298,7 @@ fn scan_bound_subqueries_report_the_context_before_binding_their_query() {
     let relation = plan("(fn [bound] (from :docs {:bind [age] :for-valid-time (at bound)}))");
     let scan = find(&relation, &|node| matches!(node, RelationNode::Scan(_))).unwrap();
     let RelationNode::Scan(scan) = scan.node() else { panic!("Expected scan") };
-    assert!(matches!(&scan.valid_time, TemporalFilter::At(PlanExpr::Parameter { index: 0, .. })));
+    assert!(matches!(&scan.valid_time, TemporalFilter::At(at) if matches!(at.as_ref(), PlanExpr::Parameter { index: 0, .. })));
 }
 
 #[test]

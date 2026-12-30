@@ -449,8 +449,8 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         let context = self.reads.context_with(Some(&*self.writes), self.writes.tx_key().system_time, &self.reads.options.default_tz, self.reads.asker_in_public(), Arc::clone(&self.reads.context.side_indexes)).await?;
         if let Some(reads) = &self.reads.claim_reads { reads.record_iids(table, &iids); }
         let temporal = TemporalFilter::FromTo {
-            from: Expr::Literal(time_value(valid.lower())),
-            to: Expr::Literal(time_value(valid.upper())),
+            from: Box::new(Expr::Literal(time_value(valid.lower()))),
+            to: Box::new(Expr::Literal(time_value(valid.upper()))),
         };
         let table = QualifiedTable { database: self.reads.context.database.clone(), table: table.clone() };
         let put = dml::patch(table, input, temporal, Some(iids), &context.catalog)?;

@@ -548,7 +548,7 @@ async fn a_range_predicate_selects_resolved_rows_before_copying_wide_payloads() 
 
     for (system_time, expected) in [
         (TemporalFilter::Default, vec![(2, 20)]),
-        (TemporalFilter::At(Expr::Literal(Value::instant(100, TimeUnit::Microsecond, "UTC"))), vec![(1, 10), (2, 20)]),
+        (TemporalFilter::At(Box::new(Expr::Literal(Value::instant(100, TimeUnit::Microsecond, "UTC")))), vec![(1, 10), (2, 20)]),
     ] {
         scan.system_time = system_time;
         let relation = Arc::new(Relation::scan(scan.clone()).unwrap());
@@ -625,7 +625,7 @@ async fn late_half_float_comparison_filters_the_visible_version() {
     let predicates = Predicates::new(Arc::clone(&schema), vec![predicate].into()).unwrap();
     let reject = Predicates::new(schema, vec![Expr::Literal(Value::Bool(false))].into()).unwrap();
     for (at, expected) in [(100, vec![1, 2]), (101, vec![2])] {
-        scan.system_time = TemporalFilter::At(Expr::Literal(Value::instant(at, TimeUnit::Microsecond, "UTC")));
+        scan.system_time = TemporalFilter::At(Box::new(Expr::Literal(Value::instant(at, TimeUnit::Microsecond, "UTC"))));
         let open = || ScanCursor::open(scan.clone(), execution.clone(), None);
         let mut rejected = open().await.unwrap().filtered(&reject, execution.clone()).unwrap();
         assert!(rejected.next_batch().await.unwrap().is_none());
@@ -1381,7 +1381,7 @@ async fn a_point_read_resolves_a_trie_without_table_history_from_its_selected_pa
     let (mut scan, mut execution, memory) = descriptor_scan(snapshot, table, Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic())));
     let analysis = crate::analysis::AnalysisNode::scan_for_test("xtdb", "public.docs", false, &memory);
     execution.analysis = Some(Arc::clone(&analysis));
-    let at = |micros| TemporalFilter::At(Expr::Literal(Value::instant(micros, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC")));
+    let at = |micros| TemporalFilter::At(Box::new(Expr::Literal(Value::instant(micros, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC"))));
     (scan.valid_time, scan.system_time) = (at(150), at(150));
     scan.access.restrict([events[1].iid].into());
     let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
@@ -1628,7 +1628,7 @@ async fn a_point_read_of_128_rows_opens_one_page_of_the_row_with_ten_thousand_ve
     let mut points = values(&gatherer.gather_point_rows(&scan, &rows, &visibility, None).await.unwrap());
     let (mut whole, execution, _) = descriptor_scan(snapshot.clone(), table, storage.clone());
     let at = Expr::Literal(Value::instant(100, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC"));
-    (whole.valid_time, whole.system_time) = (TemporalFilter::At(at.clone()), TemporalFilter::At(at));
+    (whole.valid_time, whole.system_time) = (TemporalFilter::At(Box::new(at.clone())), TemporalFilter::At(Box::new(at)));
     let mut cursor = ScanCursor::open(whole, execution, None).await.unwrap();
     let mut scanned = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() { scanned.extend(values(&batch)); }
@@ -1915,7 +1915,7 @@ async fn columnar_sort_limit_opens_aggregate_input_before_evaluating_fetch() {
     let (state, table, _, store, _) = persisted_page_fixture().await;
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let (mut scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
-    scan.valid_time = TemporalFilter::At(Expr::Literal(Value::Utf8("invalid instant".into())));
+    scan.valid_time = TemporalFilter::At(Box::new(Expr::Literal(Value::Utf8("invalid instant".into()))));
     execution.parameters = Arc::new(BoundParameters::infer(vec![Value::Utf8("invalid fetch".into())], &memory).unwrap());
     let field = Field { id: ColumnId(10), name: "n".into(), qualifier: None, qualified_only: false, unnamed: false,
         data_type: LogicalType::Scalar(ScalarType::I64) };
@@ -2368,7 +2368,7 @@ async fn limit_zero_leaves_the_arrow_membership_build_unopened() {
     let (probe, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
     let mut build = probe.clone();
     build.columns[0].id = ColumnId(10);
-    build.valid_time = TemporalFilter::At(Expr::Literal(Value::Bool(true)));
+    build.valid_time = TemporalFilter::At(Box::new(Expr::Literal(Value::Bool(true))));
     let comparison = Expr::binary(BinaryOp::Eq, probe.columns[0].expression(), build.columns[0].expression());
     let input = Arc::new(Relation::scan(probe).unwrap());
     let dependent = Arc::new(Relation::scan(build).unwrap());

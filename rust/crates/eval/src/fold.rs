@@ -150,7 +150,7 @@ fn fold_cast(
     {
         return Ok(Expr::Literal(plan.apply_value(value, ctx)?));
     }
-    Ok(Expr::Cast { expr: Box::new(operand), plan: plan.clone() })
+    Ok(Expr::Cast { expr: Box::new(operand), plan: Box::new(plan.clone()) })
 }
 
 struct LikeOptions { escape: Option<char>, case_insensitive: bool, negated: bool }

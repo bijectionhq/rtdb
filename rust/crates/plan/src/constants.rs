@@ -19,6 +19,9 @@ pub struct Assuming { pub plan: Arc<Relation>, pub constants: Vec<Expr> }
 
 /// The plan of [`crate::prepare`], with the constants that it assumes to have a value.
 pub fn prepare_assuming_constants(relation: Arc<Relation>, decorrelates: bool) -> Result<Assuming> {
+    if !has_candidate_constant(&relation, false) {
+        return Ok(Assuming { plan: crate::prepare(relation, decorrelates)?, constants: Vec::new() });
+    }
     let mut held = Held::over(&relation)?;
     let assumed = held.hold(&relation, false)?;
     let used = assumed.parameter_indices();
@@ -30,6 +33,48 @@ pub fn prepare_assuming_constants(relation: Arc<Relation>, decorrelates: bool) -
         return Ok(Assuming { plan: crate::prepare(relation, decorrelates)?, constants: Vec::new() });
     }
     Ok(Assuming { plan, constants: held.constants.into_values().collect() })
+}
+
+/// Zero-allocation pre-check: whether `relation` contains any expression where [`Held::hold`] could possibly hold a
+/// fallible row-independent constant. If `false`, [`prepare_assuming_constants`] skips cloning the relation tree.
+fn has_candidate_constant(relation: &Relation, candidates: bool) -> bool {
+    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
+        RelationNode::Mark { input, dependent, condition, comparison, .. } => {
+            condition.as_ref().is_some_and(expr_has_fallible_constant)
+                || expr_has_fallible_constant(comparison)
+                || has_candidate_constant(input, candidates)
+                || has_candidate_constant(dependent, true)
+        }
+        RelationNode::Filter { input, predicate } => {
+            expr_has_fallible_constant(predicate) || has_candidate_constant(input, candidates)
+        }
+        RelationNode::Join { left, right, condition, .. } => {
+            condition.as_ref().is_some_and(expr_has_fallible_constant)
+                || has_candidate_constant(left, candidates)
+                || has_candidate_constant(right, candidates)
+        }
+        RelationNode::Values { rows } if candidates => {
+            rows.iter().any(|row| row.iter().any(expr_has_fallible_constant))
+        }
+        _ => relation.children().into_iter().any(|child| has_candidate_constant(child, candidates)),
+    })
+}
+
+fn expr_has_fallible_constant(expression: &Expr) -> bool {
+    let mut found = false;
+    expression.visit(&mut |sub| {
+        if found || matches!(sub, Expr::Parameter { .. }) || infallible(sub) || sub.is_volatile() {
+            return;
+        }
+        let mut reads_row = false;
+        sub.visit(&mut |inner| {
+            reads_row |= matches!(inner, Expr::Column { .. } | Expr::Correlated { .. } | Expr::RowCopy(_));
+        });
+        if !reads_row {
+            found = true;
+        }
+    });
+    found
 }
 
 fn exhausted() -> Anomaly { Anomaly::from_code(crate::errors::QUERY_TOO_LARGE, "Parameter index space is exhausted") }

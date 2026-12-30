@@ -134,7 +134,7 @@ fn old_patch_rows(
     columns.insert("_valid_to".into(), instant_type().maybe());
     let fields = columns.into_iter().map(|(name, ty)| binder.field(name, None, ty)).collect::<Result<Vec<_>>>()?;
     let old = match binding {
-        Some(table) => Arc::new(Relation::scan(Scan { table, columns: fields, valid_time: TemporalFilter::FromTo { from: from_expr.clone(), to: to_expr.clone() }, system_time: TemporalFilter::Default, clamp_valid_time: true, access: rtdb_plan::ScanAccess::from_points(iids), predicates: Vec::new(), nullness: Default::default(), includes_expired: false, })?),
+        Some(table) => Arc::new(Relation::scan(Scan { table, columns: fields, valid_time: TemporalFilter::FromTo { from: Box::new(from_expr.clone()), to: Box::new(to_expr.clone()) }, system_time: TemporalFilter::Default, clamp_valid_time: true, access: rtdb_plan::ScanAccess::from_points(iids), predicates: Vec::new(), nullness: Default::default(), includes_expired: false, })?),
         None => Arc::new(Relation::empty(Schema::new(fields)?)),
     };
     let find = |name: &str| old.schema().fields().iter().find(|field| field.name == name).map(Field::expression).ok_or_else(|| invalid("PATCH old column is absent"));
@@ -154,8 +154,8 @@ fn patch_endpoints(valid_time: TemporalFilter) -> Result<(PatchEndpoint, PatchEn
             PatchEndpoint::at_timestamp(rtdb_value::timestamp::Timestamp(step::unbounded(false))),
         )),
         TemporalFilter::FromTo { from, to } => Ok((
-            bind_patch_endpoint(from, step::unbounded(true))?,
-            bind_patch_endpoint(to, step::unbounded(false))?,
+            bind_patch_endpoint(*from, step::unbounded(true))?,
+            bind_patch_endpoint(*to, step::unbounded(false))?,
         )),
         _ => Err(invalid("PATCH requires ALL or FROM/TO valid time")),
     }

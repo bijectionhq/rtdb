@@ -14,18 +14,24 @@ pub(crate) mod relation_node;
 pub enum TemporalFilter {
     Default,
     All,
-    At(Expr),
-    FromTo { from: Expr, to: Expr },
-    Between { from: Expr, to: Expr },
+    At(Box<Expr>),
+    FromTo { from: Box<Expr>, to: Box<Expr> },
+    Between { from: Box<Expr>, to: Box<Expr> },
 }
 
 impl TemporalFilter {
     /// Whether a bound is volatile. Every partition, and the write of the rows that a scan selects, evaluates the bounds for
     /// itself, so such a bound would name several periods.
-    pub fn is_drawn(&self) -> bool { self.expressions().into_iter().any(Expr::is_volatile) }
+    pub fn is_drawn(&self) -> bool {
+        match self {
+            Self::Default | Self::All => false,
+            Self::At(at) => at.is_volatile(),
+            Self::FromTo { from, to } | Self::Between { from, to } => from.is_volatile() || to.is_volatile(),
+        }
+    }
 
     pub fn expressions(&self) -> Vec<&Expr> {
-        match self { Self::At(at) => vec![at], Self::FromTo { from, to } | Self::Between { from, to } => vec![from, to], _ => vec![] }
+        match self { Self::At(at) => vec![at.as_ref()], Self::FromTo { from, to } | Self::Between { from, to } => vec![from.as_ref(), to.as_ref()], _ => vec![] }
     }
 }
 
@@ -52,12 +58,12 @@ pub struct Scan {
 pub enum ScanAccess {
     Full {
         #[serde(default)]
-        claim: Option<crate::AccessClaim>,
+        claim: Option<Box<crate::AccessClaim>>,
     },
     Points {
         iids: BTreeSet<Iid>,
         #[serde(default)]
-        claim: Option<crate::AccessClaim>,
+        claim: Option<Box<crate::AccessClaim>>,
     },
 }
 
@@ -89,18 +95,21 @@ impl ScanAccess {
 
     pub fn claim(&self) -> Option<&crate::AccessClaim> {
         match self {
-            Self::Full { claim } | Self::Points { claim, .. } => claim.as_ref(),
+            Self::Full { claim } | Self::Points { claim, .. } => claim.as_deref(),
         }
     }
 
-    pub fn claim_mut(&mut self) -> &mut Option<crate::AccessClaim> {
+    pub fn claim_mut(&mut self) -> Option<&mut crate::AccessClaim> {
         match self {
-            Self::Full { claim } | Self::Points { claim, .. } => claim,
+            Self::Full { claim } | Self::Points { claim, .. } => claim.as_deref_mut(),
         }
     }
 
     pub fn set_claim(&mut self, next: Option<crate::AccessClaim>) {
-        *self.claim_mut() = next;
+        let slot = match self {
+            Self::Full { claim } | Self::Points { claim, .. } => claim,
+        };
+        *slot = next.map(Box::new);
     }
 
     /// Whether the scan reads with no side-index claim.

@@ -983,7 +983,7 @@ async fn count_of_changed_float_values_in_a_temporal_self_join_matches_across_sp
         }).unwrap())
     };
     let current = scan(0, TemporalFilter::Default);
-    let past = scan(2, TemporalFilter::At(Expr::Literal(Value::instant(10, TimeUnit::Microsecond, "UTC"))));
+    let past = scan(2, TemporalFilter::At(Box::new(Expr::Literal(Value::instant(10, TimeUnit::Microsecond, "UTC")))));
     let key = Expr::binary(BinaryOp::Eq, current.schema().fields()[0].expression(), past.schema().fields()[0].expression());
     let changed = Expr::binary(BinaryOp::NotEq, current.schema().fields()[1].expression(), past.schema().fields()[1].expression());
     let input = Arc::new(Relation::join(current, past, JoinKind::Inner, Some(Expr::binary(BinaryOp::And, key, changed))).unwrap());

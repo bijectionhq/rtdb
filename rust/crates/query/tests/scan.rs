@@ -732,7 +732,7 @@ fn system_scan(context: &QueryContext, table: &str, columns: &[&str]) -> Arc<Rel
         clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false, }).unwrap())
 }
 
-fn at(value: i64) -> TemporalFilter { TemporalFilter::At(Expr::Literal(timestamp(value))) }
+fn at(value: i64) -> TemporalFilter { TemporalFilter::At(Box::new(Expr::Literal(timestamp(value)))) }
 fn query_context(snapshot: Snapshot, store: Arc<UnitStore>, bypass: bool) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(store, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
@@ -1327,8 +1327,8 @@ async fn is_not_null_keeps_zero_count_pages_that_correct_delete_or_erase_matchin
             let context = query_context(snapshot.clone(), Arc::clone(&store), bypass);
             let points = match operation {
                 EventOp::Erase => vec![(50, TemporalFilter::FromTo {
-                    from: Expr::Literal(timestamp(120)),
-                    to: Expr::Literal(timestamp(150)),
+                    from: Box::new(Expr::Literal(timestamp(120))),
+                    to: Box::new(Expr::Literal(timestamp(150))),
                 })],
                 EventOp::Put | EventOp::Delete => vec![(50, at(200)), (10, at(200))],
                 EventOp::Redacted => unreachable!(),
@@ -1362,8 +1362,8 @@ async fn an_inverted_temporal_range_matches_nothing() {
     state.apply(&transaction.stage().unwrap()).unwrap();
     let context = query_context(state.value().snapshot(), rtdb_unit_store::memory::writer(), false);
     for valid_time in [
-        TemporalFilter::FromTo { from: Expr::Literal(timestamp(500)), to: Expr::Literal(timestamp(100)) },
-        TemporalFilter::Between { from: Expr::Literal(timestamp(500)), to: Expr::Literal(timestamp(100)) },
+        TemporalFilter::FromTo { from: Box::new(Expr::Literal(timestamp(500))), to: Box::new(Expr::Literal(timestamp(100))) },
+        TemporalFilter::Between { from: Box::new(Expr::Literal(timestamp(500))), to: Box::new(Expr::Literal(timestamp(100))) },
     ] {
         assert_eq!(collect(scan(&context, &["v"], valid_time, TemporalFilter::All, None), Arc::clone(&context)).await.unwrap(), Vec::<Vec<Value>>::new());
     }
@@ -1411,10 +1411,10 @@ async fn future_system_time_ranges_see_versions_live_at_the_basis() {
         let context = query_context(snapshot.clone(), Arc::clone(&store), bypass);
         for system_time in [
             at(300),
-            TemporalFilter::FromTo { from: Expr::Literal(timestamp(300)), to: Expr::Literal(timestamp(400)) },
-            TemporalFilter::FromTo { from: Expr::Literal(timestamp(300)), to: Expr::Literal(Value::Null) },
-            TemporalFilter::Between { from: Expr::Literal(timestamp(300)), to: Expr::Literal(timestamp(400)) },
-            TemporalFilter::Between { from: Expr::Literal(timestamp(300)), to: Expr::Literal(timestamp(300)) },
+            TemporalFilter::FromTo { from: Box::new(Expr::Literal(timestamp(300))), to: Box::new(Expr::Literal(timestamp(400))) },
+            TemporalFilter::FromTo { from: Box::new(Expr::Literal(timestamp(300))), to: Box::new(Expr::Literal(Value::Null)) },
+            TemporalFilter::Between { from: Box::new(Expr::Literal(timestamp(300))), to: Box::new(Expr::Literal(timestamp(400))) },
+            TemporalFilter::Between { from: Box::new(Expr::Literal(timestamp(300))), to: Box::new(Expr::Literal(timestamp(300))) },
         ] {
             let rows = collect(scan(&context, &["_id", "v", "_system_from", "_system_to"], TemporalFilter::All, system_time, None), Arc::clone(&context)).await.unwrap();
             assert_eq!(rows, vec![vec![Value::I64(1), Value::I64(2), timestamp(200), Value::Null]]);
@@ -1423,9 +1423,9 @@ async fn future_system_time_ranges_see_versions_live_at_the_basis() {
         let error = collect(end, Arc::clone(&context)).await.unwrap_err();
         assert_eq!(error.code.name, "rtdb.value/time-overflow");
         for empty in [
-            TemporalFilter::FromTo { from: Expr::Literal(timestamp(300)), to: Expr::Literal(timestamp(300)) },
-            TemporalFilter::FromTo { from: Expr::Literal(timestamp(400)), to: Expr::Literal(timestamp(300)) },
-            TemporalFilter::Between { from: Expr::Literal(timestamp(400)), to: Expr::Literal(timestamp(300)) },
+            TemporalFilter::FromTo { from: Box::new(Expr::Literal(timestamp(300))), to: Box::new(Expr::Literal(timestamp(300))) },
+            TemporalFilter::FromTo { from: Box::new(Expr::Literal(timestamp(400))), to: Box::new(Expr::Literal(timestamp(300))) },
+            TemporalFilter::Between { from: Box::new(Expr::Literal(timestamp(400))), to: Box::new(Expr::Literal(timestamp(300))) },
         ] {
             let rows = collect(scan(&context, &["v"], TemporalFilter::All, empty, None), Arc::clone(&context)).await.unwrap();
             assert!(rows.is_empty());

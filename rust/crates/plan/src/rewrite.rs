@@ -35,9 +35,15 @@ pub struct Ids(u32);
 impl Ids {
     pub fn after(relation: &Relation) -> Result<Self> {
         let highest = highest_node_step(&relation.nodes(), |node| {
-            node.schema().fields().iter().map(|field| field.id.0)
-                .chain(node.expressions().into_iter().flat_map(|expression| expression.referenced_columns()).map(|id| id.0))
-                .fold(0, highest_column)
+            let mut high = node.schema().fields().iter().map(|field| field.id.0).fold(0, highest_column);
+            node.for_each_expression(|expression| {
+                expression.visit(&mut |sub| {
+                    if let crate::Expr::Column { id, .. } | crate::Expr::Correlated { id, .. } = sub {
+                        high = highest_column(high, id.0);
+                    }
+                });
+            });
+            high
         });
         Ok(Self(rtdb_storage_encoding::counter::next_u32(highest, exhausted)?))
     }

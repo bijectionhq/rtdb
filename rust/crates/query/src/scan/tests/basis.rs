@@ -36,14 +36,14 @@ async fn scan_bounds_clamp_future_selectors_to_the_exact_cut() -> Result<()> {
     let cut = snapshot.tx_basis().unwrap().system_time;
     for selection in [
         TemporalFilter::Default,
-        TemporalFilter::At(at(300)),
+        TemporalFilter::At(Box::new(at(300))),
         TemporalFilter::FromTo {
-            from: at(200),
-            to: at(300),
+            from: Box::new(at(200)),
+            to: Box::new(at(300)),
         },
         TemporalFilter::Between {
-            from: at(200),
-            to: at(300),
+            from: Box::new(at(200)),
+            to: Box::new(at(300)),
         },
     ] {
         scan.system_time = selection;
@@ -58,9 +58,9 @@ async fn scan_bounds_clamp_future_selectors_to_the_exact_cut() -> Result<()> {
         Interval::new(Timestamp::MIN, cut.next()?)?
     );
     let upper = cut.next()?;
-    scan.system_time = TemporalFilter::Between { from: at(300), to: at(200) };
+    scan.system_time = TemporalFilter::Between { from: Box::new(at(300)), to: Box::new(at(200)) };
     assert_eq!(bounds(&scan, &snapshot, &execution).await?.system_time, Interval::new(upper, upper)?);
-    scan.system_time = TemporalFilter::At(at(i64::MAX));
+    scan.system_time = TemporalFilter::At(Box::new(at(i64::MAX)));
     assert_eq!(bounds(&scan, &snapshot, &execution).await.unwrap_err().code.name, "rtdb.value/time-overflow");
     let uncapped = snapshot.with_system_time_cap(None)?;
     scan.system_time = TemporalFilter::Default;
@@ -111,11 +111,11 @@ async fn a_stored_version_that_ended_below_the_floor_is_not_read() -> Result<()>
     assert_eq!(read(100, TemporalFilter::All, false).await?, [1, 2], "the floor keeps the version in force at it");
     assert_eq!(read(199, TemporalFilter::All, false).await?, [1, 2]);
     assert_eq!(read(200, TemporalFilter::All, false).await?, [2], "the first version ended at the floor");
-    assert_eq!(read(200, TemporalFilter::FromTo { from: at(100), to: at(300) }, false).await?, [2]);
-    assert_eq!(read(200, TemporalFilter::Between { from: at(100), to: at(200) }, false).await?, [2]);
-    assert_eq!(read(200, TemporalFilter::At(at(200)), false).await?, [2]);
+    assert_eq!(read(200, TemporalFilter::FromTo { from: Box::new(at(100)), to: Box::new(at(300)) }, false).await?, [2]);
+    assert_eq!(read(200, TemporalFilter::Between { from: Box::new(at(100)), to: Box::new(at(200)) }, false).await?, [2]);
+    assert_eq!(read(200, TemporalFilter::At(Box::new(at(200))), false).await?, [2]);
     assert_eq!(read(200, TemporalFilter::All, true).await?, [1, 2], "an erase reaches every stored version");
-    for below in [TemporalFilter::At(at(150)), TemporalFilter::FromTo { from: at(100), to: at(200) }] {
+    for below in [TemporalFilter::At(Box::new(at(150))), TemporalFilter::FromTo { from: Box::new(at(100)), to: Box::new(at(200)) }] {
         let refused = read(200, below, false).await.unwrap_err();
         assert_eq!(refused.code.name, rtdb_value::error::HISTORY_WINDOW);
         assert_eq!(refused.context["earliest-system-time"], 200);

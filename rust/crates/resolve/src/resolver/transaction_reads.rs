@@ -112,7 +112,8 @@ impl<'a> TransactionReads<'a> {
         let scan = Relation::scan(Scan {
             table, columns,
             valid_time: TemporalFilter::FromTo {
-                from: Expr::Literal(time_value(Timestamp(from))), to: Expr::Literal(time_value(Timestamp(to))),
+                from: Box::new(Expr::Literal(time_value(Timestamp(from)))),
+                to: Box::new(Expr::Literal(time_value(Timestamp(to)))),
             },
             system_time: TemporalFilter::Default, clamp_valid_time,
             access: rtdb_plan::ScanAccess::from_points(step::point_access(iids)),

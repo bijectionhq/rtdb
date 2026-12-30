@@ -1519,8 +1519,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         }
         if scan.valid_time == TemporalFilter::Default {
             scan.valid_time = TemporalFilter::FromTo {
-                from: Expr::call(rtdb_plan::ScalarId::CurrentTimestamp, vec![])?,
-                to: crate::period::timestamp_literal(i64::MAX),
+                from: Box::new(Expr::call(rtdb_plan::ScalarId::CurrentTimestamp, vec![])?),
+                to: Box::new(crate::period::timestamp_literal(i64::MAX)),
             };
         }
         if matches!(scan.valid_time, TemporalFilter::At(_) | TemporalFilter::Between { .. }) {
@@ -1597,18 +1597,18 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let filter = match spec {
             ast::TemporalSpec::All => TemporalFilter::All,
             ast::TemporalSpec::AsOf(expr) => {
-                TemporalFilter::At(self.expression_binder().expr_bound(expr, &mut input, &replacements)?)
+                TemporalFilter::At(Box::new(self.expression_binder().expr_bound(expr, &mut input, &replacements)?))
             }
             ast::TemporalSpec::FromTo { from, to } => TemporalFilter::FromTo {
-                from: self.expression_binder().expr_bound(from, &mut input, &replacements)?,
-                to: match to {
+                from: Box::new(self.expression_binder().expr_bound(from, &mut input, &replacements)?),
+                to: Box::new(match to {
                     Some(to) => self.expression_binder().expr_bound(to, &mut input, &replacements)?,
                     None => Expr::Literal(Value::Null),
-                },
+                }),
             },
             ast::TemporalSpec::Between { start, end } => TemporalFilter::Between {
-                from: self.expression_binder().expr_bound(start, &mut input, &replacements)?,
-                to: self.expression_binder().expr_bound(end, &mut input, &replacements)?,
+                from: Box::new(self.expression_binder().expr_bound(start, &mut input, &replacements)?),
+                to: Box::new(self.expression_binder().expr_bound(end, &mut input, &replacements)?),
             },
         };
         if filter.is_drawn() {

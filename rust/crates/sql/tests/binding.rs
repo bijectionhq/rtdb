@@ -375,7 +375,7 @@ fn anonymous_params_bound_in_lexical_order_5988() {
 #[test]
 fn from_where_param_order_bug_4305() {
     let relation = query("SELECT _id FROM foo FOR VALID_TIME AS OF ? WHERE _id = ?");
-    assert!(matches!(find_scan(&relation).valid_time, TemporalFilter::At(Expr::Parameter { index: 0, .. })));
+    assert!(matches!(&find_scan(&relation).valid_time, TemporalFilter::At(at) if matches!(at.as_ref(), Expr::Parameter { index: 0, .. })));
     assert_eq!(parameters(&relation), [1, 0]);
 }
 
@@ -388,8 +388,12 @@ fn dynamic_temporal_filters_3068_bind_each_dimension() {
         let relation = query(sql);
         let filter = &find_scan(&relation).valid_time;
         match (expected, filter) {
-            ("from-to", TemporalFilter::FromTo { from: Expr::Parameter { index: 0, .. }, to: Expr::Parameter { index: 1, .. } }) => {}
-            ("between", TemporalFilter::Between { from: Expr::Parameter { index: 0, .. }, to: Expr::Parameter { index: 1, .. } }) => {}
+            ("from-to", TemporalFilter::FromTo { from, to })
+                if matches!(from.as_ref(), Expr::Parameter { index: 0, .. })
+                    && matches!(to.as_ref(), Expr::Parameter { index: 1, .. }) => {}
+            ("between", TemporalFilter::Between { from, to })
+                if matches!(from.as_ref(), Expr::Parameter { index: 0, .. })
+                    && matches!(to.as_ref(), Expr::Parameter { index: 1, .. }) => {}
             _ => panic!("Temporal parameter identity changed"),
         }
     }
