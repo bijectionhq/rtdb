@@ -35832,8 +35832,8 @@ rust/crates/writer/src/pipeline/backup.rs	admit_rejections	shell	appends the adm
 rust/crates/writer/src/pipeline/backup.rs	append_pin	shell	appends before the bound; backup_step::is_judged_again_in_vain and is_expiry judge a late answer
 rust/crates/writer/src/pipeline/backup.rs	basis_time	shell	backup_step::names_batch judges the basis, and batch_time reads its record
 rust/crates/writer/src/pipeline/backup.rs	cursor_asked	shell	dispatches on the command of the cursor pin
-rust/crates/writer/src/pipeline/backup.rs	cursor_bounds	shell	reads the head and the floor of the log; HistoryPinState::covers_acknowledgement answers a covered cursor
-rust/crates/writer/src/pipeline/backup.rs	cursor_time	shell	reads the time of the cursor; reclaim::history::admits_hold decides
+rust/crates/writer/src/pipeline/backup.rs	cursor_bounds	shell	Uses last_position and acknowledgement_past_head_step before checking the live grant and reading the floor.
+rust/crates/writer/src/pipeline/backup.rs	cursor_time	shell	Opens history only for retained_cursor_step and passes held_time to reclaim::history::admits_hold.
 rust/crates/writer/src/pipeline/backup.rs	enrollment_asked	shell	refuses a closed name, and grants again what CursorPinGrant::replay answers
 rust/crates/writer/src/pipeline/backup.rs	held_cut	shell	reads the time of the record that set the hold, and refuses a hold without a position
 rust/crates/writer/src/pipeline/backup.rs	judged_section	shell	folds the record on trial; backup_step::renews decides which record it renews

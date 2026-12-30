@@ -1834,8 +1834,8 @@ class ProtocolsShellTests(ShellCase):
         bounds = "the writer refuses cursor acknowledgements above the admitted head before opening history"
         self.check_rejected_replacements(
             "change-feed", bounds,
-            "if original_at.is_some() && after.0 > newest {",
-            ("if original_at.is_some() && after.0 >= newest {", "if false {"),
+            "if backup_w33_step::acknowledgement_past_head_step(original_at.is_some(), after.0, newest) {",
+            ("if backup_w33_step::acknowledgement_past_head_step(true, after.0, newest) {", "if false {"),
         )
         self.check_rejected_replacements(
             "change-feed", bounds, "Ok(CursorStep::Onward(CursorBounds { head, newest, floor }))",
@@ -2003,7 +2003,7 @@ class ProtocolsShellTests(ShellCase):
     def test_writer_cursor_pin_uses_the_retained_cut_on_every_database(self):
         law = "the single-owner writer admits cursor pins at a retained cut against fresh keeper time"
         for original, replacement in (
-            ("after.0 < floor.position || after.0 > newest", "after.0 > newest"),
+            ("backup_w33_step::retained_cursor_step(after.0, floor.position, *newest)", "backup_w33_step::retained_cursor_step(after.0, 0, *newest)"),
             ("let time = self.cursor_time(asked.after, &bounds).await?;", "let time = None;"),
             ("lo.max(fresh)", "lo.min(fresh)"),
             ("CursorPinWindow::starting_for(started, WitnessedUpper::from_widened(witnessed.upper()), time, ClockBounds::DEFAULT)?",

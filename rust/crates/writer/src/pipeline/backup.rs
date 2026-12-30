@@ -128,8 +128,8 @@ impl Forks<'_> {
     async fn cursor_bounds(&mut self, asked: &CursorAsked, witnessed: TimeWindow) -> Result<CursorStep<CursorBounds>> {
         let CursorAsked { after, original_at, existing, .. } = *asked;
         let head = self.database.require_prefix()?.capture_basis(self.database.applied_head()?)?;
-        let newest = head.ordering_position().max(head.cut().basis.position());
-        if original_at.is_some() && after.0 > newest {
+        let newest = backup_step::last_position(head.ordering_position(), head.cut().basis.position());
+        if backup_w33_step::acknowledgement_past_head_step(original_at.is_some(), after.0, newest) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "The cursor acknowledgement exceeds the admitted head").with_remedy(Remedy::CutPastHead { greatest: None }));
         }
@@ -153,8 +153,7 @@ impl Forks<'_> {
     /// The time of the commit that the cursor `after` names, once the history that it needs is found readable.
     async fn cursor_time(&mut self, after: Version, bounds: &CursorBounds) -> Result<Option<Timestamp>> {
         let CursorBounds { head, newest, floor } = bounds;
-        let newest = *newest;
-        if after.0 < floor.position || after.0 > newest {
+        if !backup_w33_step::retained_cursor_step(after.0, floor.position, *newest) {
             return Err(basis_retired());
         }
         // A cursor inside an in-place restore's undone interval, kept or evicted, holds history that reads as never written:
@@ -164,7 +163,7 @@ impl Forks<'_> {
             Some(self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after.0)).await?)
         } else { None };
         let read_floor = self.database.fork_history().restorable_range().await?.from;
-        if !admits_hold(after.0, time.unwrap_or(Timestamp::MIN).0, floor.position, read_floor.0) {
+        if !admits_hold(after.0, backup_w41_step::held_time(time.map(|time| time.0)), floor.position, read_floor.0) {
             return Err(basis_retired());
         }
         Ok(time)

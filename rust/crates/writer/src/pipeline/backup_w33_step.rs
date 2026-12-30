@@ -44,3 +44,37 @@ pub(crate) fn bounds_asked(feed: Option<(u64, i64)>, expires: i64) -> (Option<u6
         None => (None, expires),
     }
 }
+
+/// Only an acknowledgement beyond the head gets the cut-past-head refusal before checking for an existing grant.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (acknowledging && newest < cursor)))]
+pub(super) fn acknowledgement_past_head_step(acknowledging: bool, cursor: u64, newest: u64) -> bool {
+    acknowledging && cursor > newest
+}
+
+/// Opening history for a new grant requires a retained position, including both endpoints.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (floor <= cursor && cursor <= newest)))]
+pub(super) fn retained_cursor_step(cursor: u64, floor: u64, newest: u64) -> bool {
+    !(cursor < floor || cursor > newest)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::{acknowledgement_past_head_step, retained_cursor_step};
+
+    #[test]
+    fn only_acknowledgements_get_an_early_past_head_refusal() {
+        assert!(!acknowledgement_past_head_step(false, 8, 7));
+        assert!(!acknowledgement_past_head_step(true, 7, 7));
+        assert!(acknowledgement_past_head_step(true, 8, 7));
+    }
+
+    #[test]
+    fn retained_cursors_include_the_floor_and_head() {
+        assert!(retained_cursor_step(0, 0, 0));
+        assert!(!retained_cursor_step(2, 3, 5));
+        assert!(retained_cursor_step(3, 3, 5));
+        assert!(retained_cursor_step(5, 3, 5));
+        assert!(!retained_cursor_step(6, 3, 5));
+        assert!(!retained_cursor_step(4, 5, 3));
+    }
+}

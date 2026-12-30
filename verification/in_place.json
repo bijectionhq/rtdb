@@ -219541,6 +219541,8 @@
         "rtdb_writer::pipeline::backup::backup_step::last_position": "rust/crates/writer/src/pipeline/backup_step.rs",
         "rtdb_writer::pipeline::backup::backup_step::names_batch": "rust/crates/writer/src/pipeline/backup_step.rs",
         "rtdb_writer::pipeline::backup::backup_step::renews": "rust/crates/writer/src/pipeline/backup_step.rs",
+        "rtdb_writer::pipeline::backup::backup_w33_step::acknowledgement_past_head_step": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+        "rtdb_writer::pipeline::backup::backup_w33_step::retained_cursor_step": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
         "rtdb_writer::pipeline::backup::backup_w33_step::bounds_asked": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
         "rtdb_writer::pipeline::backup::backup_w33_step::is_enrolled": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
         "rtdb_writer::pipeline::backup::backup_w33_step::names_commit": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
@@ -226141,6 +226143,18 @@
           "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
           "find": "    batch && !decided && !undecoded\n",
           "replace": "    batch && !decided\n"
+        },
+        "cursor_ack_at_head_refused": {
+          "function": "rtdb_writer::pipeline::backup::backup_w33_step::acknowledgement_past_head_step",
+          "file": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+          "find": "acknowledging && cursor > newest",
+          "replace": "acknowledging && cursor >= newest"
+        },
+        "cursor_below_floor_opened": {
+          "function": "rtdb_writer::pipeline::backup::backup_w33_step::retained_cursor_step",
+          "file": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+          "find": "!(cursor < floor || cursor > newest)",
+          "replace": "!(cursor < floor && cursor > newest)"
         },
         "w33_c03_backup_bounds_asked": {
           "function": "rtdb_writer::pipeline::backup::backup_w33_step::bounds_asked",

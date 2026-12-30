@@ -2930,9 +2930,10 @@ class WriterShellTests(ShellCase):
     def test_a_new_hold_takes_the_verified_admission(self):
         self.check_rejected_replacements(
             "pin-floor", "a cursor pin takes the verified admission of a hold before its record",
-            "if !admits_hold(after.0, time.unwrap_or(Timestamp::MIN).0, floor.position, read_floor.0) {",
+            "if !admits_hold(after.0, backup_w41_step::held_time(time.map(|time| time.0)), floor.position, read_floor.0) {",
             ("if time.unwrap_or(Timestamp::MIN) < read_floor {",
-             "if !admits_hold(after.0, time.unwrap_or(Timestamp::MIN).0, 0, read_floor.0) {"))
+             "if !admits_hold(after.0, read_floor.0, floor.position, read_floor.0) {",
+             "if !admits_hold(after.0, backup_w41_step::held_time(time.map(|time| time.0)), 0, read_floor.0) {"))
         named = "A named pin checks its local floor before appending the hold"
         self.check_rejected_replacements(
             "writer-base-homes", named, "let time = self.standing_time(time, after).await?;", ("",))
