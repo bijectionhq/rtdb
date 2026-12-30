@@ -27,6 +27,40 @@
     "proof::seats_step::applied_revision": "rust/crates/cell/src/lifecycle/seats/seats_step.rs"
   },
   "controls": {
+    "the_observed_epoch_is_not_retired": {
+      "defect": "The successor's floor leaves the observed epoch out.",
+      "mutate": [
+        {
+          "file": "verification/verus/w50_a09_steps/laws.rs",
+          "find": "let retired = retire_through(prior, suspension, observed);\n    let tenure = SealedTenure::select(won, standing_floor_epoch(false, retired));\n    if tenure",
+          "replace": "let retired = retire_through(prior, suspension, 0);\n    let tenure = SealedTenure::select(won, standing_floor_epoch(false, retired));\n    if tenure"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w50_a09_steps/laws.rs",
+          "function": "successor_clears_all_retired_epochs",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_suspended_epoch_is_not_retired": {
+      "defect": "The floor leaves the epoch of the suspension out, so that epoch opens again.",
+      "mutate": [
+        {
+          "file": "verification/verus/w50_a09_steps/laws.rs",
+          "find": "let retired = retire_through(prior, suspension, observed);\n    let tenure = SealedTenure::select(won, standing_floor_epoch(false, retired));\n    assert(tenure is None)",
+          "replace": "let retired = retire_through(prior, 0, observed);\n    let tenure = SealedTenure::select(won, standing_floor_epoch(false, retired));\n    assert(tenure is None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w50_a09_steps/laws.rs",
+          "function": "a_retired_epoch_cannot_reopen",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "w50-a09-retain-suspended": {
       "defect": "Keep a suspended writer in its seat.",
       "mutate": [{"file": "verification/verus/w50_a09_steps/laws.rs", "find": "ensures releases(Seal::Release)", "replace": "ensures !releases(Seal::Release)"}],

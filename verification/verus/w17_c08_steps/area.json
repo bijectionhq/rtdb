@@ -95,6 +95,23 @@
     "proof::laws::an_analyzer_adds_one_argument": "verification/verus/w17_c08_steps/laws.rs"
   },
   "controls": {
+    "the_second_delivery_names_the_first_interest": {
+      "defect": "The second delivery is made for the first interest.",
+      "mutate": [
+        {
+          "file": "verification/verus/w17_c08_steps/laws.rs",
+          "find": "Some(at), at, second)",
+          "replace": "Some(at), at, first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w17_c08_steps/laws.rs",
+          "function": "delivery_names_its_interest",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "reverse_image_distance": {
       "defect": "Reverse the signed distance between the placed images.",
       "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "placed(other, offset) == one - other", "replace": "placed(other, offset) == other - one"}],

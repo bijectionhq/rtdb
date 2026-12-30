@@ -58,6 +58,40 @@
     "proof::read_step::witnesses_rank": "rust/crates/sql-indexes/src/vector/read/read_step.rs"
   },
   "controls": {
+    "a_pool_event_names_a_route": {
+      "defect": "The event of the pool is given the identity of a route.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c02_steps/laws.rs",
+          "find": "event_identity(None)",
+          "replace": "event_identity(Some((database, generation)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c02_steps/laws.rs",
+          "function": "route_and_pool_identities_are_disjoint",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_empty_key_names_a_row": {
+      "defect": "The empty key is measured as one byte long.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c02_steps/laws.rs",
+          "find": "names_row(0)",
+          "replace": "names_row(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c02_steps/laws.rs",
+          "function": "an_empty_route_key_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "w23_c02_request_whole_key": {
       "defect": "Loses a key that the wire gave whole.",
       "mutate": [

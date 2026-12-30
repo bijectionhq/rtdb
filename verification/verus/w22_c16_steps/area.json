@@ -68,6 +68,23 @@
     "proof::laws::the_latest_run_is_covered_exactly_when_both_are": "verification/verus/w22_c16_steps/laws.rs"
   },
   "controls": {
+    "the_confirmation_reads_no_record": {
+      "defect": "The confirmation is judged as if the pool had no record.",
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c16_steps/laws.rs",
+          "find": "domain_media_step::confirmation(bound)",
+          "replace": "domain_media_step::confirmation(None::<(bool, u64)>)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c16_steps/laws.rs",
+          "function": "a_confirmation_and_a_binding_disagree_only_for_an_unbound_pool",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_bound_name_is_called_unbound": {
       "defect": "The owner of a bound table is asked for as though no table were bound.",
       "mutate": [

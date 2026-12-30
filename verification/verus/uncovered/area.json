@@ -17,6 +17,74 @@
     "proof::laws::a_covered_head_admits": "verification/verus/uncovered/laws.rs"
   },
   "controls": {
+    "the_later_write_is_counted_as_the_earlier": {
+      "defect": "The later write of the wave is judged at the place of the earlier one.",
+      "mutate": [
+        {
+          "file": "verification/verus/uncovered/laws.rs",
+          "find": "let later = admits_uncovered(head, ahead, covered, limit);",
+          "replace": "let later = admits_uncovered(head, earlier, covered, limit);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/uncovered/laws.rs",
+          "function": "wave_prefix",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_writes_ahead_are_not_counted": {
+      "defect": "The write is admitted without a count of those ahead of it.",
+      "mutate": [
+        {
+          "file": "verification/verus/uncovered/laws.rs",
+          "find": "let admitted = admits_uncovered(head, ahead, covered, limit);",
+          "replace": "let admitted = admits_uncovered(head, 0, covered, limit);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/uncovered/laws.rs",
+          "function": "an_admitted_version_is_within_the_limit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_old_observation_counts_no_writes_ahead": {
+      "defect": "The old observation is judged without the writes ahead.",
+      "mutate": [
+        {
+          "file": "verification/verus/uncovered/laws.rs",
+          "find": "admits_uncovered(head, ahead, seen, limit)",
+          "replace": "admits_uncovered(head, 0, seen, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/uncovered/laws.rs",
+          "function": "an_old_observation_only_refuses_more",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_full_wave_stands_ahead": {
+      "defect": "The covered head is asked for a write with a full limit of writes ahead.",
+      "mutate": [
+        {
+          "file": "verification/verus/uncovered/laws.rs",
+          "find": "admits_uncovered(head, 0, head, limit)",
+          "replace": "admits_uncovered(head, limit, head, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/uncovered/laws.rs",
+          "function": "a_covered_head_admits",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "saturating_wave_admits_overflow": {
       "defect": "Admit an unrepresentable wave when the mathematical exposure bound still has room.",
       "mutate": [

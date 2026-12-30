@@ -63,6 +63,23 @@
     "proof::admission_step::decoder_for": "rust/crates/grpc/src/admission_step.rs"
   },
   "controls": {
+    "the_grant_is_not_told": {
+      "defect": "The call under a capability is judged as if it carried none.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c03_steps/laws.rs",
+          "find": "configured_account(Some(grant), Some(bearer))",
+          "replace": "configured_account(None::<C>, Some(bearer))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c03_steps/laws.rs",
+          "function": "a_capability_excludes_configured_authority",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "grpc_isolated_watch_goes_direct": {
       "defect": "An isolated watch loses the routed answer fence.",
       "mutate": [

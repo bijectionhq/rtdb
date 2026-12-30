@@ -73,6 +73,40 @@
     "proof::predicates_step::box_cover": "datum/geometry/src/predicates/predicates_step.rs"
   },
   "controls": {
+    "contention_is_told_as_a_refusal": {
+      "defect": "The contended restore is judged as one that nothing contended.",
+      "mutate": [
+        {
+          "file": "verification/verus/w14_c04_steps/laws.rs",
+          "find": "restore_failure(contended, refusal)",
+          "replace": "restore_failure(false, refusal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w14_c04_steps/laws.rs",
+          "function": "only_contention_retries",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_writing_log_is_said_to_rest": {
+      "defect": "The log that still writes is judged as one that rests.",
+      "mutate": [
+        {
+          "file": "verification/verus/w14_c04_steps/laws.rs",
+          "find": "stream_settles(false, covered)",
+          "replace": "stream_settles(true, covered)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w14_c04_steps/laws.rs",
+          "function": "a_writing_log_needs_lease_coverage",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "cover_loses_world": {
       "defect": "The cover of the entire world is drawn as a bounded band.",
       "mutate": [

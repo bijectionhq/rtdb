@@ -28,6 +28,74 @@
     "proof::laws::a_name_that_takes_an_upload_keeps_the_keyring": "verification/verus/ring_end/laws.rs"
   },
   "controls": {
+    "a_kept_keyring_is_taken_as_ended": {
+      "defect": "The refusal to end the keyring is taken as its end.",
+      "mutate": [
+        {
+          "file": "verification/verus/ring_end/laws.rs",
+          "find": "if let Ok(_ended) = RingEnded::decide(claims, inventory, names) {\n        proof! {\n            assert(!claims.others_stand());",
+          "replace": "if let Err(_ended) = RingEnded::decide(claims, inventory, names) {\n        proof! {\n            assert(!claims.others_stand());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ring_end/laws.rs",
+          "function": "an_ended_keyring_has_no_reason_left",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "names_read_early_end_the_keyring": {
+      "defect": "A keyring whose names were read too early is taken as ended.",
+      "mutate": [
+        {
+          "file": "verification/verus/ring_end/laws.rs",
+          "find": "if let Ok(_ended) = RingEnded::decide(claims, inventory, names) {\n        proof! { assert(named@ < sampled@); }",
+          "replace": "if let Err(_ended) = RingEnded::decide(claims, inventory, names) {\n        proof! { assert(named@ < sampled@); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ring_end/laws.rs",
+          "function": "an_upload_without_a_claim_is_among_the_names",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_lost_object_is_judged_as_not_opened": {
+      "defect": "The keyring is said not to open the lost object that it opens.",
+      "mutate": [
+        {
+          "file": "verification/verus/ring_end/laws.rs",
+          "find": "judge(Look::Absent, true, needed, closed)",
+          "replace": "judge(Look::Absent, false, needed, closed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ring_end/laws.rs",
+          "function": "a_lost_object_that_is_needed_keeps_the_keyring",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_open_name_is_judged_as_closed": {
+      "defect": "A name that still takes an upload is judged as closed.",
+      "mutate": [
+        {
+          "file": "verification/verus/ring_end/laws.rs",
+          "find": "judge(stored, true, needed, false)",
+          "replace": "judge(stored, true, needed, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ring_end/laws.rs",
+          "function": "a_name_that_takes_an_upload_keeps_the_keyring",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_ring_always_has_another_claim": {
       "defect": "The claims of a ring say that others stand, whatever was read.",
       "mutate": [

@@ -33,6 +33,40 @@
     "proof::phase_step::page_position": "rust/crates/cell-registers/src/records/routes/phase_step.rs"
   },
   "controls": {
+    "the_first_new_entry_is_taken_as_the_old_one": {
+      "defect": "The entry at the cursor is replaced with the first one after it.",
+      "mutate": [
+        {
+          "file": "verification/verus/route_phase/laws.rs",
+          "find": "let old = deliver(after, first, after, tip, 0, limit);",
+          "replace": "let old = deliver(after, first, first, tip, 0, limit);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/route_phase/laws.rs",
+          "function": "first_surviving_position_starts_the_page",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_closed_pool_is_asked_to_take_a_claim": {
+      "defect": "The closed pool is asked to take a new claim in place of a cancelled move.",
+      "mutate": [
+        {
+          "file": "verification/verus/route_phase/laws.rs",
+          "find": "pool_takes(Act::Cancel, true)",
+          "replace": "pool_takes(Act::Claim, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/route_phase/laws.rs",
+          "function": "a_closed_pool_lets_out",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "pool_ignores_a_continuation": {
       "defect": "An empty first page clears the pool even when the listing continues.",
       "mutate": [

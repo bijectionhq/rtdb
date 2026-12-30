@@ -144,6 +144,23 @@
     "proof::index_step::section_version_hidden": "rust/crates/fold-persisted/src/live/state/index_step.rs"
   },
   "controls": {
+    "the_retired_roots_are_not_read": {
+      "defect": "The slot of the retired places is read twice, and that of the roots never.",
+      "mutate": [
+        {
+          "file": "verification/verus/w11_fccfv_steps/laws.rs",
+          "find": "let second = pages_step::absent_slot(roots);",
+          "replace": "let second = pages_step::absent_slot(places);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w11_fccfv_steps/laws.rs",
+          "function": "neither_retired_slot_can_be_set",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "catalog_tail_invents_frontier_zero": {
       "defect": "The empty tail overrides the root position with an explicit zero.",
       "mutate": [

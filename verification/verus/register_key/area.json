@@ -35,6 +35,23 @@
     "proof::laws::an_admitted_key_passed_its_check": "verification/verus/register_key/laws.rs"
   },
   "controls": {
+    "the_text_behind_the_scope_stands_in_front": {
+      "defect": "The text behind the scope is also looked for in front of it.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_key/laws.rs",
+          "find": "lies_in_family(key, before, after)",
+          "replace": "lies_in_family(key, after, after)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_key/laws.rs",
+          "function": "a_key_with_an_empty_scope_has_no_family",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "fit_checks_one_byte": {
       "defect": "Test a one-byte key regardless of the actual length.",
       "mutate": [

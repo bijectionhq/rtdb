@@ -25,6 +25,23 @@
     "proof::family::family": "rust/crates/columnar/src/hash/family.rs"
   },
   "controls": {
+    "the_last_member_is_not_hashed": {
+      "defect": "The second hash takes the member of the first.",
+      "mutate": [
+        {
+          "file": "verification/verus/vector_hash/laws.rs",
+          "find": "combine(current, right)",
+          "replace": "combine(current, left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/vector_hash/laws.rs",
+          "function": "the_last_member_counts",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "entry_repeats_its_key": {
       "defect": "The second child of a decoded map entry also reads the key.",
       "mutate": [{"file": "rust/crates/columnar/src/hash/family.rs", "find": "1 => Some(EntryPart::Value),", "replace": "1 => Some(EntryPart::Key),"}],

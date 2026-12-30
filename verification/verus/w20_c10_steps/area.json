@@ -97,6 +97,23 @@
     "proof::laws::parameter_order_does_not_affect_the_bound": "verification/verus/w20_c10_steps/laws.rs"
   },
   "controls": {
+    "a_boolean_payload_is_not_charged": {
+      "defect": "The Boolean column is charged for its validity bitmap alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c10_steps/laws.rs",
+          "find": "column_allocation(sources, rows, true)",
+          "replace": "column_allocation(sources, rows, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c10_steps/laws.rs",
+          "function": "packed_column_keeps_both_bitmaps",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "w20_c10_retry_without_delay": {
       "defect": "Skip the delay after the initial attempt.",
       "mutate": [{"file": "verification/verus/w20_c10_steps/laws.rs", "find": "passthrough_step::needs_delay_rule(passthrough_step::next_ceiling_rule(ms)),", "replace": "!passthrough_step::needs_delay_rule(passthrough_step::next_ceiling_rule(ms)),"}],

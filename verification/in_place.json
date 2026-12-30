@@ -131929,6 +131929,9 @@
     },
     "rust/crates/reclaim-ledger": {
       "required": {
+        "rtdb_reclaim_ledger::collection::register::RegisteredEntry::is_birth": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::RegisteredEntry::valid_entry": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::RegisteredEntry::seal": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::opening::WriterRoots::opened": "rust/crates/reclaim-ledger/src/collection/opening.rs",
         "rtdb_reclaim_ledger::collection::opening::WriterRoots::checkpoint": "rust/crates/reclaim-ledger/src/collection/opening.rs",
         "rtdb_reclaim_ledger::collection::opening::WriterRoots::overtaken_by": "rust/crates/reclaim-ledger/src/collection/opening.rs",
@@ -132292,6 +132295,27 @@
         "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
       },
       "controls": {
+        "a_root_past_zero_is_a_birth": {
+          "function": "rtdb_reclaim_ledger::collection::register::RegisteredEntry::is_birth",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ImageConstraint::Catalog => self.root.0 == 0,",
+          "replace": "ImageConstraint::Catalog => self.root.0 != 0,",
+          "defect": "A catalog at any position but zero is taken as that of an imported birth."
+        },
+        "a_catalog_lies_at_the_penultimate_cut": {
+          "function": "rtdb_reclaim_ledger::collection::register::RegisteredEntry::valid_entry",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ImageConstraint::Catalog => self.root.0 < u64::MAX - 1,\n            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && names_root(&object),",
+          "replace": "ImageConstraint::Catalog => self.root.0 < u64::MAX,\n            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && names_root(&object),",
+          "defect": "A catalog cut is admitted without room for the two controls that follow it."
+        },
+        "a_sealed_entry_installs_nothing": {
+          "function": "rtdb_reclaim_ledger::collection::register::RegisteredEntry::seal",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ImageConstraint::Catalog => None,\n            ImageConstraint::Seal { object } => Some(CoveredRoot { root: self.root, evidence: Coverage::Seal { object } }),",
+          "replace": "ImageConstraint::Catalog => None,\n            ImageConstraint::Seal { .. } => None,",
+          "defect": "The entry of a sealed root is told as a catalog that installs nothing."
+        },
         "opening_uses_floor": {
           "function": "rtdb_reclaim_ledger::collection::opening::WriterRoots::opened",
           "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",

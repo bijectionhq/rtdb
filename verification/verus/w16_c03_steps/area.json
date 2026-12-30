@@ -96,6 +96,23 @@
     "proof::endpoint_step::refusal_message": "rust/crates/domain/src/endpoint_step.rs"
   },
   "controls": {
+    "each_client_check_is_mandatory": {
+      "defect": "The policy is made mandatory, whatever was configured.",
+      "mutate": [
+        {
+          "file": "verification/verus/w16_c03_steps/laws.rs",
+          "find": "chain_policy(checks, mandatory)",
+          "replace": "chain_policy(checks, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w16_c03_steps/laws.rs",
+          "function": "configured_clients_keep_checks",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "challenged_lineage_without_signature": {
       "defect": "Allow an unsigned retained lineage observation when a challenge is present.",
       "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs", "find": "    !challenged || signs", "replace": "    challenged || signs"}],

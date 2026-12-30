@@ -27,6 +27,40 @@
     "proof::laws::a_further_read_takes_no_row": "verification/verus/zone_question/laws.rs"
   },
   "controls": {
+    "the_other_question_is_not_joined": {
+      "defect": "The first question is joined with itself, and the other is lost.",
+      "mutate": [
+        {
+          "file": "verification/verus/zone_question/laws.rs",
+          "find": "let both = one.union(other);",
+          "replace": "let both = one.union(one);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/zone_question/laws.rs",
+          "function": "newer_versions_are_kept_for_both",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_question_is_lost": {
+      "defect": "The other question is joined with itself, and the first is lost.",
+      "mutate": [
+        {
+          "file": "verification/verus/zone_question/laws.rs",
+          "find": "let two = one.union(other);",
+          "replace": "let two = other.union(other);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/zone_question/laws.rs",
+          "function": "a_further_read_takes_no_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "format_question_default": {
       "defect": "Filter erased rows by epoch before any restriction is requested.",
       "mutate": [{"file": "rust/crates/format/src/zone_map/question.rs", "find": "            erasure_epoch: None,", "replace": "            erasure_epoch: Some(0),"}],

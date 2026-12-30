@@ -33,6 +33,91 @@
     "proof::laws::nobody_lists_what_it_may_not_read": "verification/verus/register_rights/laws.rs"
   },
   "controls": {
+    "a_process_holds_the_grant_of_control": {
+      "defect": "The process of a pool is given what Control may do.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_rights/laws.rs",
+          "find": "let out = grant(principal, class);\n    assert(rules_the_cell(class)",
+          "replace": "let out = grant(Principal::Control, class);\n    assert(rules_the_cell(class)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_rights/laws.rs",
+          "function": "a_pool_stays_within_itself",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_shield_is_read_from_the_grant_of_control": {
+      "defect": "The bucket derives what it shields from the grant of Control, not of the node.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_rights/laws.rs",
+          "find": "grant(Principal::Node, class)",
+          "replace": "grant(Principal::Control, class)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_rights/laws.rs",
+          "function": "the_bucket_shields_what_a_node_must_not_replace",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "each_read_is_given_the_scope_of_the_cell": {
+      "defect": "The scope of a read is taken as the cell's own, also for a class of one pool.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_rights/laws.rs",
+          "find": "let read = scope_of(kind, reach);",
+          "replace": "let read = scope_of(kind, Reach::Scope);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_rights/laws.rs",
+          "function": "every_grant_has_a_pattern",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_writer_is_given_no_read": {
+      "defect": "A role that may write is given no right to read.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_rights/laws.rs",
+          "find": "let out = grant(principal, class);\n    assert(out.write matches",
+          "replace": "let made = grant(principal, class);\n    let out = Grant { read: None, write: made.write };\n    assert(out.write matches"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_rights/laws.rs",
+          "function": "a_writer_reads_what_it_writes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_role_lists_what_control_reads": {
+      "defect": "The right to list is taken from the grant of Control.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_rights/laws.rs",
+          "find": "may_list(own)",
+          "replace": "may_list(grant(Principal::Control, class))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_rights/laws.rs",
+          "function": "nobody_lists_what_it_may_not_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "cell_family_only_one_record": {
       "defect": "Cover only one child of the family and leave its other records outside the policy.",
       "mutate": [

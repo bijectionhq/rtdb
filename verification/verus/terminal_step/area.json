@@ -21,6 +21,40 @@
     "proof::laws::an_absent_time_meets_only_an_absent_time": "verification/verus/terminal_step/laws.rs"
   },
   "controls": {
+    "the_recorded_time_is_taken_as_expected": {
+      "defect": "The order that expects no time is given the recorded one.",
+      "mutate": [
+        {
+          "file": "verification/verus/terminal_step/laws.rs",
+          "find": "expected_time_holds(None, Some(recorded))",
+          "replace": "expected_time_holds(Some(recorded), Some(recorded))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/terminal_step/laws.rs",
+          "function": "an_absent_time_meets_only_an_absent_time",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_later_decision_is_told_at_the_cut": {
+      "defect": "The decision past the cut is told as one at the cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/terminal_step/laws.rs",
+          "find": "ends_past_cut(Some(decided), cut, head)",
+          "replace": "ends_past_cut(Some(cut), cut, head)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/terminal_step/laws.rs",
+          "function": "a_later_decision_keeps_the_parent",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "reuse_birth_after_local_progress": {
       "defect": "A fork ignores its applied basis after the first local record.",
       "mutate": [{"file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs", "find": "if forked && recorded == 0 {", "replace": "if forked {"}],
