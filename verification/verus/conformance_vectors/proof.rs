@@ -56,8 +56,16 @@ pub mod timestamp {
 pub mod lifecycle { pub struct StageLease { pub owner: Vec<u8>, pub expires_at_micros: i64 } }
 pub mod total {
     use super::timestamp::Timestamp;
+    use vstd::prelude::*;
     #[derive(Clone, Copy)]
     pub enum Overflow { Refuse, Clamp }
+    verus! {
+        impl Default for Overflow {
+            fn default() -> (out: Self)
+                ensures out is Refuse
+            { Self::Refuse }
+        }
+    }
     pub struct TotalFrame {
         pub live_at: Timestamp,
         pub moving_valid_time: bool,

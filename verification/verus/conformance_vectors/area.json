@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::places_are_ordered": "verification/verus/conformance_vectors/proof.rs",
     "proof::builders::column": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::define": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::text_index": "rust/crates/conformance/src/vectors/builders.rs",
@@ -34,6 +35,57 @@
     "proof::builders::origin": "rust/crates/conformance/src/vectors/builders.rs"
   },
   "controls": {
+    "place_comparison_ignores_bytes": {
+      "defect": "Denies that comparison equality respects the bytes of a partition key.",
+      "mutate": [
+        {
+          "file": "verification/verus/conformance_vectors/proof.rs",
+          "find": "    reveal(obeys_cmp_deep_eq);\n}",
+          "replace": "    reveal(obeys_cmp_deep_eq);\n    assert(!obeys_cmp_deep_eq::<Vec<u8>>());\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/conformance_vectors/proof.rs",
+          "function": "places_are_ordered",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "default_overflow_clamps": {
+      "defect": "Clamps an overflowing total under the default policy.",
+      "mutate": [
+        {
+          "file": "verification/verus/conformance_vectors/proof.rs",
+          "find": "        impl Default for Overflow {\n            fn default() -> (out: Self)\n                ensures out is Refuse\n            { Self::Refuse }",
+          "replace": "        impl Default for Overflow {\n            fn default() -> (out: Self)\n                ensures out is Refuse\n            { Self::Clamp }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/conformance_vectors/proof.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_total_overrides_refusal": {
+      "defect": "Overrides the default refusal policy when building the total index.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "            overflow: Default::default(),\n            on_expire,",
+          "replace": "            overflow: crate::total::Overflow::Clamp,\n            on_expire,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "total_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "vector_column": {
       "defect": "Inverts column nullability.",
       "mutate": [

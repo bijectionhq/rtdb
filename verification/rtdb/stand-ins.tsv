@@ -40,7 +40,7 @@ verification/verus/conformance_vectors/proof.rs	Stage	carrier	crate	The descript
 verification/verus/conformance_vectors/proof.rs	filter::Predicate	carrier	crate	Table names and filters are opaque. Both sets use the actual ordered byte vectors.
 verification/verus/conformance_vectors/proof.rs	filter::ValidSelect	carrier	crate	All and At carry the frame selection. Other time selectors are distinct opaque values.
 verification/verus/conformance_vectors/proof.rs	model::ColumnType	carrier	crate	The type passes through without inspection.
-verification/verus/conformance_vectors/proof.rs	model::IndexKind	model	crate	Text and Total retain their options. The default text analyzer selects Simple and bounds are opaque.
+verification/verus/conformance_vectors/proof.rs	model::IndexKind	model	crate	Text and Total retain their options. The default text analyzer selects Simple and the default overflow policy selects Refuse. Bounds are opaque.
 verification/verus/conformance_vectors/proof.rs	model::TableDef	model	crate	The table and remaining schema fields are opaque tokens. Derived Clone retains them and the index list.
 verification/verus/conformance_vectors/proof.rs	model::Value	carrier	crate	Geometry carries the exact WKB bytes. Other backfill values pass through without inspection.
 verification/verus/conformance_vectors/proof.rs	query::Projection	carrier	crate	The fixture chooses All. Other projections are distinct opaque values.
