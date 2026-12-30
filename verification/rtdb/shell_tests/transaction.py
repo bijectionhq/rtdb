@@ -2619,6 +2619,28 @@ class TransactionShellTests(ShellCase):
             with self.subTest(law=law, original=original):
                 self.check_rejected_replacements("window-pending", law, original, (mutant,))
 
+    def test_adapter_records_preserve_the_answer_and_commitment_source(self):
+        for law, original, mutant in (
+            ("of_adapter forwards the answer and no commitments to the record encoder",
+             "Recorded::of(request, None, answered, None)", "Recorded::of(request, None, Answered::Refused, None)"),
+            ("of_adapter_with_commitments forwards the answer and the supplied commitments to the record encoder",
+             "Recorded::of(request, None, answered, commitments)", "Recorded::of(request, None, answered, None)"),
+            ("an ordinary request leaves its commitment alone",
+             "chain_update(canonical.as_bytes())", "chain_update([])"),
+        ):
+            self.check_rejected_replacements("recorded-request", law, original, (mutant,))
+
+    def test_canonical_encoding_requires_cell_depth_and_counter_actor_checks(self):
+        for original, mutant in (
+            ("self.validate_canonical()?;", ""),
+            ("if !self.cells_open()", "if self.cells_open()"),
+            ("adapter.submit.adds_owner_counters(), adapter.counter_actor.is_some()",
+             "adapter.submit.adds_owner_counters(), true"),
+        ):
+            self.check_rejected_replacements(
+                "window-pending", "the retry fingerprint uses the explicit digest or the canonical request", original, (mutant,),
+            )
+
     def test_fingerprints_require_original_identity_and_checked_intent_fields(self):
         fields = "the committed fields retain the database, retry key, window and both parts"
         recovery = "recovery checks the retained commitments before binding publication and submission premises"
@@ -2823,10 +2845,10 @@ class TransactionShellTests(ShellCase):
             ),
         )
         for original, mutant in (
-            ("let base = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)",
-             "let base = submission_fingerprint(submit, None, submission.publication_intent)"),
-            ('submission.publication_intent)?;\n'
-             '    Ok(bind_submit_premises(base, submission.expected_incarnation))', 'submission.publication_intent)?;\n    Ok(base)'),
+            ("bind_publication(committed(submit, &parts), submission.publication_manifest, submission.publication_intent)",
+             "bind_publication(committed(submit, &parts), None, submission.publication_intent)"),
+            ("Ok((bind_submit_premises(base, submission.expected_incarnation), parts))", "Ok((base, parts))"),
+            ("ordered_fingerprint_and_commitments(submission, submit).map(|(digest, _)| digest)", "fingerprint(submit)"),
         ):
             self.check_rejected_replacements(
                 "staged-publication", 'ordered fingerprints bind the manifest and the expected incarnation', original, (mutant,),

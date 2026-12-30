@@ -73,7 +73,7 @@
       ],
       "require": {
         "publication fingerprints commit to the manifest and ordered submission": "Some\\(manifest\\) => Sha256::new_with_prefix\\(b\"rtdb.data.v1/publish/fingerprint\\\\0\"\\)\\s*\\.chain_update\\(manifest\\).chain_update\\(submit\\)",
-        "ordered fingerprints bind the manifest and the expected incarnation": "(?s)fn ordered_fingerprint<Work, Replay>\\(.*?let base = submission_fingerprint\\(submit, submission\\.publication_manifest, submission\\.publication_intent\\)\\?;\\s*Ok\\(bind_submit_premises\\(base, submission\\.expected_incarnation\\)\\)"
+        "ordered fingerprints bind the manifest and the expected incarnation": "fn ordered_fingerprint<Work, Replay>\\([^{]*\\{\\s*ordered_fingerprint_and_commitments\\(submission, submit\\)\\.map\\(\\|\\(digest, _\\)\\| digest\\)\\s*\\}[\\s\\S]*?fn ordered_fingerprint_and_commitments<Work, Replay>\\([^{]*\\{\\s*let parts = commitments\\(submit\\);\\s*let base = bind_publication\\(committed\\(submit, &parts\\), submission\\.publication_manifest, submission\\.publication_intent\\);\\s*Ok\\(\\(bind_submit_premises\\(base, submission\\.expected_incarnation\\), parts\\)\\)\\s*\\}"
       }
     },
     {

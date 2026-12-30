@@ -37699,7 +37699,8 @@ rust/crates/tx-derive/src/adapter/fingerprint.rs	bind_publication	shell	feeds th
 rust/crates/tx-derive/src/adapter/fingerprint.rs	bind_submit_premises	shell	Binds the expected incarnation to the base digest when supplied.
 rust/crates/tx-derive/src/adapter/fingerprint.rs	committed	shell	encodes the selected identity and commitment fields with the window and lineage
 rust/crates/tx-derive/src/adapter/fingerprint.rs	fingerprint	shell	passes the submit and its commitments to committed
-rust/crates/tx-derive/src/adapter/fingerprint.rs	ordered_fingerprint	shell	passes publication commitments and ordered premises to their binders
+rust/crates/tx-derive/src/adapter/fingerprint.rs	ordered_fingerprint	shell	Projects the digest returned by ordered_fingerprint_and_commitments.
+rust/crates/tx-derive/src/adapter/fingerprint.rs	ordered_fingerprint_and_commitments	shell	Returns the same commitments passed to committed and threads the digest through bind_publication and bind_submit_premises.
 rust/crates/tx-derive/src/adapter/fingerprint.rs	recorded_fingerprint	shell	reconstructs the submission from its retained parts and binds the recorded premises
 rust/crates/tx-derive/src/adapter/fingerprint.rs	submission_fingerprint	shell	passes the submission and publication fields to the publication binder
 rust/crates/tx-derive/src/adapter/fingerprint.rs	submit_fingerprint	shell	passes the fingerprint and its arguments to bind_submit_premises
@@ -37775,7 +37776,7 @@ rust/crates/tx-derive/src/family/request.rs	bind_place	shell	wraps or opens a re
 rust/crates/tx-derive/src/family/request.rs	bound	shell	translates time and range fields through the typed family codecs
 rust/crates/tx-derive/src/family/request.rs	bound_of	shell	translates time and range fields through the typed family codecs
 rust/crates/tx-derive/src/family/request.rs	canonical_request	shell	passes its own anchor to canonical_request_at; open callees: canonical_request_at (this file)
-rust/crates/tx-derive/src/family/request.rs	canonical_request_at	shell	Checks cell depth and counter_actor_matches before encoding the write at its anchor.
+rust/crates/tx-derive/src/family/request.rs	canonical_request_at	shell	Calls validate_canonical before encoding the write at the supplied anchor.
 rust/crates/tx-derive/src/family/request.rs	cells_open	shell	coordinates the canonical codec, admission accounting and request checks
 rust/crates/tx-derive/src/family/request.rs	count_range_of	shell	translates time and range fields through the typed family codecs
 rust/crates/tx-derive/src/family/request.rs	declaration	shell	writes a declaration as the message of structure_kind or of policy_kind
@@ -37810,6 +37811,7 @@ rust/crates/tx-derive/src/family/request.rs	side_index_of	shell	reads each field
 rust/crates/tx-derive/src/family/request.rs	split_anchor	shell	wraps or opens a request prefix with its typed field and payload
 rust/crates/tx-derive/src/family/request.rs	structure_kind	shell	names the wire kind of each declaration that carries a definition
 rust/crates/tx-derive/src/family/request.rs	structure_of	shell	reads the kinds that structure_kind writes and hands on the others
+rust/crates/tx-derive/src/family/request.rs	validate_canonical	shell	Maps failures from cells_open and the adapter counter_actor_matches check to transaction encoding anomalies.
 rust/crates/tx-derive/src/family/request.rs	valid_time	shell	translates time and range fields through the typed family codecs
 rust/crates/tx-derive/src/family/request.rs	valid_time_of	shell	translates time and range fields through the typed family codecs
 rust/crates/tx-derive/src/family/request/recorded.rs	anchor	shell	splits the prefix off
@@ -37824,6 +37826,8 @@ rust/crates/tx-derive/src/family/request/recorded.rs	kind	shell	kept_arm::kind_o
 rust/crates/tx-derive/src/family/request/recorded.rs	maintenance	shell	kept_arm::kind_of decides
 rust/crates/tx-derive/src/family/request/recorded.rs	message	shell	puts each value in the field that names it
 rust/crates/tx-derive/src/family/request/recorded.rs	of	shell	keeps the arm that the answer names
+rust/crates/tx-derive/src/family/request/recorded.rs	of_adapter	shell	Encodes Recorded::of without native bytes or precomputed commitments.
+rust/crates/tx-derive/src/family/request/recorded.rs	of_adapter_with_commitments	shell	Forwards the supplied commitments and answer to Recorded::of without native bytes and encodes the result.
 rust/crates/tx-derive/src/family/request/recorded.rs	of_canonical	shell	records and encodes
 rust/crates/tx-derive/src/family/request/recorded.rs	of_message	shell	Decodes the submission and delegates admission to counter_actor_matches, intent_stands and arm_fields.
 rust/crates/tx-derive/src/family/request/recorded.rs	payload	shell	splits the prefixes off
