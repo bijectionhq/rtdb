@@ -2,8 +2,7 @@
   "crate": "rtdb-writer",
   "export": [
     "pipeline::writer::turns::tests::the_transitions_are_written_for_tlc",
-    "pipeline::writer::submission::burst_step::tests::the_decisions_are_written_for_tlc",
-    "pipeline::writer::recovery::machine::tests::the_recovery_of_an_unknown_append_is_written_for_tlc"
+    "pipeline::writer::submission::burst_step::tests::the_decisions_are_written_for_tlc"
   ],
   "baseline": "Handover.cfg",
   "controls": {

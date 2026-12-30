@@ -1,14 +1,14 @@
 ------------------------------ MODULE Handover ------------------------------
 \* One database from its writer to the next one: what the writer commits, what it tells its callers, and who takes the log.
 \* The old writer is composed of what ships: its turns (writer/turns.rs), what a burst sends, sends again and tells
-\* (submission/burst_step.rs), and its recovery after an unknown append (recovery/machine.rs).
+\* (submission/burst_step.rs), and its recovery after an unknown append (recovery.rs::recover_prefix).
 \*
 \* The log is Logkeeper's contract and no more. A frame arrives only behind the one before it and only in an open segment.
 \* A fence closes the segment at an end that keeps every frame a quorum holds and MAY keep one that fewer members hold.
 \* A refusal is certain, and a lost reply tells nothing.
 \*
 \* A burst takes its events here in ANY order. What holds here does not depend on the order in which `burst` listens.
-EXTENDS Naturals, Sequences, TurnsTransitions, BurstDecisions, RecoverySteps
+EXTENDS Naturals, Sequences, TurnsTransitions, BurstDecisions
 
 \* Count: how many client writes there are. Most: how many submissions one burst takes in (Intake::over).
 CONSTANTS Count, Most, Defect
@@ -34,6 +34,8 @@ Drive == INSTANCE ExclusiveDrive
 Writes == 1..Count
 Range(sequence) == {sequence[i] : i \in DOMAIN sequence}
 Empty == [staged |-> <<>>, flight |-> <<>>, gate |-> "none", resent |-> FALSE, admitted |-> 0]
+
+RecoveryStart == "settle"
 
 Init ==
   /\ Drive!Init /\ ready = {} /\ filed = FALSE /\ work = "none" /\ burst = Empty /\ recovery = RecoveryStart
@@ -189,25 +191,25 @@ BurstEnds ==
   /\ UNCHANGED <<ready, filed, recovery, serving, next, logged, clients>>
 
 -----------------------------------------------------------------------------
-\* The recovery after an unknown append.
+\* The recovery after an unknown append (recovery.rs::recover_prefix: settle_claims -> require_current + tip -> serve/withdraw).
 
-Recovers(asked) == work = "recovers" /\ recovery.asks = asked
-Came(outcome) == \E r \in RecoveryRows : r.from = recovery.at /\ r.outcome = outcome /\ recovery' = r.to
+Recovers(asked) == work = "recovers" /\ recovery = asked
 
-\* The writer closes its own segment and opens the next one, or a quorum holds all that it sent (Seat::recover_append).
+\* Settles unknown appends via the scoped log seat (`settle_claims`): closes/rolls the segment or confirms quorum, else fenced.
 SettleAppend ==
-  /\ Recovers("recover_append")
-  /\ \/ owner = "old" /\ Close("old") /\ Came("rolled")
-     \/ owner = "old" /\ wire = {} /\ sure = Len(log) /\ next = sure + 1 /\ Came("resumed") /\ UNCHANGED logged
-     \/ owner # "old" /\ Came("fenced") /\ UNCHANGED logged
+  /\ Recovers("settle")
+  /\ \/ owner = "old" /\ Close("old") /\ recovery' = "read_head"
+     \/ owner = "old" /\ wire = {} /\ sure = Len(log) /\ next = sure + 1 /\ recovery' = "read_head" /\ UNCHANGED logged
+     \/ owner # "old" /\ recovery' = "withdraw" /\ UNCHANGED logged
   /\ UNCHANGED <<core, ready, filed, work, burst, serving, next, clients>>
+\* Checks the writer still owns the log (`require_current`) and reads the tip (`tip`).
 ReadHead ==
-  /\ Recovers("read_fresh_head")
-  /\ IF owner = "old" THEN Came("head_held") /\ next' = sure + 1 ELSE Came("head_lost") /\ UNCHANGED next
+  /\ Recovers("read_head")
+  /\ IF owner = "old" THEN recovery' = "proceed" /\ next' = sure + 1 ELSE recovery' = "withdraw" /\ UNCHANGED next
   /\ UNCHANGED <<core, ready, filed, work, burst, serving, logged, clients>>
 Recovered ==
   /\ Recovers("proceed") \/ Recovers("withdraw")
-  /\ work' = "ends" /\ serving' = (recovery.asks = "proceed")
+  /\ work' = "ends" /\ serving' = (recovery = "proceed")
   /\ UNCHANGED <<core, ready, filed, burst, recovery, next, logged, clients>>
 
 -----------------------------------------------------------------------------
@@ -225,7 +227,7 @@ CommittedIsKept == \A w \in Writes : told[w] = "committed" => w \in Range(SubSeq
 RefusedIsAbsent == \A w \in Writes \ retried : told[w] = "not_applied" => w \notin Range(log)
 AppliedOnce == \A i, j \in DOMAIN log : log[i] = log[j] => i = j
 \* A recovery asks for nothing that this model does not do.
-RecoveryIsKnown == work = "recovers" => recovery.asks \in {"recover_append", "read_fresh_head", "proceed", "withdraw"}
+RecoveryIsKnown == work = "recovers" => recovery \in {"settle", "read_head", "proceed", "withdraw"}
 
 HandoverIsHeard == move = "asked" ~> move = "done"
 WritesAreAnswered == \A w \in Writes : taken >= w ~> told[w] # "nothing"

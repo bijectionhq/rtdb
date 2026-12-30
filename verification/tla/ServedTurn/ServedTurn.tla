@@ -6,7 +6,7 @@ VARIABLES phase, ready, journal, applied, plan
 vars == <<phase, ready, journal, applied, plan>>
 
 Init ==
-  /\ phase = "idle" /\ ~ready
+  /\ phase = "idle" /\ ready = FALSE
   /\ journal = <<>> /\ applied = <<>> /\ plan = <<>>
 
 Acquire ==
@@ -17,7 +17,7 @@ Acquire ==
 
 Recover ==
   /\ phase = "recover"
-  /\ phase' = "idle" /\ ready' /\ applied' = journal
+  /\ phase' = "idle" /\ ready' = TRUE /\ applied' = journal
   /\ UNCHANGED <<journal, plan>>
 
 \* Failed recovery, no row needed, tail_end failure, or end of pass.
@@ -29,7 +29,7 @@ Release ==
 Take ==
   /\ phase \in {"claim", "settle"} /\ Len(journal) < 3
   /\ phase' = IF phase = "claim" THEN "sendingClaim" ELSE "sendingSettlement"
-  /\ ~ready'
+  /\ ready' = FALSE
   /\ UNCHANGED <<journal, applied, plan>>
 
 Row == IF phase = "sendingClaim" THEN "claim" ELSE "settle"
@@ -37,7 +37,7 @@ Row == IF phase = "sendingClaim" THEN "claim" ELSE "settle"
 Commit ==
   /\ phase \in {"sendingClaim", "sendingSettlement"}
   /\ journal' = Append(journal, Row)
-  /\ applied' = Append(applied, Row) /\ ready'
+  /\ applied' = Append(applied, Row) /\ ready' = TRUE
   /\ phase' = IF phase = "sendingClaim" THEN "idle" ELSE "settle"
   /\ UNCHANGED plan
 

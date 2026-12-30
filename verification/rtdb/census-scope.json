@@ -577,15 +577,15 @@
       "test": "rust/crates/cell/src/agent/asked_passes.rs::local_backlog_pass_waits_for_running_pass_and_preserves_unheard_failure"
     },
     "rust/crates/cell/src/control.rs::reclaim_receipt_births": {
-      "model": "AttachTurns",
+      "model": "CellConcurrency",
       "test": "rust/crates/cell/src/control.rs::admin_uses_one_certified_caller_for_the_move_and_its_receipt"
     },
     "rust/crates/cell/src/control/balancer.rs::run_balancer": {
-      "model": "AttachTurns",
-      "test": "rust/crates/cell/src/control/balancer/attach_turns/tests.rs::a_slow_pool_is_not_scanned_twice_and_delays_no_other"
+      "model": "CellConcurrency",
+      "test": "rust/crates/cell/src/control/balancer.rs::only_a_move_that_two_scans_in_a_row_find_is_taken_up"
     },
     "rust/crates/cell/src/control/reclamation.rs::reclaim_cell_step": {
-      "model": "AttachTurns",
+      "model": "CellConcurrency",
       "test": "rust/crates/cell/src/control/reclamation.rs::reclamation_wait_retries_promptly_after_error_while_draining_and_backs_off_when_idle"
     },
     "rust/crates/cell/src/cut_views.rs::open_cut_view": {

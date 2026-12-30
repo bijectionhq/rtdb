@@ -194,7 +194,7 @@ Spec ==
 \* A queued reply takes priority over closure, even when both are ready.
 ReplyWins == (orderState = "replied") ~> (orderState = "answered")
 CloseReleasesCaller == (withdrawn /\ orderState # "idle") ~> (orderState \in Terminal)
-SentIsNeverUnsent == [][orderState \in {"offered", "waiting", "replied"} => orderState' # "unsent"]_vars
+SentIsNeverUnsent == [][(orderState \in {"offered", "waiting", "replied"}) => (orderState' # "unsent")]_vars
 
 \* Safety invariants.
 PreparedMatchesGeneration ==

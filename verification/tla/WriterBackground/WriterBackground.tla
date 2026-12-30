@@ -125,7 +125,7 @@ Leave ==
 \* kept_packets.rs::archive_owed shares one lock with foreground short packs.
 Archive ==
   /\ UNCHANGED timer
-  /\ \/ /\ ~worker /\ worker' /\ UNCHANGED <<owner,phase>>
+  /\ \/ /\ ~worker /\ worker' = TRUE /\ UNCHANGED <<owner,phase>>
      \/ /\ owner = "none" /\ owner' \in (IF worker THEN {"full","short"} ELSE {"short"})
         /\ phase' = "snapshot" /\ UNCHANGED worker
      \/ /\ phase = "snapshot" /\ phase' = "certified" /\ UNCHANGED <<owner,worker>>
