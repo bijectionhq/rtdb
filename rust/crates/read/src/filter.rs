@@ -65,6 +65,7 @@ pub use valid::ValidSelect;
 
 /// A column a predicate or an order names. `_key_prefix` is not one: places are selected by [`Predicate::places`] alone.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Column {
     Id,
     /// The row version's units, as a list of `Binary` values.
@@ -146,6 +147,7 @@ impl Compare {
 
 /// One key of an order. `_id` ascending always follows the last key, so every order is total.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct OrderKey {
     pub column: Column,
     pub descending: bool,
@@ -153,6 +155,7 @@ pub struct OrderKey {
 
 /// A keyset position: the order values and id, followed on row pages by the place and valid start when needed.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Keyset(pub Vec<Value>);
 
 impl Keyset {
@@ -244,6 +247,7 @@ impl Keyset {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum KeysetSide {
     /// Strictly after the position, in the order's direction.
     After,
@@ -253,6 +257,7 @@ pub enum KeysetSide {
 
 /// A `where` tree over one table's columns.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Filter {
     Compare { column: Column, op: Compare, value: Value },
     In { column: Column, values: Vec<Value> },
@@ -303,6 +308,7 @@ pub fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum KeySource {
     Indexed { output_prefix: Vec<u8>, membership: IndexedMembership },
     IndexedIntervals { registry: MembershipRegistry, intervals: MembershipIntervalSet },
@@ -310,6 +316,7 @@ pub enum KeySource {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct KeyInputs {
     first: KeySource,
     rest: Vec<KeySource>,
@@ -333,6 +340,7 @@ impl KeyInputs {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct IndexedMembership {
     pub registry: MembershipRegistry,
     pub selector: MembershipSelector,
@@ -345,6 +353,7 @@ impl IndexedMembership {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct MembershipRegistry {
     pub table: TableName,
     pub index: String,
@@ -356,6 +365,7 @@ pub struct MembershipRegistry {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum MembershipSelector {
     Group(Vec<Value>),
     Prefix(Vec<Value>),
@@ -364,6 +374,7 @@ pub enum MembershipSelector {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct MembershipInterval {
     pub output_prefix: Vec<u8>,
     pub lower: Option<Vec<Value>>,
@@ -372,6 +383,7 @@ pub struct MembershipInterval {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "Vec<MembershipInterval>")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct MembershipIntervalSet(Vec<MembershipInterval>);
 
 impl TryFrom<Vec<MembershipInterval>> for MembershipIntervalSet {
@@ -602,6 +614,7 @@ pub fn check_order(order: &[OrderKey], def: &TableDef) -> Result<(), String> {
 
 /// The rows of one table, at named places or at every place, that satisfy an optional filter.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Predicate {
     pub table: TableName,
     /// Exact partition values. Without values, prefixes or an indexed input the predicate selects every partition

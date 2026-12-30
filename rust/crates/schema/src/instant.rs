@@ -8,6 +8,7 @@ mod sample_step;
 pub use sample_step::sample_end;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Sample {
     pub at_micros: i64,
     pub accepted_micros: Option<i64>,

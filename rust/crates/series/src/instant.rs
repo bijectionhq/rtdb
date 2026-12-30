@@ -23,6 +23,7 @@ pub const MAX_INSTANT_SERIES_BYTES: usize = 256 << 20;
 pub use rtdb_schema::instant::Sample;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Op {
     Put(Sample),
     Point(i64),
@@ -48,6 +49,7 @@ impl Op {
 const ERASED_SERIES: &[u8] = b"\0rtdb/erased-series";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Edit {
     pub table: TableName,
     pub place: Vec<u8>,

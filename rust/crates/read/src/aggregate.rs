@@ -16,6 +16,7 @@ use aggregate_prefix::AggregateFields;
 
 /// One measure of an aggregate. Nulls are skipped; an empty group's sum, minimum and maximum are `Null`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Measure {
     Count,
     Sum(String),

@@ -50,6 +50,7 @@ const _: () = assert!(JOIN_LEFT_ROWS * NEAREST_PER <= MAX_ANSWER_ROWS);
 /// The right side of a join: a spatial index of a table, read at the same
 /// cut, with its own places, filter, valid-time selection and staged edits.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct JoinRight {
     pub predicate: Predicate,
     pub index: String,
@@ -70,6 +71,7 @@ impl JoinRight {
 
 /// The logical position of an ordered or ranked left page.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum JoinLeft {
     Ranked(RankedCursor),
     Rows(Keyset),
@@ -83,6 +85,7 @@ pub enum JoinLeft {
 /// of the request, reader, indexes, position and any pending fact.
 /// Callers crossing a trust boundary must authenticate the complete cursor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct JoinCursor {
     pub cut: Cut,
     pub generation: [u8; 32],

@@ -32,6 +32,7 @@ pub const PAGE_BYTES: usize = 1 << 20;
 
 /// The existing authenticated held-answer pair, with a metadata projection and the position after which to resume.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Request {
     pub witness: crate::replay::QueryWitness,
     pub columns: BTreeSet<String>,

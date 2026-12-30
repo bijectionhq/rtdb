@@ -91,6 +91,7 @@ use rtdb_schema::model::{ColumnType, F32, F64, IndexKind, Row, TableDef, TableNa
 
 /// Which declared columns a row answer carries. System columns always come back.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Projection {
     All,
     Columns(BTreeSet<String>),
@@ -179,9 +180,11 @@ impl Projection {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum SeriesDirection { Ascending, Descending }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Shape {
     InstantSeries {
         direction: SeriesDirection, ids: BTreeSet<Vec<u8>>, prefix: Option<Vec<u8>>, limit: u32, after: Option<Keyset>,
@@ -263,12 +266,14 @@ pub struct Group {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub enum MeasureFragment {
     Value(Value),
     IntegerSum(i128),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub struct GroupFragment {
     pub key: Vec<Value>,
     pub measures: Vec<MeasureFragment>,
@@ -289,6 +294,7 @@ impl GroupFragment {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub enum AggregateFragment {
     Count(u64),
     Groups(Vec<GroupFragment>),

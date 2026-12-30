@@ -4,6 +4,7 @@ use sha2::Digest as _;
 
 /// A query dependency and its authenticated replay input, carried as a unit.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct QueryWitness {
     pub sealed: Vec<u8>,
     pub recipe: Vec<u8>,

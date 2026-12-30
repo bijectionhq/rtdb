@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 /// A total's evaluation clock. A moving valid instant advances by the same elapsed time as this clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct TotalFrame {
     pub live_at: Timestamp,
     pub moving_valid_time: bool,

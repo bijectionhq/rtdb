@@ -31,6 +31,7 @@ pub fn checked_fused_report_bytes(served: &[Option<super::VectorServed>], trunca
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum FuseRank {
     Text { index: String, query: String },
     Vector {
@@ -51,6 +52,7 @@ impl FuseRank {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct FuseComponent {
     pub predicate: Predicate,
     /// Output required on hits of this table, after merging full windows.

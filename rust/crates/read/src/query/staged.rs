@@ -15,6 +15,7 @@ pub const MAX_STAGED_BYTES: usize = 1 << 20;
 
 /// The replacement timeline for each edited key of the query's table.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Staged {
     #[serde(deserialize_with = "split_rows")]
     rows: BTreeMap<Vec<u8>, Option<Arc<Row>>>,
