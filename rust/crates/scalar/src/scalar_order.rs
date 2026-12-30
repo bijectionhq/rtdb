@@ -45,9 +45,8 @@ use vstd::arithmetic::power2::pow2;
 use vstd::bits::{lemma_u128_shl_is_mul, lemma_u64_shl_is_mul, lemma_u64_shr_is_div};
 
 /// The one number a hash reads for a binary64 value ([`numeral`]).
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Numeral {
     Integer(i64),
     /// The numeric form of a value that no `i64` equals: one zero and one NaN.

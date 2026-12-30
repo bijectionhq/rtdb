@@ -25,9 +25,8 @@ pub const MAX_CLOCK_RATE_PPM: u32 = 5_000;
 const MAX_POLICY_AHEAD_US: u64 = 600_000_000;
 
 /// RTDB policy on raw signed readings. A public trusted-time observation is already widened.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Hash))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct ClockBounds {
     pub max_behind_us: u64,
     pub max_ahead_us: u64,
@@ -171,9 +170,8 @@ impl ClockBounds {
 }
 
 /// A true-time floor, and the policy that it was widened under.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SafeLowerBound {
     at_us: i64,
     bounds: ClockBounds,
@@ -219,9 +217,8 @@ impl SafeLowerBound {
 }
 
 /// A persisted observation cannot acquire a later floor through a policy change.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DurableTimeFact {
     lower: SafeLowerBound,
     upper: Option<i64>,

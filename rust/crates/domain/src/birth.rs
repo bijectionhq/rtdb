@@ -14,8 +14,8 @@ pub const LIFECYCLE_RETRY_MILLIS: u64 = 24 * 60 * 60 * 1_000;
 pub const MAX_FEED_KEY: usize = 64;
 
 /// A validated, non-empty database feed key within [`MAX_FEED_KEY`] bytes.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FeedKey(Vec<u8>);
 
 #[cfg(verus_keep_ghost)]

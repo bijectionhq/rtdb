@@ -18,9 +18,8 @@
 use vstd::prelude::*;
 
 /// A test that turns a truth into a known one: `IS TRUE`, `IS FALSE`, `IS UNKNOWN` and `IS NOT UNKNOWN`.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Definite {
     IsTrue,
     IsFalse,
@@ -29,9 +28,8 @@ pub enum Definite {
 }
 
 /// Where the left operand of a comparison lies against the right one: `std::cmp::Ordering`, in a type Verus reads.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Order {
     Less,
     Equal,
@@ -39,9 +37,8 @@ pub enum Order {
 }
 
 /// A comparison operator: `=`, `<>`, `<`, `<=`, `>` and `>=`.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Relation {
     Eq,
     NotEq,
@@ -53,9 +50,8 @@ pub enum Relation {
 
 /// How two keys compare when either is absent, at every depth inside a list or struct. Present keys compare by SQL
 /// equality in both.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NullEquality {
     /// SQL equality, unknown beside a NULL: join keys.
     Unknown,

@@ -35,9 +35,8 @@ pub open spec fn carry_spec(ceiling: i64, n: u64) -> Option<i64> {
 /// unchanged: an outer hop's anchor precedes the inner hop's request, so the
 /// witness is fresh for every hop, each carrying it by its own count. No host
 /// wall clock is an input.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RelayWitness {
     pub floor_us: i64,
     pub ceiling_us: i64,

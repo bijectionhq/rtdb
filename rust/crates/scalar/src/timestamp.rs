@@ -5,8 +5,7 @@ use vstd::prelude::*;
 
 /// Signed microseconds since the Unix epoch, with the extrema reserved as unbounded endpoints. `timestamp_order.rs` orders them.
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the number alone.")]
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash))]
+#[derive(Clone, Copy, Debug, Hash)]
 #[cfg_attr(all(feature = "serde", any(not(verus_keep_ghost), feature = "verus")), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, not(all(feature = "verus", feature = "serde"))), vstd::prelude::verus_verify)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus", feature = "serde"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
@@ -17,8 +16,8 @@ use vstd::prelude::*;
 pub struct Timestamp(pub i64);
 
 /// The last timestamp has no successor.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug)]
 pub struct NoFollowingChronon;
 
 impl Timestamp {
