@@ -83,7 +83,7 @@ impl Queue {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Queue {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.is_sound(), out.waiting@.len() == 0, out.held == 0))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.is_sound(), out.waiting@.len() == 0, out.held == 0, out.next == 1))]
     pub(super) fn empty() -> Self {
         Self { waiting: Vec::new(), turns: Vec::new(), granted: None, owed: 0, next: 1, held: 0 }
     }
@@ -165,6 +165,7 @@ impl Queue {
             final(self).is_sound(),
             out is None <==> old(self).next == u64::MAX,
             out is None ==> *final(self) == *old(self),
+            out matches Some(id) ==> id == old(self).next && final(self).next == id + 1,
             out matches Some(id) ==> final(self).waiting@ == old(self).waiting@.push(Waiter { database, id }),
             final(self).turns@ == old(self).turns@ || final(self).turns@ == old(self).turns@.push(database),
             final(self).granted == old(self).granted, final(self).owed == old(self).owed, final(self).held == old(self).held,
@@ -216,6 +217,7 @@ impl Queue {
         ensures
             final(self).is_placed(),
             final(self).waiting@ == old(self).waiting@.remove(at as int),
+            final(self).next == old(self).next,
             drops_one(old(self).turns@, final(self).turns@, old(self).waiting@[at as int].database),
             final(self).granted == old(self).granted, final(self).owed == old(self).owed, final(self).held == old(self).held,
             forall|id: u64| has(old(self).waiting@, id) && id != old(self).waiting@[at as int].id ==> has(final(self).waiting@, id),
@@ -278,6 +280,7 @@ impl Queue {
             final(self).is_sound(),
             final(self).waiting@ == old(self).waiting@, final(self).held == old(self).held,
             final(self).granted == out,
+            final(self).next == old(self).next,
             out is None <==> old(self).waiting@.len() == 0,
             out is None ==> final(self).owed == 0 && final(self).turns@ == old(self).turns@,
             out matches Some(id) ==> final(self).owed == old(self).owed && final(self).turns@ == turned(old(self).turns@)
@@ -322,6 +325,8 @@ impl Queue {
         ensures
             final(self).is_sound(),
             final(self).held == old(self).held,
+            final(self).next == old(self).next,
+            final(self).owed == if final(self).granted is Some { old(self).owed } else { 0 },
             old(self).granted != Some(id) ==> out is None && final(self).granted == old(self).granted,
             old(self).granted == Some(id) ==> out == final(self).granted && (out is None <==> final(self).waiting@.len() == 0),
             !has(old(self).waiting@, id) ==> final(self).waiting@ == old(self).waiting@,
@@ -342,9 +347,18 @@ impl Queue {
         ensures
             final(self).is_sound(),
             final(self).held == old(self).held + 1,
+            final(self).next == old(self).next,
+            mine matches Some(id) ==> (
+                if has(old(self).waiting@, id) {
+                    exists|at: int| 0 <= at < old(self).waiting@.len()
+                        && (#[trigger] old(self).waiting@[at]).id == id && final(self).waiting@ == old(self).waiting@.remove(at)
+                } else { final(self).waiting@ == old(self).waiting@ }
+            ),
             old(self).granted is None || old(self).granted != mine ==> out is None && final(self).granted == old(self).granted,
             old(self).granted is Some && old(self).granted == mine ==> out == final(self).granted
                 && (out is Some <==> old(self).owed > 0 && final(self).waiting@.len() > 0),
+            out is Some ==> final(self).owed + 1 == old(self).owed,
+            old(self).granted != mine ==> final(self).owed == old(self).owed,
             mine is None ==> final(self).waiting@ == old(self).waiting@ && final(self).turns@ == old(self).turns@,
     ))]
     pub(super) fn admit(&mut self, mine: Option<u64>) -> Option<u64> {
@@ -363,6 +377,9 @@ impl Queue {
         ensures
             final(self).is_sound(),
             final(self).waiting@ == old(self).waiting@, final(self).held == old(self).held,
+            final(self).next == old(self).next,
+            old(self).granted != Some(id) ==> final(self).owed == old(self).owed,
+            old(self).granted == Some(id) && old(self).owed > 0 ==> final(self).owed + 1 == old(self).owed,
             old(self).granted != Some(id) ==> out is None && final(self).granted == old(self).granted,
             old(self).granted == Some(id) ==> out == final(self).granted && (out is Some <==> old(self).owed > 0),
             old(self).owed > 0 && old(self).granted == Some(id) ==> final(self).owed < old(self).owed,
@@ -379,6 +396,8 @@ impl Queue {
             final(self).is_sound(),
             final(self).waiting@ == old(self).waiting@, final(self).held == old(self).held,
             out == final(self).granted,
+            final(self).next == old(self).next,
+            out is Some ==> final(self).owed + 1 == old(self).owed,
             out is Some <==> old(self).owed > 0 && old(self).waiting@.len() > 0,
             old(self).owed > 0 ==> final(self).owed < old(self).owed,
             out is None ==> final(self).turns@ == old(self).turns@,
@@ -400,6 +419,8 @@ impl Queue {
             final(self).is_sound(),
             final(self).waiting@ == old(self).waiting@,
             final(self).held == if old(self).held == 0 { 0 } else { old(self).held - 1 },
+            final(self).next == old(self).next,
+            old(self).owed == usize::MAX ==> final(self).owed == usize::MAX,
             old(self).granted is Some ==> out is None && final(self).granted == old(self).granted && final(self).turns@ == old(self).turns@
                 && (old(self).owed < usize::MAX ==> final(self).owed == old(self).owed + 1),
             old(self).granted is None ==> out == final(self).granted && (out is None <==> old(self).waiting@.len() == 0),

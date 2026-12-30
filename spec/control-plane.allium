@@ -1266,6 +1266,10 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- As open-seat utilization rises above 75%, effective idle-park deadlines tighten adaptively toward the minimum tick interval.
 -- A clean cold wake reuses the verified sealed head and runs independent read-only opening steps concurrently without redundant head observations or archive prefix scans.
 -- Multi-tenant wake admission orders waiting databases through a per-database round-robin queue rather than unranked broadcast wakeups.
+-- With room for the database and a wake activation, a request blocked only by pacing queues if a place and waiter number remain available.
+-- A spent keeper genesis token takes precedence over a spent storage prefix token in the queue reason.
+-- Waiter numbers begin at one and advance once per successful join, without reuse when a waiter leaves or is admitted.
+-- Passing a turn keeps the waiter in place and consumes exactly one owed turn when one is available.
 -- Each opened database receives a per-database fair-share memory handle backed by the node's memory pool, which keeps an equal share for each open database, also while it holds nothing. A database above its share takes only what is left once every other open one could have its whole share.
 -- An over-share reservation cannot exceed the remaining bytes after protecting sibling floors, even at the maximum pool limit.
 -- A pool node serves at once 128 requests for each whole 64 MiB of its execution memory, and 128 at least.

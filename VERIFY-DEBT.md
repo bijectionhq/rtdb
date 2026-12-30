@@ -894,6 +894,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Confirm solver evidence for `read_only_refusal`, and that its two new controls compile and fail only its postcondition.
   Least certain is `read_only_refusal_discloses_every_named_reason`, which leaves the closure parameter unused.
 
+- [ ] **test(bindings): bind paced admission and queue accounting to 26 controls (2026-12-30)** Central verification remains pending.
+  Run `python3 -B verification/rtdb/check_verus_bindings.py`, `python3 -B verification/rtdb/run_area.py admission_step --full-controls`, `python3 -B verification/rtdb/run_area.py admission_queue --full-controls` and `python3 verification/in_place.py rust/crates/cell --controls`.
+  Confirm the new contracts prove waiter removal and exact turn accounting and that each mutation fails only the named postcondition.
+
 - [ ] **test(bindings): distinguish failover version outcomes and challenge 30 more decision branches (2026-12-30)** Central verification remains pending for the bindings gate and controls in `w39_c03_steps`, `w50_a06_steps`, `w50_a20_steps`, `w51_a02_steps`, `w51_a03_steps` and `w51_a04_steps`.
   Confirm each mutation fails only the named postcondition, including both early returns on scan reservation overflow.
   The duplicate-version mutation remains in `w40_c06_steps` as `adapter_unique_version`, while `w39_c03_steps` now discards the sole version.

@@ -19,6 +19,66 @@
     "proof::laws::the_queue_stays_within_its_bound": "verification/verus/admission_step/laws.rs"
   },
   "controls": {
+    "genesis_wait_blames_prefix": {
+      "defect": "Report a spent storage prefix when keeper genesis is blocking.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "(_, false, _, Pace::Spent, _) => Short::Pace(Paced::KeeperGenesis),", "replace": "(_, false, _, Pace::Spent, _) => Short::Pace(Paced::StorePrefix),"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "decide", "category": "postcondition not satisfied"}]
+    },
+    "prefix_wait_blames_genesis": {
+      "defect": "Report a spent genesis token when only the prefix is spent.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "(_, false, _, Pace::Ready, Pace::Spent) => Short::Pace(Paced::StorePrefix),", "replace": "(_, false, _, Pace::Ready, Pace::Spent) => Short::Pace(Paced::KeeperGenesis),"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "decide", "category": "postcondition not satisfied"}]
+    },
+    "prefix_wins_when_both_spent": {
+      "defect": "Give storage priority when both paces are spent.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "(_, false, _, Pace::Spent, _) => Short::Pace(Paced::KeeperGenesis),", "replace": "(_, false, _, Pace::Spent, Pace::Spent) => Short::Pace(Paced::StorePrefix),\n        (_, false, _, Pace::Spent, _) => Short::Pace(Paced::KeeperGenesis),"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "decide", "category": "postcondition not satisfied"}]
+    },
+    "paced_wake_loses_queue_place": {
+      "defect": "Refuse a wake blocked only by pacing even with space in the queue.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "if budgets.queued >= budgets.max_queued {", "replace": "if budgets.queued >= budgets.max_queued || matches!(activation, Activation::Wake) {"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "decide", "category": "postcondition not satisfied"}]
+    },
+    "overflow_waiter_queues": {
+      "defect": "Queue a blocked activation when the queue has reached its limit.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "if budgets.queued >= budgets.max_queued {", "replace": "if budgets.queued > budgets.max_queued {"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "decide", "category": "postcondition not satisfied"}]
+    },
+    "ready_activation_waits": {
+      "defect": "Queue an activation with both tokens and capacity available.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "(_, false, _, Pace::Ready, Pace::Ready) => return Decision::Admit,", "replace": "(_, false, _, Pace::Ready, Pace::Ready) => Short::Pace(Paced::StorePrefix),"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "decide", "category": "postcondition not satisfied"}]
+    },
+    "unlimited_writes_block_recovery": {
+      "defect": "Treat an absent write limit as exhausted.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "Some(max) => budgets.writes_in_flight >= max,\n        None => false,", "replace": "Some(max) => budgets.writes_in_flight >= max,\n        None => true,"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "decide", "category": "postcondition not satisfied"}]
+    },
+    "occupied_wake_charged_twice": {
+      "defect": "Require another free slot for a database that holds one.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "    if !occupied && held >= max_held {\n        Some(ResidencyOverload::AwakeState)", "replace": "    if held >= max_held {\n        Some(ResidencyOverload::AwakeState)"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "refused_wake", "category": "postcondition not satisfied"}]
+    },
+    "held_slot_bypasses_wake_cap": {
+      "defect": "Exempt an occupied database from the concurrent wake limit.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "} else if waking >= max_waking {\n        Some(ResidencyOverload::WakesInFlight)\n    } else {\n        None\n", "replace": "} else if !occupied && waking >= max_waking {\n        Some(ResidencyOverload::WakesInFlight)\n    } else {\n        None\n"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "refused_wake", "category": "postcondition not satisfied"}]
+    },
+    "waiter_misses_own_turn": {
+      "defect": "Keep a waiter waiting after the reservation for another request ends.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "if !held_for_another { return Turn::Decide; }", "replace": "if !held_for_another && !waiting { return Turn::Decide; }"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "no_queue_blocks_free_turn": {
+      "defect": "Refuse an unreserved turn when queueing is disabled.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "if !held_for_another { return Turn::Decide; }", "replace": "if !held_for_another && max_queued > 0 { return Turn::Decide; }"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "open_limit_ignored": {
+      "defect": "Report room on a node already above the open database limit.",
+      "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "memory_available > memory_per_open && open < max_open", "replace": "memory_available > memory_per_open && open != max_open"}],
+      "expect": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "function": "has_room", "category": "postcondition not satisfied"}]
+    },
     "recovery_uses_wake_budget": {
       "defect": "Apply the wake refusal rule to a recovery that should queue.",
       "mutate": [{"file": "verification/verus/admission_step/laws.rs", "find": "let recovery = decide(Activation::Failover, budgets);\n    assert(recovery", "replace": "let recovery = decide(Activation::Wake, budgets);\n    assert(recovery"}],

@@ -35,6 +35,76 @@
     "proof::laws::a_paced_waiter_holds_nobody_up": "verification/verus/admission_queue/laws.rs"
   },
   "controls": {
+    "first_waiter_gets_zero": {
+      "defect": "Start the waiter sequence at zero.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "owed: 0, next: 1, held: 0 }", "replace": "owed: 0, next: 0, held: 0 }"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "empty", "category": "postcondition not satisfied"}]
+    },
+    "join_skips_a_number": {
+      "defect": "Advance the next waiter number twice while numbers remain.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "self.next = id + 1;", "replace": "self.next = id + 1;\n        if self.next < u64::MAX { self.next += 1; }"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "join", "category": "postcondition not satisfied"}]
+    },
+    "last_number_refused_early": {
+      "defect": "Reject a waiter while the last usable number is still available.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "if self.next == u64::MAX { return None; }", "replace": "if self.next >= u64::MAX - 1 { return None; }"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "join", "category": "postcondition not satisfied"}]
+    },
+    "empty_queue_recycles_numbers": {
+      "defect": "Recycle waiter numbers after the last removal.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "self.waiting.remove(at);", "replace": "self.waiting.remove(at);\n        if self.waiting.len() == 0 { self.next = 1; }"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "take_out", "category": "postcondition not satisfied"}]
+    },
+    "idle_turn_restarts_sequence": {
+      "defect": "Restart the number sequence when there is nobody to wake.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "self.owed = 0;\n            return None;", "replace": "self.owed = 0;\n            self.next = 1;\n            return None;"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "give_turn", "category": "postcondition not satisfied"}]
+    },
+    "departure_loses_debt": {
+      "defect": "Discard owed turns when a waiter leaves behind another waiter.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "self.take_out(at);\n        if self.is_anothers_turn(Some(id))", "replace": "self.take_out(at);\n        self.owed = 0;\n        if self.is_anothers_turn(Some(id))"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "leave", "category": "postcondition not satisfied"}]
+    },
+    "admitted_waiter_remains": {
+      "defect": "Keep the admitted waiter in the queue when no turn is reserved.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "let Some(id) = mine else { return None };", "replace": "let Some(id) = mine else { return None };\n        if self.granted.is_none() { return None; }"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "admit", "category": "postcondition not satisfied"}]
+    },
+    "admission_spends_extra_turn": {
+      "defect": "Consume two owed turns while admitting the holder of a grant.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "if self.is_anothers_turn(mine) || self.granted.is_none() { return None; }\n        self.next_owed()", "replace": "if self.is_anothers_turn(mine) || self.granted.is_none() { return None; }\n        if self.owed > 1 { self.owed -= 1; }\n        self.next_owed()"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "admit", "category": "postcondition not satisfied"}]
+    },
+    "passing_loses_later_turns": {
+      "defect": "Keep only the first owed turn when the holder passes.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "if self.is_anothers_turn(Some(id)) || self.granted.is_none() { return None; }\n        self.next_owed()", "replace": "if self.is_anothers_turn(Some(id)) || self.granted.is_none() { return None; }\n        if self.owed > 1 { self.owed = 1; }\n        self.next_owed()"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "pass", "category": "postcondition not satisfied"}]
+    },
+    "stranger_cancels_debt": {
+      "defect": "Clear the debt when a waiter without the grant tries to pass.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "if self.is_anothers_turn(Some(id)) || self.granted.is_none() { return None; }\n        self.next_owed()", "replace": "if self.is_anothers_turn(Some(id)) || self.granted.is_none() { self.owed = 0; return None; }\n        self.next_owed()"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "pass", "category": "postcondition not satisfied"}]
+    },
+    "handoff_drops_remaining_debt": {
+      "defect": "Wake one waiter but lose all remaining turns.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "self.owed -= 1;\n        self.give_turn()", "replace": "self.owed = 0;\n        self.give_turn()"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "next_owed", "category": "postcondition not satisfied"}]
+    },
+    "saturated_debt_resets": {
+      "defect": "Erase all owed turns when the counter is saturated.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "if self.owed < usize::MAX { self.owed += 1; }", "replace": "if self.owed < usize::MAX { self.owed += 1; } else { self.owed = 0; }"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "end", "category": "postcondition not satisfied"}]
+    },
+    "ending_slot_skips_next_id": {
+      "defect": "Advance the waiter sequence when a slot is released.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "if self.granted.is_none() { return self.give_turn(); }", "replace": "if self.granted.is_none() { return self.give_turn(); }\n        if self.next < u64::MAX { self.next += 1; }"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "end", "category": "postcondition not satisfied"}]
+    },
+    "unreserved_turn_is_held": {
+      "defect": "Treat an unreserved turn as belonging to another waiter.",
+      "mutate": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "find": "(None, _) => false,", "replace": "(None, _) => true,"}],
+      "expect": [{"file": "rust/crates/cell/src/agent/queue_step.rs", "function": "is_anothers_turn", "category": "postcondition not satisfied"}]
+    },
     "requeue_waiter": {
       "defect": "Enqueue a waiter a second time.",
       "mutate": [{"file": "rust/crates/cell/src/residency/admission_step.rs", "find": "if waiting { return Turn::Wait; }", "replace": "if waiting { return Turn::Join; }"}],

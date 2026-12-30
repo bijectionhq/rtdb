@@ -161,6 +161,11 @@ pub fn has_room(memory_available: u64, memory_per_open: u64, open: usize, max_op
         out matches Decision::Queue(short) ==> budgets.queued < budgets.max_queued
             && (short is Activations <==> full(*budgets))
             && (activation is Wake ==> !wakes_full(*budgets)),
+        roomy(*budgets) && !wakes_full(*budgets) && paced(*budgets)
+            && budgets.queued < budgets.max_queued ==> out is Queue,
+        out matches Decision::Queue(Short::Pace(resource)) ==>
+            (resource is KeeperGenesis <==> budgets.genesis is Spent)
+            && (resource is StorePrefix ==> budgets.prefix is Spent),
         activation is Failover && roomy(*budgets) && budgets.queued < budgets.max_queued ==> !(out is Refuse),
 ))]
 pub fn decide(activation: Activation, budgets: &Budgets) -> Decision {
