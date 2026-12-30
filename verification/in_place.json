@@ -21512,6 +21512,244 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "an_ended_head_is_read": {
+          "function": "rtdb_cell::head_access::head_access_step::floor_action",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "return FloorAction::Departure; }\n    if ended { FloorAction::Ended } else { FloorAction::Read }",
+          "replace": "return FloorAction::Departure; }\n    FloorAction::Read",
+          "defect": "Read the floor of a held head that has ended."
+        },
+        "a_birth_without_a_point_loses_its_time": {
+          "function": "rtdb_cell::head_access::head_access_step::starting_floor",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "(Some(None), _) | (None, None) => FloorCut { position: 0, time: original_time },",
+          "replace": "(Some(None), _) | (None, None) => FloorCut { position: 0, time: None },",
+          "defect": "Drop the original time when the floor starts at zero."
+        },
+        "a_spent_page_still_fills_the_allowance": {
+          "function": "rtdb_cell::head_access::head_access_step::page_part",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if offset >= entries { return 0; }",
+          "replace": "if offset >= entries { return limit; }",
+          "defect": "Take entries from a held page that has none left."
+        },
+        "the_first_birth_is_forgotten": {
+          "function": "rtdb_cell::head_access::head_access_step::lowest_birth",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "        None => next,",
+          "replace": "        None => FloorCut { position: 0, time: None },",
+          "defect": "Start at zero and not at the first birth."
+        },
+        "a_writing_lineage_is_unreadable": {
+          "function": "rtdb_cell::head_access::head_access_step::lineage_readable",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    parked || writing\n}",
+          "replace": "    parked\n}",
+          "defect": "Refuse to read the lineage of a writing head."
+        },
+        "a_full_survey_of_targets_is_refused": {
+          "function": "rtdb_cell::head_access::head_access_step::fits_survey",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Survey::Targets(n) => n <= maximum,",
+          "replace": "Survey::Targets(n) => n < maximum,",
+          "defect": "Refuse a survey whose targets exactly fill the maximum."
+        },
+        "a_direct_child_reads_as_indirect": {
+          "function": "rtdb_cell::head_access::head_access_step::target",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "else if parent == root { Target::Direct }",
+          "replace": "else if parent == root { Target::Indirect }",
+          "defect": "Report a child of the root as an indirect descendant."
+        },
+        "a_counter_ignores_its_archive_owner": {
+          "function": "rtdb_cell::head_access::head_access_step::counter_owner",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "archive_owner(owner, home) && database == requested",
+          "replace": "database == requested",
+          "defect": "Accept a counter that another log owns."
+        },
+        "a_lower_bound_is_ignored": {
+          "function": "rtdb_cell::head_access::head_access_step::floor_bound",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Some(cut) if current.position > cut.position => cut,",
+          "replace": "Some(cut) if current.position > cut.position => current,",
+          "defect": "Keep the current floor over a lower bound."
+        },
+        "a_cursor_just_before_the_floor_expires": {
+          "function": "rtdb_cell::head_access::head_access_step::held_refusal",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "floor > 0 && cursor < floor - 1",
+          "replace": "floor > 0 && cursor < floor",
+          "defect": "Expire a cursor whose next entry is the floor."
+        },
+        "an_absent_mark_advances": {
+          "function": "rtdb_cell::head_access::head_access_step::idle_advance",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Some(position) => position > applied, None => false",
+          "replace": "Some(position) => position > applied, None => true",
+          "defect": "Advance an idle head without a mark."
+        },
+        "a_refused_time_reads_as_empty": {
+          "function": "rtdb_cell::head_access::head_access_step::idle_reply",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "(_, Err(refused)) => IdleReply::MissingTime(refused),",
+          "replace": "(_, Err(_)) => IdleReply::Empty,",
+          "defect": "Report a position without a time as an empty reply."
+        },
+        "an_owner_feed_ignores_the_expected_name": {
+          "function": "rtdb_cell::head_access::head_access_step::owner_feed_name_matches",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    has_bound && (!has_expected_name || name_eq)\n}",
+          "replace": "    has_bound\n}",
+          "defect": "Accept a bound name that differs from the requested one."
+        },
+        "a_pool_without_a_feed_matches": {
+          "function": "rtdb_cell::head_access::head_access_step::pool_feed_matches_pool",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    has_feed && same_pool\n}",
+          "replace": "    same_pool\n}",
+          "defect": "Report a pool feed that is not installed."
+        },
+        "a_declared_loss_excuses_no_quarantine": {
+          "function": "rtdb_cell::head_access::head_access_step::quarantine_end_excuses",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    is_lost || is_drop\n}",
+          "replace": "    is_drop\n}",
+          "defect": "Hold a lingering quarantine against a declared loss."
+        },
+        "a_route_is_confirmed_in_another_pool": {
+          "function": "rtdb_cell::head_access::head_access_step::route_confirmation_matches",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    head_in_pool && has_current_route && pool_eq && gen_eq\n}",
+          "replace": "    head_in_pool && has_current_route && gen_eq\n}",
+          "defect": "Confirm a route whose register names another pool."
+        },
+        "a_page_with_changes_is_held": {
+          "function": "rtdb_cell::head_access::head_access_step::route_changes_should_hold",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    before_deadline && is_empty_page\n}",
+          "replace": "    before_deadline\n}",
+          "defect": "Hold a page of route changes that already has entries."
+        },
+        "a_published_name_discloses_nothing": {
+          "function": "rtdb_cell::head_access::head_access_step::unnamed_belongs_to_database",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    published_matches || state_matches_db\n}",
+          "replace": "    state_matches_db\n}",
+          "defect": "Ignore that the name was published for the database."
+        },
+        "a_signed_binding_ignores_its_terms": {
+          "function": "rtdb_cell::head_access::head_access_step::signed_binding_terms_valid",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    same_database && terms_eq\n}",
+          "replace": "    same_database\n}",
+          "defect": "Accept a signed birth under other terms than the recorded ones."
+        },
+        "an_active_holding_ignores_its_epoch": {
+          "function": "rtdb_cell::agent::residency_step::active_writer_holding_matches",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    same_seat && epoch_matches && !is_erase_only && serving_count > 0\n}",
+          "replace": "    same_seat && !is_erase_only && serving_count > 0\n}",
+          "defect": "Confirm an active writer under another epoch."
+        },
+        "an_active_scope_ignores_the_standing": {
+          "function": "rtdb_cell::agent::residency_step::active_writer_scope_matches",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    db_matches && pool_matches && cell_matches && may_hold && serving_active\n}",
+          "replace": "    db_matches && pool_matches && cell_matches && serving_active\n}",
+          "defect": "Confirm an active writer on a node that may not hold seats."
+        },
+        "a_region_without_rolled_segments_flushes": {
+          "function": "rtdb_cell::agent::residency_step::should_spawn_cover_rolled",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    rolled && !transient_erase\n}",
+          "replace": "    !transient_erase\n}",
+          "defect": "Spawn a covering flush without a rolled segment."
+        },
+        "a_departed_move_ignores_its_pool": {
+          "function": "rtdb_cell::agent::residency_step::departed_move_verdict",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    if pool_matches && generation_matches {\n        DepartedMoveVerdict::Moved",
+          "replace": "    if generation_matches {\n        DepartedMoveVerdict::Moved",
+          "defect": "Settle a move whose route names another pool than the directory."
+        },
+        "an_owed_retirement_reads_as_done": {
+          "function": "rtdb_cell::agent::residency_step::expire_retire_action",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "        ExpireRetireAction::RetrySoon\n",
+          "replace": "        ExpireRetireAction::Done\n",
+          "defect": "Finish an index retirement that is still owed."
+        },
+        "a_node_holds_against_its_standing": {
+          "function": "rtdb_cell::agent::residency_step::node_may_hold",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    !is_draining && standing_may_hold\n}",
+          "replace": "    !is_draining\n}",
+          "defect": "Hold seats on a node whose standing forbids it."
+        },
+        "a_local_append_is_no_progress": {
+          "function": "rtdb_cell::agent::residency_step::job_root_progress",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    appended || backlogged\n}",
+          "replace": "    backlogged\n}",
+          "defect": "Skip the job root after a local append."
+        },
+        "a_job_accepts_another_seat": {
+          "function": "rtdb_cell::agent::residency_step::job_seat_matches",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    same_seat && epoch_matches\n}",
+          "replace": "    epoch_matches\n}",
+          "defect": "Report a job for another seat than the sampled one."
+        },
+        "a_seat_that_wants_no_root_is_planned": {
+          "function": "rtdb_cell::agent::residency_step::plan_jobs_candidate_eligible",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    expected_matches && !is_erase_only && wants_root\n}",
+          "replace": "    expected_matches && !is_erase_only\n}",
+          "defect": "Publish demand for a seat that wants no root."
+        },
+        "a_plan_outlives_the_current_epoch": {
+          "function": "rtdb_cell::agent::residency_step::plan_jobs_epoch_still_active",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "Some(epoch) => same_seat && seated_epoch == current_epoch && epoch == seated_epoch,",
+          "replace": "Some(epoch) => same_seat && epoch == seated_epoch,",
+          "defect": "Plan jobs under an epoch that is no longer current."
+        },
+        "a_forced_eviction_stops_early": {
+          "function": "rtdb_cell::agent::residency_step::pressure_evict_should_stop",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    evicted > 0 && !is_pressured && !force_early\n}",
+          "replace": "    evicted > 0 && !is_pressured\n}",
+          "defect": "Stop a forced eviction after the first victim."
+        },
+        "a_successor_proves_keys_without_standing": {
+          "function": "rtdb_cell::agent::residency_step::prove_keys_admitted",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    may_hold && successor_is_me\n}",
+          "replace": "    successor_is_me\n}",
+          "defect": "Answer a key probe on a node that may not hold seats."
+        },
+        "a_draining_node_keeps_an_unserved_seat": {
+          "function": "rtdb_cell::agent::residency_step::unserved_seat_action",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "        UnservedSeatAction::Release\n",
+          "replace": "        UnservedSeatAction::Nothing\n",
+          "defect": "Leave an unserved writer seated on a node that may not hold it."
+        },
+        "a_transient_erase_runs_maintenance": {
+          "function": "rtdb_cell::agent::residency_step::visit_runs_maintenance",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    !transient_erase && !is_parking\n}",
+          "replace": "    !is_parking\n}",
+          "defect": "Publish maintenance demand during a transient erase."
+        },
+        "a_refused_index_stage_is_retried": {
+          "function": "rtdb_cell::agent::residency_step::activate_stage_outcome",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "        ActivateStageOutcome::Refused\n",
+          "replace": "        ActivateStageOutcome::RetrySoon\n",
+          "defect": "Retry an index stage that was refused outside the early window."
+        },
         "a_data_pool_appends_routes": {
           "function": "rtdb_cell::peer::ask_step::may_ask",
           "file": "rust/crates/cell/src/peer/ask_step.rs",
@@ -53682,6 +53920,118 @@
         "rtdb_erasure::storage::storage_step::unmarked": "rust/crates/erasure/src/storage_step.rs"
       },
       "controls": {
+        "an_unstable_cut_passes_the_archive_barrier": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::archive_barrier",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    recovered && same_step && expired && stable && audited && cleared\n}",
+          "replace": "    recovered && same_step && expired && audited && cleared\n}",
+          "defect": "Pass the archive barrier with a cut that moved."
+        },
+        "an_unmoved_pass_is_contended": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::pass_contended",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    !blocked && moved\n}",
+          "replace": "    !blocked\n}",
+          "defect": "Report swap contention for a pass whose root did not move."
+        },
+        "disposal_skips_a_sound_patch": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::skip_damaged_patch",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    disposal && corrupt\n}",
+          "replace": "    disposal\n}",
+          "defect": "Skip a patch that is not corrupt."
+        },
+        "a_begun_removal_is_unaccounted": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::disposal_walk_accounts_for",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    is_disposal && (claimed || removal_began)\n}",
+          "replace": "    is_disposal && claimed\n}",
+          "defect": "Follow an object again after its removal began."
+        },
+        "an_unsettled_recovery_needs_no_prior_review": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::follow_up_reviews_need_prior",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    !recovery_settled || patched > 0 || punctured > 0\n}",
+          "replace": "    patched > 0 || punctured > 0\n}",
+          "defect": "Skip the review of covered members while recovery is unsettled."
+        },
+        "destroyed_frames_are_reviewed_again": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::member_needs_archive_review",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    !images_retired || (has_follow_ups && !frames_destroyed)\n}",
+          "replace": "    !images_retired || has_follow_ups\n}",
+          "defect": "Review a member whose frames are already destroyed."
+        },
+        "an_owed_removal_has_not_begun": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::removal_state_began",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    is_owed || is_settled\n}",
+          "replace": "    is_settled\n}",
+          "defect": "Report an owed removal as one that has not begun."
+        },
+        "a_sweep_of_sketches_goes_unrecorded": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::record_sweep",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "sketches != 0 || sections != 0",
+          "replace": "sections != 0",
+          "defect": "Record no sweep when only sketches changed."
+        },
+        "an_unsealed_claim_retires_a_ring": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_step::discard_claim_bucket",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "        DiscardClaimBucket::UnsealedObject\n",
+          "replace": "        DiscardClaimBucket::RetireRing\n",
+          "defect": "Retire a ring for a claim that has none."
+        },
+        "a_region_behind_reads_as_a_missing_key": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_step::ring_settled_outcome",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "KeyringRegionTag::Behind => RingSettledVerdict::HomeBusy,",
+          "replace": "KeyringRegionTag::Behind => RingSettledVerdict::KeyMissing,",
+          "defect": "Report the key of a region that is behind as missing."
+        },
+        "a_repair_targets_a_page_out_of_bounds": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_step::repair_target_terminal",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "    target_page < page_count && !has_successor\n}",
+          "replace": "    !has_successor\n}",
+          "defect": "Repair an overlay at a page that does not exist."
+        },
+        "a_finished_attempt_discards_its_uploads": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_step::failed_attempt_discards",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "    !is_done && !swapped\n}",
+          "replace": "    !swapped\n}",
+          "defect": "Discard the uploads of a finished attempt."
+        },
+        "a_receipt_borrows_its_own_job": {
+          "function": "rtdb_erasure::settlement::settlement_step::borrowed_job",
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "if source <= own { return None; }",
+          "replace": "if source < own { return None; }",
+          "defect": "Read the own job of a receipt as a borrowed one."
+        },
+        "another_cut_is_not_foreign": {
+          "function": "rtdb_erasure::settlement::settlement_step::foreign_cut",
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "    !same_cut || !own_cut\n",
+          "replace": "    !own_cut\n",
+          "defect": "Accept an erase of the same database under another cut."
+        },
+        "a_resolution_closes_its_own_units": {
+          "function": "rtdb_erasure::settlement::settlement_step::originates",
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "units > 0 && resolves == 0\n",
+          "replace": "units > 0\n",
+          "defect": "Close units for an erase that resolves another one."
+        },
+        "logs_are_read_before_the_discharge": {
+          "function": "rtdb_erasure::settlement::settlement_step::read_logs",
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "    settles && discharged\n}",
+          "replace": "    settles\n}",
+          "defect": "Read logs for a receipt that is not discharged."
+        },
         "hold_changes_deadline": {
           "function": "rtdb_erasure::passes::erasure::swap::hold::Hold::until",
           "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",

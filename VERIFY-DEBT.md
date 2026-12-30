@@ -14862,3 +14862,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   Least certain are the controls that leave a parameter or binding unused, such as `fence_accepts_a_foreign_loss`.
   - [ ] Run `python3 verification/in_place.py rust/crates/dr-recovery --controls`.
+- **test(controls): 50 planted errors, 34 in `cell` and 16 in `erasure` (2026-12-30, by reading).** A text search found no contracted function with a verified body that lacks a control, here or in an area.
+  So these edits add a second planted error to functions for which `in_place.json` held exactly one: 19 in `head_access_step`, 15 in `residency_step`, 8 in `erasure_step`, 4 in `swap_step` and 4 in `settlement_step`.
+  Each breaks another arm, condition or field, and equals no single edit that a register or a Verus area already makes to these files.
+  A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  Least certain are the controls that leave a parameter unused, such as `a_plan_outlives_the_current_epoch`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `cell` and `erasure`.
