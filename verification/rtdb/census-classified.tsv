@@ -33079,6 +33079,7 @@ rust/crates/read/src/spatial.rs	beyond_latitude_band	shell	conservative meridian
 rust/crates/read/src/spatial.rs	check_distance	shell	Translates SpatialRelation::accepts_distance into the query's distance refusal.
 rust/crates/read/src/spatial.rs	check_predicate	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/read/src/spatial.rs	checked_distance	shell	Passes the measured bits to valid_distance and maps rejection to GeometryRefusal.
+rust/crates/read/src/spatial.rs	cover_cell_in	shell	Maps cell bounds through cover_leaf_range and delegates the first overlap to LeafRange::first_meeting.
 rust/crates/read/src/spatial.rs	distance	shell	Projects a radius to valid_distance or constructs the prepared distance area and propagates geometry errors.
 rust/crates/read/src/spatial.rs	first_reach	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/read/src/spatial.rs	fmt	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step

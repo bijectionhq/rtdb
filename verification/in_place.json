@@ -130518,6 +130518,7 @@
         "rtdb_read::query::series_admission::series_admission_step::prefix_width": "rust/crates/read/src/query/series_admission_step.rs",
         "rtdb_read::query::series_admission::series_admission_step::resume_at_last": "rust/crates/read/src/query/series_admission_step.rs",
         "rtdb_read::query::series_admission::series_admission_step::unexpired": "rust/crates/read/src/query/series_admission_step.rs",
+        "rtdb_read::spatial::cover_leaf_range": "rust/crates/read/src/spatial.rs",
         "rtdb_read::spatial::spatial_step::area_is_region": "rust/crates/read/src/spatial/spatial_step.rs",
         "rtdb_read::spatial::spatial_step::cell_in_leaf_range": "rust/crates/read/src/spatial/spatial_step.rs",
         "rtdb_read::spatial::spatial_step::classify_meet_before": "rust/crates/read/src/spatial/spatial_step.rs",
@@ -132423,6 +132424,12 @@
           "file": "rust/crates/read/src/query/answer_admission.rs",
           "find": "&& (!full || exact)",
           "replace": "&& (!full || exact || !observed)"
+        },
+        "read_cover_leaf_range_reverses_bounds": {
+          "function": "rtdb_read::spatial::cover_leaf_range",
+          "file": "rust/crates/read/src/spatial.rs",
+          "find": "LeafRange { first: bounds.0, last: bounds.1 }",
+          "replace": "LeafRange { first: bounds.1, last: bounds.0 }"
         },
         "w10_spatial_area_is_region_marks_distance": {
           "function": "rtdb_read::spatial::spatial_step::area_is_region",
