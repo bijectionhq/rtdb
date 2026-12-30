@@ -14641,6 +14641,11 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A text search found each edit once, inside the body of the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   Least certain are the controls that leave a parameter or a binding unused, which must still compile.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 2 crates.
+- **test(in-place): 34 planted errors in `in_place.json`, over 21 executable functions that already had a control (2026-12-30, by reading).** A text search over `in_place.json` found no required function without a control.
+  So each edit breaks a clause or branch that no control in `in_place.json` or in an area register breaks in the same way.
+  They cover 7 crates: `adapter-api`, `cell`, `fold-persisted`, `session`, `sql`, `storage-encoding` and `wire`.
+  A text search found each edit once, inside the body of the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 7 crates.
 - **fix(preflight): the law of `hold-private-rewind` on a restore that stays unfinished goes with the due of a restore (2026-12-30, by reading).** `78767b8ebc` removed that due, the mark that it settled and the metric `rtdb_restore_unfinished_total`. `spec/history.allium` says that no restore is pending across a stop of its writer and that no due of its own waits for it. `SHELL-LAWS.md` names what holds the rest.
   The alert `RtdbRestoreUnfinished`, its row in `contracts/telemetry.json`, its runbook and the CLI help on it are gone too, since nothing could raise it. Nothing was compiled, tested or proved, and no gate ran.
   Not changed: the CLI help on `declare_loss` still speaks of a pending restore that lost its keepers and of a restore due.

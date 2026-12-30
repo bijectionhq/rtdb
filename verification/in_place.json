@@ -1641,6 +1641,13 @@
           "find": "Access::Total => matches!(choice, Choice::Grouped),",
           "replace": "Access::Total => matches!(choice, Choice::Grouped | Choice::Seek),"
         },
+        "query_work_spatial_loses_distance": {
+          "function": "rtdb_adapter_api::typed::work::work_step::supports_access",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "matches!(choice, Choice::Region | Choice::Distance)",
+          "replace": "matches!(choice, Choice::Region)",
+          "defect": "Refuses a distance search over a spatial index."
+        },
         "query_work_missing_path": {
           "function": "rtdb_adapter_api::typed::work::work_step::plan_matches",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -4117,6 +4124,13 @@
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "11 => Some(Access::Total),",
           "replace": "11 => Some(Access::Ordered),"
+        },
+        "work_fusion_claims_spatial_access": {
+          "function": "rtdb_adapter_api::typed::work::work_step::access_class",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "10 => Some(Access::Fusion),",
+          "replace": "10 => Some(Access::Spatial),",
+          "defect": "Reads the tag of a fusion as a spatial access."
         },
         "fork_spent_confuses_key": {
           "function": "rtdb_adapter_api::v1::tables::causes_w50_step::fork_spent",
@@ -21541,6 +21555,20 @@
           "replace": "{ segment != expected }",
           "defect": "Accepts a different writing segment and fences the acquired successor."
         },
+        "cell_successor_writing_later": {
+          "function": "rtdb_cell::handoff::handoff_step::successor_writing",
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "{ segment == expected }",
+          "replace": "{ segment >= expected }",
+          "defect": "Accepts a successor that writes a later segment."
+        },
+        "cell_successor_writing_absent": {
+          "function": "rtdb_cell::handoff::handoff_step::successor_writing",
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "{ segment == expected } else { false }",
+          "replace": "{ segment == expected } else { true }",
+          "defect": "Accepts a successor that writes no segment."
+        },
         "cell_contains_prefix": {
           "function": "rtdb_cell::handoff::handoff_step::contains_prefix",
           "file": "rust/crates/cell/src/handoff_step.rs",
@@ -28122,6 +28150,13 @@
           "file": "rust/crates/cell/src/lifecycle/desk/desk_w50_step.rs",
           "find": "        Tag::SealTerminal => 11,",
           "replace": "        Tag::SealTerminal => 22,"
+        },
+        "cell_request_tag_suspend_resumes": {
+          "function": "rtdb_cell::lifecycle::desk::desk_w50_step::request_tag",
+          "file": "rust/crates/cell/src/lifecycle/desk/desk_w50_step.rs",
+          "find": "        Tag::Suspend => 5,",
+          "replace": "        Tag::Suspend => 6,",
+          "defect": "Gives a suspension the tag of a resumption."
         },
         "w50-a10-seat-version": {
           "function": "rtdb_cell::lifecycle::acts::wake::wake_w50_step::seat_version",
@@ -64483,6 +64518,27 @@
           "replace": "None => self.parent == lost,",
           "defect": "Accepts a direct path that does not end in a declared loss."
         },
+        "fold_durable_roots_loss_path_admits_inexact": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::LossPath::admits",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "(!self.exact || self.ends_as_stated)",
+          "replace": "self.ends_as_stated",
+          "defect": "Refuses an inexact path that does not end as stated."
+        },
+        "fold_durable_roots_loss_path_admits_first": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::LossPath::admits",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Some(first) => first == lost,",
+          "replace": "Some(_) => true,",
+          "defect": "Admits a loss that is not the first of the path."
+        },
+        "fold_durable_roots_loss_path_admits_unfiltered": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::LossPath::admits",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "match self.filtered { Some(agrees) => agrees, None => true }",
+          "replace": "match self.filtered { Some(agrees) => agrees, None => false }",
+          "defect": "Refuses a path that no filter judged."
+        },
         "fold_durable_roots_ordered": {
           "function": "rtdb_fold_persisted::durable_roots::root_evidence::ordered",
           "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
@@ -66901,6 +66957,20 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
           "find": "erase || redacted || tombstoned_delete",
           "replace": "erase || redacted || !tombstoned_delete"
+        },
+        "fold-scan-step-image-emptied-erase": {
+          "function": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::image_emptied",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
+          "find": "erase || redacted || tombstoned_delete",
+          "replace": "erase && redacted || tombstoned_delete",
+          "defect": "Keeps the image of an erase that is not redacted."
+        },
+        "fold-scan-step-image-emptied-redacted": {
+          "function": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::image_emptied",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
+          "find": "erase || redacted || tombstoned_delete",
+          "replace": "erase || redacted && tombstoned_delete",
+          "defect": "Keeps a redacted image that no tombstone deletes."
         },
         "fold-scan-step-live-charge": {
           "function": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::live_charge",
@@ -153579,6 +153649,13 @@
           "replace": "if unchanged { None } else { Some(database_change_gate(same_database, txn_open, false)) }",
           "defect": "Rebind during an implicit unit before its first transaction."
         },
+        "session_replacement_unchanged": {
+          "function": "rtdb_session::session::state::session_state_step::replacement",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if unchanged { None }",
+          "replace": "if unchanged && same_database { None }",
+          "defect": "Judges a database change when the settings are unchanged."
+        },
         "session_pin_floor_defect": {
           "function": "rtdb_session::session::state::session_state_step::pin_floor",
           "file": "rust/crates/session/src/session/state/session_state_step.rs",
@@ -153586,12 +153663,26 @@
           "replace": "        Some(Err(_)) => Ok(None),\n        Some(answer) => answer,",
           "defect": "Treat a placement error as an absent read floor."
         },
+        "session_pin_floor_dropped": {
+          "function": "rtdb_session::session::state::session_state_step::pin_floor",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        Some(answer) => answer,\n        None => Ok(None),",
+          "replace": "        Some(Ok(_)) => Ok(None),\n        Some(answer) => answer,\n        None => Ok(None),",
+          "defect": "Drops the floor that the placement answered."
+        },
         "session_pinned_times_defect": {
           "function": "rtdb_session::session::state::session_state_step::pinned_times",
           "file": "rust/crates/session/src/session/state/session_state_step.rs",
           "find": "        SessionClock => session,",
           "replace": "        SessionClock => option,",
           "defect": "Override the session clock with a statement clock."
+        },
+        "session_pinned_times_option": {
+          "function": "rtdb_session::session::state::session_state_step::pinned_times",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        OptionClock => option,",
+          "replace": "        OptionClock => session,",
+          "defect": "Loses the option clock when the session has no clock."
         },
         "session_lone_permission_defect": {
           "function": "rtdb_session::session::state::transaction_step::lone_permission",
@@ -154131,6 +154222,20 @@
           "file": "rust/crates/sql/src/expression/call_step.rs",
           "find": "if !interval && matches!(id, Some(B::DateBin | B::RangeBins))",
           "replace": "if !interval && matches!(id, Some(B::DateBin))"
+        },
+        "sql_scalar_inputs_coalesce": {
+          "function": "rtdb_sql::expression::call_step::scalar_inputs",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "Some(B::Coalesce) => ArgumentUse::Coalesce,",
+          "replace": "Some(B::Coalesce) => ArgumentUse::NullOnly,",
+          "defect": "Binds the arguments of COALESCE as null checks only."
+        },
+        "sql_scalar_inputs_units": {
+          "function": "rtdb_sql::expression::call_step::scalar_inputs",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "if units && !matches!(id, Some(B::Length))",
+          "replace": "if units && matches!(id, Some(B::Length))",
+          "defect": "Refuses units for the length and admits them elsewhere."
         },
         "sql_arith_widening_asymmetric": {
           "function": "rtdb_sql::sql_step::arithmetic_needs_real_widening",
@@ -166937,6 +167042,13 @@
           "replace": "forward.1 == Some(row_lo)",
           "defect": "Compares the upper row with the lower reverse hit."
         },
+        "keyed_oracle_mirrored_row_pair_forward": {
+          "function": "rtdb_storage_encoding::keyed::oracle::mirrored_row_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "forward.0 == Some(row_lo)",
+          "replace": "forward.0.is_some()",
+          "defect": "Accepts a forward scan that starts at another row."
+        },
         "keyed_oracle_mirrored_member_pair_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::mirrored_member_pair",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -167063,12 +167175,33 @@
           "replace": "if cut.0 == 0 { (1, 0) } else { cut }",
           "defect": "Moves the first key of the second prefix into the first scan."
         },
+        "keyed_oracle_prefix_divider_cut": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_divider",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if cut.0 == 0 { (0, u32::MAX) } else { cut }",
+          "replace": "if cut.0 == 0 { (0, u32::MAX) } else { (cut.0, u32::MAX) }",
+          "defect": "Moves a cut above the first prefix to the end of its prefix."
+        },
+        "keyed_oracle_prefix_divider_half": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_divider",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if cut.0 == 0 { (0, u32::MAX) } else { cut }",
+          "replace": "if cut.1 == 0 { (0, u32::MAX) } else { cut }",
+          "defect": "Chooses the divider by the key and not by the prefix."
+        },
         "keyed_oracle_prefix_left_hit_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_left_hit",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "if rank < slot_hit_count(left) { prefix_page_at(0, left, rank) }",
           "replace": "if rank < slot_hit_count(left) { prefix_page_at(1, left, rank) }",
           "defect": "Labels a left hit as a right hit."
+        },
+        "keyed_oracle_prefix_left_hit_first": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_left_hit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if rank < slot_hit_count(left) { prefix_page_at(0, left, rank) }",
+          "replace": "if rank > 0 && rank < slot_hit_count(left) { prefix_page_at(0, left, rank) }",
+          "defect": "Loses the first hit of the left page."
         },
         "keyed_oracle_prefix_right_rank_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_right_rank",
@@ -167091,12 +167224,40 @@
           "replace": "if left.is_some() { right } else { left }",
           "defect": "Discards the first nonempty prefix."
         },
+        "keyed_oracle_prefix_join_both": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_join",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if left.is_some() { left } else { right }",
+          "replace": "if right.is_none() { left } else { right }",
+          "defect": "Prefers the right hit when both pages hit."
+        },
         "keyed_oracle_prefix_partition_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_partition",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "lower && upper && prefix_join(left, right) == whole",
           "replace": "lower && upper && prefix_join(right, left) == whole",
           "defect": "Prefers the later prefix when both have hits."
+        },
+        "keyed_oracle_prefix_partition_lower": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_partition",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let lower = match left { None => true, Some((key, _)) => key.0 == 0 };",
+          "replace": "let lower = match left { None => true, Some((key, _)) => key.0 <= 1 };",
+          "defect": "Accepts a left hit that carries the right prefix."
+        },
+        "keyed_oracle_prefix_partition_upper": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_partition",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let upper = match right { None => true, Some((key, _)) => key.0 == 1 };",
+          "replace": "let upper = match right { None => true, Some((key, _)) => key.0 >= 1 };",
+          "defect": "Accepts a right hit beyond the second prefix."
+        },
+        "keyed_oracle_prefix_partition_either": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_partition",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "lower && upper && prefix_join(left, right) == whole",
+          "replace": "(lower || upper) && prefix_join(left, right) == whole",
+          "defect": "Accepts a partition when only one side carries its prefix."
         },
         "id_oracle_include_keyword_fault": {
           "function": "rtdb_storage_encoding::id::oracle::include_keyword",
@@ -167154,6 +167315,13 @@
           "replace": "    else if key.0 != 0 { (key.0 - 1, 0) }",
           "defect": "Wraps to the first suffix of the preceding prefix."
         },
+        "keyed_oracle_prefix_predecessor_origin": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_predecessor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "{ (key.0 - 1, u32::MAX) }\n    else { key }",
+          "replace": "{ (key.0 - 1, u32::MAX) }\n    else { (0, u32::MAX) }",
+          "defect": "Wraps the predecessor of the first key to the end of its prefix."
+        },
         "keyed_oracle_prefix_gap_end_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_gap_end",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -167188,6 +167356,13 @@
           "find": "    observed == next && (current.is_some() || next.is_none())",
           "replace": "    observed == next && (current.is_some() || next.is_some())",
           "defect": "Permits a successor after exhaustion."
+        },
+        "keyed_oracle_prefix_restart_exhausted": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_restart",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "observed == next && (current.is_some() || next.is_none())",
+          "replace": "observed == next && current.is_some()",
+          "defect": "Refuses the restart of an exhausted scan."
         },
         "id_oracle_next_word_fault": {
           "function": "rtdb_storage_encoding::id::oracle::next_word",
@@ -169351,6 +169526,20 @@
           "find": "pub(super) fn fork_extrema(key: u32, low: SlotHit, high: SlotHit, removed_low: SlotHit, removed_high: SlotHit) -> bool {\n    match (low, high) {\n        (Some((a, _)), Some((b, _))) => {\n            a <= key && key <= b && (a == key || removed_low == low) && (b == key || removed_high == high)\n                && match removed_low { Some((k, _)) => k != key, None => true }\n                && match removed_high { Some((k, _)) => k != key, None => true }\n        }\n        _ => false,\n    }\n}",
           "replace": "pub(super) fn fork_extrema(key: u32, low: SlotHit, high: SlotHit, removed_low: SlotHit, removed_high: SlotHit) -> bool {\n    match (low, high) {\n        (Some((a, _)), Some((b, _))) => {\n            a <= key && key <= b && (a == key || removed_low == high) && (b == key || removed_high == high)\n                && match removed_low { Some((k, _)) => k != key, None => true }\n                && match removed_high { Some((k, _)) => k != key, None => true }\n        }\n        _ => false,\n    }\n}",
           "defect": "Compares an unaffected minimum to the maximum."
+        },
+        "keyed_oracle_fork_extrema_below": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_extrema",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "a <= key && key <= b && (a == key || removed_low == low)",
+          "replace": "key <= b && (a == key || removed_low == low)",
+          "defect": "Accepts a key below the lowest row."
+        },
+        "keyed_oracle_fork_extrema_emptied": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_extrema",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "&& match removed_low { Some((k, _)) => k != key, None => true }",
+          "replace": "&& match removed_low { Some((k, _)) => k != key, None => false }",
+          "defect": "Refuses a removal that leaves no lowest row."
         },
         "keyed_oracle_slot_set_ends": {
           "function": "rtdb_storage_encoding::keyed::oracle::slot_set_ends",
@@ -171878,6 +172067,27 @@
           "find": "pub(super) fn time_reverse_pair(\n    hits: usize, first: Option<i64>, second: Option<i64>, last: Option<i64>, previous: Option<i64>,\n) -> bool {\n    match hits {\n        0 => first.is_none() && second.is_none() && last.is_none() && previous.is_none(),\n        1 => first.is_some() && first == last && second.is_none() && previous.is_none(),\n        2 => first.is_some() && second.is_some() && first == previous && second == last,\n        3 => first == Some(i64::MIN) && second == Some(0) && previous == second && last == Some(i64::MAX),\n        _ => false,\n    }\n}",
           "replace": "pub(super) fn time_reverse_pair(\n    hits: usize, first: Option<i64>, second: Option<i64>, last: Option<i64>, previous: Option<i64>,\n) -> bool {\n    match hits {\n        0 => first.is_none() && second.is_none() && last.is_none() && previous.is_none(),\n        1 => first.is_some() && first == last && second.is_none() && previous.is_none(),\n        2 => first.is_some() && second.is_some() && first == last && second == last,\n        3 => first == Some(i64::MIN) && second == Some(0) && previous == second && last == Some(i64::MAX),\n        _ => false,\n    }\n}",
           "defect": "Confuses the two reverse positions for a two-row window."
+        },
+        "keyed_oracle_time_reverse_pair_empty": {
+          "function": "rtdb_storage_encoding::keyed::oracle::time_reverse_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "0 => first.is_none() && second.is_none() && last.is_none() && previous.is_none(),\n        1 => first.is_some() && first == last",
+          "replace": "0 => first.is_none() && second.is_none() && last.is_none(),\n        1 => first.is_some() && first == last",
+          "defect": "Accepts a previous instant in an empty scan."
+        },
+        "keyed_oracle_time_reverse_pair_single": {
+          "function": "rtdb_storage_encoding::keyed::oracle::time_reverse_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "1 => first.is_some() && first == last && second.is_none() && previous.is_none(),",
+          "replace": "1 => first.is_some() && second.is_none() && previous.is_none(),",
+          "defect": "Accepts a single hit that the two directions read differently."
+        },
+        "keyed_oracle_time_reverse_pair_middle": {
+          "function": "rtdb_storage_encoding::keyed::oracle::time_reverse_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "second == Some(0) && previous == second && last == Some(i64::MAX),",
+          "replace": "second == Some(0) && last == Some(i64::MAX),",
+          "defect": "Accepts three hits whose middle instants differ."
         },
         "keyed_oracle_split_seam": {
           "function": "rtdb_storage_encoding::keyed::oracle::split_seam",
@@ -176299,6 +176509,27 @@
           "file": "rust/crates/storage-encoding/src/array_text/array_text_step.rs",
           "find": "} else if quoted {\n        ArrayMove::Text",
           "replace": "} else if quoted {\n        ArrayMove::Separator"
+        },
+        "text_array_move_reopened": {
+          "function": "rtdb_storage_encoding::array_text::array_text_step::array_move",
+          "file": "rust/crates/storage-encoding/src/array_text/array_text_step.rs",
+          "find": "if strict && !quoted { ArrayMove::Opening }",
+          "replace": "if strict { ArrayMove::Opening }",
+          "defect": "Opens a quoted element again at its closing quote."
+        },
+        "text_array_move_lenient_trailing": {
+          "function": "rtdb_storage_encoding::array_text::array_text_step::array_move",
+          "file": "rust/crates/storage-encoding/src/array_text/array_text_step.rs",
+          "find": "if strict && after && character != ',' && !white {",
+          "replace": "if after && character != ',' && !white {",
+          "defect": "Refuses text after an element in the lenient form."
+        },
+        "text_array_move_closing_brace": {
+          "function": "rtdb_storage_encoding::array_text::array_text_step::array_move",
+          "file": "rust/crates/storage-encoding/src/array_text/array_text_step.rs",
+          "find": "character == '{' || character == '}' {\n        ArrayMove::Nested",
+          "replace": "character == '{' {\n        ArrayMove::Nested",
+          "defect": "Reads an unquoted closing brace as text."
         },
         "w15_c07_text_null_member": {
           "function": "rtdb_storage_encoding::array_text::array_text_step::null_member",
@@ -200940,6 +201171,13 @@
           "file": "rust/crates/wire/src/plain/plain_step.rs",
           "find": "        _ => Code::Unknown,\n",
           "replace": "        _ => Code::Ok,\n"
+        },
+        "wire_unauthenticated_becomes_denied": {
+          "function": "rtdb_wire::plain::plain_step::code_of",
+          "file": "rust/crates/wire/src/plain/plain_step.rs",
+          "find": "16 => Code::Unauthenticated,",
+          "replace": "16 => Code::PermissionDenied,",
+          "defect": "Reads a missing identity as a denied permission."
         },
         "w44-a17-directory-miss": {
           "function": "rtdb_wire::pool_relay::pool_relay_w44_step::in_directory",
