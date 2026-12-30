@@ -15,6 +15,57 @@
     "proof::laws::pages_only_rise": "verification/verus/history_tiling/laws.rs"
   },
   "controls": {
+    "a_gap_lies_between_ranges": {
+      "defect": "Claim a gap between two ranges that touch.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_tiling/laws.rs",
+          "find": "ensures spans[i].offset + spans[i].length <= spans[j].offset,",
+          "replace": "ensures spans[i].offset + spans[i].length < spans[j].offset,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_tiling/laws.rs",
+          "function": "ranges_are_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_leaves_out_its_first_byte": {
+      "defect": "Leave the first byte of each range out of it.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_tiling/laws.rs",
+          "find": "spans[i].offset <= at < spans[i].offset",
+          "replace": "spans[i].offset < at < spans[i].offset"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_tiling/laws.rs",
+          "function": "every_byte_has_a_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_range_has_its_own_page": {
+      "defect": "Claim a new page for each range.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_tiling/laws.rs",
+          "find": "ensures spans[i].page <= spans[j].page,",
+          "replace": "ensures spans[i].page < spans[j].page,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_tiling/laws.rs",
+          "function": "pages_only_rise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_gap_is_accepted": {
       "defect": "A range may start past the end of the one before it, so bytes belong to no range.",
       "mutate": [

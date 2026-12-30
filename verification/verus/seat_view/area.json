@@ -35,6 +35,57 @@
     "proof::laws::no_writer_starts_over_a_fault": "verification/verus/seat_view/laws.rs"
   },
   "controls": {
+    "any_seat_has_a_ready_prefix": {
+      "defect": "Claim a ready prefix for a seat with no writer.",
+      "mutate": [
+        {
+          "file": "verification/verus/seat_view/laws.rs",
+          "find": "    requires seat.serving() is Some,\n    ensures seat.health_spec() is Ready,",
+          "replace": "    ensures seat.health_spec() is Ready,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_view/laws.rs",
+          "function": "a_writer_has_a_ready_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_handoff_is_said_of_any_seat": {
+      "defect": "Let a seat that was not handed off say that it was.",
+      "mutate": [
+        {
+          "file": "verification/verus/seat_view/laws.rs",
+          "find": "        said is HandedOff <==> left is HandedOff,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_view/laws.rs",
+          "function": "a_departed_seat_holds_no_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ready_prefix_is_a_fault": {
+      "defect": "Count a ready prefix among the faults that keep a writer away.",
+      "mutate": [
+        {
+          "file": "verification/verus/seat_view/laws.rs",
+          "find": "|| seat.health_spec() is Unloaded,",
+          "replace": "|| seat.health_spec() is Unloaded\n        || seat.health_spec() is Ready,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_view/laws.rs",
+          "function": "no_writer_starts_over_a_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "credential_reports_epoch_zero": {
       "defect": "The credential reports zero even when its writer opened at a later epoch.",
       "mutate": [{

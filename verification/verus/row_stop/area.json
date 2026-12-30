@@ -17,6 +17,91 @@
     "proof::laws::a_round_asks_one_page_for_a_row": "verification/verus/row_stop/laws.rs"
   },
   "controls": {
+    "a_version_that_ends_nothing_stops_the_read": {
+      "defect": "Let a version that ends no read stand for the one found so far.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_stop/laws.rs",
+          "find": "        history[stop].ends,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_stop/laws.rs",
+          "function": "a_point_read_answers_as_a_whole_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_shown_version_answers": {
+      "defect": "Take a version for the answer that ends no read.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_stop/laws.rs",
+          "find": "        history[at].ends,\n        forall|i: int| 0 <= i < at",
+          "replace": "        forall|i: int| 0 <= i < at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_stop/laws.rs",
+          "function": "the_first_that_ends_is_the_newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_page_comes_before_each": {
+      "defect": "Claim an open page before the first open one.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_stop/laws.rs",
+          "find": "ensures 0 <= first <= at,",
+          "replace": "ensures 0 <= first < at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_stop/laws.rs",
+          "function": "the_first_open_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_open_page_is_asked_now": {
+      "defect": "Claim that each page that may hold a row is the one asked now.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_stop/laws.rs",
+          "find": "ensures 0 <= first < open.len(), turns[first] is Now,",
+          "replace": "ensures first == at, turns[first] is Now,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_stop/laws.rs",
+          "function": "an_empty_round_leaves_nothing_unread",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_page_is_in_the_round": {
+      "defect": "Hold a page that waits for a later round to the rule of this one.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_stop/laws.rs",
+          "find": "turns[one] is Now, turns[other] is Now,",
+          "replace": "turns[one] is Now,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_stop/laws.rs",
+          "function": "a_round_asks_one_page_for_a_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_version_that_the_cut_hides_counts": {
       "defect": "Only the time decides: a point read answers with a later commit that has the time of the cut.",
       "mutate": [

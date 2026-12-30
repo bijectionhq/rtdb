@@ -25,6 +25,57 @@
     "proof::root_choice::newest_owned": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs"
   },
   "controls": {
+    "a_held_root_stays_closed": {
+      "defect": "Claim that a damaged search closes a root that the register holds.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_choice/laws.rs",
+          "find": "search.opens(Some(Standing::of(false, supplies)))",
+          "replace": "search.opens(Some(Standing::of(true, supplies)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_choice/laws.rs",
+          "function": "a_damaged_search_opens_no_superseded_root",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "damage_closes_nothing": {
+      "defect": "Claim that damage closes no superseded root.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_choice/laws.rs",
+          "find": "ensures opened(standing, true) ==> opened(standing, false),",
+          "replace": "ensures opened(standing, true) == opened(standing, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_choice/laws.rs",
+          "function": "damage_opens_nothing_new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_undamaged_search_is_never_whole": {
+      "defect": "Claim damage of a search that passed over nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_choice/laws.rs",
+          "find": "    search.pass_damaged(error);\n    let whole",
+          "replace": "    let whole"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_choice/laws.rs",
+          "function": "a_damaged_search_is_never_whole",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "rootsearch_answer_loses_the_image": {
       "defect": "A search that ends with an image tells none.",
       "mutate": [

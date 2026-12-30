@@ -66,6 +66,57 @@
     "proof::laws::bits_behind_the_rows_say_nothing": "verification/verus/arrow_allocation/laws.rs"
   },
   "controls": {
+    "any_lead_is_reserved": {
+      "defect": "Hold any number of bytes in front of the metadata.",
+      "mutate": [
+        {
+          "file": "verification/verus/arrow_allocation/laws.rs",
+          "find": "requires 0 <= lead < 64,",
+          "replace": "requires 0 <= lead,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arrow_allocation/laws.rs",
+          "function": "a_copied_block_is_reserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lent_block_leaves_room": {
+      "defect": "Claim room to spare where the copies of the buffers take all of it.",
+      "mutate": [
+        {
+          "file": "verification/verus/arrow_allocation/laws.rs",
+          "find": "described + copies(buffers, false) <= block_total(",
+          "replace": "described + copies(buffers, false) < block_total("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arrow_allocation/laws.rs",
+          "function": "a_lent_block_is_reserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_message_has_the_largest_scratch": {
+      "defect": "Claim the largest scratch for every message.",
+      "mutate": [
+        {
+          "file": "verification/verus/arrow_allocation/laws.rs",
+          "find": "frames[at].1 <= summed(frames).scratch,",
+          "replace": "frames[at].1 == summed(frames).scratch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arrow_allocation/laws.rs",
+          "function": "every_message_is_paid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "second_bitmap_has_no_rows": {
       "defect": "Ignore every row when counting nulls in the second bitmap.",
       "mutate": [

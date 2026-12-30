@@ -17,6 +17,57 @@
     "proof::park_step::deferred_until": "rust/crates/writer/src/pipeline/writer/park_step.rs"
   },
   "controls": {
+    "a_passed_deadline_is_kept": {
+      "defect": "Claim that a wait begun after the deadline ends by it.",
+      "mutate": [
+        {
+          "file": "verification/verus/park_step/laws.rs",
+          "find": "now <= end ==> now + room(",
+          "replace": "now + room("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/park_step/laws.rs",
+          "function": "a_wait_ends_by_the_callers_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_look_costs_time": {
+      "defect": "Claim that a second look at one instant leaves less time.",
+      "mutate": [
+        {
+          "file": "verification/verus/park_step/laws.rs",
+          "find": "assert(second <= first);",
+          "replace": "assert(second < first);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/park_step/laws.rs",
+          "function": "a_later_look_leaves_no_more_time",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_probe_round_is_lost": {
+      "defect": "Claim that no round reaches the most that may be taken.",
+      "mutate": [
+        {
+          "file": "verification/verus/park_step/laws.rs",
+          "find": "assert(next <= most);",
+          "replace": "assert(next < most);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/park_step/laws.rs",
+          "function": "probes_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "reservation_spins_at_lapse": {
       "defect": "A reservation that already lapsed is retried without the minimum delay.",
       "mutate": [

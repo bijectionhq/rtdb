@@ -14,6 +14,57 @@
     "proof::laws::a_finished_walk_took_every_start": "verification/verus/series_walk/laws.rs"
   },
   "controls": {
+    "the_staged_start_wins": {
+      "defect": "Take the staged start although a committed one is nearer.",
+      "mutate": [
+        {
+          "file": "verification/verus/series_walk/laws.rs",
+          "find": "reverse, if found is Some { found } else { first }),",
+          "replace": "reverse, if first is Some { first } else { found }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/series_walk/laws.rs",
+          "function": "the_candidate_is_the_nearest_of_both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_step_forgets_its_start": {
+      "defect": "Leave the start of a step out of what the walk has taken.",
+      "mutate": [
+        {
+          "file": "verification/verus/series_walk/laws.rs",
+          "find": "walked(present, probe, reverse, taken.insert(at), rest),",
+          "replace": "walked(present, probe, reverse, taken, rest),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/series_walk/laws.rs",
+          "function": "a_step_keeps_every_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_takes_starts_outside_its_probe": {
+      "defect": "Claim that a walk took a start that lies outside its probe.",
+      "mutate": [
+        {
+          "file": "verification/verus/series_walk/laws.rs",
+          "find": "        present(at), within(probe, at),\n",
+          "replace": "        present(at),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/series_walk/laws.rs",
+          "function": "a_finished_walk_took_every_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_step_skips_the_next_instant": {
       "defect": "Leave out the instant right after the start that was taken.",
       "mutate": [

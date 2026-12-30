@@ -25,6 +25,74 @@
     "proof::laws::the_ends_of_a_rate": "verification/verus/embedded_simulation/laws.rs"
   },
   "controls": {
+    "a_crash_settles_nothing": {
+      "defect": "Claim that a crash leaves an uncertain publication as it was.",
+      "mutate": [
+        {
+          "file": "verification/verus/embedded_simulation/laws.rs",
+          "find": "ensures owner(after_crash(held)) == owner(held),",
+          "replace": "ensures after_crash(held) == held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/embedded_simulation/laws.rs",
+          "function": "a_crash_keeps_the_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_crash_leaves_no_creation": {
+      "defect": "Claim that no creation is left unfinished by a crash.",
+      "mutate": [
+        {
+          "file": "verification/verus/embedded_simulation/laws.rs",
+          "find": "!(after_crash(held) is Uncertain),",
+          "replace": "!(after_crash(held) is Creating),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/embedded_simulation/laws.rs",
+          "function": "a_second_crash_changes_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncertain_barrier_survives": {
+      "defect": "Claim that a publication with an uncertain barrier is ready after a crash.",
+      "mutate": [
+        {
+          "file": "verification/verus/embedded_simulation/laws.rs",
+          "find": "is Ready <==> uncertain is None,",
+          "replace": "is Ready <==> uncertain != Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/embedded_simulation/laws.rs",
+          "function": "only_a_held_barrier_survives_a_crash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_site_is_created": {
+      "defect": "Claim that every site is occupied for a creation.",
+      "mutate": [
+        {
+          "file": "verification/verus/embedded_simulation/laws.rs",
+          "find": "assert(made is Occupied || opened is Absent);",
+          "replace": "assert(made is Occupied);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/embedded_simulation/laws.rs",
+          "function": "a_site_is_created_or_opened",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_greatest_rate_misses_a_draw": {
       "defect": "The greatest rate leaves one draw in a thousand that does not strike.",
       "mutate": [

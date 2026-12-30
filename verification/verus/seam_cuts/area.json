@@ -34,6 +34,40 @@
     "proof::laws::no_position_is_lost": "verification/verus/seam_cuts/laws.rs"
   },
   "controls": {
+    "a_position_on_the_seam_stays": {
+      "defect": "Claim that a position on the seam is kept with the others.",
+      "mutate": [
+        {
+          "file": "verification/verus/seam_cuts/laws.rs",
+          "find": "positions.len(), !on_seam_of(e, positions[i]),",
+          "replace": "positions.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seam_cuts/laws.rs",
+          "function": "a_position_off_the_seam_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_last_position_is_kept": {
+      "defect": "Claim that each kept position is the last one read.",
+      "mutate": [
+        {
+          "file": "verification/verus/seam_cuts/laws.rs",
+          "find": "ensures positions.contains(p),",
+          "replace": "ensures positions.contains(p), positions.last() == p,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seam_cuts/laws.rs",
+          "function": "what_is_off_the_seam_was_there",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_south_pole_is_no_pole": {
       "defect": "Only the north pole is a pole.",
       "mutate": [

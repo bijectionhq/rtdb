@@ -18,6 +18,40 @@
     "proof::bucket_totals_can_be_folded_in_batches": "verification/verus/recent_counts/proof.rs"
   },
   "controls": {
+    "an_expired_second_keeps_its_bucket": {
+      "defect": "Claim a bucket of its own for a second that has left the window.",
+      "mutate": [
+        {
+          "file": "verification/verus/recent_counts/proof.rs",
+          "find": "requires earlier < later, window::live_spec(earlier as int, now as int), window",
+          "replace": "requires earlier < later, window"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recent_counts/proof.rs",
+          "function": "distinct_live_seconds_use_distinct_buckets",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_batch_counts_one_bucket_twice": {
+      "defect": "Count one bucket of a batch twice and the other one never.",
+      "mutate": [
+        {
+          "file": "verification/verus/recent_counts/proof.rs",
+          "find": "window::add_spec(b as int, c as int)),",
+          "replace": "window::add_spec(b as int, b as int)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recent_counts/proof.rs",
+          "function": "bucket_totals_can_be_folded_in_batches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "later_bucket_replaces_the_sum": {
       "defect": "A live slot discards the demand of earlier live slots.",
       "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"Some(add(previous, demand))","replace":"Some(demand)"}],

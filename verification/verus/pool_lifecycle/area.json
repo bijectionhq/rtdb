@@ -48,6 +48,57 @@
     "proof::a_fresh_bounded_summary_caps_growth": "verification/verus/pool_lifecycle/proof.rs"
   },
   "controls": {
+    "an_open_pool_is_retired": {
+      "defect": "Ask for the retirement of a pool that still reports its envelope.",
+      "mutate": [
+        {
+          "file": "verification/verus/pool_lifecycle/proof.rs",
+          "find": "== RetireTurn::Refused,",
+          "replace": "== RetireTurn::Ask,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pool_lifecycle/proof.rs",
+          "function": "drain_and_capacity_are_disjoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeated_envelope_is_newer": {
+      "defect": "Take an envelope of the held version for a newer one.",
+      "mutate": [
+        {
+          "file": "verification/verus/pool_lifecycle/proof.rs",
+          "find": "retained(Some((same, offered > held)))",
+          "replace": "retained(Some((same, offered >= held)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pool_lifecycle/proof.rs",
+          "function": "replacement_agrees_with_retention",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_summary_lasts_through_its_refresh": {
+      "defect": "Use the figures of a summary at the instant of its refresh.",
+      "mutate": [
+        {
+          "file": "verification/verus/pool_lifecycle/proof.rs",
+          "find": "if now >= refresh || !finite",
+          "replace": "if now > refresh || !finite"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pool_lifecycle/proof.rs",
+          "function": "a_fresh_bounded_summary_caps_growth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_mark_reopens_capacity": {
       "defect": "A marked pool still being admitted advertises capacity.",
       "mutate": [

@@ -17,6 +17,57 @@
     "proof::laws::integer_limits_are_ordered": "verification/verus/tighter_limit/laws.rs"
   },
   "controls": {
+    "one_absent_limit_removes_the_other": {
+      "defect": "Claim that no limit is left where one of the two is absent.",
+      "mutate": [
+        {
+          "file": "verification/verus/tighter_limit/laws.rs",
+          "find": "is None <==> left is None && right is None,",
+          "replace": "is None <==> left is None || right is None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tighter_limit/laws.rs",
+          "function": "the_result_admits_what_both_admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_third_limit_is_dropped": {
+      "defect": "Claim that a third limit changes nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/tighter_limit/laws.rs",
+          "find": "== tighter(a, tighter(b, c)),",
+          "replace": "== tighter(a, b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tighter_limit/laws.rs",
+          "function": "the_order_of_limits_does_not_matter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "either_limit_admits": {
+      "defect": "Admit what only one of the two limits admits.",
+      "mutate": [
+        {
+          "file": "verification/verus/tighter_limit/laws.rs",
+          "find": "assert(admits(out, at) == (admits(left, at) && admits(right, at)));",
+          "replace": "assert(admits(out, at) == (admits(left, at) || admits(right, at)));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tighter_limit/laws.rs",
+          "function": "a_present_limit_holds",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_wider_limit_wins": {
       "defect": "A read past the tighter cap is answered.",
       "mutate": [

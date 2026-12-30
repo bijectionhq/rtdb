@@ -121,6 +121,91 @@
     "proof::laws::outbound_reserved_and_secret_tls_fail_closed": "verification/verus/infra_small_crates/laws.rs"
   },
   "controls": {
+    "a_short_page_leaves_a_byte": {
+      "defect": "Require the last page to be shorter than the bytes that remain.",
+      "mutate": [
+        {
+          "file": "verification/verus/infra_small_crates/laws.rs",
+          "find": "{ FIXED_PAGE_BYTES } else { length }) <= length,",
+          "replace": "{ FIXED_PAGE_BYTES } else { length }) < length,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/infra_small_crates/laws.rs",
+          "function": "layout_fixed_progress_and_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ready_file_reads_the_wrong_stdin_fact": {
+      "defect": "Refuse a ready file because no stdin flag was given, which is no reason to refuse it.",
+      "mutate": [
+        {
+          "file": "verification/verus/infra_small_crates/laws.rs",
+          "find": "!is_local || parent_stdin_has_value || !ready_is_absolute,",
+          "replace": "!is_local || !has_parent_stdin || !ready_is_absolute,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/infra_small_crates/laws.rs",
+          "function": "cli_ready_file_requires_local_absolute",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "growth_ignores_what_is_used": {
+      "defect": "Compare the growth of scratch with the whole limit and not with what is left of it.",
+      "mutate": [
+        {
+          "file": "verification/verus/infra_small_crates/laws.rs",
+          "find": "(total_sealed - already_charged) <= limit - used,",
+          "replace": "(total_sealed - already_charged) <= limit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/infra_small_crates/laws.rs",
+          "function": "scratch_quota_and_growth_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owned_member_prefix_is_refused": {
+      "defect": "Count a member prefix of the right account among the refused ones.",
+      "mutate": [
+        {
+          "file": "verification/verus/infra_small_crates/laws.rs",
+          "find": "(!has_member_prefix || !owner_matches_account)),",
+          "replace": "(!has_member_prefix || owner_matches_account)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/infra_small_crates/laws.rs",
+          "function": "aws_member_namespace_isolated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_secret_is_refused": {
+      "defect": "Refuse a secret even over verified TLS.",
+      "mutate": [
+        {
+          "file": "verification/verus/infra_small_crates/laws.rs",
+          "find": "(is_reserved || is_cgnat) || (has_secret && !is_verified_tls),",
+          "replace": "(is_reserved || is_cgnat) || has_secret,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/infra_small_crates/laws.rs",
+          "function": "outbound_reserved_and_secret_tls_fail_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "layout_zero_length": {
       "defect": "Layout drops the bytes of every chunk.",
       "mutate": [
