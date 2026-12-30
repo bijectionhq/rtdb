@@ -50,6 +50,26 @@
     "proof::laws::a_complete_prefix_takes_no_more": "verification/verus/w39_c04_steps/laws.rs"
   },
   "controls": {
+    "allow_spare_page": {
+      "defect": "Accept extra pages for a value ending on a page boundary.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs", "find": "{ pages == whole }", "replace": "{ pages >= whole }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs", "function": "is_paged", "category": "postcondition not satisfied"}]
+    },
+    "drop_short_tail": {
+      "defect": "Drop the remaining bytes of a short final page.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs", "find": "    if left < 262_144 { left } else { 262_144 }\n}", "replace": "    if left < 262_144 { 0 } else { 262_144 }\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs", "function": "part_of", "category": "postcondition not satisfied"}]
+    },
+    "copy_full_single_page": {
+      "defect": "Allocate scratch for a value that fits exactly on one page.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs", "find": "if length > PAGE { PAGE }", "replace": "if length >= PAGE { PAGE }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs", "function": "scratch", "category": "postcondition not satisfied"}]
+    },
+    "restart_prefix_on_each_page": {
+      "defect": "Ignore bytes already copied toward the prefix.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs", "find": "let rest = wanted - held;", "replace": "let rest = wanted;"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs", "function": "taken", "category": "postcondition not satisfied"}]
+    },
     "reverse_tag_identity": {
       "defect": "Require matching tags to identify different kinds.",
       "mutate": [{"file": "verification/verus/w39_c04_steps/laws.rs", "find": "requires scalar_key_step::tagged(one) == scalar_key_step::tagged(other),\n    ensures one == other,", "replace": "requires scalar_key_step::tagged(one) == scalar_key_step::tagged(other),\n    ensures one != other,"}],

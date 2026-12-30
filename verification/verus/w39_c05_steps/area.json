@@ -49,6 +49,36 @@
     "proof::laws::packing_never_shrinks_a_block": "verification/verus/w39_c05_steps/laws.rs"
   },
   "controls": {
+    "accept_wrong_head": {
+      "defect": "Accept a speculative reply at a different head.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs", "find": "speculative && !evidence && head == position", "replace": "speculative && !evidence"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs", "function": "is_based", "category": "postcondition not satisfied"}]
+    },
+    "accept_partial_answers": {
+      "defect": "Accept fewer answers than the page requested.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs", "find": "asked == answered && !(record && unwitnessed)", "replace": "asked >= answered && !(record && unwitnessed)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs", "function": "answers_each", "category": "postcondition not satisfied"}]
+    },
+    "resume_on_different_cut": {
+      "defect": "Accept a matching timestamp from another cut.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs", "find": "same && match told {", "replace": "match told {"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs", "function": "goes_on_at", "category": "postcondition not satisfied"}]
+    },
+    "stop_membership_early": {
+      "defect": "Allow an ordered membership answer to stop early.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs", "find": "resumes && !membership && ordered", "replace": "resumes && ordered"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs", "function": "may_stop", "category": "postcondition not satisfied"}]
+    },
+    "ignore_rank_metadata": {
+      "defect": "Classify rows with rank metadata as unranked.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs", "find": "    !resume && !meta\n", "replace": "    !resume\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs", "function": "is_unranked", "category": "postcondition not satisfied"}]
+    },
+    "fragment_without_section": {
+      "defect": "Accept a fragment when its section has no continuation.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs", "find": "section && !rows && is_unranked(ranked, meta)", "replace": "!rows && is_unranked(ranked, meta)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs", "function": "is_fragment", "category": "postcondition not satisfied"}]
+    },
     "alias_input_numbers": {
       "defect": "Treat equal input numbers as different sources.",
       "mutate": [{"file": "verification/verus/w39_c05_steps/laws.rs", "find": "requires source_number_spec(one) == source_number_spec(other),\n    ensures one == other,", "replace": "requires source_number_spec(one) == source_number_spec(other),\n    ensures one != other,"}],

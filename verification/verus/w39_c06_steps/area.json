@@ -30,6 +30,46 @@
     "proof::laws::a_later_order_never_ends_a_grant_earlier": "verification/verus/w39_c06_steps/laws.rs"
   },
   "controls": {
+    "root_splits_off": {
+      "defect": "Split off a key that shares zero bits even at the root.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "    shared < depth\n", "replace": "    shared == 0 || shared < depth\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "splits_off", "category": "postcondition not satisfied"}]
+    },
+    "reverse_child_order": {
+      "defect": "Route shorter shared prefixes to the left child.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "    shared > depth\n", "replace": "    shared < depth\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "goes_left", "category": "postcondition not satisfied"}]
+    },
+    "swap_outside_direction": {
+      "defect": "Classify an instant before the node as following it.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "} else if at < lo {", "replace": "} else if at > lo {"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "place", "category": "postcondition not satisfied"}]
+    },
+    "reverse_run_order": {
+      "defect": "Treat instants after the start as preceding the run.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "    at < start\n", "replace": "    at > start\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "precedes", "category": "postcondition not satisfied"}]
+    },
+    "skip_to_window_end": {
+      "defect": "Skip all intervening instants when resuming after a gap.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "if last < hi { Some(last + 1) }", "replace": "if last < hi { Some(hi) }"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "behind", "category": "postcondition not satisfied"}]
+    },
+    "discard_single_instant": {
+      "defect": "Discard an intersection consisting of one instant.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_w40_step.rs", "find": "if lo <= hi { Some((lo, hi)) }", "replace": "if lo < hi { Some((lo, hi)) }"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_w40_step.rs", "function": "shared_range", "category": "postcondition not satisfied"}]
+    },
+    "premature_last_sample": {
+      "defect": "Report an unmasked instant before the end as the last sample.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_w40_step.rs", "find": "    hi == end && !masked\n", "replace": "    hi <= end && !masked\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_w40_step.rs", "function": "is_last", "category": "postcondition not satisfied"}]
+    },
+    "strict_grant_extension": {
+      "defect": "Require a strictly later expiry even when both grants saturate.",
+      "mutate": [{"file": "verification/verus/w39_c06_steps/laws.rs", "find": "ensures region_recovery_w39_step::end_of(one, length) <=", "replace": "ensures one < other ==> region_recovery_w39_step::end_of(one, length) <"}],
+      "expect": [{"file": "verification/verus/w39_c06_steps/laws.rs", "function": "a_later_order_never_ends_a_grant_earlier", "category": "postcondition not satisfied"}]
+    },
     "w39_c06_byte_text_nullable": {
       "defect": "Reads a malformed text as null.",
       "mutate": [

@@ -37,6 +37,36 @@
     "proof::review_step::check_unit_survival": "rust/crates/gc/src/retirement_review_step.rs"
   },
   "controls": {
+    "string_loses_overhead": {
+      "defect": "Charge only the payload of a string node.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "find": "Storage::String(bytes) => bytes.checked_add(128)", "replace": "Storage::String(bytes) => Some(bytes)"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "function": "node", "category": "postcondition not satisfied"}]
+    },
+    "child_replaces_parent": {
+      "defect": "Discard the accumulated charge when adding a child.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "find": "held.checked_add(child)", "replace": "Some(child)"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "function": "with_child", "category": "postcondition not satisfied"}]
+    },
+    "omit_map_entry": {
+      "defect": "Count the key capacity without the map entry.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "find": "keyed.checked_add(256)", "replace": "Some(keyed)"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "function": "with_key", "category": "postcondition not satisfied"}]
+    },
+    "omit_read_scratch": {
+      "defect": "Reserve the expanded input without the fixed decoder buffer.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "find": "expanded.checked_add(4096)", "replace": "Some(expanded)"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "function": "reading", "category": "postcondition not satisfied"}]
+    },
+    "underestimate_escaping": {
+      "defect": "Reserve only four output bytes per parsed byte.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "find": "parsed.checked_mul(8)", "replace": "parsed.checked_mul(4)"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "function": "writing", "category": "postcondition not satisfied"}]
+    },
+    "charge_absent_wire": {
+      "defect": "Charge a second allocation even when the owner has no wire buffer.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "find": "None => parsed.checked_add(128)", "replace": "None => parsed.checked_add(256)"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "function": "retained", "category": "postcondition not satisfied"}]
+    },
     "frontier_skips_prefix": {
       "defect": "Leave earlier entries unpassed despite passing a later position.",
       "mutate": [{"file": "verification/verus/w25_c06_steps/laws.rs", "find": "ensures review_step::passed(earlier, through)", "replace": "ensures !review_step::passed(earlier, through)"}],
