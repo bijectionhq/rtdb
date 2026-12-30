@@ -479,6 +479,27 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "a_told_busy_refusal_is_transient": {
+          "function": "rtdb_adapter_api::status::storage::storage_w42_step::classify",
+          "file": "rust/crates/adapter-api/src/status/storage/storage_w42_step.rs",
+          "find": "Cause::Busy(Some(told)) | Cause::InvalidRequest(Some(told)) => Outcome::Refused(told),",
+          "replace": "Cause::Busy(Some(_)) => Outcome::Transient,\n        Cause::InvalidRequest(Some(told)) => Outcome::Refused(told),",
+          "defect": "Drops the class that a busy sender told."
+        },
+        "a_told_invalid_request_loses_its_class": {
+          "function": "rtdb_adapter_api::status::storage::storage_w42_step::classify",
+          "file": "rust/crates/adapter-api/src/status/storage/storage_w42_step.rs",
+          "find": "Cause::Busy(Some(told)) | Cause::InvalidRequest(Some(told)) => Outcome::Refused(told),",
+          "replace": "Cause::Busy(Some(told)) => Outcome::Refused(told),\n        Cause::InvalidRequest(Some(_)) => Outcome::Refused(Class::InvalidRequest),",
+          "defect": "Drops the class that the sender of an invalid request told."
+        },
+        "an_untold_invalid_request_is_permanent": {
+          "function": "rtdb_adapter_api::status::storage::storage_w42_step::classify",
+          "file": "rust/crates/adapter-api/src/status/storage/storage_w42_step.rs",
+          "find": "Cause::InvalidRequest(None) => Outcome::Refused(Class::InvalidRequest),",
+          "replace": "Cause::InvalidRequest(None) => Outcome::Permanent,",
+          "defect": "Reports an invalid request as a failure of the service."
+        },
         "a_missing_key_that_may_have_applied_is_definite": {
           "function": "rtdb_adapter_api::status::admission::step::status_route",
           "file": "rust/crates/adapter-api/src/status/admission/step.rs",
@@ -29820,6 +29841,90 @@
         "rtdb_cell_registers::standing::restore_step::AdmittedRestore::covers_scope": "rust/crates/cell-registers/src/standing/restore_step.rs"
       },
       "controls": {
+        "an_end_that_keeps_everything_is_refused": {
+          "function": "rtdb_cell_registers::standing::carried_step::carries",
+          "file": "rust/crates/cell-registers/src/standing/carried_step.rs",
+          "find": "if matches!(act, Act::End) { return true; }",
+          "replace": "if matches!(act, Act::End) { return false; }",
+          "defect": "Refuses the end of a database that keeps all it carried."
+        },
+        "a_resume_under_way_is_no_suspension": {
+          "function": "rtdb_cell_registers::standing::carried_step::carries",
+          "file": "rust/crates/cell-registers/src/standing/carried_step.rs",
+          "find": "let held = matches!(from, Place::Suspending | Place::Suspended | Place::Resuming)",
+          "replace": "let held = matches!(from, Place::Suspending | Place::Suspended)",
+          "defect": "Lets a step from a resume name another fence."
+        },
+        "a_step_to_a_suspension_under_way_is_not_held": {
+          "function": "rtdb_cell_registers::standing::carried_step::carries",
+          "file": "rust/crates/cell-registers/src/standing/carried_step.rs",
+          "find": "&& matches!(to, Place::Suspending | Place::Suspended | Place::Resuming);",
+          "replace": "&& matches!(to, Place::Suspended | Place::Resuming);",
+          "defect": "Lets a step to a suspension under way name another fence."
+        },
+        "a_standing_suspension_takes_the_rebuild_mark": {
+          "function": "rtdb_cell_registers::standing::carried_step::carries",
+          "file": "rust/crates/cell-registers/src/standing/carried_step.rs",
+          "find": "=> both.relied_after == both.relied_before,",
+          "replace": "=> both.relied_after == both.rebuild,",
+          "defect": "Judges a suspension that stands as if it had just begun."
+        },
+        "a_new_suspension_keeps_the_older_mark": {
+          "function": "rtdb_cell_registers::standing::carried_step::carries",
+          "file": "rust/crates/cell-registers/src/standing/carried_step.rs",
+          "find": "(_, Place::Suspended) => both.relied_after == both.rebuild,",
+          "replace": "(_, Place::Suspended) => both.relied_after == both.relied_before,",
+          "defect": "Judges a new suspension by the mark of the standing before it."
+        },
+        "clearing_a_quarantine_drops_the_refused_move": {
+          "function": "rtdb_cell_registers::standing::carried_step::carries",
+          "file": "rust/crates/cell-registers/src/standing/carried_step.rs",
+          "find": "matches!(act, Act::RetireMove | Act::TakeBack);",
+          "replace": "matches!(act, Act::RetireMove | Act::TakeBack | Act::ClearQuarantine);",
+          "defect": "Lets a cleared quarantine drop a refused move."
+        },
+        "an_unverified_quarantine_is_refused": {
+          "function": "rtdb_cell_registers::standing::carried_step::carries",
+          "file": "rust/crates/cell-registers/src/standing/carried_step.rs",
+          "find": "(None, _) => true,",
+          "replace": "(None, _) => false,",
+          "defect": "Refuses a standing whose quarantine was never verified."
+        },
+        "a_quarantine_is_verified_less_far": {
+          "function": "rtdb_cell_registers::standing::carried_step::carries",
+          "file": "rust/crates/cell-registers/src/standing/carried_step.rs",
+          "find": "(Some(before), Some(after)) => before <= after,",
+          "replace": "(Some(before), Some(after)) => before >= after,",
+          "defect": "Lets the verified position of a quarantine go back."
+        },
+        "a_verified_position_is_forgotten": {
+          "function": "rtdb_cell_registers::standing::carried_step::carries",
+          "file": "rust/crates/cell-registers/src/standing/carried_step.rs",
+          "find": "(Some(_), None) => false,",
+          "replace": "(Some(_), None) => true,",
+          "defect": "Lets a step forget how far a quarantine was verified."
+        },
+        "the_suspension_is_not_asked": {
+          "function": "rtdb_cell_registers::standing::carried_step::carries",
+          "file": "rust/crates/cell-registers/src/standing/carried_step.rs",
+          "find": "suspension && relied && refused &&",
+          "replace": "relied && refused &&",
+          "defect": "Ignores the verdict on the order and the fence."
+        },
+        "the_relied_mark_is_not_asked": {
+          "function": "rtdb_cell_registers::standing::carried_step::carries",
+          "file": "rust/crates/cell-registers/src/standing/carried_step.rs",
+          "find": "suspension && relied && refused &&",
+          "replace": "suspension && refused &&",
+          "defect": "Ignores the verdict on who relies on the suspension."
+        },
+        "the_refused_move_is_not_asked": {
+          "function": "rtdb_cell_registers::standing::carried_step::carries",
+          "file": "rust/crates/cell-registers/src/standing/carried_step.rs",
+          "find": "suspension && relied && refused &&",
+          "replace": "suspension && relied &&",
+          "defect": "Ignores the verdict on the refused move."
+        },
         "a_move_changes_the_place": {
           "function": "rtdb_cell_registers::standing::lawful_step::may_follow",
           "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
@@ -55630,6 +55735,97 @@
         "rtdb_fold_core::temporal::time_map::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs"
       },
       "controls": {
+        "the_first_event_continues_a_row": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "None => (false, false),\n        Some((Ordering::Less",
+          "replace": "None => (true, false),\n        Some((Ordering::Less",
+          "defect": "Reports that the first event of a walk continues a row."
+        },
+        "the_next_row_continues_the_last": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "Some((Ordering::Greater, _)) => (false, false),",
+          "replace": "Some((Ordering::Greater, _)) => (true, false),",
+          "defect": "Reports the first event of the next row as one of the row before."
+        },
+        "the_next_row_is_refused": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "Some((Ordering::Greater, _)) => (false, false),",
+          "replace": "Some((Ordering::Greater, _)) => return None,",
+          "defect": "Refuses to go on to the next row."
+        },
+        "two_events_of_one_time_are_refused": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "Reads::Below(_) => at.0 <= row.last.0,",
+          "replace": "Reads::Below(_) => at.0 < row.last.0,",
+          "defect": "Refuses a second event at the time of the last."
+        },
+        "a_basis_orders_events_by_time_alone": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "Reads::Basis { .. } => follows(at, row.last),",
+          "replace": "Reads::Basis { .. } => at.0 <= row.last.0,",
+          "defect": "Takes the same place twice in the row of a basis."
+        },
+        "a_continued_row_forgets_its_erase": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "(true, row.erased)",
+          "replace": "(true, false)",
+          "defect": "Shows a version beneath an erase of its own row."
+        },
+        "a_continued_row_counts_as_new": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "(true, row.erased)",
+          "replace": "(false, row.erased)",
+          "defect": "Reports a later event of the row as the first of another."
+        },
+        "a_window_ignores_the_erase": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "applies(erased, erase, at.0, upper)",
+          "replace": "applies(false, erase, at.0, upper)",
+          "defect": "Applies a version of an erased row in a system window."
+        },
+        "a_basis_ignores_the_erase": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "admit_at(horizon, cap, at.0, erase, erased)",
+          "replace": "admit_at(horizon, cap, at.0, erase, false)",
+          "defect": "Applies a version of an erased row at a basis."
+        },
+        "a_skipped_event_is_applied": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "Admission::Skip => false,",
+          "replace": "Admission::Skip => true,",
+          "defect": "Applies an event that the basis did not admit."
+        },
+        "an_admitted_event_is_skipped": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "Admission::Apply => true,",
+          "replace": "Admission::Apply => false,",
+          "defect": "Skips an event that the basis admitted."
+        },
+        "an_unseen_erase_takes_the_row": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "erased: erased || (takes && erase) }",
+          "replace": "erased: erased || erase }",
+          "defect": "Lets an erase above the basis take the rest of the row."
+        },
+        "a_new_erase_is_not_remembered": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "erased: erased || (takes && erase) }",
+          "replace": "erased }",
+          "defect": "Forgets the erase that the walk just met."
+        },
         "erasure_walk_requires_pair": {
           "function": "rtdb_fold_core::erasure::join_step::pairs_walk",
           "file": "rust/crates/fold-core/src/erasure/join_step.rs",
@@ -101754,6 +101950,55 @@
         "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
       },
       "controls": {
+        "a_planned_overload_is_passed_over": {
+          "function": "rtdb_lang::overload_choice::choose",
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "find": "Fit::Planned => return Some(at),",
+          "replace": "Fit::Planned => {}",
+          "defect": "Passes over the overload that was planned for the types."
+        },
+        "the_first_overload_that_takes_the_types_is_not_held": {
+          "function": "rtdb_lang::overload_choice::choose",
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "find": "            None => true,\n                };",
+          "replace": "            None => false,\n                };",
+          "defect": "Never holds a first overload that takes the types."
+        },
+        "a_later_overload_always_displaces_the_held_one": {
+          "function": "rtdb_lang::overload_choice::choose",
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "find": "if sooner { best = Some((at, place)); }",
+          "replace": "best = Some((at, place));",
+          "defect": "Holds the last overload that takes the types."
+        },
+        "a_held_overload_loses_its_rank": {
+          "function": "rtdb_lang::overload_choice::choose",
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "find": "best = Some((at, place)); }",
+          "replace": "best = Some((at, 0)); }",
+          "defect": "Holds an overload as the first of its function."
+        },
+        "one_refusal_refuses_the_row": {
+          "function": "rtdb_lang::overload_choice::choose",
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "find": "Fit::Refuses => {}",
+          "replace": "Fit::Refuses => return None,",
+          "defect": "Refuses the row at the first overload that refuses it."
+        },
+        "the_first_overload_is_not_read": {
+          "function": "rtdb_lang::overload_choice::choose",
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "find": "let mut at = 0;",
+          "replace": "let mut at = 1;",
+          "defect": "Begins the search at the second overload."
+        },
+        "a_held_overload_is_not_given": {
+          "function": "rtdb_lang::overload_choice::choose",
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "find": "Some((held, _)) => Some(held),",
+          "replace": "Some((_, _)) => None,",
+          "defect": "Refuses a row that an overload takes."
+        },
         "checked_cast_refuses_upper_endpoint": {
           "function": "rtdb_lang::cast_table::a_checked_cast_has_a_number_to_refuse",
           "file": "rust/crates/lang/src/cast_table.rs",
@@ -111162,6 +111407,111 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "a_failed_truth_is_accepted": {
+          "function": "rtdb_plan::failure_step::accepted",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "Asks::Truths => operand.answers && operand.truth && !operand.open,",
+          "replace": "Asks::Truths => operand.truth && !operand.open,",
+          "defect": "Accepts a truth operand that can fail."
+        },
+        "any_value_is_accepted_as_a_truth": {
+          "function": "rtdb_plan::failure_step::accepted",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "Asks::Truths => operand.answers && operand.truth && !operand.open,",
+          "replace": "Asks::Truths => operand.answers && !operand.open,",
+          "defect": "Accepts a value of another type as a truth value."
+        },
+        "a_failed_text_is_accepted": {
+          "function": "rtdb_plan::failure_step::accepted",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "Asks::Texts => operand.answers && operand.text && !operand.open,",
+          "replace": "Asks::Texts => operand.text && !operand.open,",
+          "defect": "Accepts a text operand that can fail."
+        },
+        "an_open_text_is_accepted": {
+          "function": "rtdb_plan::failure_step::accepted",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "Asks::Texts => operand.answers && operand.text && !operand.open,",
+          "replace": "Asks::Texts => operand.answers && operand.text,",
+          "defect": "Accepts a parameter where a text is asked."
+        },
+        "a_partial_cast_is_accepted": {
+          "function": "rtdb_plan::failure_step::accepted",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "Asks::Cast { total } => total && operand.answers && !operand.open,",
+          "replace": "Asks::Cast { .. } => operand.answers && !operand.open,",
+          "defect": "Accepts a cast that has no value for some values."
+        },
+        "a_cast_of_a_failed_operand_is_accepted": {
+          "function": "rtdb_plan::failure_step::accepted",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "Asks::Cast { total } => total && operand.answers && !operand.open,",
+          "replace": "Asks::Cast { total } => total && !operand.open,",
+          "defect": "Accepts a cast of an operand that can fail."
+        },
+        "an_unknown_operator_accepts_its_operand": {
+          "function": "rtdb_plan::failure_step::accepted",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "Asks::Unknown => false,",
+          "replace": "Asks::Unknown => operand.answers,",
+          "defect": "Accepts an operand of an operator that nothing describes."
+        },
+        "an_interval_on_the_left_compares": {
+          "function": "rtdb_plan::failure_step::comparable",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "first.no_interval && other.no_interval && !(first.open && other.open)",
+          "replace": "other.no_interval && !(first.open && other.open)",
+          "defect": "Compares an operand that can be an interval with an open one."
+        },
+        "a_comparison_compares_nothing": {
+          "function": "rtdb_plan::failure_step::never_fails",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "Asks::Comparison | Asks::Bounds => true,\n        _ => false,",
+          "replace": "Asks::Bounds => true,\n        _ => false,",
+          "defect": "Takes a comparison for an operator that compares no operands."
+        },
+        "bounds_are_not_compared_with_each_other": {
+          "function": "rtdb_plan::failure_step::never_fails",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "        Asks::Bounds => true,\n        Asks::Unknown",
+          "replace": "        Asks::Bounds => false,\n        Asks::Unknown",
+          "defect": "Never compares the two bounds."
+        },
+        "an_operand_is_not_judged": {
+          "function": "rtdb_plan::failure_step::never_fails",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "        if !accepted(asks, operands[at]) { return false; }\n",
+          "replace": "",
+          "defect": "Certifies an operator without asking what its operands are."
+        },
+        "a_pair_of_operands_is_not_judged": {
+          "function": "rtdb_plan::failure_step::never_fails",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "        if compares && at > 0 && !comparable(operands[0], operands[at]) { return false; }\n",
+          "replace": "",
+          "defect": "Certifies a comparison of two intervals."
+        },
+        "the_second_operand_is_not_compared": {
+          "function": "rtdb_plan::failure_step::never_fails",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "if compares && at > 0 &&",
+          "replace": "if compares && at > 1 &&",
+          "defect": "Leaves the second operand out of the comparison."
+        },
+        "three_operands_have_no_bounds": {
+          "function": "rtdb_plan::failure_step::never_fails",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "if bounds && operands.len() > 2 &&",
+          "replace": "if bounds && operands.len() > 3 &&",
+          "defect": "Leaves the bounds of a single BETWEEN uncompared."
+        },
+        "the_first_operand_stands_for_the_lower_bound": {
+          "function": "rtdb_plan::failure_step::never_fails",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "!comparable(operands[1], operands[2])",
+          "replace": "!comparable(operands[0], operands[2])",
+          "defect": "Compares the first operand with the upper bound in place of the lower one."
+        },
         "empty_plan_holds_zero": {
           "function": "rtdb_plan::join_order::nothing_is_held",
           "file": "rust/crates/plan/src/join_order.rs",
@@ -121554,6 +121904,104 @@
         "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs"
       },
       "controls": {
+        "window_reads_null_as_truth": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "C::Null => K::Null,",
+          "replace": "C::Null => K::Bool,",
+          "defect": "Binds a truth reader to a null column."
+        },
+        "window_reads_a_byte_as_two": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "C::Int8 => K::I8,",
+          "replace": "C::Int8 => K::I16,",
+          "defect": "Binds a 16-bit reader to an 8-bit column."
+        },
+        "window_reads_two_bytes_as_four": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "C::Int16 => K::I16,",
+          "replace": "C::Int16 => K::I32,",
+          "defect": "Binds a 32-bit reader to a 16-bit column."
+        },
+        "window_reads_eight_bytes_as_four": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "C::Int64 => K::I64,",
+          "replace": "C::Int64 => K::I32,",
+          "defect": "Binds a 32-bit reader to a 64-bit column."
+        },
+        "window_reads_a_float_as_a_double": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "C::Float32 => K::F32,",
+          "replace": "C::Float32 => K::F64,",
+          "defect": "Binds a 64-bit float reader to a 32-bit column."
+        },
+        "window_reads_a_double_as_a_float": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "C::Float64 => K::F64,",
+          "replace": "C::Float64 => K::F32,",
+          "defect": "Binds a 32-bit float reader to a 64-bit column."
+        },
+        "window_reads_truth_as_a_byte": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "C::Boolean => K::Bool,",
+          "replace": "C::Boolean => K::I8,",
+          "defect": "Binds a byte reader to a column of truth values."
+        },
+        "window_has_no_text_layout": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "C::Utf8 => K::Utf8,",
+          "replace": "C::Utf8 => return None,",
+          "defect": "Refuses a text column as a window key."
+        },
+        "window_reads_seconds_as_milliseconds": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "C::Timestamp { unit, zoned } => K::Timestamp(match unit {\n            Unit::Second => TimeUnit::Second,\n",
+          "replace": "C::Timestamp { unit, zoned } => K::Timestamp(match unit {\n            Unit::Second => TimeUnit::Millisecond,\n",
+          "defect": "Reads a column of seconds as milliseconds."
+        },
+        "window_reads_milliseconds_as_seconds": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "C::Timestamp { unit, zoned } => K::Timestamp(match unit {\n            Unit::Second => TimeUnit::Second,\n            Unit::Millisecond => TimeUnit::Millisecond,\n",
+          "replace": "C::Timestamp { unit, zoned } => K::Timestamp(match unit {\n            Unit::Second => TimeUnit::Second,\n            Unit::Millisecond => TimeUnit::Second,\n",
+          "defect": "Reads a column of milliseconds as seconds."
+        },
+        "window_reads_microseconds_as_nanoseconds": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "            Unit::Microsecond => TimeUnit::Microsecond,\n            Unit::Nanosecond => TimeUnit::Nanosecond,\n        }, zoned),",
+          "replace": "            Unit::Microsecond => TimeUnit::Nanosecond,\n            Unit::Nanosecond => TimeUnit::Nanosecond,\n        }, zoned),",
+          "defect": "Reads a column of microseconds as nanoseconds."
+        },
+        "window_reads_nanoseconds_as_microseconds": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "            Unit::Nanosecond => TimeUnit::Nanosecond,\n        }, zoned),",
+          "replace": "            Unit::Nanosecond => TimeUnit::Microsecond,\n        }, zoned),",
+          "defect": "Reads a column of nanoseconds as microseconds."
+        },
+        "window_swaps_zoned_and_local_times": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "}, zoned),\n        _ => return None,",
+          "replace": "}, !zoned),\n        _ => return None,",
+          "defect": "Reads instants as local times and local times as instants."
+        },
+        "window_accepts_any_layout": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
+          "find": "_ => return None,",
+          "replace": "_ => K::Null,",
+          "defect": "Binds a null reader to a layout that no window key has."
+        },
         "unchanged_runs_require_rows": {
           "function": "rtdb_query_operators::row_chains::the_ends_stay",
           "file": "rust/crates/query-operators/src/row_chains.rs",
@@ -129132,6 +129580,76 @@
         "rust/crates/read/src/filter/point_ids.rs"
       ],
       "controls": {
+        "read_records_stamped_rows": {
+          "function": "rtdb_read::query_witness::recordable::recordable",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
+          "find": "if asked.stamped || !asked.section_fits ||",
+          "replace": "if !asked.section_fits ||",
+          "defect": "Holds an answer whose rows carry their write times."
+        },
+        "read_records_a_foreign_section": {
+          "function": "rtdb_read::query_witness::recordable::recordable",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
+          "find": "if asked.stamped || !asked.section_fits ||",
+          "replace": "if asked.stamped ||",
+          "defect": "Holds an answer whose section continues another operator."
+        },
+        "read_refuses_a_whole_series": {
+          "function": "rtdb_read::query_witness::recordable::recordable",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
+          "find": "(asked.every_place && !asked.whole_series)",
+          "replace": "asked.every_place",
+          "defect": "Refuses a series over all places, which has its own replay."
+        },
+        "read_replays_an_unbounded_part": {
+          "function": "rtdb_read::query_witness::recordable::recordable",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
+          "find": "let replays_part = !asked.staged && asked.bounded;",
+          "replace": "let replays_part = !asked.staged;",
+          "defect": "Holds a part of an aggregate over unbounded places."
+        },
+        "read_records_a_stopped_row_answer": {
+          "function": "rtdb_read::query_witness::recordable::recordable",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
+          "find": "Compared::Rows => !stopped,",
+          "replace": "Compared::Rows => true,",
+          "defect": "Holds a row answer that stopped inside an aggregate."
+        },
+        "read_records_a_stopped_committed_answer": {
+          "function": "rtdb_read::query_witness::recordable::recordable",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
+          "find": "Compared::Committed => !stopped && !asked.staged,",
+          "replace": "Compared::Committed => !asked.staged,",
+          "defect": "Holds a committed answer that stopped inside an aggregate."
+        },
+        "read_records_a_stopped_fused_answer": {
+          "function": "rtdb_read::query_witness::recordable::recordable",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
+          "find": "Compared::Fused { shared } => !stopped && shared,",
+          "replace": "Compared::Fused { shared } => shared,",
+          "defect": "Holds a fused answer that stopped inside an aggregate."
+        },
+        "read_records_a_stopped_unbounded_aggregate": {
+          "function": "rtdb_read::query_witness::recordable::recordable",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
+          "find": "replays_part || !(stopped || asked.resumes_section)",
+          "replace": "replays_part || !asked.resumes_section",
+          "defect": "Holds the first page of an aggregate that cannot be replayed."
+        },
+        "read_refuses_a_whole_unbounded_aggregate": {
+          "function": "rtdb_read::query_witness::recordable::recordable",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
+          "find": "replays_part || !(stopped || asked.resumes_section)",
+          "replace": "replays_part",
+          "defect": "Refuses a whole aggregate for want of a bounded replay."
+        },
+        "read_records_what_is_never_compared": {
+          "function": "rtdb_read::query_witness::recordable::recordable",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
+          "find": "Compared::Never => false,",
+          "replace": "Compared::Never => !stopped,",
+          "defect": "Holds an answer that has no comparison."
+        },
         "read_one_digest_names_two_requests": {
           "function": "rtdb_read::query::binding::a_digest_names_one_read",
           "file": "rust/crates/read/src/query/binding.rs",
@@ -190252,6 +190770,13 @@
         "rtdb_value::valid_time::overlaps": "rust/crates/value/src/valid_time.rs"
       },
       "controls": {
+        "w46-a09-error-absent-detail-matches": {
+          "function": "rtdb_value::error::error_w46_step::has_detail",
+          "file": "rust/crates/value/src/error_w46_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,",
+          "defect": "Reports any detail for an error that declares none."
+        },
         "a_busy_server_is_asked_again_at_once": {
           "function": "rtdb_value::error::kind::Kind::retry",
           "file": "rust/crates/value/src/error/kind.rs",

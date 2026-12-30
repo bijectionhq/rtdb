@@ -14502,3 +14502,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **fix(preflight): follow restore markers through the writer's frame chain (2026-12-30, by reading).** The open restore item under `root-chain` now has ten required laws and nineteen planted errors across the new and existing laws.
   No gate, test, compiler or prover ran.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write` to refresh the generated shell index.
+- **test(bindings): 75 planted errors challenge ten contracted functions (2026-12-30, by reading).** Each of the ten functions already had one control in `verification/in_place.json`, where the new edits are too.
+  They cover `adapter-api`, `cell-registers`, `fold-core`, `lang`, `plan`, `query-operators`, `read` and `value`.
+  A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the eight crates.
