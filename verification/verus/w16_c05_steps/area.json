@@ -67,6 +67,186 @@
     "proof::flush_step::needs_commit_margin": "rust/crates/writer/src/pipeline/flush/flush_step.rs"
   },
   "controls": {
+    "accept_different_byte": {
+      "defect": "Accept a key of the right length despite a different byte.",
+      "mutate": [{"file": "rust/crates/identity/src/node/node_step.rs", "find": "if named[next] != own[next] {\n            return false;", "replace": "if named[next] != own[next] {\n            return true;"}],
+      "expect": [{"file": "rust/crates/identity/src/node/node_step.rs", "function": "certifies", "category": "postcondition not satisfied"}]
+    },
+    "reject_matching_key": {
+      "defect": "Reject the key after every byte matched.",
+      "mutate": [{"file": "rust/crates/identity/src/node/node_step.rs", "find": "    true\n}", "replace": "    false\n}"}],
+      "expect": [{"file": "rust/crates/identity/src/node/node_step.rs", "function": "certifies", "category": "postcondition not satisfied"}]
+    },
+    "discard_elapsed_seconds": {
+      "defect": "Record the epoch for an instant after it.",
+      "mutate": [{"file": "rust/crates/identity/src/node/node_step.rs", "find": "Some(seconds) => seconds,", "replace": "Some(_) => 0,"}],
+      "expect": [{"file": "rust/crates/identity/src/node/node_step.rs", "function": "seconds", "category": "postcondition not satisfied"}]
+    },
+    "claim_epoch_job": {
+      "defect": "Ask for claims even when the writer epoch holds the job.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flush/flush_step.rs", "find": "expires != 0 && !adds_nothing", "replace": "!adds_nothing"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flush/flush_step.rs", "function": "asks_claims", "category": "postcondition not satisfied"}]
+    },
+    "ignore_fork_edge": {
+      "defect": "Treat an edged uncapped fork as unsettled.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flush/flush_step.rs", "find": "!uncapped || edged", "replace": "!uncapped"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flush/flush_step.rs", "function": "settles_fork", "category": "postcondition not satisfied"}]
+    },
+    "charge_future_write": {
+      "defect": "Charge a microsecond before the oldest write has waited.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flush/flush_step.rs", "find": "if now <= oldest {\n        0", "replace": "if now <= oldest {\n        1"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flush/flush_step.rs", "function": "waited", "category": "postcondition not satisfied"}]
+    },
+    "lose_elapsed_wait": {
+      "defect": "Report zero for an ordinary positive wait.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flush/flush_step.rs", "find": "(now - oldest) as u64", "replace": "0"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flush/flush_step.rs", "function": "waited", "category": "postcondition not satisfied"}]
+    },
+    "drop_positive_expiry": {
+      "defect": "Treat a positive upload deadline as absent.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flush/flush_step.rs", "find": "{ Some(deadline as u64) }", "replace": "{ None }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flush/flush_step.rs", "function": "upload_expiry", "category": "postcondition not satisfied"}]
+    },
+    "publish_in_earlier_epoch": {
+      "defect": "Permit a prepared epoch ahead of the current epoch.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flush/flush_step.rs", "find": "    prepared == current\n", "replace": "    prepared >= current\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flush/flush_step.rs", "function": "publication_epoch", "category": "postcondition not satisfied"}]
+    },
+    "truncate_final_group": {
+      "defect": "End the last group at its starting row.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "{ start + most } else { rows }", "replace": "{ start + most } else { start }"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "group_end", "category": "postcondition not satisfied"}]
+    },
+    "discard_present_children": {
+      "defect": "Count every present list as empty.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "(Some(children), _) => children,", "replace": "(Some(_), _) => 0,"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "list_slots", "category": "postcondition not satisfied"}]
+    },
+    "omit_masked_children": {
+      "defect": "Omit padding for a missing fixed-width list.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "(None, Some(children)) => children,", "replace": "(None, Some(_)) => 0,"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "list_slots", "category": "postcondition not satisfied"}]
+    },
+    "keep_partial_sum": {
+      "defect": "Keep the old child count on overflow.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "usize::MAX - total { None }", "replace": "usize::MAX - total { Some(total) }"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "summed", "category": "postcondition not satisfied"}]
+    },
+    "forget_added_children": {
+      "defect": "Return the original count after a successful addition.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "Some(total + more)", "replace": "Some(total)"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "summed", "category": "postcondition not satisfied"}]
+    },
+    "skip_variable_children": {
+      "defect": "Skip the child array for a variable-width list.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "width <= 0, None => false", "replace": "width <= 0, None => true"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "has_no_child", "category": "postcondition not satisfied"}]
+    },
+    "reject_zero_width": {
+      "defect": "Reject an empty list with declared width zero.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "width >= 0 && children == width as usize", "replace": "width > 0 && children == width as usize"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "fits_width", "category": "postcondition not satisfied"}]
+    },
+    "accept_short_list": {
+      "defect": "Accept fewer children than the fixed width.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "children == width as usize", "replace": "children <= width as usize"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "fits_width", "category": "postcondition not satisfied"}]
+    },
+    "pad_variable_list": {
+      "defect": "Reserve a child even when no width is declared.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "        _ => 0,", "replace": "        _ => 1,"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "padding", "category": "postcondition not satisfied"}]
+    },
+    "charge_fixed_offsets": {
+      "defect": "Reserve offsets for a fixed-width column.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "if fixed {\n        0", "replace": "if fixed {\n        rows"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "offset_room", "category": "postcondition not satisfied"}]
+    },
+    "clear_saturated_offsets": {
+      "defect": "Lose the saturated offset count at the row limit.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "rows + 1\n    } else {\n        rows", "replace": "rows + 1\n    } else {\n        0"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "offset_room", "category": "postcondition not satisfied"}]
+    },
+    "reject_minimum_time": {
+      "defect": "Exclude the smallest representable time.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "if value < i32::MIN as i64", "replace": "if value <= i32::MIN as i64"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "time32", "category": "postcondition not satisfied"}]
+    },
+    "zero_stored_time": {
+      "defect": "Store zero for every representable time.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "Some(value as i32)", "replace": "Some(0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "time32", "category": "postcondition not satisfied"}]
+    },
+    "overlap_split": {
+      "defect": "Include the first instant of the right part in the left part.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "Some(right - 1)", "replace": "Some(right)"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "left_end", "category": "postcondition not satisfied"}]
+    },
+    "miss_earlier_range": {
+      "defect": "Miss exclusion when the other range lies entirely to the left.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "    other.1 < one.0 || one.1 < other.0\n", "replace": "    one.1 < other.0\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "excludes", "category": "postcondition not satisfied"}]
+    },
+    "ignore_start_of_window": {
+      "defect": "Treat an inner range starting before the window as covered.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "    outer.0 <= inner.0 && inner.1 <= outer.1\n", "replace": "    inner.1 <= outer.1\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "contains", "category": "postcondition not satisfied"}]
+    },
+    "misplace_descendant": {
+      "defect": "Route an instant below the node to its right instead.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "        Place::Below\n", "replace": "        Place::After\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "place", "category": "postcondition not satisfied"}]
+    },
+    "restart_finished_walk": {
+      "defect": "Resume a window walk after reaching its end.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "{ Some(last + 1) } else { None }", "replace": "{ Some(last + 1) } else { Some(last) }"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "behind", "category": "postcondition not satisfied"}]
+    },
+    "require_undeclared_label": {
+      "defect": "Consult the run label even when no label is declared.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "        Asked::Nobody\n", "replace": "        Asked::Run\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "asked", "category": "postcondition not satisfied"}]
+    },
+    "ignore_place_label": {
+      "defect": "Consult the run instead of its declared place.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "        Asked::Place\n", "replace": "        Asked::Run\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "asked", "category": "postcondition not satisfied"}]
+    },
+    "inspect_uniform_run": {
+      "defect": "Inspect each sample even when the listed run has one label.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "else if !uniform && listed {", "replace": "else if listed {"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "asked", "category": "postcondition not satisfied"}]
+    },
+    "ignore_unit_refusal": {
+      "defect": "Ask for units after the whole run was withheld.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "Some(admitted) => admitted,", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "asks_units", "category": "postcondition not satisfied"}]
+    },
+    "skip_mixed_labels": {
+      "defect": "Use one run label when the listed samples have different labels.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "        Asked::Each\n", "replace": "        Asked::Run\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/range/range_step.rs", "function": "asked", "category": "postcondition not satisfied"}]
+    },
+    "report_retained_seat": {
+      "defect": "Ask for a writer incident on a seat that retained its writer.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/acts/acts_step.rs", "find": "Some(handed_off) => handed_off,", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/acts/acts_step.rs", "function": "asks_report", "category": "postcondition not satisfied"}]
+    },
+    "finalize_pending_hold": {
+      "defect": "Mark a reported hold final before its decision.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs", "find": "    !told || decided\n", "replace": "    !told || !decided\n"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs", "function": "is_final", "category": "postcondition not satisfied"}]
+    },
+    "ignore_readable_hold": {
+      "defect": "End the wait for a readable record that keeps a hold.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs", "find": "    failed || keeps\n", "replace": "    failed\n"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs", "function": "waits", "category": "postcondition not satisfied"}]
+    },
+    "accept_foreign_record": {
+      "defect": "Accept a record naming another database.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs", "find": "Some(recorded) => recorded != asked,", "replace": "Some(_) => false,"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs", "function": "is_foreign", "category": "postcondition not satisfied"}]
+    },
     "cell_without_position": {
       "defect": "The log position replaces the standing revision.",
       "mutate": [
