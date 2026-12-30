@@ -37,7 +37,6 @@
         "rtdb_file_rewrite": [],
         "rtdb_format": [],
         "rtdb_frame_evidence": [],
-        "rtdb_fork_staging": [],
         "rtdb_gc": [],
         "rtdb_geometry": [],
         "rtdb_grpc": [],
@@ -87,17 +86,12 @@
         "rtdb_text": [],
         "rtdb_text_epochs": [],
         "rtdb_token_issuer": [],
-        "rtdb_trust": [
-          "relay"
-        ],
+        "rtdb_trust": [],
         "rtdb_tx": [],
         "rtdb_typed_index": [],
         "rtdb_read": [],
         "rtdb_unit_store": [],
-        "rtdb_value": [
-          "arrow",
-          "default"
-        ],
+        "rtdb_value": [],
         "rtdb_wire": [
           "grpc"
         ],
@@ -186,27 +180,9 @@
         }
       },
       "constructors": {
-        "rtdb_auth::ConfiguredFootprint": {
-          "rtdb_auth::Principal::configured_footprint": [
-            "client",
-            "relayed"
-          ]
-        },
-        "rtdb_auth::ConfiguredRead": {
-          "rtdb_auth::Principal::configured_read": [
-            "client",
-            "relayed"
-          ]
-        },
         "rtdb_cell::peer::node::lifecycle_read::HostLifecycleRead": {
           "rtdb_cell::peer::node::lifecycle_read::HostLifecycleRead::<T>::admitted": [
             "host"
-          ]
-        },
-        "rtdb_identity::network_caps::cell::RelayPeer": {
-          "rtdb_identity::network_caps::cell::RelaySession::answer": [
-            "client",
-            "relayed"
           ]
         },
         "rtdb_trust::authorization::Authorized": {

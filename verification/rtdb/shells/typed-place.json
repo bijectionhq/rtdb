@@ -46,6 +46,7 @@
     {
       "paths": [
         "rust/crates/tx/src/**/*.rs",
+        "rust/crates/tx-derive/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/restore-plan/src/**/*.rs",
         "rust/crates/fold-persisted/src/obligations/**/*.rs",

@@ -516,7 +516,7 @@ class HostLifecycleTests(unittest.TestCase):
             "serve": {}, "probe": {}, "relay": {},
         }
         self.stores = set()
-        for store in ("rtdb_s3::blob_store::S3BlobStore", "rtdb_store_fs::blob_store::FsBlobStore"):
+        for store in ("rtdb_blob::provider::Provider", "rtdb_store_fs::blob_store::FsBlobStore"):
             for method in ("read", "get_tagged"):
                 key = f"<{store} as rtdb_blob::store::BlobStore>::{method}"
                 self.stores.add(key)

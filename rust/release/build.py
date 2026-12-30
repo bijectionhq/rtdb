@@ -97,7 +97,7 @@ LOGKEEPER_GIT = "https://github.com/bijectionhq/logkeeper.git"
 LOGKEEPER_CORE = frozenset({"logkeeper"})
 DATUM_GIT = "https://github.com/bijectionhq/datum.git"
 DATUM_PACKAGES = {
-    "bijection-effects", "bijection-outbound", "bijection-object-store", "bijection-sim-wire",
+    "bijection-effects", "bijection-geometry", "bijection-outbound", "bijection-object-store", "bijection-sim-wire",
     "keyhome", "dst-engine", "fault-sites",
 }
 
