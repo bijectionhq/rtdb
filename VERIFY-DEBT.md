@@ -13288,13 +13288,16 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Run deferred build, type, lint, code generation, answer-guard shell mutation and proof checks.
 
 - [ ] refactor(verification): consume the Logkeeper contract at the RTDB boundary (Wave 38 Lane 3, unverified)
-  - [ ] Align the Lake, Cargo and fleet pins with a release exporting `Logkeeper.Contract`, `contracts/foreign_contracts.json` and `contracts/iam.json`.
-    The current f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401 pin lacks the public Lean module, so the new import cannot elaborate there.
-    Port the remaining proof bodies and open namespaces, including Ideal, Composition, Catalog, Fold, Settlement, Lease, Keeper and WitnessedTime, to public observations or RTDB-owned laws.
+  - [ ] Port the remaining proof bodies and open namespaces, including Ideal, Composition, Catalog, Fold, Settlement, Lease, Keeper and WitnessedTime, to public observations or RTDB-owned laws.
+    Evidence at RTDB 75e47c15e55 on 2026-12-30 shows that `dev/check-logkeeper-pin.py` and both targeted manifest tests passed.
+    Cargo and Lake pin Logkeeper 7adab900279a and the fleet pins dcf5ec839dc5, both on contract 38.
+    Both revisions export `Logkeeper.Contract`, `contracts/foreign_contracts.json` and `contracts/iam.json`.
     The import drain alone does not establish those proofs.
     Check Core's dependency on the contract in `python3 verification/rtdb/lean_layers.py`, build `RTDB.Log.Contract` and its consumers in Lake, and rerun the axiom audit and proof controls.
   - [ ] Teach `verification/run.py`, `rtdb/run_area.py`, preflight and control healing to resolve the declared contract dependencies and check exported IDs against the pin.
     The ten Verus harnesses still expect source mounts and cannot run against these manifests until ported.
+    The runner rejected `segment_collection` before verification because it expects `logkeeper_sources`.
+    Of the six contract IDs the area requires, Logkeeper 7adab900279a lacks `logkeeper-judge-witness`, `logkeeper-settle-tagged-mutation`, `logkeeper-witness-before` and `logkeeper-witness-passed`.
     Replace the coverage of 113 foreign function requirements and eight provider mutations with provider contract checks and consumer refusal controls for ownership paths, signature/root binding, receipt lifetime and segment collection.
     Recheck all ten dependency areas with Verus, including local mutation anchors.
   - [ ] Reconcile the remaining link markers in Rust and the erase_acknowledgement, peer_expiry, pin_charge, reclaim_kernel_step and witness_selection equivalences with the public boundary.
