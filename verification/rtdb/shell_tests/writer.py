@@ -3703,6 +3703,23 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
 
+    def test_durable_head_uses_the_loaded_prefix_and_only_a_matching_writer(self):
+        law = "a database without a recovered prefix refuses its head and is never answered as an empty one"
+        for original, mutant in (
+            ("prefix_step(self.seat.phase.prefix(), self.seat.phase.regressed())",
+             "prefix_step(self.seat.phase.ready(), self.seat.phase.regressed())"),
+            ("prefix_step(self.seat.phase.prefix(), self.seat.phase.regressed())",
+             "prefix_step(self.seat.phase.prefix(), None::<&Anomaly>)"),
+            ("PrefixStatus::Loaded(prefix) => Ok(prefix)", "PrefixStatus::Loaded(_) => Err(no_writer())"),
+            ("PrefixStatus::Regressed(fault) => Err(fault.clone())", "PrefixStatus::Regressed(_) => Err(no_writer())"),
+            ("PrefixStatus::Missing => Err(no_writer())", "PrefixStatus::Missing => unreachable!()"),
+            ("let replay = &self.require_prefix()?.transactions;", "let replay = &self.seat.phase.ready().unwrap().transactions;"),
+            ("durable.head().cut() == replay.head().cut()", "durable.head().cut() == durable.head().cut()"),
+            ("replay.head().cut(), durable)", "replay.head().cut(), replay)"),
+            ("Ok(pipeline_step::durable_transactions_step(replay, writer))", "Ok(writer.map_or(replay, |(_, state)| state))"),
+        ):
+            self.check_rejected_replacements("database-runtime", law, original, (mutant,))
+
     def test_the_captured_head_has_no_placed_feed_dispatch(self):
         self.check_forbidden_replacements(
             "database-runtime", "the base captured head never calls the shard feed implementation directly",

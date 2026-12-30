@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "writer publishes the applied LSN from the installed state": "fn install_committed\\(&mut self, state: Committed\\) \\{\\s*let head = state\\.head;\\s*self\\.write_state\\.unpublished\\.set_live\\(state\\.transactions\\.head\\(\\)\\.live\\(\\)\\.live_batch_bytes\\(\\)\\);\\s*self\\.seat\\.phase\\.install\\(state\\);\\s*self\\.publish_exact_mirror\\(\\);\\s*let advanced = self\\.applied\\.send_if_modified\\(\\|applied\\| std::mem::replace\\(applied, head\\) != head\\);\\s*if advanced \\{ self\\.notify_progress\\(\\); \\}"
+        "writer publishes the applied LSN from the installed state": "fn publish_exact_mirror\\(&self\\) \\{\\s*let source = pipeline_step::mirror_source_step\\(self\\.seat\\.phase\\.ready\\(\\), self\\.unread_erase\\(\\)\\);\\s*let next = source\\.and_then\\(\\|state\\| \\{\\s*let applied = self\\.durable_transactions\\(\\)\\s*\\.and_then\\(\\|durable\\| state\\.capture_basis\\(durable\\.head\\(\\)\\.clone\\(\\)\\)\\)\\.ok\\(\\)\\?;\\s*VerifiedExactState::capture\\(\\s*self\\.database_id\\(\\), state\\.head, applied, &self\\.erasure_reader,\\s*\\|\\| self\\.erase_ledger\\(\\),\\s*\\)\\s*\\}\\);\\s*let previous = std::mem::replace\\(&mut \\*self\\.exact_mirror\\.write\\(\\)\\.unwrap_or_else\\(PoisonError::into_inner\\), next\\);\\s*drop\\(previous\\);\\s*\\}[\\s\\S]*?fn install_committed\\(&mut self, state: Committed\\) \\{\\s*let head = state\\.head;\\s*self\\.write_state\\.unpublished\\.set_live\\(state\\.transactions\\.head\\(\\)\\.live\\(\\)\\.live_batch_bytes\\(\\)\\);\\s*self\\.seat\\.phase\\.install\\(state\\);\\s*self\\.publish_exact_mirror\\(\\);\\s*let advanced = self\\.applied\\.send_if_modified\\(\\|applied\\| std::mem::replace\\(applied, head\\) != head\\);\\s*if advanced \\{ self\\.notify_progress\\(\\); \\}\\s*\\}"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/writer/src/exact_mirror.rs"
       ],
       "require": {
-        "the mirror stores the confirmed LSN beside the versioned head": "pub struct VerifiedExactState \\{\\s*database_id: \\[u8; 16\\],\\s*committed_lsn: Lsn,\\s*head: Arc<MirrorHead>,\\s*\\}[\\s\\S]*?pub struct ExactMirrorView \\{\\s*pub head: HeadState,\\s*pub committed_lsn: Lsn,"
+        "the mirror stores the confirmed LSN beside the versioned head": "pub struct VerifiedExactState \\{\\s*database_id: \\[u8; 16\\],\\s*committed_lsn: Lsn,\\s*head: Arc<MirrorHead>,\\s*\\}[\\s\\S]*?impl VerifiedExactState \\{\\s*(?:///[^\\n]*\\s*)*pub\\(crate\\) fn capture\\(\\s*database_id: \\[u8; 16\\], committed_lsn: Lsn, applied: HeadState, reader: &Arc<ErasureReader>,\\s*ledger: impl FnOnce\\(\\) -> EraseLedger,\\s*\\) -> Option<Self> \\{\\s*let read = reader\\.reading\\(\\)\\?;\\s*let masks = MirrorMasks \\{[^{}]*\\};\\s*Some\\(Self \\{ database_id, committed_lsn, head: Arc::new\\(MirrorHead \\{ applied, masks, projected: OnceLock::new\\(\\) \\}\\) \\}\\)\\s*\\}[\\s\\S]*?pub struct ExactMirrorView \\{\\s*pub head: HeadState,\\s*pub committed_lsn: Lsn,"
       }
     }
   ]

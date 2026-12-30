@@ -873,12 +873,35 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements("log-progress-coordinates", law, original, (mutant,))
 
+    def test_mirror_publication_pairs_the_ready_position_with_its_durable_basis(self):
+        law = "writer publishes the applied LSN from the installed state"
+        for original, mutant in (
+            ("mirror_source_step(self.seat.phase.ready(), self.unread_erase())",
+             "mirror_source_step(self.seat.phase.prefix(), self.unread_erase())"),
+            ("mirror_source_step(self.seat.phase.ready(), self.unread_erase())",
+             "mirror_source_step(self.seat.phase.ready(), None)"),
+            ("let next = source.and_then(|state| {", "let next = self.seat.phase.ready().and_then(|state| {"),
+            ("state.capture_basis(durable.head().clone())", "Ok(durable.head().clone())"),
+            ("self.database_id(), state.head, applied, &self.erasure_reader,",
+             "self.database_id(), Lsn(0), applied, &self.erasure_reader,"),
+            ("self.database_id(), state.head, applied, &self.erasure_reader,",
+             "self.database_id(), state.head, state.transactions.head().clone(), &self.erasure_reader,"),
+            ("let previous = std::mem::replace(&mut *self.exact_mirror.write()",
+             "if next.is_none() { return; } let previous = std::mem::replace(&mut *self.exact_mirror.write()"),
+            ("std::mem::replace(applied, head) != head", "std::mem::replace(applied, Lsn(0)) != head"),
+        ):
+            self.check_rejected_replacements("log-progress-coordinates", law, original, (mutant,))
+
     def test_exact_mirror_retains_and_returns_a_physical_position(self):
         for law, original, mutant in (
             ("the mirror stores the confirmed LSN beside the versioned head",
              "committed_lsn: Lsn,\n    head: Arc<MirrorHead>,", "committed_lsn: u64,\n    head: Arc<MirrorHead>,"),
             ("the mirror stores the confirmed LSN beside the versioned head",
              "pub committed_lsn: Lsn,", "pub committed_lsn: u64,"),
+            ("the mirror stores the confirmed LSN beside the versioned head",
+             "Some(Self { database_id, committed_lsn, head:", "Some(Self { database_id, committed_lsn: Lsn(0), head:"),
+            ("the mirror stores the confirmed LSN beside the versioned head",
+             "Some(Self { database_id, committed_lsn, head:", "Some(Self { database_id: [0; 16], committed_lsn, head:"),
         ):
             self.check_rejected_replacements("log-progress-coordinates", law, original, (mutant,))
 
