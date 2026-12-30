@@ -1,6 +1,6 @@
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_log::CommittedPacket;
-use rtdb_seal_history::HistoryError;
+use rtdb_cell_records::seal_history::HistoryError;
 use rtdb_frame_evidence::retained::PAGE_RESTORES;
 use rtdb_storage_encoding::coord::TerminalCut;
 
@@ -74,9 +74,9 @@ impl BoundHeads {
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|error| refusal(&error))?;
         let end = match page.end {
-            rtdb_seal_history::ChainEnd::More(next) => proto::restore_chain_page::End::NextMarker(next.0),
-            rtdb_seal_history::ChainEnd::Birth => proto::restore_chain_page::End::Birth(Empty {}),
-            rtdb_seal_history::ChainEnd::Floor(floor) => proto::restore_chain_page::End::Floor(
+            rtdb_cell_records::seal_history::ChainEnd::More(next) => proto::restore_chain_page::End::NextMarker(next.0),
+            rtdb_cell_records::seal_history::ChainEnd::Birth => proto::restore_chain_page::End::Birth(Empty {}),
+            rtdb_cell_records::seal_history::ChainEnd::Floor(floor) => proto::restore_chain_page::End::Floor(
                 crate::cell::heads::floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(Empty {}))?,
             ),
         };

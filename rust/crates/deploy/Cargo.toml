@@ -28,7 +28,6 @@ verus = [
     "rtdb-domain/verus",
     "rtdb-dr-recovery/verus",
     "rtdb-effects/verus",
-    "rtdb-head-look/verus",
     "rtdb-host-config/verus",
     "rtdb-identity-aws/verus",
     "rtdb-identity-records/verus",
@@ -65,7 +64,6 @@ rtdb-domain.workspace = true
 async-trait.workspace = true
 rtdb-budget.workspace = true
 rtdb-dr-recovery = { workspace = true, features = ["key-home"] }
-rtdb-head-look.workspace = true
 rtdb-outbound = { workspace = true, features = ["aws"] }
 aws-credential-types = "=1.4.0"
 aws-sdk-dynamodb.workspace = true

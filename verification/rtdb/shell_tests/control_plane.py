@@ -3079,7 +3079,7 @@ class ControlPlaneShellTests(ShellCase):
             ("an end is read only after the birth admits the caller and its grant covers the kept key",
              "if named.as_ref().is_some_and(|named| named.access.is_hidden() || !named.access.admits(member)) { return Ok(None); }", ""),
             ("an end is read only after the birth admits the caller and its grant covers the kept key",
-             "ended.audience(db, &realm, member), covered)", "rtdb_head_look::told_end::AudienceRead::Admits, covered)"),
+             "ended.audience(db, &realm, member), covered)", "rtdb_cell_records::head_look::told_end::AudienceRead::Admits, covered)"),
             ("an end is read only after the birth admits the caller and its grant covers the kept key",
              "Some(access) => covers(&access.pool, birth_key)?,", "Some(_) => true,"),
             ("an end is read only after the birth admits the caller and its grant covers the kept key",

@@ -6,7 +6,7 @@ extern crate self as rtdb_plan;
 pub mod join_push;
 pub use join_push::JoinKind;
 
-#[path = "../../../rust/crates/query-operators/src/row_batch_policy/demand.rs"]
+#[path = "../../../rust/crates/query/src/operators/row_batch_policy/demand.rs"]
 mod demand;
 
 fn main() {}

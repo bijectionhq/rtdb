@@ -5,8 +5,8 @@ use rtdb_unit_store::cache::BufferPool;
 use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_value::{error::Result, timestamp::Timestamp}};
 use tokio_util::sync::CancellationToken;
 use {
-    crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, execution::Execution, operators::build_columns},
-    rtdb_query_operators::{expression_execution::OuterRows, EmittedRelation},
+    crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, execution::Execution, open_columns::build_columns},
+    crate::operators::{expression_execution::OuterRows, EmittedRelation},
     rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch},
     rtdb_eval::parameters::BoundParameters,
 };
@@ -65,7 +65,7 @@ fn direct_unnest_borrows_variable_and_fixed_child_ranges_with_their_original_cus
         logical: Some(LogicalType::Scalar(ScalarType::I64)),
     };
     let input = ColumnBatch::settled(vec![parent, list], 4, memory.reserve(8192).unwrap()).unwrap();
-    let output = rtdb_query_operators::unnest::expand_list(&input, 1, Some("n"), true, context).unwrap().unwrap();
+    let output = crate::operators::unnest::expand_list(&input, 1, Some("n"), true, context).unwrap().unwrap();
     drop(input);
 
     let Column::Selected(elements) = &output.columns[2] else { panic!("Expected borrowed child spans"); };
@@ -116,7 +116,7 @@ async fn filtered_unnest_borrows_selected_arrow_spans_and_keeps_original_ordinal
     let schema = Schema::new(vec![list, element, ordinal]).unwrap();
     let charge = memory.reserve(lists.get_array_memory_size() + 1024).unwrap();
     let input = ColumnBatch::settled(vec![Column::Arrow { array: Arc::new(lists), field: list_field, logical: None }], 4, charge).unwrap();
-    let (output, _) = rtdb_query_operators::expressions::expand_filtered_list(&input, 0, &schema, &predicate, Some("n"), &execution.expressions()).await.unwrap().unwrap();
+    let (output, _) = crate::operators::expressions::expand_filtered_list(&input, 0, &schema, &predicate, Some("n"), &execution.expressions()).await.unwrap().unwrap();
     drop(input);
 
     let Column::Selected(elements) = &output.columns[1] else { panic!("Expected borrowed child spans"); };
@@ -176,7 +176,7 @@ async fn wide_filtered_unnest_bounds_predicate_scratch_and_keeps_matches_across_
         Column::Arrow { array: Arc::new(ids), field: Arc::new(ArrowField::new("id", DataType::Int64, false)), logical: Some(int) },
     ], 5, charge).unwrap();
     let pressure = memory.reserve(memory.available_bytes() - (64 << 10)).unwrap();
-    let (output, counts) = rtdb_query_operators::expressions::expand_filtered_list(&input, 0, &schema, &predicate, Some("n"), &execution.expressions()).await.unwrap().unwrap();
+    let (output, counts) = crate::operators::expressions::expand_filtered_list(&input, 0, &schema, &predicate, Some("n"), &execution.expressions()).await.unwrap().unwrap();
     drop(input);
 
     assert_eq!((counts.candidates, counts.survivors), (65_537, 5));
@@ -253,7 +253,7 @@ async fn filtered_unnest_borrows_sliced_dense_union_list_and_element_spans() {
     }], 7, charge).unwrap();
     let owner = Arc::downgrade(input.column_reservation(0));
     input.validate_readable(&execution.context).unwrap();
-    let (output, _) = rtdb_query_operators::expressions::expand_filtered_list(&input, 0, &schema, &predicate, Some("n"), &execution.expressions()).await.unwrap().unwrap();
+    let (output, _) = crate::operators::expressions::expand_filtered_list(&input, 0, &schema, &predicate, Some("n"), &execution.expressions()).await.unwrap().unwrap();
     drop(input);
 
     let Column::Selected(elements) = &output.columns[1] else { panic!("Expected borrowed child spans"); };
@@ -305,7 +305,7 @@ async fn filtered_unnest_declines_an_ambiguous_union_and_keeps_reached_validatio
     let reached = input.slice(0, 1, memory).unwrap();
     reached.validate_readable(&execution.context).unwrap();
     let predicate = Expr::Literal(Value::Bool(false));
-    assert!(rtdb_query_operators::expressions::expand_filtered_list(&reached, 0, &schema, &predicate, None, &execution.expressions()).await.unwrap().is_none());
+    assert!(crate::operators::expressions::expand_filtered_list(&reached, 0, &schema, &predicate, None, &execution.expressions()).await.unwrap().is_none());
 }
 
 #[test]
@@ -329,7 +329,7 @@ fn computed_unnest_keeps_compatible_child_spans_and_gathers_mixed_children_in_or
         runs.push(0, Some((1, 0..2)), true, memory).unwrap();
         runs.push(1, None, true, memory).unwrap();
         runs.push(2, Some((2, 0..1)), true, memory).unwrap();
-        let output = rtdb_query_operators::unnest::expand_evaluated_lists(&parent, runs, &children, Some("n"), true, context).unwrap().unwrap();
+        let output = crate::operators::unnest::expand_evaluated_lists(&parent, runs, &children, Some("n"), true, context).unwrap().unwrap();
         if let Column::Arrow { array, .. } = &children[0].columns[0] {
             let Column::Selected(elements) = &output.columns[1] else { panic!("Expected borrowed child spans"); };
             let ((source, _, _), span) = elements.fragment_source(0..2).unwrap();
@@ -368,7 +368,7 @@ fn unnest_descriptors_scale_with_the_number_of_lists() {
     let charge = memory.reserve(array.get_array_memory_size() + 1024).unwrap();
     let input = ColumnBatch::settled(vec![Column::Arrow { array, field, logical }], 1, charge).unwrap();
     let before = memory.used_bytes();
-    let output = rtdb_query_operators::unnest::expand_list(&input, 0, None, false, context).unwrap().unwrap();
+    let output = crate::operators::unnest::expand_list(&input, 0, None, false, context).unwrap().unwrap();
     assert_eq!(output.len, count as usize);
     assert!(memory.used_bytes() - before < 16 * 1024);
     drop(input);
@@ -599,7 +599,7 @@ async fn list_batches_keep_arrow_ordinals_after_skipping_semantic_pages() {
     let field = Field { id: ColumnId(1), name: "n".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) };
     let relation = Arc::new(input.with_ordinality(field, OrdinalityScope::Relation).unwrap());
     let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
-    let mut batches = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
+    let mut batches = crate::open_columns::build_columns(runtime, execution).await.unwrap().unwrap();
     assert_eq!(batches.skip_complete_pages(1_500_000_001).unwrap(), 1_500_000_000);
     let batch = batches.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.len, 3);

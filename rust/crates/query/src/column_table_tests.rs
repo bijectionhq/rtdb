@@ -1,6 +1,6 @@
 use {
-    crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, execution::Execution, operators::build_columns},
-    rtdb_query_operators::{expression_execution::OuterRows, EmittedRelation, RuntimeSchema},
+    crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, execution::Execution, open_columns::build_columns},
+    crate::operators::{expression_execution::OuterRows, EmittedRelation, RuntimeSchema},
     rtdb_columnar::BoxBatchCursor,
     rtdb_eval::parameters::BoundParameters,
 };
@@ -15,12 +15,12 @@ use tokio_util::sync::CancellationToken;
 async fn open_columns(execution: &Execution, expression: Expr) -> Result<BoxBatchCursor> {
     let expressions = execution.expressions();
     if let Expr::Parameter { index, .. } = expression
-        && let Some(input) = rtdb_query_operators::column_table::open_arrow(&expressions, index)?
+        && let Some(input) = crate::operators::column_table::open_arrow(&expressions, index)?
     {
         return Ok(input);
     }
     let input = Box::new(execution.open_list(expression, None).await?);
-    rtdb_query_operators::column_table::collect_list_pages(input, Arc::clone(&execution.context)).await
+    crate::operators::column_table::collect_list_pages(input, Arc::clone(&execution.context)).await
 }
 
 fn execution(batch_rows: usize, arguments: Vec<Value>) -> Execution {
@@ -122,7 +122,7 @@ async fn captured_arrow_list_lends_one_semantic_page_and_retains_the_source_char
     let schema = RuntimeSchema::fixed(&schema, &execution.context.memory).unwrap();
     let arguments = ApplyArguments::new(schema, vec![(0, outer.expression())]);
     let bound = arguments.bind(&execution, source, 1).await.unwrap();
-    let mut cursor = rtdb_query_operators::column_table::open_arrow(&bound.expressions(), 0).unwrap().unwrap();
+    let mut cursor = crate::operators::column_table::open_arrow(&bound.expressions(), 0).unwrap().unwrap();
     drop(bound);
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -170,7 +170,7 @@ async fn computed_capture_lends_the_reached_float_list_with_its_source_charge() 
     let schema = RuntimeSchema::fixed(&schema, &execution.context.memory).unwrap();
     let arguments = ApplyArguments::new(schema, vec![(0, expression)]);
     let bound = arguments.bind(&execution, source, 0).await.unwrap();
-    let mut cursor = rtdb_query_operators::column_table::open_arrow(&bound.expressions(), 0).unwrap().unwrap();
+    let mut cursor = crate::operators::column_table::open_arrow(&bound.expressions(), 0).unwrap().unwrap();
     drop(bound);
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -230,7 +230,7 @@ async fn computed_capture_lends_nested_list_children_with_their_parent_validity(
     let arguments = ApplyArguments::new(schema, vec![(0, expression)]);
     let bound = arguments.bind(&execution, source, 1).await.unwrap();
     assert!(bound.parameters.captured_arrow_cell(0).is_some());
-    let mut cursor = rtdb_query_operators::column_table::open_arrow(&bound.expressions(), 0).unwrap().unwrap();
+    let mut cursor = crate::operators::column_table::open_arrow(&bound.expressions(), 0).unwrap().unwrap();
     drop(bound);
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -353,7 +353,7 @@ async fn captured_fixed_list_keeps_its_numeric_union_tags_and_real_null() {
     let arguments = ApplyArguments::new(schema, vec![(0, field.expression())]);
     let bound = arguments.bind(&execution, source, 1).await.unwrap();
 
-    let mut cursor = rtdb_query_operators::column_table::open_arrow(&bound.expressions(), 0).unwrap().unwrap();
+    let mut cursor = crate::operators::column_table::open_arrow(&bound.expressions(), 0).unwrap().unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     let [Column::Arrow { array, logical: Some(logical), .. }] = page.columns.as_slice() else {
         panic!("Expected a typed union child");
@@ -684,7 +684,7 @@ async fn a_computed_column_table_keeps_one_batch_across_list_pages() {
     let expression = Expr::List((1..=7).map(|value| Expr::Literal(Value::I64(value))).collect());
     let relation = column_table("value", expression);
     let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
-    let mut batches = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
+    let mut batches = crate::open_columns::build_columns(runtime, execution).await.unwrap().unwrap();
     let batch = batches.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.len, 7);
     for row in 0..batch.len {

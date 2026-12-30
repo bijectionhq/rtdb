@@ -1,8 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/query-operators/src/aggregate/aggregate_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/aggregate/aggregate_step.rs"]
 mod aggregate_step;
-#[path = "../../../rust/crates/query-operators/src/join_filters/join_filters_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/join_filters/join_filters_step.rs"]
 mod join_filters_step;
 #[path = "../../../rust/crates/query/src/analysis/analysis_step.rs"]
 mod analysis_step;

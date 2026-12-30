@@ -12,7 +12,7 @@ The range of a predicate is `rtdb-value::index_key::compared_range`: it holds ex
 The section reader nets writes, retractions and transaction-local overlays under the captured erasure mask.
 The pinned file's section key identifies the table incarnation and projection.
 The shared read validates the section format and stored digest, applies the file's fork cap, and reconstructs a missing or damaged section from that file's retained history.
-Readers emit `ClaimShape::Narrow` IID sets or `ClaimShape::Ordered` `(Iid, OrderBound)` streams for `BoundMerge` and `SortLimit`, with rank-cutoff stopping over `OrderBound` and `(order key, iid)` in `rtdb-query-operators::sort` and `rtdb-value::order`.
+Readers emit `ClaimShape::Narrow` IID sets or `ClaimShape::Ordered` `(Iid, OrderBound)` streams for `BoundMerge` and `SortLimit`, with rank-cutoff stopping over `OrderBound` and `(order key, iid)` in `rtdb_query::operators::sort` and `rtdb-value::order`.
 
 The keys of one family lie in the order that SQL compares by (Verus `sql_key_order`), so such a range answers its comparison.
 The key holds the two zeros apart and SQL does not, so a predicate on a zero or a NaN reads the whole index (`float_bits::bounds_a_range`).

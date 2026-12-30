@@ -14,7 +14,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 pub use rtdb_budget::options::QueryOptions;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::TableBinding;
-use rtdb_query_operators::{expression_execution::ExpressionContext, spill::{SpillFile, SpillReader, SpillRegion}};
+use crate::operators::{expression_execution::ExpressionContext, spill::{SpillFile, SpillReader, SpillRegion}};
 use rtdb_domain::region_answer::RegionServed;
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
@@ -22,11 +22,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::invalid;
 
-use rtdb_query_operators::expression_execution::cancelled;
+use crate::operators::expression_execution::cancelled;
 #[cfg(test)]
 use rtdb_fold_persisted::{read::partition_share::PartitionShare, snapshot::Snapshot};
 #[cfg(test)]
-use rtdb_query_operators::expression_execution::outer_bindings_size;
+use crate::operators::expression_execution::outer_bindings_size;
 
 /// Non-capture system-relation providers wired at host assembly.
 #[derive(Clone, Default)]
@@ -120,7 +120,7 @@ pub(crate) fn operator_evidence_enabled(context: &QueryContext) -> bool {
     context_step::operator_evidence_active(context.tracing.parent.is_some(), context.tracing.query_tracer().is_some())
 }
 
-pub(crate) use rtdb_query_operators::materialized::ScanDemand;
+pub(crate) use crate::operators::materialized::ScanDemand;
 
 #[derive(Clone)]
 pub struct QueryContext {
@@ -540,8 +540,8 @@ impl QueryContext {
         file.reader(Arc::clone(&self.memory), [self.cancellation.clone(), self.owner_cancellation.clone()]).await
     }
 
-    pub(crate) fn spill_access(&self) -> rtdb_query_operators::spill::SpillAccess {
-        rtdb_query_operators::spill::SpillAccess::new(Arc::clone(&self.spill), [self.cancellation.clone(), self.owner_cancellation.clone()])
+    pub(crate) fn spill_access(&self) -> crate::operators::spill::SpillAccess {
+        crate::operators::spill::SpillAccess::new(Arc::clone(&self.spill), [self.cancellation.clone(), self.owner_cancellation.clone()])
     }
 
     pub fn spill_bytes(&self) -> u64 { self.spill.retained_bytes() }
@@ -576,7 +576,7 @@ impl rtdb_columnar::BatchWork for QueryContext {
     fn check_cancelled(&self) -> Result<()> { self.check_cancelled() }
 }
 
-impl rtdb_query_operators::keys::KeyWork for QueryContext {
+impl crate::operators::keys::KeyWork for QueryContext {
     fn timezone(&self) -> &str { &self.timezone }
 }
 
@@ -741,10 +741,10 @@ mod accelerator_tests {
                 rtdb_domain::scope::ScopeFilter::Database, QueryOptions::default(), &CancellationToken::new(),
             )?;
             let parameters = Arc::new(rtdb_eval::parameters::BoundParameters::infer(vec![], &memory)?);
-            let runtime = rtdb_query_operators::EmittedRelation::derive(Arc::clone(&zero), parameters.types(), &memory)?;
-            let outer = rtdb_query_operators::expression_execution::OuterRows::empty(&memory)?;
+            let runtime = crate::operators::EmittedRelation::derive(Arc::clone(&zero), parameters.types(), &memory)?;
+            let outer = crate::operators::expression_execution::OuterRows::empty(&memory)?;
             let execution = crate::execution::Execution { context, parameters, outer, bindings: None, analysis: None };
-            crate::operators::build_columns(runtime, execution).await
+            crate::open_columns::build_columns(runtime, execution).await
         };
         let whole = Partition::whole(read.clone());
         let excluded = Partition::new(read, PartitionShare::Shard { placed: None, home: false });
@@ -909,17 +909,17 @@ impl ExpressionContext for QueryContext {
 }
 
 #[async_trait::async_trait]
-impl rtdb_query_operators::batch_join::JoinWork for QueryContext {
+impl crate::operators::batch_join::JoinWork for QueryContext {
     fn join_build_rows(&self) -> i64 { self.options.join_build_rows }
-    async fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create(&self.memory).await }
+    async fn create_spill(&self) -> Result<crate::operators::spill::SpillWriter> { self.spill.create(&self.memory).await }
     async fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> { self.spill_reader(file).await }
 }
 
 #[async_trait::async_trait]
-impl rtdb_query_operators::materialized::MaterializedWork for QueryContext {
+impl crate::operators::materialized::MaterializedWork for QueryContext {
     fn materialized_spill_rows(&self) -> usize { self.options.materialized_spill_rows }
     fn materialized_memory_bytes(&self) -> usize { self.options.materialized_memory_bytes }
-    async fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create(&self.memory).await }
+    async fn create_spill(&self) -> Result<crate::operators::spill::SpillWriter> { self.spill.create(&self.memory).await }
     async fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> { self.spill_reader(file).await }
 }
 

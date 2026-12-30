@@ -4,7 +4,7 @@
 //! that compares such cells states its own contract in these words:
 //!
 //! - a row by the functions here and `rtdb_scalar::truth::compared`,
-//! - a page of cells as the same answer at each row (`rtdb_query_operators::flat_scan`),
+//! - a page of cells as the same answer at each row (`rtdb_query::operators::flat_scan`),
 //! - the bounds of a page as a test that may keep too much and never leaves an answer out (`rtdb_format::key_bound`).
 //!
 //! The laws are `cells_have_one_order`, `a_swapped_comparison_is_mirrored`, `a_failed_comparison_is_the_negated_one`,

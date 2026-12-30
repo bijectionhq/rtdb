@@ -10,7 +10,7 @@
         "rust/crates/writer/src/flush_cut/mod.rs",
         "rust/crates/maintenance/src/derived_lane.rs",
         "rust/crates/maintenance/src/merge.rs",
-        "rust/crates/query-operators/src/spill.rs",
+        "rust/crates/query/src/operators/spill.rs",
         "rust/crates/pgwire/src/copy.rs",
         "rust/crates/pgwire/src/copy/transit.rs"
       ],

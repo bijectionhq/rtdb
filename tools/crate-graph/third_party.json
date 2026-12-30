@@ -237,19 +237,19 @@
   "num-bigint": [
    "lang",
    "pgwire",
-   "query-operators",
+   "query",
    "storage-encoding",
    "xtql"
   ],
   "num-rational": [
-   "query-operators",
+   "query",
    "storage-encoding",
    "xtql"
   ],
   "num-traits": [
    "lang",
    "pgwire",
-   "query-operators",
+   "query",
    "storage-encoding",
    "xtql"
   ],
@@ -294,7 +294,6 @@
    "native-api",
    "pgwire",
    "query",
-   "query-operators",
    "query-scan",
    "read",
    "resolve",
@@ -321,7 +320,6 @@
    "native-api",
    "pgwire",
    "query",
-   "query-operators",
    "query-scan",
    "read",
    "resolve",
@@ -354,7 +352,6 @@
    "native-api",
    "pgwire",
    "query",
-   "query-operators",
    "query-scan",
    "read",
    "resolve",
@@ -390,7 +387,7 @@
   "async-lock": [
    "erase-ledger",
    "fold-persisted",
-   "query-operators"
+   "query"
   ],
   "event-listener": [
    "fold-persisted"
@@ -513,7 +510,6 @@
    "pgwire",
    "pool-feed",
    "query",
-   "query-operators",
    "query-scan",
    "resolve",
    "session",
@@ -614,7 +610,6 @@
    "eval",
    "plan",
    "query",
-   "query-operators",
    "session",
    "sql",
    "sql-syntax"

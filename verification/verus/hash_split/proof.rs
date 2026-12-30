@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/query-operators/src/hash_split.rs"]
+#[path = "../../../rust/crates/query/src/operators/hash_split.rs"]
 mod hash_split;
 
 mod laws;

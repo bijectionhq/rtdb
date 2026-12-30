@@ -16,13 +16,13 @@ mod rollover_step;
 mod sample_step;
 #[path = "../../../rust/crates/telemetry/src/metrics/turn_step.rs"]
 mod turn_step;
-#[path = "../../../rust/crates/query-operators/src/batches_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/batches_step.rs"]
 mod batches_step;
-#[path = "../../../rust/crates/query-operators/src/batch_shape.rs"]
+#[path = "../../../rust/crates/query/src/operators/batch_shape.rs"]
 mod batch_shape;
-#[path = "../../../rust/crates/query-operators/src/result/funding.rs"]
+#[path = "../../../rust/crates/query/src/operators/result/funding.rs"]
 mod funding;
-#[path = "../../../rust/crates/query-operators/src/record_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/record_step.rs"]
 mod record_step;
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;

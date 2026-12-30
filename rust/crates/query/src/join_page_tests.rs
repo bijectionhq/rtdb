@@ -1,4 +1,4 @@
-use rtdb_query_operators::EmittedRelation;
+use crate::operators::EmittedRelation;
 use rtdb_storage_encoding::ordered::StructFields;
 use super::*;
 use rtdb_columnar::{BoxBatchCursor, ColumnBatch};
@@ -9,7 +9,7 @@ use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::time
 use tokio_util::sync::CancellationToken;
 use rtdb_eval::parameters::BoundParameters;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
-use rtdb_query_operators::expression_execution::OuterRows;
+use crate::operators::expression_execution::OuterRows;
 
 fn execution(batch_rows: usize,threshold: i64) -> Execution {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
@@ -121,7 +121,7 @@ async fn spill_shuffle_replays_probe_partitions_within_each_build_partition() {
         let mut expected = Vec::new();
         for build_part in 0..4 {
             for probe_group in 0..2 {
-                let selected = (0i64..8).filter(|value|rtdb_query_operators::keys::hash_values([&Value::I64(*value)]).unwrap() as usize & 7 == probe_group * 4 + build_part).map(|value|vec![Value::I64(value),Value::I64(value)]).collect::<Vec<_>>();
+                let selected = (0i64..8).filter(|value|crate::operators::keys::hash_values([&Value::I64(*value)]).unwrap() as usize & 7 == probe_group * 4 + build_part).map(|value|vec![Value::I64(value),Value::I64(value)]).collect::<Vec<_>>();
                 if !selected.is_empty() { expected.push(selected); }
             }
         }
@@ -317,7 +317,7 @@ async fn arrow_equijoin_matches_float_widths_and_rejects_unknown_vector_keys_acr
         let condition = equal(&left, &right);
         let relation = join(left, right, JoinKind::Inner, Some(condition));
         let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
-        let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
+        let mut cursor = crate::open_columns::build_columns(runtime, execution).await.unwrap().unwrap();
         let mut count = 0;
         while let Some(batch) = cursor.next_batch().await.unwrap() {
             for row in 0..batch.len {
@@ -349,7 +349,7 @@ async fn borrowed_join_list_keys_keep_typed_matches_and_null_semantics_across_sp
             let actual = collect(open(join(left, right, JoinKind::Inner, Some(condition)), &execution).await).await;
             let mut expected_keys = [a.clone(), a.clone(), b.clone()];
             if threshold == 1 {
-                expected_keys.sort_by_key(|value| rtdb_query_operators::keys::hash_values([value]).unwrap() & 1);
+                expected_keys.sort_by_key(|value| crate::operators::keys::hash_values([value]).unwrap() & 1);
             }
             assert_eq!(actual.into_iter().flatten().collect::<Vec<_>>(),
                 expected_keys.map(|value| vec![value.clone(), value]));

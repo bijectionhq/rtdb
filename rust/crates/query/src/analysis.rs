@@ -8,7 +8,7 @@ use rtdb_budget::memory::MemoryReservation;
 use bijection_effects::Monotonic;
 use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_plan::{PhysicalNode, PhysicalOperator, ScanPath};
-use rtdb_query_operators::trace::{OperatorCounter, OperatorFlag, OperatorObservation};
+use crate::operators::trace::{OperatorCounter, OperatorFlag, OperatorObservation};
 use rtdb_query_scan::{JoinFilterBuild, JoinFilterHeaders, JoinFilterObservation, ScanCounts, ScanObservation};
 use {rtdb_value::error::Result, rtdb_storage_encoding::{id::Keyword, logical::TimeUnit, ordered::StructFields, value::Value}};
 
@@ -214,7 +214,7 @@ impl AnalysisNode {
         Ok(())
     }
 
-    pub fn set_pushdowns(&self, pushdowns: &rtdb_query_operators::join_filters::Pushdowns, fields: &[rtdb_plan::Field], canonical_entity_iids: bool, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
+    pub fn set_pushdowns(&self, pushdowns: &crate::operators::join_filters::Pushdowns, fields: &[rtdb_plan::Field], canonical_entity_iids: bool, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         let reservation = memory.reserve(pushdowns.description_bound(fields)?)?;
         let value = pushdowns.describe(fields, canonical_entity_iids)?;
         self.counts.lock().map_err(|_| invalid(crate::errors::ANALYSIS_STATE, "Analysis counters were poisoned"))?.pushdowns = Some(MeasuredPushdowns { value, _reservation: reservation });

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/format-keys/src/ordered_index_key.rs",
     "rust/crates/sql-indexes/src/ordered.rs",
-    "rust/crates/query-operators/src/scalar_key.rs",
+    "rust/crates/query/src/operators/scalar_key.rs",
     "rust/crates/columnar/src/schema.rs",
     "rust/crates/query-scan/src/visibility.rs",
     "rust/crates/tx-contract/src/reservation.rs",
@@ -58,16 +58,16 @@
     "proof::ordered_index_key_step::agrees": "rust/crates/format-keys/src/ordered_index_key_step.rs",
     "proof::ordered_index_key_step::range_bound": "rust/crates/format-keys/src/ordered_index_key_step.rs",
     "proof::ordered_index_key_step::number_atom": "rust/crates/format-keys/src/ordered_index_key_step.rs",
-    "proof::scalar_key_step::bare": "rust/crates/query-operators/src/scalar_key_step.rs",
-    "proof::scalar_key_step::bindable": "rust/crates/query-operators/src/scalar_key_step.rs",
-    "proof::scalar_key_step::plain_metadata": "rust/crates/query-operators/src/scalar_key_step.rs",
-    "proof::scalar_key_step::null_column": "rust/crates/query-operators/src/scalar_key_step.rs",
-    "proof::scalar_key_step::readable": "rust/crates/query-operators/src/scalar_key_step.rs",
-    "proof::scalar_key_step::widen_i8": "rust/crates/query-operators/src/scalar_key_step.rs",
-    "proof::scalar_key_step::widen_i16": "rust/crates/query-operators/src/scalar_key_step.rs",
-    "proof::scalar_key_step::widen_i32": "rust/crates/query-operators/src/scalar_key_step.rs",
-    "proof::scalar_key_step::boolean_hash": "rust/crates/query-operators/src/scalar_key_step.rs",
-    "proof::scalar_key_step::bloom_pair": "rust/crates/query-operators/src/scalar_key_step.rs",
+    "proof::scalar_key_step::bare": "rust/crates/query/src/operators/scalar_key_step.rs",
+    "proof::scalar_key_step::bindable": "rust/crates/query/src/operators/scalar_key_step.rs",
+    "proof::scalar_key_step::plain_metadata": "rust/crates/query/src/operators/scalar_key_step.rs",
+    "proof::scalar_key_step::null_column": "rust/crates/query/src/operators/scalar_key_step.rs",
+    "proof::scalar_key_step::readable": "rust/crates/query/src/operators/scalar_key_step.rs",
+    "proof::scalar_key_step::widen_i8": "rust/crates/query/src/operators/scalar_key_step.rs",
+    "proof::scalar_key_step::widen_i16": "rust/crates/query/src/operators/scalar_key_step.rs",
+    "proof::scalar_key_step::widen_i32": "rust/crates/query/src/operators/scalar_key_step.rs",
+    "proof::scalar_key_step::boolean_hash": "rust/crates/query/src/operators/scalar_key_step.rs",
+    "proof::scalar_key_step::bloom_pair": "rust/crates/query/src/operators/scalar_key_step.rs",
     "proof::visibility_step::uses_generation": "rust/crates/query-scan/src/visibility_step.rs",
     "proof::visibility_step::check_types": "rust/crates/query-scan/src/visibility_step.rs",
     "proof::visibility_step::hide_redactions": "rust/crates/query-scan/src/visibility_step.rs",
@@ -684,14 +684,14 @@
       "defect": "Allows metadata on a bare reader.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "find": "    entries == 0\n",
           "replace": "    entries <= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "function": "bare",
           "category": "postcondition not satisfied"
         }
@@ -701,14 +701,14 @@
       "defect": "Binds an array of the wrong type.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "find": "    same && metadata\n",
           "replace": "    same || metadata\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "function": "bindable",
           "category": "postcondition not satisfied"
         }
@@ -718,14 +718,14 @@
       "defect": "Treats a logical extension as bare storage.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "find": "    !extension && valid\n",
           "replace": "    !extension || valid\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "function": "plain_metadata",
           "category": "postcondition not satisfied"
         }
@@ -735,14 +735,14 @@
       "defect": "Reads bottom as a nullable column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "find": "    physical && logical && nullable\n",
           "replace": "    physical && logical\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "function": "null_column",
           "category": "postcondition not satisfied"
         }
@@ -752,14 +752,14 @@
       "defect": "Reads a key from incompatible storage.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "find": "    keyed && stored\n",
           "replace": "    keyed || stored\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "function": "readable",
           "category": "postcondition not satisfied"
         }
@@ -769,14 +769,14 @@
       "defect": "Zero extends negative signed keys.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "find": "    signed8 as i64\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "function": "widen_i8",
           "category": "postcondition not satisfied"
         }
@@ -786,14 +786,14 @@
       "defect": "Zero extends negative signed keys.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "find": "    signed16 as i64\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "function": "widen_i16",
           "category": "postcondition not satisfied"
         }
@@ -803,14 +803,14 @@
       "defect": "Zero extends negative signed keys.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "find": "    signed32 as i64\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "function": "widen_i32",
           "category": "postcondition not satisfied"
         }
@@ -820,14 +820,14 @@
       "defect": "Reverses the stored hashes of true and false.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "find": "    if value { 17 } else { 19 }\n",
           "replace": "    if value { 19 } else { 17 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "function": "boolean_hash",
           "category": "postcondition not satisfied"
         }
@@ -837,14 +837,14 @@
       "defect": "Interchanges bloom hash lanes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "find": "    (xx as i32, murmur as i32)\n",
           "replace": "    (murmur as i32, xx as i32)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key_step.rs",
+          "file": "rust/crates/query/src/operators/scalar_key_step.rs",
           "function": "bloom_pair",
           "category": "postcondition not satisfied"
         }

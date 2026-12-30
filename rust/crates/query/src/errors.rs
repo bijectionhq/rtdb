@@ -116,7 +116,7 @@ pub const ARTEFACT_SIZE: Code = Code::new(
     "rtdb.query/artefact-size",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const BATCH_SIZE: Code = rtdb_query_operators::errors::BATCH_SIZE;
+pub const BATCH_SIZE: Code = crate::operators::errors::BATCH_SIZE;
 pub const CATALOG_LAYOUT: Code = Code::new(
     "rtdb.query/catalog-layout",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -142,7 +142,7 @@ pub const JOIN_KIND: Code = Code::new(
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const JOIN_SIZE: Code = rtdb_columnar::errors::JOIN_SIZE;
-pub const MATERIALIZED_BINDING: Code = rtdb_query_operators::errors::MATERIALIZED_BINDING;
+pub const MATERIALIZED_BINDING: Code = crate::operators::errors::MATERIALIZED_BINDING;
 pub const MISSING_DEFAULT_DATABASE: Code = Code::new(
     "rtdb.query/missing-default-database",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -151,7 +151,7 @@ pub const MISSING_PARAMETER: Code = Code::new(
     "rtdb.query/missing-parameter",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const MISSING_RELATION: Code = rtdb_query_operators::errors::MISSING_RELATION;
+pub const MISSING_RELATION: Code = crate::operators::errors::MISSING_RELATION;
 pub const MISSING_TABLE: Code = Code::new(
     "rtdb.query/missing-table",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -178,7 +178,7 @@ pub const ROW_RESERVATION: Code = Code::new(
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const ROW_SIZE: Code = rtdb_columnar::errors::ROW_SIZE;
-pub const ROW_WIDTH: Code = rtdb_query_operators::errors::ROW_WIDTH;
+pub const ROW_WIDTH: Code = crate::operators::errors::ROW_WIDTH;
 pub const SCAN_FILTER_SIZE: Code = Code::new(
     "rtdb.query/scan-filter-size",
     Kind::Incorrect(IncorrectKind::Invalid),

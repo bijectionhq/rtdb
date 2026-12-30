@@ -1,7 +1,7 @@
 {
   "summary": "The step of ORDER BY with LIMIT: an offered row is kept, takes the place of the last kept row, or is refused, no occurrence is lost, and every row that is gone stands no earlier than every kept one.",
   "caller_sources": [
-    "rust/crates/query-operators/src/sort/top_k.rs"
+    "rust/crates/query/src/operators/sort/top_k.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -17,17 +17,17 @@
     "proof::algebra_heap::sift": "rust/crates/storage-encoding/src/algebra/heap.rs",
     "proof::algebra_heap::arrange": "rust/crates/storage-encoding/src/algebra/heap.rs",
     "proof::algebra_heap::replace_least": "rust/crates/storage-encoding/src/algebra/heap.rs",
-    "proof::top_rows::account_offer": "rust/crates/query-operators/src/sort/top_rows.rs",
-    "proof::top_rows::compact_positions": "rust/crates/query-operators/src/sort/top_rows.rs",
-    "proof::top_rows::evict": "rust/crates/query-operators/src/sort/top_rows.rs",
-    "proof::top_rows::offer": "rust/crates/query-operators/src/sort/top_rows.rs",
+    "proof::top_rows::account_offer": "rust/crates/query/src/operators/sort/top_rows.rs",
+    "proof::top_rows::compact_positions": "rust/crates/query/src/operators/sort/top_rows.rs",
+    "proof::top_rows::evict": "rust/crates/query/src/operators/sort/top_rows.rs",
+    "proof::top_rows::offer": "rust/crates/query/src/operators/sort/top_rows.rs",
     "proof::laws::an_offer_keeps_the_split": "verification/verus/top_rows/laws.rs",
     "proof::laws::first_rows": "verification/verus/top_rows/laws.rs",
-    "proof::top_rows::selection_capacity": "rust/crates/query-operators/src/sort/top_rows.rs",
-    "proof::top_rows::parallel_selection": "rust/crates/query-operators/src/sort/top_rows.rs",
-    "proof::top_rows::needs_compaction": "rust/crates/query-operators/src/sort/top_rows.rs",
-    "proof::top_rows::heap_layout": "rust/crates/query-operators/src/sort/top_rows.rs",
-    "proof::top_rows::heap_bytes": "rust/crates/query-operators/src/sort/top_rows.rs"
+    "proof::top_rows::selection_capacity": "rust/crates/query/src/operators/sort/top_rows.rs",
+    "proof::top_rows::parallel_selection": "rust/crates/query/src/operators/sort/top_rows.rs",
+    "proof::top_rows::needs_compaction": "rust/crates/query/src/operators/sort/top_rows.rs",
+    "proof::top_rows::heap_layout": "rust/crates/query/src/operators/sort/top_rows.rs",
+    "proof::top_rows::heap_bytes": "rust/crates/query/src/operators/sort/top_rows.rs"
   },
   "controls": {
     "comparable_means_tied": {
@@ -87,18 +87,18 @@
     },
     "same_page_counts_twice": {
       "defect": "Replacing a row from the incoming page counts both rows.",
-      "mutate": [{"file":"rust/crates/query-operators/src/sort/top_rows.rs","find":"if gone.batch == incoming => return Some((held, None))","replace":"if gone.batch != incoming => return Some((held, None))"}],
-      "expect": [{"file":"rust/crates/query-operators/src/sort/top_rows.rs","function":"account_offer","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/sort/top_rows.rs","find":"if gone.batch == incoming => return Some((held, None))","replace":"if gone.batch != incoming => return Some((held, None))"}],
+      "expect": [{"file":"rust/crates/query/src/operators/sort/top_rows.rs","function":"account_offer","category":"postcondition not satisfied"}]
     },
     "compaction_erases_arrival": {
       "defect": "Compaction overwrites the original tiebreaker with heap order.",
-      "mutate": [{"file":"rust/crates/query-operators/src/sort/top_rows.rs","find":"seq: item.seq, word: item.word","replace":"seq: at as u64, word: item.word"}],
-      "expect": [{"file":"rust/crates/query-operators/src/sort/top_rows.rs","function":"compact_positions","category":"invariant not satisfied at end of loop body"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/sort/top_rows.rs","find":"seq: item.seq, word: item.word","replace":"seq: at as u64, word: item.word"}],
+      "expect": [{"file":"rust/crates/query/src/operators/sort/top_rows.rs","function":"compact_positions","category":"invariant not satisfied at end of loop body"}]
     },
     "eviction_drops_a_live_page": {
       "defect": "The penultimate reference releases a page whose last row is still in the heap.",
-      "mutate": [{"file":"rust/crates/query-operators/src/sort/top_rows.rs","find":"1 => Eviction::Release,","replace":"1 | 2 => Eviction::Release,"}],
-      "expect": [{"file":"rust/crates/query-operators/src/sort/top_rows.rs","function":"evict","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/sort/top_rows.rs","find":"1 => Eviction::Release,","replace":"1 | 2 => Eviction::Release,"}],
+      "expect": [{"file":"rust/crates/query/src/operators/sort/top_rows.rs","function":"evict","category":"postcondition not satisfied"}]
     },
     "no_first_row_is_kept": {
       "defect": "the first rows are not told",
@@ -121,19 +121,19 @@
       "defect": "The test against the last kept row is turned around.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "find": "if !later(key_of(last), key_of(item)) {",
           "replace": "if later(key_of(last), key_of(item)) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "function": "offer",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "function": "offer",
           "category": "precondition not satisfied"
         }
@@ -143,14 +143,14 @@
       "defect": "The kept rows are not arranged when the last free place is taken.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "find": "        if kept.len() == limit {",
           "replace": "        if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "function": "offer",
           "category": "postcondition not satisfied"
         }
@@ -160,14 +160,14 @@
       "defect": "A row that leaves is reported as kept.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "find": "    Offer::Replaced(gone)\n}",
           "replace": "    Offer::Kept\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "function": "offer",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +177,14 @@
       "defect": "Ignore a small limit.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "find": "if limit <= 16 { return limit; }",
           "replace": "if limit <= 16 { return 16; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "function": "selection_capacity",
           "category": "postcondition not satisfied"
         }
@@ -194,14 +194,14 @@
       "defect": "Reject exact fits.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "find": "Some(count) => count <= rows,",
           "replace": "Some(count) => count < rows,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "function": "parallel_selection",
           "category": "postcondition not satisfied"
         }
@@ -211,14 +211,14 @@
       "defect": "Compact at four sources.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "find": "sources > 4 && rows > bound",
           "replace": "sources >= 4 && rows > bound"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "function": "needs_compaction",
           "category": "postcondition not satisfied"
         }
@@ -228,14 +228,14 @@
       "defect": "Allow a key with no matching column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "find": "types == terms && types == columns\n}",
           "replace": "types == terms\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "function": "heap_layout",
           "category": "postcondition not satisfied"
         }
@@ -245,14 +245,14 @@
       "defect": "Omit the fixed heap allocation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "find": "Some(total) => total.checked_add(512)",
           "replace": "Some(total) => Some(total)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "file": "rust/crates/query/src/operators/sort/top_rows.rs",
           "function": "heap_bytes",
           "category": "postcondition not satisfied"
         }

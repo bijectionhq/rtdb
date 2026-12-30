@@ -1,8 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/query-operators/src/mark_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/mark_step.rs"]
 mod mark_step;
-#[path = "../../../rust/crates/query-operators/src/sort/batches_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/sort/batches_step.rs"]
 mod batches_step;
 #[path = "../../../rust/crates/lang/src/string_step.rs"]
 mod string_step;

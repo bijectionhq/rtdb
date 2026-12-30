@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/adapter-api/src/certificate_step.rs"]
 mod certificate_step;
-#[path = "../../../rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs"]
 mod vectorized_filter_step;
 #[path = "../../../rust/crates/maintenance/src/merge_step.rs"]
 mod merge_step;

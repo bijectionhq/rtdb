@@ -3858,7 +3858,6 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-scalar",
  "rtdb-schema",
- "rtdb-seal-history",
  "rtdb-storage-encoding",
  "rtdb-store",
  "rtdb-submit",
@@ -4067,7 +4066,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-format-keys",
  "rtdb-frame-evidence",
- "rtdb-head-look",
  "rtdb-history",
  "rtdb-identity",
  "rtdb-identity-records",
@@ -4087,7 +4085,6 @@ dependencies = [
  "rtdb-recovery-proof",
  "rtdb-register-schema",
  "rtdb-schema",
- "rtdb-seal-history",
  "rtdb-series",
  "rtdb-served",
  "rtdb-storage-encoding",
@@ -4233,7 +4230,6 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-frame-evidence",
- "rtdb-head-look",
  "rtdb-history",
  "rtdb-identity",
  "rtdb-identity-records",
@@ -4524,7 +4520,6 @@ dependencies = [
  "rtdb-domain",
  "rtdb-dr-recovery",
  "rtdb-effects",
- "rtdb-head-look",
  "rtdb-host-config",
  "rtdb-iam",
  "rtdb-identity",
@@ -5270,19 +5265,6 @@ dependencies = [
 [[package]]
 name = "rtdb-guidance"
 version = "0.1.0"
-
-[[package]]
-name = "rtdb-head-look"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "rtdb-domain",
- "rtdb-storage-encoding",
- "rtdb-value",
- "serde",
- "serde_json",
- "uuid",
-]
 
 [[package]]
 name = "rtdb-history"
@@ -6057,12 +6039,16 @@ dependencies = [
  "arrow-ord",
  "arrow-schema",
  "arrow-select",
+ "async-lock",
  "async-stream",
  "async-trait",
  "bijection-effects",
  "bincode",
  "bytes",
  "futures",
+ "num-bigint 0.4.8",
+ "num-rational",
+ "num-traits",
  "parking_lot",
  "rtdb-arrow-ipc",
  "rtdb-blob",
@@ -6088,13 +6074,13 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
- "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-read",
  "rtdb-read-tiers",
  "rtdb-scalar",
  "rtdb-schema",
  "rtdb-schema-vocab",
+ "rtdb-scratch",
  "rtdb-series",
  "rtdb-storage-encoding",
  "rtdb-store",
@@ -6114,42 +6100,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
-]
-
-[[package]]
-name = "rtdb-query-operators"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "arrow-buffer",
- "arrow-schema",
- "async-lock",
- "async-trait",
- "bijection-effects",
- "num-bigint 0.4.8",
- "num-rational",
- "num-traits",
- "rtdb-arrow-ipc",
- "rtdb-budget",
- "rtdb-buggify",
- "rtdb-columnar",
- "rtdb-effects",
- "rtdb-eval",
- "rtdb-format",
- "rtdb-ipc",
- "rtdb-keys",
- "rtdb-lang",
- "rtdb-observe",
- "rtdb-plan",
- "rtdb-scalar",
- "rtdb-schema-vocab",
- "rtdb-scratch",
- "rtdb-storage-encoding",
- "rtdb-value",
- "serde_json",
- "stacker",
- "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -6449,15 +6399,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-seal-history"
-version = "0.1.0"
-dependencies = [
- "rtdb-register-schema",
- "rtdb-storage-encoding",
- "rtdb-value",
-]
-
-[[package]]
 name = "rtdb-series"
 version = "0.1.0"
 dependencies = [
@@ -6515,7 +6456,6 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
- "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-schema-vocab",
  "rtdb-seal",

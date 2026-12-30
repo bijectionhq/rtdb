@@ -1,5 +1,5 @@
 //! End-to-end laws over the pure Verus decision modules carved out of
-//! `index-witness` (`witness`), `query-operators` (`spill`), `lineage` (`lineage/fork_fence`),
+//! `index-witness` (`witness`), `query::operators` (`spill`), `lineage` (`lineage/fork_fence`),
 //! `cell` (`executor`, `control`), `cell-records` (`records/names`), and `eval` (`parameters`).
 
 use crate::control_step::*;

@@ -1,27 +1,27 @@
 {
   "summary": "Which run holds a row, from the rows where the runs start: place finds the page of a row of a held table and its place there, and partition gives the window partition of a row as [lower, upper). Two rows get one partition exactly when no partition starts between them (rows_share_a_partition). reach and part cut a span of rows at the ends of the pages, and no row of the span is left out (a_reached_run_holds_the_row).",
   "caller_sources": [
-    "rust/crates/query-operators/src/batch_join.rs",
-    "rust/crates/query-operators/src/window.rs"
+    "rust/crates/query/src/operators/batch_join.rs",
+    "rust/crates/query/src/operators/window.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::run_starts::rising_descends": "rust/crates/query-operators/src/run_starts.rs",
-    "proof::run_starts::started": "rust/crates/query-operators/src/run_starts.rs",
-    "proof::run_starts::place": "rust/crates/query-operators/src/run_starts.rs",
-    "proof::run_starts::partition": "rust/crates/query-operators/src/run_starts.rs",
+    "proof::run_starts::rising_descends": "rust/crates/query/src/operators/run_starts.rs",
+    "proof::run_starts::started": "rust/crates/query/src/operators/run_starts.rs",
+    "proof::run_starts::place": "rust/crates/query/src/operators/run_starts.rs",
+    "proof::run_starts::partition": "rust/crates/query/src/operators/run_starts.rs",
     "proof::laws::rows_share_a_partition": "verification/verus/run_starts/laws.rs",
-    "proof::run_starts::reach": "rust/crates/query-operators/src/run_starts.rs",
-    "proof::run_starts::part": "rust/crates/query-operators/src/run_starts.rs",
+    "proof::run_starts::reach": "rust/crates/query/src/operators/run_starts.rs",
+    "proof::run_starts::part": "rust/crates/query/src/operators/run_starts.rs",
     "proof::laws::a_reached_run_holds_the_row": "verification/verus/run_starts/laws.rs"
   },
   "controls": {
     "rising_starts_are_never_absent": {
       "defect": "Claim that a rising list of starts has a run.",
-      "mutate": [{"file": "rust/crates/query-operators/src/run_starts.rs", "find": "    ensures cut::descends(starts, |start: usize| start <= index, 0, starts.len() as int),", "replace": "    ensures cut::descends(starts, |start: usize| start <= index, 0, starts.len() as int), starts.len() > 0,"}],
-      "expect": [{"file": "rust/crates/query-operators/src/run_starts.rs", "function": "rising_descends", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/run_starts.rs", "find": "    ensures cut::descends(starts, |start: usize| start <= index, 0, starts.len() as int),", "replace": "    ensures cut::descends(starts, |start: usize| start <= index, 0, starts.len() as int), starts.len() > 0,"}],
+      "expect": [{"file": "rust/crates/query/src/operators/run_starts.rs", "function": "rising_descends", "category": "postcondition not satisfied"}]
     },
     "a_partition_starts_inside_another": {
       "defect": "Say that a partition starts inside another one.",
@@ -49,14 +49,14 @@
       "defect": "The first row of a partition is read as the last row of the partition before it.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "file": "rust/crates/query/src/operators/run_starts.rs",
           "find": "|start: &usize| -> bool { *start <= index }",
           "replace": "|start: &usize| -> bool { *start < index }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "file": "rust/crates/query/src/operators/run_starts.rs",
           "function": "started",
           "category": "unable to prove post-condition of closure"
         }
@@ -66,14 +66,14 @@
       "defect": "The last partition ends at its own start, so its rows have no partition.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "file": "rust/crates/query/src/operators/run_starts.rs",
           "find": "{ starts[started] } else { total };",
           "replace": "{ starts[started] } else { lower };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "file": "rust/crates/query/src/operators/run_starts.rs",
           "function": "partition",
           "category": "postcondition not satisfied"
         }
@@ -83,14 +83,14 @@
       "defect": "A row keeps its place in the whole table as its place in the page.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "file": "rust/crates/query/src/operators/run_starts.rs",
           "find": "    (run, index - starts[run])\n",
           "replace": "    (run, index - starts[0])\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "file": "rust/crates/query/src/operators/run_starts.rs",
           "function": "place",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +100,14 @@
       "defect": "A span that ends where a page starts reads that page too.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "file": "rust/crates/query/src/operators/run_starts.rs",
           "find": "place(starts, upper - 1)",
           "replace": "place(starts, upper)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "file": "rust/crates/query/src/operators/run_starts.rs",
           "function": "reach",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "The first page of a shifted span is read from its first row.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "file": "rust/crates/query/src/operators/run_starts.rs",
           "find": "if start < lower { lower - start } else { 0 }",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "file": "rust/crates/query/src/operators/run_starts.rs",
           "function": "part",
           "category": "postcondition not satisfied"
         }

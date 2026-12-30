@@ -5,7 +5,7 @@
 \* job connections, lease-held renewal, and merge input-io prefetch for:
 \* rust/crates/query (context/held_judgement.rs, cursor.rs, operators.rs,
 \*   query_cpu.rs, text_score_admission.rs),
-\* rust/crates/query-operators (keys/batch.rs, materialized.rs, morsel.rs),
+\* rust/crates/query (keys/batch.rs, materialized.rs, morsel.rs),
 \* rust/crates/query-scan (partition.rs),
 \* rust/crates/maintenance (driver.rs, jobs.rs, jobs/renewal.rs, merge/input_io.rs),
 \* rust/crates/plan (optimize.rs, physical.rs),

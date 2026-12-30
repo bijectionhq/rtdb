@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/query-operators/src/patch_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/patch_step.rs"]
 mod patch_step;
 #[path = "../../../rust/crates/cell/src/control/reclamation_step.rs"]
 mod reclamation_step;

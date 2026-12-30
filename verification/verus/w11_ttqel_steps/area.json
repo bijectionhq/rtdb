@@ -1,9 +1,9 @@
 {
   "summary": "Marks, batch sorting, strings, temporal values, change delivery, ranked pages and column evaluation.",
   "caller_sources": [
-    "rust/crates/query-operators/src/batch_join.rs",
-    "rust/crates/query-operators/src/mark.rs",
-    "rust/crates/query-operators/src/sort/batches.rs",
+    "rust/crates/query/src/operators/batch_join.rs",
+    "rust/crates/query/src/operators/mark.rs",
+    "rust/crates/query/src/operators/sort/batches.rs",
     "rust/crates/lang/src/functions/string.rs",
     "rust/crates/lang/src/functions/string/execution.rs",
     "rust/crates/lang/src/functions/temporal.rs",
@@ -25,39 +25,39 @@
   ],
   "required_functions": {
     "proof::ranked_step::distance_hit": "rust/crates/read/src/query/ranked/ranked_step.rs",
-    "proof::mark_step::build_key_metadata_bytes": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::should_reuse_key_backing": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::batch_membership_key_valid": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::build_row_count_next": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::build_exceeds_row_limit": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::mark_batch_reservation_bytes": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::probe_queue_reservation_bytes": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::mark_row_side_index": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::mark_key_admitted": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::order_mark_key_pair": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::places_reservation_bytes": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::held_frames_continue": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::held_frames_memory_share": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::marked_output_reservation_bytes": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::needs_key_column_strip": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::mark_step::parts_turn_finished": "rust/crates/query-operators/src/mark_step.rs",
-    "proof::batches_step::top_k_retained_rows": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::top_k_heap_eligible": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::should_spill_block": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::block_bound_source": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::should_prune_retained_block": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::semantic_page_row_count": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::track_semantic_batch": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::should_spill_tail": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::merge_scratch_bytes": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::merge_batch_size": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::offset_batch_step": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::block_append_scratch_bytes": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::memory_run_next_count": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::runs_next_capacity_bytes": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::run_advance_next_row": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::semantic_slice_step": "rust/crates/query-operators/src/sort/batches_step.rs",
-    "proof::batches_step::semantic_source_cover_bytes": "rust/crates/query-operators/src/sort/batches_step.rs",
+    "proof::mark_step::build_key_metadata_bytes": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::should_reuse_key_backing": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::batch_membership_key_valid": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::build_row_count_next": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::build_exceeds_row_limit": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::mark_batch_reservation_bytes": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::probe_queue_reservation_bytes": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::mark_row_side_index": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::mark_key_admitted": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::order_mark_key_pair": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::places_reservation_bytes": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::held_frames_continue": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::held_frames_memory_share": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::marked_output_reservation_bytes": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::needs_key_column_strip": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::mark_step::parts_turn_finished": "rust/crates/query/src/operators/mark_step.rs",
+    "proof::batches_step::top_k_retained_rows": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::top_k_heap_eligible": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::should_spill_block": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::block_bound_source": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::should_prune_retained_block": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::semantic_page_row_count": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::track_semantic_batch": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::should_spill_tail": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::merge_scratch_bytes": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::merge_batch_size": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::offset_batch_step": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::block_append_scratch_bytes": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::memory_run_next_count": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::runs_next_capacity_bytes": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::run_advance_next_row": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::semantic_slice_step": "rust/crates/query/src/operators/sort/batches_step.rs",
+    "proof::batches_step::semantic_source_cover_bytes": "rust/crates/query/src/operators/sort/batches_step.rs",
     "proof::string_step::trim_member": "rust/crates/lang/src/string_step.rs",
     "proof::string_step::trim_byte_start": "rust/crates/lang/src/string_step.rs",
     "proof::string_step::trim_byte_end": "rust/crates/lang/src/string_step.rs",
@@ -282,14 +282,14 @@
       "defect": "Omits 512-byte header addition.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    with_logical.checked_add(512)\n}",
           "replace": "    Some(with_logical)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "build_key_metadata_bytes",
           "category": "postcondition not satisfied"
         }
@@ -299,14 +299,14 @@
       "defect": "Drops 4096 slack from reuse threshold.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    let threshold = match doubled.checked_add(4096) {\n        Some(v) => v,\n        None => usize::MAX,\n    };",
           "replace": "    let threshold = doubled;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "should_reuse_key_backing",
           "category": "postcondition not satisfied"
         }
@@ -316,14 +316,14 @@
       "defect": "Ignores equality_ok in batch membership key check.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    probe_scalar && candidate_scalar && equality_ok\n}",
           "replace": "    probe_scalar && candidate_scalar\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "batch_membership_key_valid",
           "category": "postcondition not satisfied"
         }
@@ -333,14 +333,14 @@
       "defect": "Returns current instead of adding batch_len.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    current.checked_add(add)\n}",
           "replace": "    let _ = add; Some(current)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "build_row_count_next",
           "category": "postcondition not satisfied"
         }
@@ -350,14 +350,14 @@
       "defect": "Uses >= instead of > for row limit.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    count > limit\n}",
           "replace": "    count >= limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "build_exceeds_row_limit",
           "category": "postcondition not satisfied"
         }
@@ -367,14 +367,14 @@
       "defect": "Drops 256-byte overhead from mark batch reservation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    batch_len.checked_add(256)\n}",
           "replace": "    Some(batch_len)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "mark_batch_reservation_bytes",
           "category": "postcondition not satisfied"
         }
@@ -384,14 +384,14 @@
       "defect": "Drops 256-byte overhead from probe queue reservation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    queued.checked_add(256)\n}",
           "replace": "    Some(queued)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "probe_queue_reservation_bytes",
           "category": "postcondition not satisfied"
         }
@@ -401,14 +401,14 @@
       "defect": "Returns Probe even when index >= probe_width.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    } else {\n        MarkRowSide::Candidate(index - probe_width)\n    }",
           "replace": "    } else {\n        MarkRowSide::Probe(index - probe_width)\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "mark_row_side_index",
           "category": "postcondition not satisfied"
         }
@@ -418,14 +418,14 @@
       "defect": "Admits MarkKeyTypeTag::Other.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "        MarkKeyTypeTag::Other => false,",
           "replace": "        MarkKeyTypeTag::Other => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "mark_key_admitted",
           "category": "postcondition not satisfied"
         }
@@ -435,14 +435,14 @@
       "defect": "Admits pair without subtracting probe_width.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    if probe < probe_width && build >= probe_width {\n        Some((probe, build - probe_width))",
           "replace": "    if probe < probe_width && build >= probe_width {\n        Some((probe, build))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "order_mark_key_pair",
           "category": "postcondition not satisfied"
         }
@@ -452,14 +452,14 @@
       "defect": "Drops 256-byte overhead from places reservation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    table.checked_add(256)\n}",
           "replace": "    Some(table)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "places_reservation_bytes",
           "category": "postcondition not satisfied"
         }
@@ -469,14 +469,14 @@
       "defect": "Ignores bytes < share bound in held_frames_continue.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    end < frames && (end == start || (rows < row_limit && bytes < share))\n}",
           "replace": "    end < frames && (end == start || rows < row_limit)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "held_frames_continue",
           "category": "postcondition not satisfied"
         }
@@ -486,14 +486,14 @@
       "defect": "Divides limit_bytes by 4 instead of 8.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    limit_bytes / 8\n}",
           "replace": "    limit_bytes / 4\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "held_frames_memory_share",
           "category": "postcondition not satisfied"
         }
@@ -503,14 +503,14 @@
       "defect": "Drops 256-byte overhead from marked output reservation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    doubled.checked_add(256)\n}",
           "replace": "    Some(doubled)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "marked_output_reservation_bytes",
           "category": "postcondition not satisfied"
         }
@@ -520,14 +520,14 @@
       "defect": "Strips keys when original_len == current_len.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    original_len < current_len\n}",
           "replace": "    original_len <= current_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "needs_key_column_strip",
           "category": "postcondition not satisfied"
         }
@@ -537,14 +537,14 @@
       "defect": "Ignores all_settled in parts_turn_finished.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "find": "    next >= frames || all_settled\n}",
           "replace": "    next >= frames\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/mark_step.rs",
+          "file": "rust/crates/query/src/operators/mark_step.rs",
           "function": "parts_turn_finished",
           "category": "postcondition not satisfied"
         }
@@ -554,14 +554,14 @@
       "defect": "Admits limit == 0 in top_k_retained_rows.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    if limit == 0 || limit > top_k_rows {",
           "replace": "    if limit > top_k_rows {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "top_k_retained_rows",
           "category": "postcondition not satisfied"
         }
@@ -571,14 +571,14 @@
       "defect": "Allows TopKHeap when semantic pages are enabled.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    semantic_page_rows.is_none() && retained_rows.is_some() && consistent\n}",
           "replace": "    retained_rows.is_some() && consistent\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "top_k_heap_eligible",
           "category": "postcondition not satisfied"
         }
@@ -588,14 +588,14 @@
       "defect": "The heap consumes only inputs whose semantic pages must be preserved.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    semantic_page_rows.is_none() && retained_rows.is_some() && consistent\n}",
           "replace": "    semantic_page_rows.is_some() && retained_rows.is_some() && consistent\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "top_k_heap_eligible",
           "category": "postcondition not satisfied"
         }
@@ -605,14 +605,14 @@
       "defect": "Allows block spill when in_memory is true.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    !in_memory\n        && block_non_empty\n        && (projected_bytes > memory_limit",
           "replace": "    block_non_empty\n        && (projected_bytes > memory_limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "should_spill_block",
           "category": "postcondition not satisfied"
         }
@@ -622,14 +622,14 @@
       "defect": "A finite doubled limit can keep an unbounded block.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    if doubled >= batch_rows {\n        Some(doubled)",
           "replace": "    if doubled >= batch_rows {\n        Some(usize::MAX)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "top_k_retained_rows",
           "category": "postcondition not satisfied"
         }
@@ -639,14 +639,14 @@
       "defect": "The current block claims the whole prefix after an earlier run spilled.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "if spilled_runs == 0 && semantic_page_rows.is_none()",
           "replace": "if semantic_page_rows.is_none()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "block_bound_source",
           "category": "postcondition not satisfied"
         }
@@ -656,14 +656,14 @@
       "defect": "A block reads a bound and can stop before it knows the semantic page length.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "if spilled_runs == 0 && semantic_page_rows.is_none()",
           "replace": "if spilled_runs == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "block_bound_source",
           "category": "postcondition not satisfied"
         }
@@ -673,14 +673,14 @@
       "defect": "Prunes block even when key types are inconsistent.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "        Some(cap) => (has_remaining || block_len >= cap) && consistent,",
           "replace": "        Some(cap) => has_remaining || block_len >= cap,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "should_prune_retained_block",
           "category": "postcondition not satisfied"
         }
@@ -690,14 +690,14 @@
       "defect": "A run that exactly fills its target prematurely closes before the next page.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    if tail > block_rows {",
           "replace": "    if tail >= block_rows {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "track_semantic_batch",
           "category": "postcondition not satisfied"
         }
@@ -707,14 +707,14 @@
       "defect": "A completed run also contributes its rows to the next partial run.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "Some(SemanticRows { total, completed, tail: 0 })",
           "replace": "Some(SemanticRows { total, completed, tail })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "track_semantic_batch",
           "category": "postcondition not satisfied"
         }
@@ -724,14 +724,14 @@
       "defect": "A partly consumed source never advances when it exceeds the remaining page capacity.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "let count = if avail <= need { avail } else { need };",
           "replace": "let count = if avail <= need { avail } else { 0 };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "semantic_slice_step",
           "category": "postcondition not satisfied"
         }
@@ -741,14 +741,14 @@
       "defect": "Returns block_rows instead of block_rows + 1.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "        block_rows + 1\n    } else {\n        runs.total",
           "replace": "        block_rows\n    } else {\n        runs.total"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "semantic_page_row_count",
           "category": "postcondition not satisfied"
         }
@@ -758,14 +758,14 @@
       "defect": "Spills tail even when in_memory is true.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    !in_memory && block_non_empty && tail_bytes > memory_limit\n}",
           "replace": "    block_non_empty && tail_bytes > memory_limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "should_spill_tail",
           "category": "postcondition not satisfied"
         }
@@ -775,14 +775,14 @@
       "defect": "Drops 8192 slack from merge scratch bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    match scaled.checked_add(8192) {\n        Some(v) => v,\n        None => usize::MAX,\n    }\n}",
           "replace": "    scaled\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "merge_scratch_bytes",
           "category": "postcondition not satisfied"
         }
@@ -792,14 +792,14 @@
       "defect": "Returns batch_rows even when remaining < batch_rows.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    if remaining >= batch_rows as u64 {\n        batch_rows\n    } else {\n        remaining as usize\n    }",
           "replace": "    if remaining >= batch_rows as u64 {\n        batch_rows\n    } else {\n        batch_rows\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "merge_batch_size",
           "category": "postcondition not satisfied"
         }
@@ -809,14 +809,14 @@
       "defect": "Returns EmitAll when offset > 0.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    } else {\n        OffsetBatchStep::SliceFrom { start: offset as usize }\n    }",
           "replace": "    } else {\n        OffsetBatchStep::EmitAll\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "offset_batch_step",
           "category": "postcondition not satisfied"
         }
@@ -826,14 +826,14 @@
       "defect": "Drops 256-byte overhead from block append scratch.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    rows.checked_add(256)\n}",
           "replace": "    Some(rows)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "block_append_scratch_bytes",
           "category": "postcondition not satisfied"
         }
@@ -843,14 +843,14 @@
       "defect": "Returns order_len even when maximum < order_len.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    if order_len <= maximum {\n        order_len\n    } else {\n        maximum\n    }",
           "replace": "    if order_len <= maximum {\n        order_len\n    } else {\n        order_len\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "memory_run_next_count",
           "category": "postcondition not satisfied"
         }
@@ -860,14 +860,14 @@
       "defect": "Uses doubled capacity without minimum 8.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    let capacity = if doubled >= 8 { doubled } else { 8 };",
           "replace": "    let capacity = doubled;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "runs_next_capacity_bytes",
           "category": "postcondition not satisfied"
         }
@@ -877,14 +877,14 @@
       "defect": "Returns NextRow instead of Drained at batch_len.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    if next_row == batch_len {\n        RunAdvanceStep::Drained\n    }",
           "replace": "    if next_row == batch_len {\n        RunAdvanceStep::NextRow(next_row)\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "run_advance_next_row",
           "category": "postcondition not satisfied"
         }
@@ -894,14 +894,14 @@
       "defect": "Sets has_pending to false unconditionally.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "        has_pending: next_offset < batch_len,",
           "replace": "        has_pending: false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "semantic_slice_step",
           "category": "postcondition not satisfied"
         }
@@ -911,14 +911,14 @@
       "defect": "Drops 256-byte overhead from semantic source cover bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "find": "    scaled.checked_add(256)\n}",
           "replace": "    Some(scaled)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "file": "rust/crates/query/src/operators/sort/batches_step.rs",
           "function": "semantic_source_cover_bytes",
           "category": "postcondition not satisfied"
         }

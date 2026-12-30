@@ -4,7 +4,7 @@ use bijection_object_store::{Objects, s3::S3Objects};
 use rtdb_cell_registers::records::StandingRecord;
 use rtdb_cell_registers::standing::{Standing, TerminalDecision};
 use rtdb_effects::Effects;
-use rtdb_head_look::{AskedHead, BirthLook, HeadEnd, HeadReader, Looked, SeenHead, look, look_at_birth, told_end::{EndPlace, NamedPlace}};
+use rtdb_cell_records::head_look::{AskedHead, BirthLook, HeadEnd, HeadReader, Looked, SeenHead, look, look_at_birth, told_end::{EndPlace, NamedPlace}};
 use rtdb_identity_aws::network::{AwsService, AwsSettings, sdk_config};
 use rtdb_storage_encoding::{coord::DatabaseId, ordered_hex::hex_bytes};
 use rtdb_store::register::{Cell, Db};
@@ -91,7 +91,7 @@ fn seen(record: &StandingRecord) -> Result<SeenHead> {
 fn birth_report(record: &StandingRecord) -> Result<BirthLook> {
     Ok(match step::birth_evidence(state(record.standing()?), record.birth()) {
         step::Birth::NeverBorn => BirthLook::NeverBorn,
-        step::Birth::Signed(signed) => BirthLook::Signed(bytes::Bytes::copy_from_slice(signed)),
+        step::Birth::Signed(signed) => BirthLook::Signed(Box::from(signed)),
         step::Birth::Unsigned => BirthLook::Unsigned,
     })
 }

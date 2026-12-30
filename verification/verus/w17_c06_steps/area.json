@@ -2,7 +2,7 @@
   "summary": "Pure decisions for numeric text and casts, hash spills, staging roots, retained births, subquery plans and the upkeep of the writer.",
   "caller_sources": [
     "rust/crates/storage-encoding/src/numeric.rs",
-    "rust/crates/query-operators/src/hash_spill.rs",
+    "rust/crates/query/src/operators/hash_spill.rs",
     "rust/crates/fold-persisted/src/history/staging.rs",
     "rust/crates/fold-persisted/src/durable_roots/retained.rs",
     "rust/crates/sql/src/subquery.rs",
@@ -26,17 +26,17 @@
     "proof::numeric_step::within_long": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
     "proof::numeric_step::parsed": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
     "proof::numeric_step::format_of": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
-    "proof::hash_spill_step::sum": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
-    "proof::hash_spill_step::product": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
-    "proof::hash_spill_step::quarter_left": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
-    "proof::hash_spill_step::group_cost": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
-    "proof::hash_spill_step::rows_cost": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
-    "proof::hash_spill_step::leaves_memory": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
-    "proof::hash_spill_step::held_limit": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
-    "proof::hash_spill_step::window_rows": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
-    "proof::hash_spill_step::mixed": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
-    "proof::hash_spill_step::fills_frame": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
-    "proof::hash_spill_step::waiting_parts": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::sum": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::product": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::quarter_left": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::group_cost": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::rows_cost": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::leaves_memory": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::held_limit": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::window_rows": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::mixed": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::fills_frame": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::waiting_parts": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
     "proof::staging_step::restored": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
     "proof::staging_step::shape": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
     "proof::staging_step::charged": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
@@ -296,14 +296,14 @@
       "defect": "Drops what is added.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "find": "match held.checked_add(more) {\n        Some(bytes) => bytes,",
           "replace": "match held.checked_add(more) {\n        Some(_) => held,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "function": "sum",
           "category": "postcondition not satisfied"
         }
@@ -313,14 +313,14 @@
       "defect": "Charges the count and not its bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "find": "match count.checked_mul(each) {\n        Some(bytes) => bytes,",
           "replace": "match count.checked_mul(each) {\n        Some(_) => count,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "function": "product",
           "category": "postcondition not satisfied"
         }
@@ -330,14 +330,14 @@
       "defect": "Takes an eighth of what is left.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "find": "(limit - used) / 4",
           "replace": "(limit - used) / 8"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "function": "quarter_left",
           "category": "postcondition not satisfied"
         }
@@ -347,14 +347,14 @@
       "defect": "Charges half the fixed part of a group.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "find": "    sum(192, product(aggregates, 64))",
           "replace": "    sum(96, product(aggregates, 64))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "function": "group_cost",
           "category": "postcondition not satisfied"
         }
@@ -364,14 +364,14 @@
       "defect": "Charges one byte for each row.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "find": "    sum(held, product(rows, row))",
           "replace": "    sum(held, product(rows, 1))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "function": "rows_cost",
           "category": "postcondition not satisfied"
         }
@@ -381,14 +381,14 @@
       "defect": "Spills an input that is just at the limit.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "find": "fn leaves_memory(estimate: usize, limit: usize, pages: usize, rows: usize) -> bool {\n    estimate > limit",
           "replace": "fn leaves_memory(estimate: usize, limit: usize, pages: usize, rows: usize) -> bool {\n    estimate >= limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "function": "leaves_memory",
           "category": "postcondition not satisfied"
         }
@@ -398,14 +398,14 @@
       "defect": "Drops the greatest limit.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "find": "if half < MOST_HELD { half } else { MOST_HELD }",
           "replace": "if half < MOST_HELD { half } else { half }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "function": "held_limit",
           "category": "postcondition not satisfied"
         }
@@ -415,14 +415,14 @@
       "defect": "Answers an empty window, so the append never ends.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "find": "{ rows - start } else { most }",
           "replace": "{ rows - start } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "function": "window_rows",
           "category": "postcondition not satisfied"
         }
@@ -432,14 +432,14 @@
       "defect": "Mixes with another shift.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "find": "fn mixed(hash: u32) -> u32 {\n    let first = (hash ^ (hash >> 16u32))",
           "replace": "fn mixed(hash: u32) -> u32 {\n    let first = (hash ^ (hash >> 17u32))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "function": "mixed",
           "category": "postcondition not satisfied"
         }
@@ -449,14 +449,14 @@
       "defect": "Keeps a full frame waiting.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "find": "    rows >= frame\n",
           "replace": "    rows > frame\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "function": "fills_frame",
           "category": "postcondition not satisfied"
         }
@@ -466,14 +466,14 @@
       "defect": "Counts the parts of the first pass alone.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "find": "    parts + (passes - 1) * (parts - 1)\n",
           "replace": "    parts\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "file": "rust/crates/query/src/operators/hash_spill/hash_spill_step.rs",
           "function": "waiting_parts",
           "category": "postcondition not satisfied"
         }

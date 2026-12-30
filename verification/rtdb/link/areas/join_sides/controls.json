@@ -1,77 +1,77 @@
 [
   {
     "name": "a_null_probe_key_needs_a_family",
-    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "file": "rust/crates/query/src/operators/join_sides.rs",
     "find": "(build is Null || probe is Null || family_rank",
     "replace": "(build is Null || family_rank",
     "theorem": "link_shares_buckets"
   },
   {
     "name": "a_mark_starts_with_a_build_row",
-    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "file": "rust/crates/query/src/operators/join_sides.rs",
     "find": "    empty && !null",
     "replace": "    !empty && !null",
     "theorem": "link_initial_build"
   },
   {
     "name": "a_new_build_key_hides_an_earlier_null",
-    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "file": "rust/crates/query/src/operators/join_sides.rs",
     "find": "!empty && (null == (held || added))",
     "replace": "!empty && (null == added)",
     "theorem": "link_extend_build"
   },
   {
     "name": "floats_take_the_text_rank",
-    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "file": "rust/crates/query/src/operators/join_sides.rs",
     "find": "KeyReader::F32 | KeyReader::F64 => Some(2),",
     "replace": "KeyReader::F32 | KeyReader::F64 => Some(10),",
     "theorem": "link_reader_fits"
   },
   {
     "name": "binary_loses_its_family",
-    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "file": "rust/crates/query/src/operators/join_sides.rs",
     "find": "KeyFamily::Bytes => rank == 10 || rank == 11,",
     "replace": "KeyFamily::Bytes => rank == 10,",
     "theorem": "link_reader_fits"
   },
   {
     "name": "a_null_reader_can_bind_any_family",
-    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "file": "rust/crates/query/src/operators/join_sides.rs",
     "find": "None => family is Null,",
     "replace": "None => true,",
     "theorem": "link_reader_fits"
   },
   {
     "name": "matched_row_extended",
-    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "file": "rust/crates/query/src/operators/join_sides.rs",
     "find": "    ensures out == (keeps && !matched),",
     "replace": "    ensures out == keeps,",
     "theorem": "link_extends_probe"
   },
   {
     "name": "anti_keeps_matched",
-    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "file": "rust/crates/query/src/operators/join_sides.rs",
     "find": "    ensures out == (if semi { matched } else { !matched }),",
     "replace": "    ensures out == matched,",
     "theorem": "link_keeps_member"
   },
   {
     "name": "numbers_kept_apart",
-    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "file": "rust/crates/query/src/operators/join_sides.rs",
     "find": "        KeyFamily::Signed => 2,\n        KeyFamily::Float => 2,",
     "replace": "        KeyFamily::Signed => 2,\n        KeyFamily::Float => 3,",
     "theorem": "link_shares_buckets"
   },
   {
     "name": "a_null_build_key_is_no_match",
-    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "file": "rust/crates/query/src/operators/join_sides.rs",
     "find": "            Some(found) => if found { Some(true) } else if null { None } else { Some(false) },",
     "replace": "            Some(found) => if found { Some(true) } else { Some(false) },",
     "theorem": "link_marked"
   },
   {
     "name": "a_second_match_stands",
-    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "file": "rust/crates/query/src/operators/join_sides.rs",
     "find": "    single && 1 < held + more\n",
     "replace": "    single && 2 < held + more\n",
     "theorem": "link_second_match"

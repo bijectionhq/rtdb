@@ -10,9 +10,9 @@
     "rust/crates/lang/src/catalog.rs",
     "rust/crates/sql/src/bind.rs",
     "rust/crates/sql/src/types.rs",
-    "rust/crates/query-operators/src/effect.rs",
-    "rust/crates/query-operators/src/expression_execution.rs",
-    "rust/crates/query-operators/src/vectorized_filter.rs"
+    "rust/crates/query/src/operators/effect.rs",
+    "rust/crates/query/src/operators/expression_execution.rs",
+    "rust/crates/query/src/operators/vectorized_filter.rs"
   ],
   "flags": [
     "--edition",
@@ -84,24 +84,24 @@
     "proof::bind_step::insert_values_has_columns": "rust/crates/sql/src/bind_step.rs",
     "proof::bind_step::insert_schema_width_matches": "rust/crates/sql/src/bind_step.rs",
     "proof::bind_step::ordinal_one_based_to_zero_based": "rust/crates/sql/src/bind_step.rs",
-    "proof::expression_execution_step::token_cancellation_active": "rust/crates/query-operators/src/expression_execution_step.rs",
-    "proof::expression_execution_step::sleep_nanos": "rust/crates/query-operators/src/expression_execution_step.rs",
-    "proof::expression_execution_step::constants_have_work": "rust/crates/query-operators/src/expression_execution_step.rs",
-    "proof::expression_execution_step::constant_error_action": "rust/crates/query-operators/src/expression_execution_step.rs",
-    "proof::expression_execution_step::vector_eval_outcome": "rust/crates/query-operators/src/expression_execution_step.rs",
-    "proof::expression_execution_step::numeric_list_item_action": "rust/crates/query-operators/src/expression_execution_step.rs",
-    "proof::expression_execution_step::outer_column_in_bounds": "rust/crates/query-operators/src/expression_execution_step.rs",
-    "proof::expression_execution_step::outer_rows_reservation_bytes": "rust/crates/query-operators/src/expression_execution_step.rs",
-    "proof::expression_execution_step::outer_rows_next_len": "rust/crates/query-operators/src/expression_execution_step.rs",
-    "proof::expression_execution_step::correlated_depth_in_bounds": "rust/crates/query-operators/src/expression_execution_step.rs",
-    "proof::expression_execution_step::correlated_lookup_step": "rust/crates/query-operators/src/expression_execution_step.rs",
+    "proof::expression_execution_step::token_cancellation_active": "rust/crates/query/src/operators/expression_execution_step.rs",
+    "proof::expression_execution_step::sleep_nanos": "rust/crates/query/src/operators/expression_execution_step.rs",
+    "proof::expression_execution_step::constants_have_work": "rust/crates/query/src/operators/expression_execution_step.rs",
+    "proof::expression_execution_step::constant_error_action": "rust/crates/query/src/operators/expression_execution_step.rs",
+    "proof::expression_execution_step::vector_eval_outcome": "rust/crates/query/src/operators/expression_execution_step.rs",
+    "proof::expression_execution_step::numeric_list_item_action": "rust/crates/query/src/operators/expression_execution_step.rs",
+    "proof::expression_execution_step::outer_column_in_bounds": "rust/crates/query/src/operators/expression_execution_step.rs",
+    "proof::expression_execution_step::outer_rows_reservation_bytes": "rust/crates/query/src/operators/expression_execution_step.rs",
+    "proof::expression_execution_step::outer_rows_next_len": "rust/crates/query/src/operators/expression_execution_step.rs",
+    "proof::expression_execution_step::correlated_depth_in_bounds": "rust/crates/query/src/operators/expression_execution_step.rs",
+    "proof::expression_execution_step::correlated_lookup_step": "rust/crates/query/src/operators/expression_execution_step.rs",
     "proof::laws::context_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::collection_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::value_ops_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::catalog_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::bind_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::expression_execution_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
-    "proof::expression_execution_step::sleep_step": "rust/crates/query-operators/src/expression_execution_step.rs"
+    "proof::expression_execution_step::sleep_step": "rust/crates/query/src/operators/expression_execution_step.rs"
   },
   "controls": {
     "skip_single_table": {
@@ -1192,14 +1192,14 @@
       "defect": "A zero duration fails even though it needs no timer.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "if nanos < 0 { None }",
           "replace": "if nanos <= 0 { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "sleep_nanos",
           "category": "postcondition not satisfied"
         }
@@ -1209,14 +1209,14 @@
       "defect": "A duration above the nanosecond limit finishes immediately.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "nanos > u64::MAX as i128 { Some(u64::MAX) }",
           "replace": "nanos > u64::MAX as i128 { Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "sleep_nanos",
           "category": "postcondition not satisfied"
         }
@@ -1226,14 +1226,14 @@
       "defect": "Ignores owner_cancelled in token cancellation check.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "pub(crate) fn token_cancellation_active(query_cancelled: bool, owner_cancelled: bool) -> bool {\n    query_cancelled || owner_cancelled\n}",
           "replace": "pub(crate) fn token_cancellation_active(query_cancelled: bool, owner_cancelled: bool) -> bool {\n    let _ = owner_cancelled; query_cancelled\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "token_cancellation_active",
           "category": "postcondition not satisfied"
         }
@@ -1243,14 +1243,14 @@
       "defect": "Requires > 1 constant instead of > 0.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "pub(crate) fn constants_have_work(count: usize) -> bool {\n    count > 0\n}",
           "replace": "pub(crate) fn constants_have_work(count: usize) -> bool {\n    count > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "constants_have_work",
           "category": "postcondition not satisfied"
         }
@@ -1260,14 +1260,14 @@
       "defect": "Propagates row errors instead of returning false.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "pub(crate) fn constant_error_action(is_of_a_row: bool) -> ConstantErrorAction {\n    if is_of_a_row {\n        ConstantErrorAction::ReturnFalse\n    } else {\n        ConstantErrorAction::PropagateError\n    }\n}",
           "replace": "pub(crate) fn constant_error_action(is_of_a_row: bool) -> ConstantErrorAction {\n    let _ = is_of_a_row; ConstantErrorAction::PropagateError\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "constant_error_action",
           "category": "postcondition not satisfied"
         }
@@ -1277,14 +1277,14 @@
       "defect": "Discards successful vectorized results and falls back to row execution.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "pub(crate) fn vector_eval_outcome<T, E>(attempt: Result<Option<T>, E>) -> Option<Result<T, E>> {\n    match attempt {\n        Ok(Some(value)) => Some(Ok(value)),\n        Ok(None) => None,\n        Err(error) => Some(Err(error)),\n    }\n}",
           "replace": "pub(crate) fn vector_eval_outcome<T, E>(attempt: Result<Option<T>, E>) -> Option<Result<T, E>> {\n    match attempt {\n        Ok(Some(_)) => None,\n        Ok(None) => None,\n        Err(error) => Some(Err(error)),\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "vector_eval_outcome",
           "category": "postcondition not satisfied"
         }
@@ -1294,14 +1294,14 @@
       "defect": "Retries a failed vectorized evaluation as row execution.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "pub(crate) fn vector_eval_outcome<T, E>(attempt: Result<Option<T>, E>) -> Option<Result<T, E>> {\n    match attempt {\n        Ok(Some(value)) => Some(Ok(value)),\n        Ok(None) => None,\n        Err(error) => Some(Err(error)),\n    }\n}",
           "replace": "pub(crate) fn vector_eval_outcome<T, E>(attempt: Result<Option<T>, E>) -> Option<Result<T, E>> {\n    match attempt {\n        Ok(Some(value)) => Some(Ok(value)),\n        Ok(None) => None,\n        Err(_) => None,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "vector_eval_outcome",
           "category": "postcondition not satisfied"
         }
@@ -1311,14 +1311,14 @@
       "defect": "Admits non-list values in numeric list constructor.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "pub(crate) fn numeric_list_item_action(is_list_or_fixed: bool) -> NumericListItemAction {\n    if is_list_or_fixed {\n        NumericListItemAction::AppendItems\n    } else {\n        NumericListItemAction::RejectNonList\n    }\n}",
           "replace": "pub(crate) fn numeric_list_item_action(is_list_or_fixed: bool) -> NumericListItemAction {\n    let _ = is_list_or_fixed; NumericListItemAction::AppendItems\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "numeric_list_item_action",
           "category": "postcondition not satisfied"
         }
@@ -1328,14 +1328,14 @@
       "defect": "Uses <= instead of < for outer column bounds check.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "pub(crate) fn outer_column_in_bounds(index: usize, col_count: usize) -> bool {\n    index < col_count\n}",
           "replace": "pub(crate) fn outer_column_in_bounds(index: usize, col_count: usize) -> bool {\n    index <= col_count\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "outer_column_in_bounds",
           "category": "postcondition not satisfied"
         }
@@ -1345,14 +1345,14 @@
       "defect": "Multiplies frames by 128 instead of 256.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "pub(crate) fn outer_rows_reservation_bytes(frames: usize) -> Option<usize> {\n    frames.checked_mul(256)\n}",
           "replace": "pub(crate) fn outer_rows_reservation_bytes(frames: usize) -> Option<usize> {\n    frames.checked_mul(128)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "outer_rows_reservation_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1362,14 +1362,14 @@
       "defect": "Returns current_len without incrementing by 1.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "pub(crate) fn outer_rows_next_len(current_len: usize) -> Option<usize> {\n    current_len.checked_add(1)\n}",
           "replace": "pub(crate) fn outer_rows_next_len(current_len: usize) -> Option<usize> {\n    Some(current_len)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "outer_rows_next_len",
           "category": "postcondition not satisfied"
         }
@@ -1379,14 +1379,14 @@
       "defect": "Uses <= instead of < for correlated frame depth check.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "pub(crate) fn correlated_depth_in_bounds(depth: usize, outer_len: usize) -> bool {\n    depth < outer_len\n}",
           "replace": "pub(crate) fn correlated_depth_in_bounds(depth: usize, outer_len: usize) -> bool {\n    depth <= outer_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "correlated_depth_in_bounds",
           "category": "postcondition not satisfied"
         }
@@ -1396,14 +1396,14 @@
       "defect": "Reads column even when frame is missing.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "    if !has_frame {\n        return CorrelatedLookupStep::Missing;\n    }",
           "replace": "    let _ = has_frame;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "correlated_lookup_step",
           "category": "postcondition not satisfied"
         }
@@ -1413,14 +1413,14 @@
       "defect": "An available sleep completion is dropped.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "find": "Some(inner) => inner,",
           "replace": "Some(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "file": "rust/crates/query/src/operators/expression_execution_step.rs",
           "function": "sleep_step",
           "category": "postcondition not satisfied"
         }

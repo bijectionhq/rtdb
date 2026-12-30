@@ -1731,7 +1731,7 @@ class ReadShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "sort-cutoff", "expression projection also drops the IID",
-            "crate::cursors::projected_bound(self.input.as_ref(), self.order)",
+            "super::cursors::projected_bound(self.input.as_ref(), self.order)",
             ("self.input.remaining()",),
         )
 

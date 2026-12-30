@@ -11,7 +11,7 @@ pub mod truth;
 #[path = "../../../rust/crates/scalar/src/key_order.rs"]
 pub mod key_order;
 
-#[path = "../../../rust/crates/query-operators/src/truth_rows.rs"]
+#[path = "../../../rust/crates/query/src/operators/truth_rows.rs"]
 mod truth_rows;
 
 mod laws;

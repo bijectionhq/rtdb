@@ -2,7 +2,7 @@ use super::*;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_eval::parameters::BoundParameters;
-use rtdb_query_operators::expression_execution::OuterRows;
+use crate::operators::expression_execution::OuterRows;
 use rtdb_value::timestamp::Timestamp;
 use tokio_util::sync::CancellationToken;
 use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
@@ -16,7 +16,7 @@ fn execution() -> Execution {
 
 #[tokio::test]
 async fn entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values() {
-    use rtdb_query_operators::EmittedRelation;
+    use crate::operators::EmittedRelation;
     use arrow_array::RecordBatch;
     use rtdb_columnar::{FundedBatch, build_array, execution_type, to_field};
     use rtdb_storage_encoding::id::{EntityId, Keyword};
@@ -76,7 +76,7 @@ async fn entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values()
             memory,
         )
         .unwrap();
-        let mut cursor = crate::operators::build_columns(runtime, execution.clone())
+        let mut cursor = crate::open_columns::build_columns(runtime, execution.clone())
             .await
             .unwrap()
             .unwrap();

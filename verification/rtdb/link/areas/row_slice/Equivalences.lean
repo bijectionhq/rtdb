@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Query.Semantics
 
-/-! The numbers of `LIMIT` and `OFFSET` over one page. `query-operators/src/row_slice.rs` states the contract of
+/-! The numbers of `LIMIT` and `OFFSET` over one page. `query/src/operators/row_slice.rs` states the contract of
 `RowSlice::take` with the original four functions (Verus area `row_slice`). They are the ones of `Semantics.slice_is_a_range`,
 which cuts a slice out of a page, and of `Semantics.slice_append`, which goes on to the next page.
 List cursors use the exclusive end of the range in `Semantics.slice_by_end`. -/

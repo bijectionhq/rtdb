@@ -177,7 +177,7 @@ mod tests {
         use rtdb_fold_persisted::PartitionState;
         use rtdb_format::trie::TrieConfig;
         use rtdb_plan::{QualifiedTable, ScanAccess, TableBinding, TemporalFilter};
-        use rtdb_query_operators::expression_execution::OuterRows;
+        use crate::operators::expression_execution::OuterRows;
 
         let monotonic = rtdb_effects::system::monotonic();
         let memory = MemoryBudget::new(64 << 20);

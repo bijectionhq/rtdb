@@ -16,7 +16,7 @@ pub mod decimal_order;
 mod family;
 #[path = "../../../rust/crates/format-keys/src/ordered_index_key_step.rs"]
 mod ordered_index_key_step;
-#[path = "../../../rust/crates/query-operators/src/scalar_key_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/scalar_key_step.rs"]
 mod scalar_key_step;
 #[path = "../../../rust/crates/columnar/src/schema_step.rs"]
 mod schema_step;

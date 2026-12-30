@@ -12,9 +12,9 @@ mod names;
 mod memory_step;
 #[path = "../../../rust/crates/format/src/parquet/schema/schema_step.rs"]
 mod schema_step;
-#[path = "../../../rust/crates/query-operators/src/apply/apply_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/apply/apply_step.rs"]
 mod apply_step;
-#[path = "../../../rust/crates/query/src/operators/operators_step.rs"]
+#[path = "../../../rust/crates/query/src/open_columns/operators_step.rs"]
 mod operators_step;
 
 mod laws;

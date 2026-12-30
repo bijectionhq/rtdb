@@ -3,12 +3,12 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Schema, SortExpr};
 use rtdb_columnar::{BatchWork, ColumnBatch};
-use rtdb_query_operators::sort::sort_size_error;
-use rtdb_query_operators::sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork};
+use crate::operators::sort::sort_size_error;
+use crate::operators::sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork};
 use {rtdb_storage_encoding::logical::LogicalType, rtdb_value::error::Result};
 
 use crate::{QueryContext, execution::Execution};
-use rtdb_query_operators::spill::{SpillFile, SpillWriter};
+use crate::operators::spill::{SpillFile, SpillWriter};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sort_step;
@@ -25,7 +25,7 @@ impl BatchWork for SortRuntime {
     fn check_cancelled(&self) -> Result<()> { self.0.context.check_cancelled() }
 }
 
-impl rtdb_query_operators::keys::KeyWork for SortRuntime {
+impl crate::operators::keys::KeyWork for SortRuntime {
     fn timezone(&self) -> &str { &self.0.context.timezone }
 }
 
@@ -85,12 +85,12 @@ impl RunFile for SortRun {
 #[cfg(test)]
 mod object_sort_tests;
 
-impl rtdb_query_operators::keys::KeyWork for Execution {
+impl crate::operators::keys::KeyWork for Execution {
     fn timezone(&self) -> &str { &self.context.timezone }
 }
 
 #[async_trait::async_trait]
-impl rtdb_query_operators::aggregate::AggregateWork for Execution {
+impl crate::operators::aggregate::AggregateWork for Execution {
     fn parameter(&self, index: usize) -> Result<Option<&rtdb_storage_encoding::value::Value>> {
         self.parameters.get(index)
     }
@@ -101,10 +101,10 @@ impl rtdb_query_operators::aggregate::AggregateWork for Execution {
 
     fn sort_work(&self) -> Arc<dyn SortWork> { SortRuntime::new(self.clone()) }
 
-    fn spill_access(&self) -> rtdb_query_operators::spill::SpillAccess { self.context.spill_access() }
+    fn spill_access(&self) -> crate::operators::spill::SpillAccess { self.context.spill_access() }
 
     fn filter_selection(&self, batch: &ColumnBatch, filter: &rtdb_eval::Program) -> Result<rtdb_columnar::PredicateSelection> {
-        rtdb_query_operators::expressions::admitted_predicate_selection(batch, &self.expressions(), filter)
+        crate::operators::expressions::admitted_predicate_selection(batch, &self.expressions(), filter)
     }
 
     async fn evaluate_constant(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr) -> Result<rtdb_storage_encoding::value::Value> {

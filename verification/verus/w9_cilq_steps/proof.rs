@@ -3,7 +3,7 @@
 #[path = "../../../rust/crates/index-witness/src/witness/witness_step.rs"]
 pub mod witness_step;
 
-#[path = "../../../rust/crates/query-operators/src/spill_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/spill_step.rs"]
 pub mod spill_step;
 
 #[path = "../../../rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs"]

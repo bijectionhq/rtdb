@@ -1,9 +1,9 @@
 {
   "summary": "The short comparison of integers, booleans, texts and binary values agrees with the order over all values. Dates and times placed by one steady zone compare in a total order, and tied dates supply the same place to the hash.",
   "caller_sources": [
-    "rust/crates/query-operators/src/scalar_key.rs",
-    "rust/crates/query-operators/src/keys/batch.rs",
-    "rust/crates/query-operators/src/keys/equality.rs"
+    "rust/crates/query/src/operators/scalar_key.rs",
+    "rust/crates/query/src/operators/keys/batch.rs",
+    "rust/crates/query/src/operators/keys/equality.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -45,18 +45,18 @@
     "proof::date_order::dates_follow_their_rungs": "rust/crates/storage-encoding/src/order/date_order.rs",
     "proof::date_order::dates_that_tie_have_one_place": "rust/crates/storage-encoding/src/order/date_order.rs",
     "proof::date_order::dates_of_one_zone_stand": "rust/crates/storage-encoding/src/order/date_order.rs",
-    "proof::word_step::hash_input_step": "rust/crates/query-operators/src/keys/equality/word_step.rs",
-    "proof::equality_step::signed_count": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::skipped_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::truth_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::list_node::list": "rust/crates/query-operators/src/keys/batch/list_node.rs",
-    "proof::list_node::ListNode::span_len": "rust/crates/query-operators/src/keys/batch/list_node.rs",
-    "proof::list_node::ListNode::child_at": "rust/crates/query-operators/src/keys/batch/list_node.rs",
-    "proof::list_node::ListNode::count": "rust/crates/query-operators/src/keys/batch/list_node.rs",
-    "proof::list_node::ListNode::member": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+    "proof::word_step::hash_input_step": "rust/crates/query/src/operators/keys/equality/word_step.rs",
+    "proof::equality_step::signed_count": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::skipped_hash": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::truth_hash": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::list_node::list": "rust/crates/query/src/operators/keys/batch/list_node.rs",
+    "proof::list_node::ListNode::span_len": "rust/crates/query/src/operators/keys/batch/list_node.rs",
+    "proof::list_node::ListNode::child_at": "rust/crates/query/src/operators/keys/batch/list_node.rs",
+    "proof::list_node::ListNode::count": "rust/crates/query/src/operators/keys/batch/list_node.rs",
+    "proof::list_node::ListNode::member": "rust/crates/query/src/operators/keys/batch/list_node.rs",
     "proof::laws::decoded_child": "verification/verus/flat_key/laws.rs",
-    "proof::flat_key::FlatKey::equal": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
-    "proof::flat_key::FlatKey::order_key": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+    "proof::flat_key::FlatKey::equal": "rust/crates/query/src/operators/scalar_key/flat_key.rs",
+    "proof::flat_key::FlatKey::order_key": "rust/crates/query/src/operators/scalar_key/flat_key.rs",
     "proof::laws::a_flat_key_answers_as_its_order_key": "verification/verus/flat_key/laws.rs",
     "proof::laws::the_short_way_is_the_long_way": "verification/verus/flat_key/laws.rs",
     "proof::node::KeyNode::count": "rust/crates/storage-encoding/src/order/node.rs",
@@ -149,18 +149,18 @@
     },
     "flat_key_truth_hash_equality_step": {
       "defect": "Hashes both truth values alike.",
-      "mutate": [{"file": "rust/crates/query-operators/src/keys/equality/equality_step.rs", "find": "if truth { 17 } else { 19 }", "replace": "if truth { 17 } else { 17 }"}],
-      "expect": [{"file": "rust/crates/query-operators/src/keys/equality/equality_step.rs", "function": "truth_hash", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/keys/equality/equality_step.rs", "find": "if truth { 17 } else { 19 }", "replace": "if truth { 17 } else { 17 }"}],
+      "expect": [{"file": "rust/crates/query/src/operators/keys/equality/equality_step.rs", "function": "truth_hash", "category": "postcondition not satisfied"}]
     },
     "skipped_hash_loses_tag": {
       "defect": "The skipped reading uses the same hash as an ordinary reading with the same seconds and nanoseconds.",
-      "mutate": [{"file": "rust/crates/query-operators/src/keys/equality/equality_step.rs", "find": "    placed ^ 0x5a1f_93d7u32\n}", "replace": "    placed\n}"}],
-      "expect": [{"file": "rust/crates/query-operators/src/keys/equality/equality_step.rs", "function": "skipped_hash", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/keys/equality/equality_step.rs", "find": "    placed ^ 0x5a1f_93d7u32\n}", "replace": "    placed\n}"}],
+      "expect": [{"file": "rust/crates/query/src/operators/keys/equality/equality_step.rs", "function": "skipped_hash", "category": "postcondition not satisfied"}]
     },
     "seconds_narrowed_to_32_bits": {
       "defect": "The hash reads seconds through a signed 32-bit count.",
-      "mutate": [{"file": "rust/crates/query-operators/src/keys/equality/equality_step.rs", "find": "    count as i64\n}", "replace": "    count as i32 as i64\n}"}],
-      "expect": [{"file": "rust/crates/query-operators/src/keys/equality/equality_step.rs", "function": "signed_count", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/keys/equality/equality_step.rs", "find": "    count as i64\n}", "replace": "    count as i32 as i64\n}"}],
+      "expect": [{"file": "rust/crates/query/src/operators/keys/equality/equality_step.rs", "function": "signed_count", "category": "postcondition not satisfied"}]
     },
     "dates_from_unrelated_zones": {
       "defect": "The third key can come from another zone when chaining comparisons.",
@@ -179,18 +179,18 @@
     },
     "time_hash_discards_place": {
       "defect": "The hash input replaces each time place with the code for an absent key.",
-      "mutate": [{"file": "rust/crates/query-operators/src/keys/equality/word_step.rs", "find": "Word::Time(place) => HashInput::Time(place),\n        Word::One(count) => HashInput::One(count),\n        Word::Two(first, second)", "replace": "Word::Time(_) => HashInput::Fixed(0),\n        Word::One(count) => HashInput::One(count),\n        Word::Two(first, second)"}],
-      "expect": [{"file": "rust/crates/query-operators/src/keys/equality/word_step.rs", "function": "hash_input_step", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/keys/equality/word_step.rs", "find": "Word::Time(place) => HashInput::Time(place),\n        Word::One(count) => HashInput::One(count),\n        Word::Two(first, second)", "replace": "Word::Time(_) => HashInput::Fixed(0),\n        Word::One(count) => HashInput::One(count),\n        Word::Two(first, second)"}],
+      "expect": [{"file": "rust/crates/query/src/operators/keys/equality/word_step.rs", "function": "hash_input_step", "category": "postcondition not satisfied"}]
     },
     "interval_hash_swaps_months_and_days": {
       "defect": "The hash reads the signed day count before the month count.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/keys/equality/word_step.rs",
+        "file": "rust/crates/query/src/operators/keys/equality/word_step.rs",
         "find": "HashInput::Three(first as i64, second as i64, third)",
         "replace": "HashInput::Three(second as i64, first as i64, third)"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/keys/equality/word_step.rs",
+        "file": "rust/crates/query/src/operators/keys/equality/word_step.rs",
         "function": "hash_input_step",
         "category": "postcondition not satisfied"
       }]
@@ -216,14 +216,14 @@
       "defect": "Start every slice at zero.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "file": "rust/crates/query/src/operators/keys/batch/list_node.rs",
           "find": "    ListNode::List(reader, start, end)",
           "replace": "    ListNode::List(reader, 0, end)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "file": "rust/crates/query/src/operators/keys/batch/list_node.rs",
           "function": "list",
           "category": "postcondition not satisfied"
         }
@@ -233,14 +233,14 @@
       "defect": "Report no members to the tree walk even for a nonempty slice.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "file": "rust/crates/query/src/operators/keys/batch/list_node.rs",
           "find": "{ self.span_len() }",
           "replace": "{ 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "file": "rust/crates/query/src/operators/keys/batch/list_node.rs",
           "function": "count",
           "category": "postcondition not satisfied"
         }
@@ -250,14 +250,14 @@
       "defect": "Every list reports no children.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "file": "rust/crates/query/src/operators/keys/batch/list_node.rs",
           "find": "{ *end - *start }",
           "replace": "{ 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "file": "rust/crates/query/src/operators/keys/batch/list_node.rs",
           "function": "span_len",
           "category": "postcondition not satisfied"
         }
@@ -267,14 +267,14 @@
       "defect": "Forward every member request to position zero.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "file": "rust/crates/query/src/operators/keys/batch/list_node.rs",
           "find": "self.child_at(at)",
           "replace": "self.child_at(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "file": "rust/crates/query/src/operators/keys/batch/list_node.rs",
           "function": "member",
           "category": "postcondition not satisfied"
         }
@@ -284,14 +284,14 @@
       "defect": "Read the first cell for every member.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "file": "rust/crates/query/src/operators/keys/batch/list_node.rs",
           "find": "Self::Cell(*reader, *start + at)",
           "replace": "Self::Cell(*reader, *start)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "file": "rust/crates/query/src/operators/keys/batch/list_node.rs",
           "function": "child_at",
           "category": "postcondition not satisfied"
         }
@@ -301,14 +301,14 @@
       "defect": "A key that comes before the other is told equal to it.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "file": "rust/crates/query/src/operators/scalar_key/flat_key.rs",
           "find": "Some(matches!(order, Order::Equal))",
           "replace": "Some(!matches!(order, Order::Greater))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "file": "rust/crates/query/src/operators/scalar_key/flat_key.rs",
           "function": "equal",
           "category": "postcondition not satisfied"
         }
@@ -318,14 +318,14 @@
       "defect": "A text beside a binary value is told unequal without a look at their bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "file": "rust/crates/query/src/operators/scalar_key/flat_key.rs",
           "find": "_ => return None,",
           "replace": "_ => Order::Less,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "file": "rust/crates/query/src/operators/scalar_key/flat_key.rs",
           "function": "equal",
           "category": "postcondition not satisfied"
         }
@@ -335,14 +335,14 @@
       "defect": "Two integers are not settled.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "file": "rust/crates/query/src/operators/scalar_key/flat_key.rs",
           "find": "            (Self::Integer(left), Self::Integer(right)) => flat_truth::integers(left, right),\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "file": "rust/crates/query/src/operators/scalar_key/flat_key.rs",
           "function": "equal",
           "category": "postcondition not satisfied"
         }
@@ -352,14 +352,14 @@
       "defect": "The order over all values gets a keyword for a text.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "file": "rust/crates/query/src/operators/scalar_key/flat_key.rs",
           "find": "Self::Text(text) => OrderKey::Text(Cow::Borrowed(text)),",
           "replace": "Self::Text(text) => OrderKey::Keyword(Cow::Borrowed(text)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "file": "rust/crates/query/src/operators/scalar_key/flat_key.rs",
           "function": "order_key",
           "category": "postcondition not satisfied"
         }

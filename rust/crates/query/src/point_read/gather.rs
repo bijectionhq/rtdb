@@ -25,7 +25,7 @@ type LoadedPage = ((TrieKey, u32), Arc<IndexBatch>);
 pub(crate) struct PointGatherer<'a> {
     pub(crate) scan: &'a Scan,
     pub(crate) execution: &'a Execution,
-    pub(crate) pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>,
+    pub(crate) pushdowns: Option<Arc<crate::operators::join_filters::Pushdowns>>,
     pub(crate) partition: &'a Snapshot,
     pub(crate) storage: &'a Arc<BufferPool>,
     pub(crate) observation: Arc<dyn ScanObservation>,

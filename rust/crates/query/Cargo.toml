@@ -13,10 +13,15 @@ verify = true
 default = []
 # Section readers run directly over a supplied source. Only the snapshot executor opens persisted storage.
 persisted = [
+    "dep:async-lock",
     "dep:async-stream",
     "dep:async-trait",
     "dep:bytes",
     "dep:futures",
+    "dep:num-bigint",
+    "dep:num-rational",
+    "dep:num-traits",
+    "dep:rtdb-arrow-ipc",
     "dep:rtdb-blob",
     "dep:rtdb-unit-contract",
     "dep:rtdb-buggify",
@@ -32,10 +37,11 @@ persisted = [
     "dep:rtdb-lang",
     "dep:rtdb-observe",
     "dep:rtdb-plan",
-    "dep:rtdb-query-operators",
     "dep:rtdb-query-scan",
     "dep:rtdb-schema-vocab",
+    "dep:rtdb-scratch",
     "dep:rtdb-unit-store",
+    "dep:serde_json",
     "dep:stacker",
     "dep:tokio-util",
     "dep:tracing",
@@ -62,9 +68,9 @@ verus = [
     "rtdb-typed-index/verus", "rtdb-read/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-typed-plan/verus",
     "rtdb-lang?/verus",
     "rtdb-plan?/verus",
-    "rtdb-query-operators?/verus",
     "rtdb-scalar/verus",
     "rtdb-schema-vocab?/verus",
+    "rtdb-scratch?/verus",
     "rtdb-text/verus",
     "rtdb-unit-store?/verus",
     "rtdb-storage-encoding/verus",
@@ -78,6 +84,13 @@ verus = [
 ]
 
 [dependencies]
+async-lock = { version = "3.5", optional = true }
+num-bigint = { workspace = true, optional = true }
+num-rational = { workspace = true, optional = true }
+num-traits = { workspace = true, optional = true }
+rtdb-arrow-ipc = { workspace = true, optional = true }
+rtdb-scratch = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 rtdb-bounds.workspace = true
 rtdb-changes.workspace = true
 rtdb-series = { workspace = true, features = ["execution"] }
@@ -100,7 +113,6 @@ rtdb-effects = { workspace = true, features = ["host"], optional = true }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
 rtdb-eval = { workspace = true, optional = true }
-rtdb-query-operators = { workspace = true, optional = true }
 rtdb-query-scan = { workspace = true, optional = true }
 rtdb-ipc = { workspace = true, optional = true }
 rtdb-keys = { workspace = true, features = ["test-support"], optional = true }

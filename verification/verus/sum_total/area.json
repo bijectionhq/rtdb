@@ -2,8 +2,8 @@
   "summary": "The integer SUM rules: an integer-only measure is NULL exactly with no net contributor and otherwise its exact sum (integer_total against measured), and an INTEGER or BIGINT result narrows the final exact sum once, refusing overflow outside the range (narrow against fits); linked to Lean Aggregates.measured/fits.",
   "caller_sources": [
     "rust/crates/storage-encoding/src/exact_sum.rs",
-    "rust/crates/query-operators/src/reduction.rs",
-    "rust/crates/query-operators/src/vectorized_agg.rs"
+    "rust/crates/query/src/operators/reduction.rs",
+    "rust/crates/query/src/operators/vectorized_agg.rs"
   ],
   "flags": [
     "--no-external-by-default",

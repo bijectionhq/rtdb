@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/reclaim/src/cold_erasure.rs",
     "rust/crates/host/src/reactors.rs",
-    "rust/crates/query-operators/src/row_batch_policy.rs",
+    "rust/crates/query/src/operators/row_batch_policy.rs",
     "rust/crates/domain/src/relay.rs"
   ],
   "flags": [
@@ -30,14 +30,14 @@
     "proof::reactors_step::earns_extra": "rust/crates/host/src/reactors_step.rs",
     "proof::reactors_step::worker_share": "rust/crates/host/src/reactors_step.rs",
     "proof::reactors_step::quota": "rust/crates/host/src/reactors_step.rs",
-    "proof::row_batch_policy_step::fixed": "rust/crates/query-operators/src/row_batch_policy_step.rs",
-    "proof::row_batch_policy_step::try_direct": "rust/crates/query-operators/src/row_batch_policy_step.rs",
-    "proof::row_batch_policy_step::two_scans": "rust/crates/query-operators/src/row_batch_policy_step.rs",
-    "proof::row_batch_policy_step::predicate": "rust/crates/query-operators/src/row_batch_policy_step.rs",
-    "proof::row_batch_policy_step::direct_equality": "rust/crates/query-operators/src/row_batch_policy_step.rs",
-    "proof::row_batch_policy_step::computed_key": "rust/crates/query-operators/src/row_batch_policy_step.rs",
-    "proof::row_batch_policy_step::requires_limit": "rust/crates/query-operators/src/row_batch_policy_step.rs",
-    "proof::row_batch_policy_step::scan_input": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::fixed": "rust/crates/query/src/operators/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::try_direct": "rust/crates/query/src/operators/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::two_scans": "rust/crates/query/src/operators/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::predicate": "rust/crates/query/src/operators/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::direct_equality": "rust/crates/query/src/operators/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::computed_key": "rust/crates/query/src/operators/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::requires_limit": "rust/crates/query/src/operators/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::scan_input": "rust/crates/query/src/operators/row_batch_policy_step.rs",
     "proof::relay_step::whole_us": "rust/crates/domain/src/relay_step.rs",
     "proof::relay_step::rounded_numerator": "rust/crates/domain/src/relay_step.rs",
     "proof::relay_step::fraction_us": "rust/crates/domain/src/relay_step.rs",
@@ -392,14 +392,14 @@
       "defect": "Fills a parameter table instead of limiting it.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "find": "Fixed::Parameter => (false, true),",
           "replace": "Fixed::Parameter => (true, false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "function": "fixed",
           "category": "postcondition not satisfied"
         }
@@ -409,14 +409,14 @@
       "defect": "Admits a nested join for direct execution.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "find": "conditioned && !nested && !cross",
           "replace": "conditioned && !cross"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "function": "try_direct",
           "category": "postcondition not satisfied"
         }
@@ -426,14 +426,14 @@
       "defect": "Treats a single scan as a scan pair.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "find": "    left && right\n",
           "replace": "    left || right\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "function": "two_scans",
           "category": "postcondition not satisfied"
         }
@@ -443,14 +443,14 @@
       "defect": "Accepts a non-equality as an equality leaf.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "find": "    else { Predicate::Refuse }",
           "replace": "    else { Predicate::Equality }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "function": "predicate",
           "category": "postcondition not satisfied"
         }
@@ -460,14 +460,14 @@
       "defect": "Accepts an equality on one side of the join.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "find": "    typed && spans\n",
           "replace": "    typed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "function": "direct_equality",
           "category": "postcondition not satisfied"
         }
@@ -477,14 +477,14 @@
       "defect": "Treats a column reference as computed.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "find": "    !column\n",
           "replace": "    column\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "function": "computed_key",
           "category": "postcondition not satisfied"
         }
@@ -494,14 +494,14 @@
       "defect": "Limits the compute expressions instead of the others.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "find": "    !computable\n",
           "replace": "    computable\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "function": "requires_limit",
           "category": "postcondition not satisfied"
         }
@@ -511,14 +511,14 @@
       "defect": "Treats an absent input as a scan.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "find": "fn scan_input(first: Option<bool>) -> bool {\n    match first {\n        Some(scan) => scan,\n        None => false,",
           "replace": "fn scan_input(first: Option<bool>) -> bool {\n    match first {\n        Some(scan) => scan,\n        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "file": "rust/crates/query/src/operators/row_batch_policy_step.rs",
           "function": "scan_input",
           "category": "postcondition not satisfied"
         }

@@ -74,12 +74,15 @@ class ProductionFeatures(unittest.TestCase):
     def test_directory_reads_share_section_operators_without_the_persisted_executor(self):
         packages = production_features.workspace_packages(metadata(production_features.REPO))
         persisted = {"rtdb-catalog", "rtdb-fold-persisted", "rtdb-query-scan", "rtdb-unit-store"}
-        relational = {"rtdb-eval", "rtdb-lang", "rtdb-plan", "rtdb-query-operators", "regex"}
+        relational = {"rtdb-eval", "rtdb-lang", "rtdb-plan", "regex"}
+        operator_inputs = {"async-lock", "num-bigint", "num-rational", "num-traits", "rtdb-arrow-ipc", "rtdb-scratch", "serde_json"}
         for features in ((), ("verus",)):
             sections = production_features.closure(packages, "rtdb-query", root_features=features)
+            self.assertFalse(any(("rtdb-query", dep) in sections.active for dep in operator_inputs))
             self.assertFalse(sections.reached & (persisted | relational | {"parquet", "keyhome"}))
         for features in (("persisted",), ("test-support",)):
             executor = production_features.closure(packages, "rtdb-query", root_features=features)
+            self.assertTrue(all(("rtdb-query", dep) in executor.active for dep in operator_inputs))
             self.assertTrue(persisted | relational <= executor.reached)
         for root in ("rtdb-embedded", "rtdb-ffi", "rtdb-ffi-sql"):
             with self.subTest(root=root):
@@ -184,6 +187,8 @@ class ProductionFeatures(unittest.TestCase):
         packages["rtdb-adapter-services"][0][0]["features"].append("persisted")
         self.assertCountEqual(production_features.problems(meta(**packages)), [
             "rtdb-adapter-services links rtdb-plan by default",
+            "rtdb-adapter-services enables rtdb-query/persisted by default",
+            "rtdb-host-config/servers enables rtdb-query/persisted",
             "rtdb-host-config/servers links rtdb-plan",
         ])
 

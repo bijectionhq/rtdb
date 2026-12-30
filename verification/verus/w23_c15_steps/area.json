@@ -1,12 +1,12 @@
 {
   "summary": "Worker assignment, erase charges, pool KEK dispatch, fork coordinates, lineage edge keys and Arrow page assembly.",
   "caller_sources": [
-    "rust/crates/query-operators/src/morsel.rs",
+    "rust/crates/query/src/operators/morsel.rs",
     "rust/crates/query/src/erase/parts.rs",
     "rust/crates/cell/src/control/pool_kek.rs",
     "rust/crates/fold-persisted/src/history/fork_child.rs",
     "rust/crates/unit-store/src/lineage/body.rs",
-    "rust/crates/query-operators/src/column_table.rs"
+    "rust/crates/query/src/operators/column_table.rs"
   ],
   "flags": [
     "--edition",
@@ -16,17 +16,17 @@
     "silent"
   ],
   "required_functions": {
-    "proof::morsel_step::thread_limit": "rust/crates/query-operators/src/morsel_step.rs",
-    "proof::morsel_step::workers": "rust/crates/query-operators/src/morsel_step.rs",
-    "proof::morsel_step::spawn_count": "rust/crates/query-operators/src/morsel_step.rs",
-    "proof::morsel_step::metadata": "rust/crates/query-operators/src/morsel_step.rs",
-    "proof::morsel_step::charge": "rust/crates/query-operators/src/morsel_step.rs",
-    "proof::morsel_step::earlier": "rust/crates/query-operators/src/morsel_step.rs",
-    "proof::morsel_step::report_error": "rust/crates/query-operators/src/morsel_step.rs",
-    "proof::morsel_step::winner": "rust/crates/query-operators/src/morsel_step.rs",
-    "proof::morsel_step::use_fallback": "rust/crates/query-operators/src/morsel_step.rs",
-    "proof::morsel_step::keep_state": "rust/crates/query-operators/src/morsel_step.rs",
-    "proof::morsel_step::ordered_threads": "rust/crates/query-operators/src/morsel_step.rs",
+    "proof::morsel_step::thread_limit": "rust/crates/query/src/operators/morsel_step.rs",
+    "proof::morsel_step::workers": "rust/crates/query/src/operators/morsel_step.rs",
+    "proof::morsel_step::spawn_count": "rust/crates/query/src/operators/morsel_step.rs",
+    "proof::morsel_step::metadata": "rust/crates/query/src/operators/morsel_step.rs",
+    "proof::morsel_step::charge": "rust/crates/query/src/operators/morsel_step.rs",
+    "proof::morsel_step::earlier": "rust/crates/query/src/operators/morsel_step.rs",
+    "proof::morsel_step::report_error": "rust/crates/query/src/operators/morsel_step.rs",
+    "proof::morsel_step::winner": "rust/crates/query/src/operators/morsel_step.rs",
+    "proof::morsel_step::use_fallback": "rust/crates/query/src/operators/morsel_step.rs",
+    "proof::morsel_step::keep_state": "rust/crates/query/src/operators/morsel_step.rs",
+    "proof::morsel_step::ordered_threads": "rust/crates/query/src/operators/morsel_step.rs",
     "proof::parts_step::posting_bytes": "rust/crates/query/src/erase/parts_step.rs",
     "proof::parts_step::row_size": "rust/crates/query/src/erase/parts_step.rs",
     "proof::parts_step::expiry_size": "rust/crates/query/src/erase/parts_step.rs",
@@ -66,19 +66,19 @@
     "proof::body_step::octet": "rust/crates/unit-store/src/lineage/body_step.rs",
     "proof::body_step::pair_start": "rust/crates/unit-store/src/lineage/body_step.rs",
     "proof::body_step::key_byte": "rust/crates/unit-store/src/lineage/body_step.rs",
-    "proof::column_table_step::captured_shape": "rust/crates/query-operators/src/column_table_step.rs",
-    "proof::column_table_step::compatible": "rust/crates/query-operators/src/column_table_step.rs",
-    "proof::column_table_step::field_reserve": "rust/crates/query-operators/src/column_table_step.rs",
-    "proof::column_table_step::empty_list": "rust/crates/query-operators/src/column_table_step.rs",
-    "proof::column_table_step::compact": "rust/crates/query-operators/src/column_table_step.rs",
-    "proof::column_table_step::reuse_page": "rust/crates/query-operators/src/column_table_step.rs",
-    "proof::column_table_step::page_checkpoint": "rust/crates/query-operators/src/column_table_step.rs",
-    "proof::column_table_step::page_matches": "rust/crates/query-operators/src/column_table_step.rs",
-    "proof::column_table_step::fits_offset": "rust/crates/query-operators/src/column_table_step.rs",
-    "proof::column_table_step::span_rows": "rust/crates/query-operators/src/column_table_step.rs",
-    "proof::column_table_step::whole_page": "rust/crates/query-operators/src/column_table_step.rs",
-    "proof::column_table_step::checkpoint": "rust/crates/query-operators/src/column_table_step.rs",
-    "proof::column_table_step::next_budget": "rust/crates/query-operators/src/column_table_step.rs",
+    "proof::column_table_step::captured_shape": "rust/crates/query/src/operators/column_table_step.rs",
+    "proof::column_table_step::compatible": "rust/crates/query/src/operators/column_table_step.rs",
+    "proof::column_table_step::field_reserve": "rust/crates/query/src/operators/column_table_step.rs",
+    "proof::column_table_step::empty_list": "rust/crates/query/src/operators/column_table_step.rs",
+    "proof::column_table_step::compact": "rust/crates/query/src/operators/column_table_step.rs",
+    "proof::column_table_step::reuse_page": "rust/crates/query/src/operators/column_table_step.rs",
+    "proof::column_table_step::page_checkpoint": "rust/crates/query/src/operators/column_table_step.rs",
+    "proof::column_table_step::page_matches": "rust/crates/query/src/operators/column_table_step.rs",
+    "proof::column_table_step::fits_offset": "rust/crates/query/src/operators/column_table_step.rs",
+    "proof::column_table_step::span_rows": "rust/crates/query/src/operators/column_table_step.rs",
+    "proof::column_table_step::whole_page": "rust/crates/query/src/operators/column_table_step.rs",
+    "proof::column_table_step::checkpoint": "rust/crates/query/src/operators/column_table_step.rs",
+    "proof::column_table_step::next_budget": "rust/crates/query/src/operators/column_table_step.rs",
     "proof::laws::bounded_workers_include_the_caller": "verification/verus/w23_c15_steps/laws.rs",
     "proof::laws::charging_never_restores_a_spent_budget": "verification/verus/w23_c15_steps/laws.rs",
     "proof::laws::a_send_has_a_live_candidate": "verification/verus/w23_c15_steps/laws.rs",
@@ -87,8 +87,8 @@
     "proof::laws::a_distinct_time_prevents_cap_reuse": "verification/verus/w23_c15_steps/laws.rs",
     "proof::laws::invalid_high_digit_rejects_the_octet": "verification/verus/w23_c15_steps/laws.rs",
     "proof::laws::a_span_exhausts_the_interval_exactly_when_it_fits_in_the_page": "verification/verus/w23_c15_steps/laws.rs",
-    "proof::morsel_step::worker_plan": "rust/crates/query-operators/src/morsel_step.rs",
-    "proof::morsel_step::slice_charge": "rust/crates/query-operators/src/morsel_step.rs"
+    "proof::morsel_step::worker_plan": "rust/crates/query/src/operators/morsel_step.rs",
+    "proof::morsel_step::slice_charge": "rust/crates/query/src/operators/morsel_step.rs"
   },
   "controls": {
     "worker_limit_excludes_caller": {
@@ -135,14 +135,14 @@
       "defect": "Ignores the default thread ceiling.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "find": "    if available < limit { available } else { limit }\n",
           "replace": "    available\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "function": "thread_limit",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "A lower indexed cancellation overwrites the cause of the abort.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "find": "            (None, Some(i)) => Some((i, error)),\n",
           "replace": "            (_, Some(i)) => Some((i, error)),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "function": "winner",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "Omits the caller when configured with zero threads.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "find": "    let count = thread_limit(total, limit);\n    if count == 0 { 1 } else { count }\n",
           "replace": "    thread_limit(total, limit)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "function": "workers",
           "category": "postcondition not satisfied"
         }
@@ -186,14 +186,14 @@
       "defect": "Spawns a second copy of the calling worker.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "find": "    workers - 1\n",
           "replace": "    workers\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "function": "spawn_count",
           "category": "postcondition not satisfied"
         }
@@ -203,14 +203,14 @@
       "defect": "Omits the slice header.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "find": "    match width.checked_mul(descriptor) {\n        Some(bytes) => charge(bytes, 256),\n        None => usize::MAX,\n    }\n",
           "replace": "    match width.checked_mul(descriptor) {\n        Some(bytes) => bytes,\n        None => usize::MAX,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "function": "metadata",
           "category": "postcondition not satisfied"
         }
@@ -220,14 +220,14 @@
       "defect": "Loses the visible charge on overflow.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "find": "    if visible > usize::MAX - held { usize::MAX } else { held + visible }\n",
           "replace": "    if visible > usize::MAX - held { held } else { held + visible }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "function": "charge",
           "category": "postcondition not satisfied"
         }
@@ -237,14 +237,14 @@
       "defect": "Overwrites an earlier error at the same index.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "find": "    match previous { Some(prior) => index < prior, None => true }\n",
           "replace": "    match previous { Some(prior) => index <= prior, None => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "function": "earlier",
           "category": "postcondition not satisfied"
         }
@@ -254,14 +254,14 @@
       "defect": "Drops a concurrent non-cancellation error.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "find": "    !aborted || !cancelled\n",
           "replace": "    !aborted\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "function": "report_error",
           "category": "postcondition not satisfied"
         }
@@ -271,14 +271,14 @@
       "defect": "Returns state after another worker aborted.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "find": "    !aborted && touched\n",
           "replace": "    touched\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "function": "keep_state",
           "category": "postcondition not satisfied"
         }
@@ -288,14 +288,14 @@
       "defect": "Disregards forced serial execution.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "find": "    if serial { 1 } else { configured }\n",
           "replace": "    configured\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "function": "ordered_threads",
           "category": "postcondition not satisfied"
         }
@@ -1070,14 +1070,14 @@
       "defect": "Accepts an annotated list field.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "find": "    !metadata && supported\n",
           "replace": "    supported\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "function": "captured_shape",
           "category": "postcondition not satisfied"
         }
@@ -1087,14 +1087,14 @@
       "defect": "Skips the type join for an unannotated cell.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "find": "    match declared { Some(same) => same && joins, None => joins }\n",
           "replace": "    match declared { Some(same) => same && joins, None => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "function": "compatible",
           "category": "postcondition not satisfied"
         }
@@ -1104,14 +1104,14 @@
       "defect": "Undercharges the field by one byte.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "find": "    match size.checked_mul(8) { Some(bytes) => bytes.checked_add(512), None => None }\n",
           "replace": "    match size.checked_mul(8) { Some(bytes) => bytes.checked_add(511), None => None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "function": "field_reserve",
           "category": "postcondition not satisfied"
         }
@@ -1121,14 +1121,14 @@
       "defect": "Reads the payload of a null list.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "find": "    null_row || null_type\n",
           "replace": "    null_row && null_type\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "function": "empty_list",
           "category": "postcondition not satisfied"
         }
@@ -1138,14 +1138,14 @@
       "defect": "Forces compaction at exact budget.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "find": "    excess || bound > available\n",
           "replace": "    excess || bound >= available\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "function": "compact",
           "category": "postcondition not satisfied"
         }
@@ -1155,14 +1155,14 @@
       "defect": "Drops all but one page.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "find": "    rows != 0 && pages == 1\n",
           "replace": "    rows != 0 && pages > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "function": "reuse_page",
           "category": "postcondition not satisfied"
         }
@@ -1172,14 +1172,14 @@
       "defect": "Skips the initial cancellation check.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "find": "    index % 1024 == 0\n",
           "replace": "    index % 1024 == 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "function": "page_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -1189,14 +1189,14 @@
       "defect": "Accepts inconsistent page lengths.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "find": "    field && logical && physical && actual == expected\n",
           "replace": "    field && logical && physical\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "function": "page_matches",
           "category": "postcondition not satisfied"
         }
@@ -1206,14 +1206,14 @@
       "defect": "Rejects the largest signed offset.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "find": "    bytes <= i32::MAX as usize\n",
           "replace": "    bytes < i32::MAX as usize\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "function": "fits_offset",
           "category": "postcondition not satisfied"
         }
@@ -1223,14 +1223,14 @@
       "defect": "Overruns the current cancellation interval.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "find": "    if rows <= remaining { rows } else { remaining }\n",
           "replace": "    rows\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "function": "span_rows",
           "category": "postcondition not satisfied"
         }
@@ -1240,14 +1240,14 @@
       "defect": "Appends the entire page for a partial span.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "find": "    count == rows\n",
           "replace": "    count <= rows\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "function": "whole_page",
           "category": "postcondition not satisfied"
         }
@@ -1257,14 +1257,14 @@
       "defect": "Yields before the interval is exhausted.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "find": "    count == remaining\n",
           "replace": "    count < remaining\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "function": "checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -1274,14 +1274,14 @@
       "defect": "Fails to renew an exhausted interval.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "find": "    if checkpoint(remaining, count) { 1024 } else { remaining - count }\n",
           "replace": "    if checkpoint(remaining, count) { 0 } else { remaining - count }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/column_table_step.rs",
+          "file": "rust/crates/query/src/operators/column_table_step.rs",
           "function": "next_budget",
           "category": "postcondition not satisfied"
         }
@@ -1291,14 +1291,14 @@
       "defect": "With no worker failure the group drops a requested fallback.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "find": "Some((_, error)) => Err(error),\n        None => Ok(requested),",
           "replace": "Some((_, error)) => Err(error),\n        None => Ok(false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "function": "use_fallback",
           "category": "postcondition not satisfied"
         }
@@ -1308,14 +1308,14 @@
       "defect": "A single morsel is treated as empty and never runs on the caller.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "find": "if total == 0 { return None; }",
           "replace": "if total <= 1 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "function": "worker_plan",
           "category": "postcondition not satisfied"
         }
@@ -1325,14 +1325,14 @@
       "defect": "A measured Arrow slice adds no bytes to the worker reservation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "find": "Ok(bytes) => charge(held, bytes),",
           "replace": "Ok(_) => held,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "file": "rust/crates/query/src/operators/morsel_step.rs",
           "function": "slice_charge",
           "category": "postcondition not satisfied"
         }

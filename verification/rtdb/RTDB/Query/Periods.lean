@@ -11,7 +11,7 @@ containment of instants (`covers_iff`), and for an empty one it is not (`empty_i
 the intersection are `Span.inter` and `Span.nonempty` (`Span.mem_inter`, `Span.nonempty_sound`).
 
 Rust refinement: `rtdb_storage_encoding::period_relation` (`contains_point`, `contains`, `narrow`, `nonempty`; Verus area and
-link area `period_relation`), called by `rtdb-lang` period functions and the `rtdb-query-operators` period join.
+link area `period_relation`), called by `rtdb-lang` period functions and the `rtdb_query::operators` period join.
 -/
 
 namespace RTDB.Query.Periods

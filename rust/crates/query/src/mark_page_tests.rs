@@ -1,4 +1,4 @@
-use rtdb_query_operators::EmittedRelation;
+use crate::operators::EmittedRelation;
 use super::*;
 use rtdb_columnar::{BoxBatchCursor, ColumnBatch};
 use rtdb_budget::memory::MemoryBudget;
@@ -8,7 +8,7 @@ use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::time
 use tokio_util::sync::CancellationToken;
 use rtdb_eval::parameters::BoundParameters;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
-use rtdb_query_operators::expression_execution::OuterRows;
+use crate::operators::expression_execution::OuterRows;
 
 fn execution(batch_rows: usize) -> Execution {
     execution_threshold(batch_rows,100_000)
@@ -47,7 +47,7 @@ async fn correlated_mark_adds_a_nullable_boolean_to_the_original_arrow_input() {
     let execution = execution(1);
     let relation = mark(table(0, &[1, 2]), table(1, &[1]), Expr::binary(BinaryOp::Eq, column(0), column(1)), true);
     let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
-    let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected an Arrow mark");
+    let mut cursor = crate::open_columns::build_columns(runtime, execution).await.unwrap().expect("Expected an Arrow mark");
     let batch = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.len, 2);
     assert!(batch.columns.iter().all(|column| matches!(column, rtdb_columnar::Column::Arrow { .. })));
@@ -98,7 +98,7 @@ async fn uncorrelated_arrow_membership_handles_null_and_empty_builds() {
         let relation = mark(values(0, &input), values(1, &candidates),
             Expr::binary(BinaryOp::Eq, schema(0).fields()[0].expression(), schema(1).fields()[0].expression()), false);
         let runtime = EmittedRelation::derive(Arc::clone(&relation), &[], &execution.context.memory).unwrap();
-        let mut columns = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow membership");
+        let mut columns = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow membership");
         let batch = columns.next_batch().await.unwrap().unwrap();
         assert_eq!(batch.len, 3);
         assert!(batch.columns.iter().all(|column| matches!(column, rtdb_columnar::Column::Arrow { .. })));
@@ -124,7 +124,7 @@ async fn membership_spill_keeps_probe_payloads_and_global_null_facts() {
     }
     drop(pages);
     let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
-    let mut columns = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow membership spill");
+    let mut columns = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow membership spill");
     let mut actual = Vec::new();
     while let Some(batch) = columns.next_batch().await.unwrap() {
         assert!(execution.context.spill_bytes() > 0);
@@ -156,7 +156,7 @@ async fn scalar_membership_marks_the_probe_key_at_its_payload_position() {
     for threshold in [0, 10] {
         let execution = execution_threshold(32, threshold);
         let runtime = EmittedRelation::derive(Arc::clone(&relation), &[], &execution.context.memory).unwrap();
-        let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().unwrap();
+        let mut cursor = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().unwrap();
         let mut rows = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() {
             rows.extend(page_rows(page));
@@ -184,7 +184,7 @@ async fn correlated_scalar_apply_keeps_computed_dependent_vectors() {
         input, dependent, arguments: vec![(0, column(0))], kind: ApplyKind::Scalar, output: Some(output),
     }).unwrap());
     let runtime = EmittedRelation::derive(Arc::clone(&relation), &[], &execution.context.memory).unwrap();
-    let mut columns = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow Apply");
+    let mut columns = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow Apply");
     let batch = columns.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.len, 2);
     let actual = (0..batch.len).map(|row| batch.columns[1].value(row).unwrap()).collect::<Vec<_>>();
@@ -204,7 +204,7 @@ async fn correlated_mark_checks_every_comparison_in_the_reached_dependent_page()
     };
     let relation = mark(table(0, &[1]), dependent, comparison, true);
     let runtime = EmittedRelation::derive(Arc::clone(&relation), &[], &execution.context.memory).unwrap();
-    let mut columns = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow membership output");
+    let mut columns = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow membership output");
     let error = columns.next_batch().await.err().unwrap();
     assert_eq!(error.code.name, "rtdb.lang/division-by-zero");
 }
@@ -274,7 +274,7 @@ async fn a_hashed_mark_is_the_mark_of_every_pair_in_memory_and_on_disk() {
         for threshold in [1, 100] {
             let mut answers = Vec::new();
             for condition in [&equality, &every_pair] {
-                assert_eq!(rtdb_query_operators::mark::hashed_equalities(&Some(condition.clone()), &comparison).is_some(), std::ptr::eq(condition, &equality));
+                assert_eq!(crate::operators::mark::hashed_equalities(&Some(condition.clone()), &comparison).is_some(), std::ptr::eq(condition, &equality));
                 let output = field(5, LogicalType::Scalar(ScalarType::Bool).maybe());
                 let schema = input.schema().concat(&Schema::new(vec![output.clone()]).unwrap()).unwrap();
                 let relation = Arc::new(Relation::new(schema, RelationNode::Mark { input: Arc::clone(&input), dependent: Arc::clone(&dependent),
@@ -517,7 +517,7 @@ async fn spilled_scalar_mark_uses_build_then_probe_partition_schedule() {
         let mut actual = Vec::new();while let Some(page) = cursor.next_batch().await.unwrap() { actual.push(page_rows(page)); }
         let mut expected = Vec::new();
         for build_part in 0..4 { for probe_group in 0..2 {
-            let rows = (0i64..8).filter(|value|rtdb_query_operators::keys::hash_values([&Value::I64(*value)]).unwrap() as usize & 7 == probe_group * 4 + build_part).map(|value|vec![Value::I64(value),Value::Bool(true)]).collect::<Vec<_>>();
+            let rows = (0i64..8).filter(|value|crate::operators::keys::hash_values([&Value::I64(*value)]).unwrap() as usize & 7 == probe_group * 4 + build_part).map(|value|vec![Value::I64(value),Value::Bool(true)]).collect::<Vec<_>>();
             if !rows.is_empty() { expected.push(rows); }
         } }
         assert_eq!(actual,expected);assert!(execution.context.spill_peak_bytes() > 0);
@@ -648,7 +648,7 @@ async fn arrow_vector_membership_preserves_unknown_and_signed_zero_across_candid
         let comparison = Expr::binary(BinaryOp::Eq, input.schema().fields()[0].expression(), dependent.schema().fields()[0].expression());
         let relation = mark(input, dependent, comparison, false);
         let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
-        let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
+        let mut cursor = crate::open_columns::build_columns(runtime, execution).await.unwrap().unwrap();
         let mut marks = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
             marks.extend((0..batch.len).map(|row| batch.columns[1].value(row).unwrap()));
@@ -686,7 +686,7 @@ mod facts_tests {
     use std::{collections::BTreeMap, sync::Arc};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_columnar::{Column, ColumnBatch};
-    use rtdb_query_operators::{
+    use crate::operators::{
         keys::{KeyHash, combine_cell_hash},
         mark::{compare_page, mark_keys, membership_hash},
     };
@@ -731,8 +731,8 @@ mod facts_tests {
         use rtdb_storage_encoding::logical::ScalarType;
         use rtdb_eval::parameters::BoundParameters;
         use crate::execution::Execution;
-        use rtdb_query_operators::expressions::BatchRow;
-        use rtdb_query_operators::expression_execution::OuterRows;
+        use crate::operators::expressions::BatchRow;
+        use crate::operators::expression_execution::OuterRows;
 
         let context = hash_context();
         let execution = Execution {
@@ -813,7 +813,7 @@ mod facts_tests {
         assert_eq!(membership_hash(&batch, 0, 0, context.as_ref()).unwrap(),
             combine_cell_hash(0, KeyHash::join("UTC").value(&value).unwrap() as i32));
         let seed = rtdb_keys::memory::stats_seed();
-        let rtdb_query_operators::keys::BloomKey { hashes: actual, scalar, .. } = rtdb_query_operators::keys::direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap();
+        let crate::operators::keys::BloomKey { hashes: actual, scalar, .. } = crate::operators::keys::direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap();
         assert_eq!(actual, (rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap()));
         assert!(scalar.is_none());
     }

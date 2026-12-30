@@ -3,8 +3,8 @@
   "caller_sources": [
     "rust/crates/lang/src/functions/arithmetic.rs",
     "rust/crates/lang/src/functions/arithmetic/execution.rs",
-    "rust/crates/query-operators/src/reduction.rs",
-    "rust/crates/query-operators/src/vectorized_agg.rs",
+    "rust/crates/query/src/operators/reduction.rs",
+    "rust/crates/query/src/operators/vectorized_agg.rs",
     "rust/crates/query/src/sections/query.rs"
   ],
   "flags": [

@@ -1,10 +1,10 @@
 {
-  "summary": "Pure decision, consensus, allocation-bound, join-dispatch, rounding, catalog-lookup, and decorrelation steps carved from query, query-operators, lang, and plan.",
+  "summary": "Pure decision, consensus, allocation-bound, join-dispatch, rounding, catalog-lookup, and decorrelation steps carved from query, query::operators, lang, and plan.",
   "caller_sources": [
     "rust/crates/query/src/context/snapshot.rs",
-    "rust/crates/query-operators/src/keys/batch.rs",
-    "rust/crates/query-operators/src/join_key.rs",
-    "rust/crates/query-operators/src/batch_join.rs",
+    "rust/crates/query/src/operators/keys/batch.rs",
+    "rust/crates/query/src/operators/join_key.rs",
+    "rust/crates/query/src/operators/batch_join.rs",
     "rust/crates/lang/src/functions/arithmetic.rs",
     "rust/crates/lang/src/functions/arithmetic/execution.rs",
     "rust/crates/plan/src/catalog.rs",
@@ -29,44 +29,44 @@
     "proof::snapshot_step::stored_binding_mode": "rust/crates/query/src/snapshot_step.rs",
     "proof::snapshot_step::column_retained_at_cut": "rust/crates/query/src/snapshot_step.rs",
     "proof::snapshot_step::relation_oid_lookup_bytes": "rust/crates/query/src/snapshot_step.rs",
-    "proof::batch_keys_step::projection_position_valid": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::projection_width": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::plain_list_cell_eligible": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::plain_list_reader_allowed": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::distinct_bit": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::fixed_list_range": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::positions_allocation_bound": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::key_read_bound_add": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::decoded_entry_bytes": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::distinct_arg_should_compact": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::next_admitted_capacity": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::identify_row_index": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::use_select_keys_compaction": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::direct_decoded_eligible": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_keys_step::checked_key_bytes_add": "rust/crates/query-operators/src/batch_keys_step.rs",
-    "proof::batch_join_step::failed_key": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::retry_key_rows": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::reads_probe_alone": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::build_exceeds_spill_threshold": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::probe_error_ignored_on_empty_build": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::can_use_flat_index": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::direct_anti_equality_ok": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::can_hash_probe": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::can_use_arrow_residual": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::single_residual": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::residual_expression": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::period_columns": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::residual_cell": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::descriptor_bytes": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::pending_bytes": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::can_use_period_probe": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::residual_pass_ready": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::probe_membership_mode": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::kept_rows_step": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::kept_rows_is_whole": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::disk_join_rows_fit_i32": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::need_beside_keys_residual": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::gather_side_order": "rust/crates/query-operators/src/batch_join_step.rs",
+    "proof::batch_keys_step::projection_position_valid": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::projection_width": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::plain_list_cell_eligible": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::plain_list_reader_allowed": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::distinct_bit": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::fixed_list_range": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::positions_allocation_bound": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::key_read_bound_add": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::decoded_entry_bytes": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::distinct_arg_should_compact": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::next_admitted_capacity": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::identify_row_index": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::use_select_keys_compaction": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::direct_decoded_eligible": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_keys_step::checked_key_bytes_add": "rust/crates/query/src/operators/batch_keys_step.rs",
+    "proof::batch_join_step::failed_key": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::retry_key_rows": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::reads_probe_alone": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::build_exceeds_spill_threshold": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::probe_error_ignored_on_empty_build": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::can_use_flat_index": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::direct_anti_equality_ok": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::can_hash_probe": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::can_use_arrow_residual": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::single_residual": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::residual_expression": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::period_columns": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::residual_cell": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::descriptor_bytes": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::pending_bytes": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::can_use_period_probe": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::residual_pass_ready": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::probe_membership_mode": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::kept_rows_step": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::kept_rows_is_whole": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::disk_join_rows_fit_i32": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::need_beside_keys_residual": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::gather_side_order": "rust/crates/query/src/operators/batch_join_step.rs",
     "proof::arithmetic_step::float_range_verdict": "rust/crates/lang/src/arithmetic_step.rs",
     "proof::arithmetic_step::nonzero_underflow_refused": "rust/crates/lang/src/arithmetic_step.rs",
     "proof::arithmetic_step::sql_power_zero_neg_domain_error": "rust/crates/lang/src/arithmetic_step.rs",
@@ -155,8 +155,8 @@
     },
     "distinct_repeats_a_key": {
       "defect": "A later occurrence of a key is selected unconditionally.",
-      "mutate": [{"file": "rust/crates/query-operators/src/batch_keys_step.rs", "find": "if first { accept() } else { Ok(false) }", "replace": "if first { accept() } else { Ok(true) }"}],
-      "expect": [{"file": "rust/crates/query-operators/src/batch_keys_step.rs", "function": "distinct_bit", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/batch_keys_step.rs", "find": "if first { accept() } else { Ok(false) }", "replace": "if first { accept() } else { Ok(true) }"}],
+      "expect": [{"file": "rust/crates/query/src/operators/batch_keys_step.rs", "function": "distinct_bit", "category": "postcondition not satisfied"}]
     },
     "snapshot_merge_oid_ignores_shared": {
       "defect": "Shared partition returns Accept instead of ReturnImmediate.",
@@ -417,14 +417,14 @@
       "defect": "Projection position check admits index equal to batch_columns.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "    position < batch_columns\n}",
           "replace": "    position <= batch_columns\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "projection_position_valid",
           "category": "postcondition not satisfied"
         }
@@ -434,14 +434,14 @@
       "defect": "Projection width ignores explicit positions length.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "        Some(n) => n,\n        None => batch_columns,",
           "replace": "        Some(_) => batch_columns,\n        None => batch_columns,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "projection_width",
           "category": "postcondition not satisfied"
         }
@@ -451,14 +451,14 @@
       "defect": "Plain list cell eligibility admits NULL cells.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "    row < array_len && types_match && plain_meta && !is_null\n}",
           "replace": "    row < array_len && types_match && plain_meta\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "plain_list_cell_eligible",
           "category": "postcondition not satisfied"
         }
@@ -468,14 +468,14 @@
       "defect": "Plain list child reader admits excluded scalar readers.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "    !is_excluded_reader\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "plain_list_reader_allowed",
           "category": "postcondition not satisfied"
         }
@@ -485,14 +485,14 @@
       "defect": "Fixed list range returns start as end instead of start + width.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "        Some((start, start + width))\n    }",
           "replace": "        Some((start, start))\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "fixed_list_range",
           "category": "postcondition not satisfied"
         }
@@ -502,14 +502,14 @@
       "defect": "Positions allocation bound omits POSITIONS_BASE_OVERHEAD.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "    Some(prod + POSITIONS_BASE_OVERHEAD)\n}",
           "replace": "    Some(prod)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "positions_allocation_bound",
           "category": "postcondition not satisfied"
         }
@@ -519,14 +519,14 @@
       "defect": "Key read bound adds 2 * slot_size instead of 4 * slot_size.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "    let slot_bytes = 4 * slot_size;",
           "replace": "    let slot_bytes = 2 * slot_size;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "key_read_bound_add",
           "category": "postcondition not satisfied"
         }
@@ -536,14 +536,14 @@
       "defect": "Decoded scalar entry bytes omits map overhead.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "    Some(payload + overhead)\n}",
           "replace": "    Some(payload)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "decoded_entry_bytes",
           "category": "postcondition not satisfied"
         }
@@ -553,14 +553,14 @@
       "defect": "Distinct argument compaction runs without a typed reader.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "    count <= source_len / 2 && has_typed_reader\n}",
           "replace": "    count <= source_len / 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "distinct_arg_should_compact",
           "category": "postcondition not satisfied"
         }
@@ -570,14 +570,14 @@
       "defect": "Next admitted capacity returns 0 when admitted is 0 and batch_len > 0.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "    let grown = if doubled >= 1 { doubled } else { 1 };",
           "replace": "    let grown = doubled;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "next_admitted_capacity",
           "category": "postcondition not satisfied"
         }
@@ -587,14 +587,14 @@
       "defect": "Identify row index always uses current_len even when known is Some.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "        Some(k) => k,\n        None => current_len,",
           "replace": "        Some(_) => current_len,\n        None => current_len,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "identify_row_index",
           "category": "postcondition not satisfied"
         }
@@ -604,14 +604,14 @@
       "defect": "Compaction selects select_keys even when a projection is present.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "    !has_positions && compact\n}",
           "replace": "    compact\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "use_select_keys_compaction",
           "category": "postcondition not satisfied"
         }
@@ -621,14 +621,14 @@
       "defect": "Direct decoded path admits keys containing URIs.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "    !has_typed && !has_uri && values_empty\n}",
           "replace": "    !has_typed && values_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "direct_decoded_eligible",
           "category": "postcondition not satisfied"
         }
@@ -638,14 +638,14 @@
       "defect": "Checked key bytes addition drops b.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "find": "        Some(a + b)\n    }",
           "replace": "        Some(a)\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "file": "rust/crates/query/src/operators/batch_keys_step.rs",
           "function": "checked_key_bytes_add",
           "category": "postcondition not satisfied"
         }
@@ -655,14 +655,14 @@
       "defect": "Accept an extra comparison after the residual.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "keys < comparisons && comparisons - keys == 1",
           "replace": "keys < comparisons"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "single_residual",
           "category": "postcondition not satisfied"
         }
@@ -672,14 +672,14 @@
       "defect": "Discard the only comparison after the keys.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "Some(&comparisons[keys])",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "residual_expression",
           "category": "postcondition not satisfied"
         }
@@ -689,14 +689,14 @@
       "defect": "Read the point position as the range position.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "=> Some((ranges, ticks)),",
           "replace": "=> Some((ticks, ranges)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "period_columns",
           "category": "postcondition not satisfied"
         }
@@ -706,14 +706,14 @@
       "defect": "Fetch the residual cell from the opposite input.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "if on_build { build } else { probe }",
           "replace": "if on_build { probe } else { build }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "residual_cell",
           "category": "postcondition not satisfied"
         }
@@ -723,14 +723,14 @@
       "defect": "Reserve only the array and omit its header.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "Some(payload) => payload.checked_add(256),",
           "replace": "Some(payload) => Some(payload),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "descriptor_bytes",
           "category": "postcondition not satisfied"
         }
@@ -740,14 +740,14 @@
       "defect": "Treat an oversized output queue as empty.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "None => Some(usize::MAX),",
           "replace": "None => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "pending_bytes",
           "category": "postcondition not satisfied"
         }
@@ -757,14 +757,14 @@
       "defect": "Reads-probe-alone ignores anti joins.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "    is_anti || preserves_probe\n}",
           "replace": "    preserves_probe\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "reads_probe_alone",
           "category": "postcondition not satisfied"
         }
@@ -774,14 +774,14 @@
       "defect": "Negative spill threshold fails to trigger disk spill.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "    if threshold < 0 {\n        true",
           "replace": "    if threshold < 0 {\n        false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "build_exceeds_spill_threshold",
           "category": "postcondition not satisfied"
         }
@@ -791,14 +791,14 @@
       "defect": "Charge the failure of the first key to every key in the row.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "mask[start + (position - width)]",
           "replace": "mask[start]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "failed_key",
           "category": "postcondition not satisfied"
         }
@@ -808,14 +808,14 @@
       "defect": "Retry a failed projection on system errors.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "    can_fail && row_error",
           "replace": "    can_fail"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "retry_key_rows",
           "category": "postcondition not satisfied"
         }
@@ -825,14 +825,14 @@
       "defect": "Probe error suppressed even when join reads probe alone.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "    build_rows == 0 && !reads_probe_alone\n}",
           "replace": "    build_rows == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "probe_error_ignored_on_empty_build",
           "category": "postcondition not satisfied"
         }
@@ -842,14 +842,14 @@
       "defect": "Flat index allowed when residual predicate is present.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "    build_key_count == 1 && probe_key_count == 1 && theta_empty && !has_residual\n}",
           "replace": "    build_key_count == 1 && probe_key_count == 1 && theta_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "can_use_flat_index",
           "category": "postcondition not satisfied"
         }
@@ -859,14 +859,14 @@
       "defect": "Direct anti equality ignores key-in-bounds check.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "    is_anti && !build_keys_empty && theta_empty && !has_residual && keys_in_bounds\n}",
           "replace": "    is_anti && !build_keys_empty && theta_empty && !has_residual\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "direct_anti_equality_ok",
           "category": "postcondition not satisfied"
         }
@@ -876,14 +876,14 @@
       "defect": "Pre-hashing probe rows allowed for anti joins.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "    !is_anti && probe_len > 0 && !probe_keys_empty\n}",
           "replace": "    probe_len > 0 && !probe_keys_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "can_hash_probe",
           "category": "postcondition not satisfied"
         }
@@ -893,14 +893,14 @@
       "defect": "Columnar Arrow residual allowed for volatile expressions.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "    has_residual && !is_volatile && (both_native || all_date_free)\n}",
           "replace": "    has_residual && (both_native || all_date_free)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "can_use_arrow_residual",
           "category": "postcondition not satisfied"
         }
@@ -910,14 +910,14 @@
       "defect": "PeriodProbe allowed for single-row probe batches.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "    is_left && build_keys_empty && probe_len > 1\n}",
           "replace": "    is_left && build_keys_empty && probe_len >= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "can_use_period_probe",
           "category": "postcondition not satisfied"
         }
@@ -927,14 +927,14 @@
       "defect": "Residual pass flush ignores the final row of the probe batch.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "    candidate_count >= limit || (probe_len > 0 && row < probe_len && row + 1 == probe_len)\n}",
           "replace": "    candidate_count >= limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "residual_pass_ready",
           "category": "postcondition not satisfied"
         }
@@ -944,14 +944,14 @@
       "defect": "Incompatible anti join falls back to HashBuckets instead of BuildOrder.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "        } else {\n            ProbeMode::BuildOrder\n        }",
           "replace": "        } else {\n            ProbeMode::HashBuckets\n        }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "probe_membership_mode",
           "category": "postcondition not satisfied"
         }
@@ -961,14 +961,14 @@
       "defect": "Non-adjacent kept row extends span instead of spilling to picks.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "        } else {\n            KeptRowsStep::SpillSpanThenPush\n        }",
           "replace": "        } else {\n            KeptRowsStep::ExtendSpan\n        }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "kept_rows_step",
           "category": "postcondition not satisfied"
         }
@@ -978,14 +978,14 @@
       "defect": "KeptRows whole-batch fast path ignores projected column width.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "    span_start < span_end && span_start == 0 && span_end == probe_len && width == probe_cols\n}",
           "replace": "    span_start < span_end && span_start == 0 && span_end == probe_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "kept_rows_is_whole",
           "category": "postcondition not satisfied"
         }
@@ -995,14 +995,14 @@
       "defect": "Disk join row accumulator drops batch_len.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "        Some(acc + batch_len)\n    }",
           "replace": "        Some(acc)\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "disk_join_rows_fit_i32",
           "category": "postcondition not satisfied"
         }
@@ -1012,14 +1012,14 @@
       "defect": "Beside-keys residual created even when comparisons_len == key_count.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "    (left_can_fail || right_can_fail) && comparisons_len > key_count\n}",
           "replace": "    (left_can_fail || right_can_fail) && comparisons_len >= key_count\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "need_beside_keys_residual",
           "category": "postcondition not satisfied"
         }
@@ -1029,14 +1029,14 @@
       "defect": "Gather side order ignores swapped flag.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "find": "    if swapped { [1, 0] } else { [0, 1] }\n}",
           "replace": "    [0, 1]\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "file": "rust/crates/query/src/operators/batch_join_step.rs",
           "function": "gather_side_order",
           "category": "postcondition not satisfied"
         }

@@ -1,6 +1,6 @@
 # Control-plane subsystem
 
-Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace: `RTDB.ControlPlane` · Crates: `rtdb-cell`, `rtdb-cell-ingress`, `rtdb-cell-custody`, `rtdb-pool-feed`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-head-look`.
+Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace: `RTDB.ControlPlane` · Crates: `rtdb-cell`, `rtdb-cell-ingress`, `rtdb-cell-custody`, `rtdb-pool-feed`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-cell-membership`.
 
 ## Process boundaries
 

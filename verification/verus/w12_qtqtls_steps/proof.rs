@@ -12,7 +12,7 @@ mod value_ops_step;
 mod catalog_step;
 #[path = "../../../rust/crates/sql/src/bind_step.rs"]
 mod bind_step;
-#[path = "../../../rust/crates/query-operators/src/expression_execution_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/expression_execution_step.rs"]
 mod expression_execution_step;
 
 mod laws;

@@ -4,7 +4,7 @@
     "rust/crates/dr-recovery/src/family_head.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/buckets.rs",
     "rust/crates/identity/src/network_caps/members.rs",
-    "rust/crates/query-operators/src/sort/mod.rs",
+    "rust/crates/query/src/operators/sort/mod.rs",
     "rust/crates/index-section/src/section/front.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs"
   ],
@@ -49,15 +49,15 @@
     "proof::authority_step::fenced": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
     "proof::authority_step::same_head": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
     "proof::authority_step::still_current": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
-    "proof::sort_step::array_bytes": "rust/crates/query-operators/src/sort/sort_step.rs",
-    "proof::sort_step::ordinal_bytes": "rust/crates/query-operators/src/sort/sort_step.rs",
-    "proof::sort_step::retained_bytes": "rust/crates/query-operators/src/sort/sort_step.rs",
-    "proof::sort_step::type_reservation": "rust/crates/query-operators/src/sort/sort_step.rs",
-    "proof::sort_step::join_bytes": "rust/crates/query-operators/src/sort/sort_step.rs",
-    "proof::sort_step::same_width": "rust/crates/query-operators/src/sort/sort_step.rs",
-    "proof::sort_step::evict_oldest": "rust/crates/query-operators/src/sort/sort_step.rs",
-    "proof::sort_step::consistent": "rust/crates/query-operators/src/sort/sort_step.rs",
-    "proof::sort_step::type_array_bytes": "rust/crates/query-operators/src/sort/sort_step.rs",
+    "proof::sort_step::array_bytes": "rust/crates/query/src/operators/sort/sort_step.rs",
+    "proof::sort_step::ordinal_bytes": "rust/crates/query/src/operators/sort/sort_step.rs",
+    "proof::sort_step::retained_bytes": "rust/crates/query/src/operators/sort/sort_step.rs",
+    "proof::sort_step::type_reservation": "rust/crates/query/src/operators/sort/sort_step.rs",
+    "proof::sort_step::join_bytes": "rust/crates/query/src/operators/sort/sort_step.rs",
+    "proof::sort_step::same_width": "rust/crates/query/src/operators/sort/sort_step.rs",
+    "proof::sort_step::evict_oldest": "rust/crates/query/src/operators/sort/sort_step.rs",
+    "proof::sort_step::consistent": "rust/crates/query/src/operators/sort/sort_step.rs",
+    "proof::sort_step::type_array_bytes": "rust/crates/query/src/operators/sort/sort_step.rs",
     "proof::laws::whole_place_includes_every_id": "verification/verus/w20_c19_steps/laws.rs",
     "proof::laws::an_absent_place_has_neither_rows_nor_summary": "verification/verus/w20_c19_steps/laws.rs",
     "proof::laws::an_offered_protocol_survives_exact_negotiation": "verification/verus/w20_c19_steps/laws.rs",
@@ -690,14 +690,14 @@
       "defect": "Adds the element width only once.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "find": "    count.checked_mul(width)\n",
           "replace": "    count.checked_add(width)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "function": "array_bytes",
           "category": "postcondition not satisfied"
         }
@@ -707,14 +707,14 @@
       "defect": "Omits reservation overhead.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "find": "        Some(both) => both.checked_add(256),\n",
           "replace": "        Some(both) => Some(both),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "function": "ordinal_bytes",
           "category": "postcondition not satisfied"
         }
@@ -724,14 +724,14 @@
       "defect": "Drops the retained payload.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "find": "    base.checked_add(payload)\n",
           "replace": "    Some(base)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "function": "retained_bytes",
           "category": "postcondition not satisfied"
         }
@@ -741,14 +741,14 @@
       "defect": "Leaves out the declared key types.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "find": "    match bytes.checked_mul(17) { Some(total) => total, None => usize::MAX }\n",
           "replace": "    match bytes.checked_mul(16) { Some(total) => total, None => usize::MAX }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "function": "type_reservation",
           "category": "postcondition not satisfied"
         }
@@ -758,14 +758,14 @@
       "defect": "Undercharges temporary join work.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "find": "        Some(work) => work.checked_add(4096),\n",
           "replace": "        Some(work) => work.checked_add(256),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "function": "join_bytes",
           "category": "postcondition not satisfied"
         }
@@ -775,14 +775,14 @@
       "defect": "Allows missing sort columns.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "find": "    observed == declared\n",
           "replace": "    observed <= declared\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "function": "same_width",
           "category": "postcondition not satisfied"
         }
@@ -792,14 +792,14 @@
       "defect": "Retains a seventeenth tuple.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "find": "    count == 16\n",
           "replace": "    count > 16\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "function": "evict_oldest",
           "category": "postcondition not satisfied"
         }
@@ -809,14 +809,14 @@
       "defect": "Allows mixed numeric keys into the shortcut.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "find": "    !may_refuse && !(exact && inexact)\n",
           "replace": "    !may_refuse\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "function": "consistent",
           "category": "postcondition not satisfied"
         }
@@ -826,14 +826,14 @@
       "defect": "Forgets the type array overhead.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "find": "        Some(array) => array.checked_add(256),\n",
           "replace": "        Some(array) => Some(array),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/sort_step.rs",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
           "function": "type_array_bytes",
           "category": "postcondition not satisfied"
         }

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/query-operators/src/reduction.rs"
+        "rust/crates/query/src/operators/reduction.rs"
       ],
       "require": {
         "a decimal is added to the exact sum": "state\\.add_decimal\\(rtdb_lang::decimal_term\\(decimal_value\\(value\\)\\?,\\ \\*scale\\)\\?\\)",

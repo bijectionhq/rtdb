@@ -7,7 +7,7 @@ extern crate self as rtdb_value;
 pub mod algebra_cut;
 pub mod algebra { pub use crate::algebra_cut as cut; }
 
-#[path = "../../../rust/crates/query-operators/src/run_starts.rs"]
+#[path = "../../../rust/crates/query/src/operators/run_starts.rs"]
 pub mod run_starts;
 
 mod laws;

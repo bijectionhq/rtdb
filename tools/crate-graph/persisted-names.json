@@ -13100,7 +13100,7 @@
    "names": [
     "error.code rtdb.log/keeper-partitioned"
    ],
-   "reason": "Pass N owner-declared anomaly codes in rtdb-query/query-operators/query-scan/xtql and test-scoping test-only rtdb.log/keeper-partitioned"
+   "reason": "Pass N owner-declared anomaly codes in rtdb-query/query-scan/xtql and test-scoping test-only rtdb.log/keeper-partitioned"
   },
   {
    "names": [

@@ -1,7 +1,7 @@
 {
   "summary": "Which rows of a sorted group a percentile reads, decided exactly from the fraction's binary64 value: fraction reads the bits as significand / 2^shift (float_bits significand_of and place_of); discrete is the least rank whose cumulative share reaches the fraction (discrete_ranks) and lies within the rows; continuous brackets position fraction * positions by low and high (continuous_ranks) with the rest of a row past low. Linked to Lean Aggregates.discreteRanks/continuousRanks.",
   "caller_sources": [
-    "rust/crates/query-operators/src/reduction.rs"
+    "rust/crates/query/src/operators/reduction.rs"
   ],
   "flags": [
     "--no-external-by-default",

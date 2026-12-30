@@ -6,7 +6,7 @@ use rtdb_cell_registers::records::{
 };
 use rtdb_cell_registers::standing::{Standing, TerminalDecision};
 use rtdb_domain::tenant::TenantMember;
-use rtdb_head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end, terminal_look_step};
+use rtdb_cell_records::head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end, terminal_look_step};
 use rtdb_log::StorageRefusal;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_storage_encoding::coord::{DatabaseId, Version};
@@ -404,7 +404,7 @@ fn selected_drop(ending: Option<&EndingOrder>) -> Result<SelectedDrop> {
 #[cfg(test)]
 mod tests {
     use rtdb_cell_registers::records::{DropBasis, DropOrigin, DropRecord, EndedAccess, SurvivingCut};
-    use rtdb_head_look::told_end::SignedCause;
+    use rtdb_cell_records::head_look::told_end::SignedCause;
     use rtdb_history::attachment::access::AttachmentAccess;
 
     use super::*;

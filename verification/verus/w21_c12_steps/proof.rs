@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/query-operators/src/sort/top_k/top_k_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/sort/top_k/top_k_step.rs"]
 mod top_k_step;
 #[path = "../../../datum/geometry/src/union/contributions.rs"]
 mod contributions;

@@ -8,7 +8,7 @@
     "rust/crates/cell/src/lifecycle/node_heads.rs",
     "rust/crates/crypto/src/signing_domain.rs",
     "rust/crates/keys/src/keyrings/lineage_secrets.rs",
-    "rust/crates/query/src/operators.rs",
+    "rust/crates/query/src/open_columns.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
   ],
   "flags": [
@@ -30,7 +30,7 @@
     "proof::signing_domain_w41_step::can_begin": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
     "proof::signing_domain_w41_step::ends_as_signed": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
     "proof::lineage_secrets_w41_step::is_live": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w41_step.rs",
-    "proof::operators_w41_step::starts_node": "rust/crates/query/src/operators/operators_w41_step.rs",
+    "proof::operators_w41_step::starts_node": "rust/crates/query/src/open_columns/operators_w41_step.rs",
     "proof::predecessor_w41_step::is_asked": "rust/crates/tx/src/transact/adapter_resolve/predecessor/predecessor_w41_step.rs",
     "proof::laws::growth_adds_up": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::an_idle_group_is_no_sample": "verification/verus/w41_c07_steps/laws.rs",
@@ -299,14 +299,14 @@
       "defect": "Starts a second node for an operator that has one.",
       "mutate": [
         {
-          "file": "rust/crates/query/src/operators/operators_w41_step.rs",
+          "file": "rust/crates/query/src/open_columns/operators_w41_step.rs",
           "find": "    !held && reports && evidence\n",
           "replace": "    reports && evidence\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query/src/operators/operators_w41_step.rs",
+          "file": "rust/crates/query/src/open_columns/operators_w41_step.rs",
           "function": "starts_node",
           "category": "postcondition not satisfied"
         }

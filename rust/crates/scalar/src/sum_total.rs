@@ -4,7 +4,7 @@
 //! integer ones. With no floating contributor its value is NULL exactly when it counts no contributor, and otherwise
 //! the exact sum (`measured`, `exact_sum::LinearSum::total`). An INTEGER or BIGINT result narrows that exact sum once:
 //! it answers the sum when it lies in the result range and refuses overflow otherwise (`fits`,
-//! `rtdb_query_operators::reduction::linear_value` and the vectorized SUM), so a signed intermediate never refuses.
+//! `rtdb_query::operators::reduction::linear_value` and the vectorized SUM), so a signed intermediate never refuses.
 //!
 //! Lean `RTDB.Query.Aggregates` states the same rules (`measured`, `fits`, `narrow`) and proves `SUM` is `measured`
 //! over the count and exact total of the present inputs (`sum_measured`), NULL exactly over no present input

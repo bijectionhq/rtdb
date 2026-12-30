@@ -4,7 +4,7 @@
 mod cold_erasure_step;
 #[path = "../../../rust/crates/host/src/reactors_step.rs"]
 mod reactors_step;
-#[path = "../../../rust/crates/query-operators/src/row_batch_policy_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/row_batch_policy_step.rs"]
 mod row_batch_policy_step;
 #[path = "../../../rust/crates/domain/src/relay_step.rs"]
 mod relay_step;

@@ -121,7 +121,7 @@ impl<'a> StatementBinding<'a> {
 
     pub fn result_schema(
         &self, prepared: &PreparedSql, types: &[LogicalType],
-    ) -> Result<Arc<rtdb_query_operators::RuntimeSchema>> {
+    ) -> Result<Arc<rtdb_query::operators::RuntimeSchema>> {
         prepared.result_schema_bound(self.0, types)
     }
 
@@ -210,7 +210,7 @@ impl Session {
             let claims = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
             let read = self.state.query_admission(Some(database), &basis, None, cancellation).await?;
             Ok(StatementAdmission { read, claims })
-        }).await.ok_or_else(|| Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "Read admission was cancelled"))?
+        }).await.ok_or_else(|| Anomaly::from_code(rtdb_query::operators::errors::QUERY_CANCELLED, "Read admission was cancelled"))?
     }
 
     pub async fn admit_statement_read(&mut self, cancellation: &CancellationToken) -> Result<StatementAdmission> {
@@ -238,7 +238,7 @@ impl Session {
         );
         let result = async {
             let returned = cancellation.run_until_cancelled(self.state.stage_bound_returning(statement, arguments)).await
-                .ok_or_else(|| Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "RETURNING was cancelled"))??;
+                .ok_or_else(|| Anomaly::from_code(rtdb_query::operators::errors::QUERY_CANCELLED, "RETURNING was cancelled"))??;
             let read = self.open_statement_read(cancellation, true).await?;
             if autocommit {
                 let committed = self.state.commit_tx(Some(rtdb_schema_vocab::control_modes::CommitMode::Sync)).await?.applied()?;

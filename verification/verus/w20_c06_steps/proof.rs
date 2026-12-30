@@ -10,7 +10,7 @@ mod messages_step;
 mod reply_step;
 #[path = "../../../rust/crates/fold-persisted/src/census/register_step.rs"]
 mod register_step;
-#[path = "../../../rust/crates/query-operators/src/join_key/join_key_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/join_key/join_key_step.rs"]
 mod join_key_step;
 
 mod laws;

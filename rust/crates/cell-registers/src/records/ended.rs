@@ -6,7 +6,7 @@ use rtdb_domain::{audience_step::{Admission, admits}, names::CellName, tenant::{
 
 use super::*;
 use crate::standing::TerminalDecision;
-use rtdb_head_look::told_end::AudienceRead;
+use rtdb_cell_records::head_look::told_end::AudienceRead;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended_step;

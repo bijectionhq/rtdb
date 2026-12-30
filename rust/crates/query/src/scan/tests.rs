@@ -89,9 +89,9 @@ impl SemanticPages {
     }
 }
 
-async fn semantic_pages(runtime: Arc<rtdb_query_operators::EmittedRelation>, execution: Execution) -> Result<SemanticPages> {
+async fn semantic_pages(runtime: Arc<crate::operators::EmittedRelation>, execution: Execution) -> Result<SemanticPages> {
     let memory = Arc::clone(&execution.context.memory);
-    let batches = crate::operators::build_columns(runtime, execution).await?.expect("Expected Arrow semantic pages");
+    let batches = crate::open_columns::build_columns(runtime, execution).await?.expect("Expected Arrow semantic pages");
     Ok(SemanticPages { batches, memory })
 }
 
@@ -101,7 +101,7 @@ use std::ops::Range;
 
 use rtdb_eval::parameters::BoundParameters;
 use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
-use rtdb_query_operators::expression_execution::OuterRows;
+use crate::operators::expression_execution::OuterRows;
 use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::build_event_batch, metadata::MetadataBuilder};
 use rtdb_ipc::write_file;
 use rtdb_format_keys::table_keys::{TableSlug, TrieKey};
@@ -552,8 +552,8 @@ async fn a_range_predicate_selects_resolved_rows_before_copying_wide_payloads() 
     ] {
         scan.system_time = system_time;
         let relation = Arc::new(Relation::scan(scan.clone()).unwrap());
-        let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
-        let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().unwrap();
+        let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+        let mut cursor = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().unwrap();
         let mut actual = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
             for row in 0..batch.len {
@@ -591,8 +591,8 @@ async fn resolved_system_end_selects_a_persisted_put_closed_by_a_live_correction
     scan.predicates.push(Expr::binary(BinaryOp::Eq, scan.columns[1].expression(),
         Expr::Literal(Value::instant(101, TimeUnit::Microsecond, "UTC"))));
     let relation = Arc::new(rtdb_plan::Relation::scan(scan).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
-    let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
+    let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+    let mut cursor = crate::open_columns::build_columns(runtime, execution).await.unwrap().unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(page.len, 1);
     assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(1));
@@ -1865,8 +1865,8 @@ async fn stacked_filters_and_limit_keep_cold_scan_vectors() {
     let relation = Arc::new(relation.filter(Expr::binary(BinaryOp::Gt, output.expression(), integer(0))).unwrap());
     let relation = Arc::new(relation.filter(Expr::binary(BinaryOp::Lt, output.expression(), integer(4))).unwrap());
     let relation = Arc::new(relation.limit(Some(integer(1)), Some(integer(1))).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
-    let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected a batch cursor");
+    let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+    let mut cursor = crate::open_columns::build_columns(runtime, execution).await.unwrap().expect("Expected a batch cursor");
     let page = cursor.next_batch().await.unwrap().unwrap();
     let [rtdb_columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else {
         panic!("Expected the cold scan payload to stay in Arrow");
@@ -1893,8 +1893,8 @@ async fn computed_sort_key_keeps_payload_columns_through_arrow_spill() {
     let relation = Arc::new(Relation::scan(scan).unwrap());
     for order in [vec![key.clone()], vec![first, key, sort_key(value)]] {
         let relation = Arc::new(Arc::clone(&relation).sort(order).unwrap());
-        let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
-        let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a batch sort");
+        let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+        let mut cursor = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a batch sort");
         let mut values = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() {
             let [rtdb_columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else {
@@ -1931,9 +1931,9 @@ async fn columnar_sort_limit_opens_aggregate_input_before_evaluating_fetch() {
         input, order_by: vec![SortExpr { expr: key, descending: false, nulls_first: false }],
         offset: None, fetch: Some(Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::I64) }),
     }).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(relation, execution.parameters.types(), &memory).unwrap();
+    let runtime = crate::operators::EmittedRelation::derive(relation, execution.parameters.types(), &memory).unwrap();
     let row = semantic_pages(Arc::clone(&runtime), execution.clone()).await.err().unwrap();
-    let columnar = crate::operators::build_columns(runtime, execution).await.err().unwrap();
+    let columnar = crate::open_columns::build_columns(runtime, execution).await.err().unwrap();
     assert_ne!(row.code.name, "rtdb.query/expected-number");
     assert_eq!(columnar.code, row.code);
 }
@@ -1953,9 +1953,9 @@ async fn columnar_zero_fetch_with_offset_still_evaluates_the_order_key() {
         input, order_by: vec![SortExpr { expr: key, descending: false, nulls_first: false }],
         offset: Some(Expr::Literal(Value::I64(1))), fetch: Some(Expr::Literal(Value::I64(0))),
     }).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(root, &[], &memory).unwrap();
+    let runtime = crate::operators::EmittedRelation::derive(root, &[], &memory).unwrap();
     let mut row = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
-    let mut columnar = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
+    let mut columnar = crate::open_columns::build_columns(runtime, execution).await.unwrap().unwrap();
     let error = row.next_page().await.err().unwrap();
     assert_eq!(error.code.name, "rtdb.lang/division-by-zero");
     assert_eq!(columnar.next_batch().await.err().unwrap().code, error.code);
@@ -1989,8 +1989,8 @@ async fn multi_column_distinct_and_set_operations_select_arrow_rows() {
         (set(Arc::clone(&repeated), Arc::clone(&right), SetOperator::Except, true), vec![1, 3, 1, 2, 3]),
         (set(Arc::clone(&repeated), Arc::clone(&right), SetOperator::Except, false), vec![1, 3]),
     ] {
-        let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
-        let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a set batch cursor");
+        let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+        let mut cursor = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a set batch cursor");
         let mut actual = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() {
             let [rtdb_columnar::Column::Arrow { array: first, .. }, rtdb_columnar::Column::Arrow { array: second, .. }] = page.columns.as_slice() else {
@@ -2021,8 +2021,8 @@ async fn inner_equi_join_of_cold_pages_keeps_multiple_key_columns_in_arrow() {
     let condition = Expr::binary(BinaryOp::And, key(0), key(1));
     let relation = Arc::new(Relation::join(Arc::new(Relation::scan(left).unwrap()), Arc::new(Relation::scan(right).unwrap()),
         JoinKind::Inner, Some(condition)).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
-    let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow equijoin execution");
+    let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+    let mut cursor = crate::open_columns::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow equijoin execution");
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
         for row in 0..batch.len {
@@ -2042,7 +2042,7 @@ async fn equijoin_spill_replays_arrow_partitions_in_the_original_order() {
         let (left, mut execution, memory) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
         let context = Arc::get_mut(&mut execution.context).unwrap();
         context.options.join_build_rows = 1;
-        context.spill = Arc::new(rtdb_query_operators::spill::SpillRegion::new(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), rtdb_effects::system::monotonic(), spill_limit).unwrap());
+        context.spill = Arc::new(crate::operators::spill::SpillRegion::new(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), rtdb_effects::system::monotonic(), spill_limit).unwrap());
         let mut right = left.clone();
         right.columns[0].id = ColumnId(10);
         let condition = Expr::binary(BinaryOp::Eq, left.columns[0].expression(), right.columns[0].expression());
@@ -2050,9 +2050,9 @@ async fn equijoin_spill_replays_arrow_partitions_in_the_original_order() {
             Arc::new(Relation::scan(left).unwrap()), Arc::new(Relation::scan(right).unwrap()),
             JoinKind::Inner, Some(condition),
         ).unwrap());
-        let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+        let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
         if spill_limit == 1 {
-            let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow join");
+            let mut cursor = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow join");
             assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.query/spill-limit");
             crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
             continue;
@@ -2064,7 +2064,7 @@ async fn equijoin_spill_replays_arrow_partitions_in_the_original_order() {
         }
         drop(baseline);
         crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
-        let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected columnar join");
+        let mut cursor = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected columnar join");
         let mut actual = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
             actual.extend((0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
@@ -2107,9 +2107,9 @@ async fn vector_payloads_keep_their_arrow_children_through_join_and_sort_spills(
     let condition = Expr::binary(BinaryOp::Eq, id.expression(), right_id.expression());
     let join = Arc::new(Relation::join(Arc::new(Relation::scan(scan).unwrap()), right, JoinKind::Inner, Some(condition)).unwrap());
     let plan = Arc::new(join.sort(vec![SortExpr { expr: id.expression(), descending: false, nulls_first: false }]).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(plan, &[], &memory).unwrap();
+    let runtime = crate::operators::EmittedRelation::derive(plan, &[], &memory).unwrap();
     let baseline = memory.used_bytes();
-    let mut output = crate::operators::build_columns(runtime.clone(), execution.clone()).await.unwrap().unwrap();
+    let mut output = crate::open_columns::build_columns(runtime.clone(), execution.clone()).await.unwrap().unwrap();
     let mut seen = 0;
     while let Some(batch) = output.next_batch().await.unwrap() {
         for row in 0..batch.len {
@@ -2159,12 +2159,12 @@ async fn spilled_full_and_right_joins_keep_unmatched_arrow_positions() {
         let relation = Arc::new(Relation::join(
             Arc::new(Relation::scan(left).unwrap()), Arc::new(Relation::scan(right).unwrap()), kind, Some(condition),
         ).unwrap());
-        let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+        let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
         let mut baseline = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
         let mut expected = Vec::new();
         while let Some(page) = baseline.next_page().await.unwrap() { expected.extend(page.rows().iter().map(|row| row.values.clone())); }
         drop(baseline);
-        let mut columns = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow spill");
+        let mut columns = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow spill");
         let mut actual = Vec::new();
         while let Some(batch) = columns.next_batch().await.unwrap() {
             assert!(execution.context.spill_bytes() > 0);
@@ -2204,9 +2204,9 @@ async fn computed_projection_keeps_cold_scan_payloads_and_list_children_in_arrow
     ]).unwrap());
     let prepared = crate::PreparedQuery::new(Arc::clone(&relation)).unwrap();
     let mut output = prepared.execute_columns(Arc::clone(&execution.context), vec![]).await.unwrap();
-    let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+    let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
     let mut baseline = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
-    let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected columnar projection");
+    let mut cursor = crate::open_columns::build_columns(runtime, execution).await.unwrap().expect("Expected columnar projection");
     let mut observed = 0;
     while let Some(batch) = cursor.next_batch().await.unwrap() {
         assert!(matches!(batch.columns[0], rtdb_columnar::Column::Arrow { .. }));
@@ -2249,9 +2249,9 @@ async fn semi_and_anti_joins_pick_probe_vectors_once_per_row() {
     let right = Arc::new(Relation::scan(right).unwrap());
     for kind in [JoinKind::Semi, JoinKind::Anti] {
         let relation = Arc::new(Relation::join(Arc::clone(&left), Arc::clone(&right), kind, Some(condition.clone())).unwrap());
-        let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+        let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
         let mut expected = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
-        let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected columnar join");
+        let mut cursor = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected columnar join");
         let mut actual = Vec::new();
         let mut baseline = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
@@ -2286,9 +2286,9 @@ async fn computed_join_with_a_residual_expression_keeps_arrow_payloads() {
         Arc::new(Relation::scan(left).unwrap()), Arc::new(Relation::scan(right).unwrap()),
         JoinKind::Inner, Some(Expr::binary(BinaryOp::And, equality, residual)),
     ).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+    let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
     let mut rows = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
-    let mut columns = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow join");
+    let mut columns = crate::open_columns::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow join");
     let mut expected = Vec::new();
     let mut actual = Vec::new();
     while let Some(page) = rows.next_page().await.unwrap() {
@@ -2350,9 +2350,9 @@ async fn ordered_list_and_percentile_aggregates_select_arrow_positions() {
             order_by: vec![SortExpr { expr: order.expression(), descending: false, nulls_first: false }],
         }, percentile(discrete, PercentileKind::Discrete), percentile(continuous, PercentileKind::Continuous)],
     }).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+    let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
     let mut rows = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
-    let mut columns = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow aggregate");
+    let mut columns = crate::open_columns::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow aggregate");
     let page = columns.next_batch().await.unwrap().unwrap();
     let actual = page.columns.iter().map(|column| column.value(0).unwrap()).collect::<Vec<_>>();
     assert_eq!(actual, [Value::list(vec![Value::I64(3), Value::I64(2)]), Value::I64(2), Value::F64(2.25)]);
@@ -2378,9 +2378,9 @@ async fn limit_zero_leaves_the_arrow_membership_build_unopened() {
     let mark = Arc::new(Relation::new(schema, RelationNode::Mark { input, dependent, arguments: vec![],
         condition: None, comparison, output }).unwrap());
     let relation = Arc::new(mark.limit(None, Some(Expr::Literal(Value::I64(0)))).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+    let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
     let mut rows = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
-    let mut columns = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow membership");
+    let mut columns = crate::open_columns::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow membership");
     assert!(rows.next_page().await.unwrap().is_none());
     assert!(columns.next_batch().await.unwrap().is_none());
 }
@@ -2400,9 +2400,9 @@ async fn uuid_groups_keep_their_first_arrow_key_positions() {
         input: Arc::new(Relation::scan(scan).unwrap()), groups: vec![NamedExpr { field: key.clone(), expr: key.expression() }],
         aggregates: vec![AggregateExpr { field: count, function: AggregateFunction::CountStar, argument: None, distinct: false, filter: None, order_by: vec![] }],
     }).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+    let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
     let mut pages = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
-    let mut columns = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow grouping");
+    let mut columns = crate::open_columns::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow grouping");
     let batch = columns.next_batch().await.unwrap().unwrap();
     let actual = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()).collect::<Vec<_>>();
     assert_eq!(actual, [vec![two, Value::I64(2)], vec![one, Value::I64(1)]]);
@@ -2424,8 +2424,8 @@ async fn a_projected_arrow_join_fills_flight_transport_batches() {
     let join = Arc::new(Relation::join(Arc::new(Relation::scan(left).unwrap()), Arc::new(Relation::scan(right).unwrap()),
         JoinKind::Inner, Some(equality)).unwrap());
     let relation = Arc::new(join.project(vec![NamedExpr { expr: field.expression(), field }]).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(Arc::clone(&relation), &[], &memory).unwrap();
-    assert!(crate::operators::build_columns(runtime, execution.clone()).await.unwrap().is_some());
+    let runtime = crate::operators::EmittedRelation::derive(Arc::clone(&relation), &[], &memory).unwrap();
+    assert!(crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().is_some());
     let prepared = crate::PreparedQuery::new(relation).unwrap();
     let mut cursor = prepared.execute_columns(execution.context, vec![]).await.unwrap();
     let mut batches = Vec::new();
@@ -2460,8 +2460,8 @@ async fn columnar_literal_unions_fill_the_transport_batch_before_publishing_rows
         field: field.clone(), expr: Expr::call(rtdb_plan::ScalarId::Mod, vec![Expr::Literal(Value::I64(5)), field.expression()]).unwrap(),
     }]).unwrap());
     let relation = union(projection);
-    let runtime = rtdb_query_operators::EmittedRelation::derive(Arc::clone(&relation), &[], &memory).unwrap();
-    assert!(crate::operators::build_columns(runtime, execution.clone()).await.unwrap().is_some());
+    let runtime = crate::operators::EmittedRelation::derive(Arc::clone(&relation), &[], &memory).unwrap();
+    assert!(crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().is_some());
     let prepared = crate::PreparedQuery::new(relation).unwrap();
     let mut rows = prepared.execute(Arc::clone(&execution.context), vec![]).await.unwrap();
     let mut batches = prepared.execute_columns(execution.context, vec![]).await.unwrap();
@@ -2494,9 +2494,9 @@ async fn computed_scan_and_literal_rows_feed_a_struct_mutation_projection_as_vec
         let key = Expr::call(rtdb_plan::ScalarId::Mod, vec![projected.schema().fields()[0].expression(), Expr::Literal(Value::I64(3))]).unwrap();
         let document = Expr::RowCopy(projected.schema().fields().to_vec());
         let relation = Arc::new(projected.project(vec![named(3, "key", key), named(4, "doc", document)]).unwrap());
-        let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+        let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
         let mut baseline = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
-        let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a columnar document projection");
+        let mut cursor = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a columnar document projection");
         let mut seen = 0;
         while let Some(batch) = cursor.next_batch().await.unwrap() {
             assert!(matches!(batch.columns[0], rtdb_columnar::Column::Arrow { .. }));
@@ -2543,9 +2543,9 @@ async fn columnar_outer_joins_preserve_null_keys_unmatched_positions_and_empty_i
         let plan = Arc::new(Relation::join(
             Arc::new(Relation::scan(left).unwrap()), Arc::new(Relation::scan(right).unwrap()), kind, Some(condition.clone()),
         ).unwrap());
-        let runtime = rtdb_query_operators::EmittedRelation::derive(plan, &[], &memory).unwrap();
+        let runtime = crate::operators::EmittedRelation::derive(plan, &[], &memory).unwrap();
         let mut expected = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
-        let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected columnar join");
+        let mut cursor = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected columnar join");
         let mut actual = Vec::new();
         let mut baseline = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
@@ -2572,9 +2572,9 @@ async fn columnar_single_join_detects_duplicate_matches_before_emitting_a_page()
     let plan = Arc::new(Relation::join(
         Arc::new(Relation::scan(left).unwrap()), Arc::new(Relation::scan(right).unwrap()), JoinKind::Single, Some(condition),
     ).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(plan, &[], &memory).unwrap();
-    let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected columnar join");
-    assert_eq!(cursor.next_batch().await.err().unwrap().code, rtdb_query_operators::cardinality_violation().code);
+    let runtime = crate::operators::EmittedRelation::derive(plan, &[], &memory).unwrap();
+    let mut cursor = crate::open_columns::build_columns(runtime, execution).await.unwrap().expect("Expected columnar join");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code, crate::operators::cardinality_violation().code);
     assert!(cursor.next_batch().await.unwrap().is_none());
 }
 
@@ -2603,8 +2603,8 @@ async fn outer_unnest_expands_list_positions_and_keeps_arrow_payloads() {
     let relation = Arc::new(Relation::new(schema, RelationNode::Unnest {
         input: scan, expr, element, ordinality: Some(ordinal), outer: true,
     }).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
-    let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected a batch unnest");
+    let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+    let mut cursor = crate::open_columns::build_columns(runtime, execution).await.unwrap().expect("Expected a batch unnest");
     let mut elements = Vec::new();
     let mut ordinals = Vec::new();
     while let Some(page) = cursor.next_batch().await.unwrap() {
@@ -2639,8 +2639,8 @@ async fn row_number_and_relation_ordinality_append_vectors_to_scan_batches() {
         expressions: vec![WindowExpr { field, function: WindowFunction::RowNumber }],
     }).unwrap());
     for (relation, expected) in [(ordinal, [1, 2, 3]), (window, [3, 2, 1])] {
-        let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
-        let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a batch cursor");
+        let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+        let mut cursor = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a batch cursor");
         let mut values = Vec::new();
         let mut ordinals = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() {
@@ -2677,18 +2677,18 @@ async fn zero_prefix_references_admit_the_binding_without_evaluating_its_rows() 
             left: Arc::clone(&empty), right, operator: SetOperator::Union, all: true,
         }).unwrap());
         let root = Relation::new(schema.clone(), RelationNode::Let { binding: Arc::clone(&binding), body }).unwrap();
-        rtdb_query_operators::EmittedRelation::derive(Arc::new(root), &[], &memory).unwrap()
+        crate::operators::EmittedRelation::derive(Arc::new(root), &[], &memory).unwrap()
     };
     let both_empty = union(Arc::clone(&empty));
-    let mut cursor = crate::operators::build_columns(Arc::clone(&both_empty), execution.clone()).await.unwrap().unwrap();
+    let mut cursor = crate::open_columns::build_columns(Arc::clone(&both_empty), execution.clone()).await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
-    let error = crate::operators::build_columns(union(reference), execution.clone()).await.err().unwrap();
+    let error = crate::open_columns::build_columns(union(reference), execution.clone()).await.err().unwrap();
     assert_eq!(error.code.name, "rtdb.lang/division-by-zero");
 
     let mut missing = execution;
     let database = DatabaseSnapshot::without_partitions(storage, crate::open_source);
     Arc::make_mut(&mut missing.context).catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    let error = crate::operators::build_columns(both_empty, missing).await.err().unwrap();
+    let error = crate::open_columns::build_columns(both_empty, missing).await.err().unwrap();
     assert_eq!(error.code, crate::errors::NO_PARTITION);
 }
 
@@ -2705,10 +2705,10 @@ async fn shadowed_reference_does_not_defer_an_unreferenced_outer_scan() {
     let reference = Arc::new(Relation::new(schema.clone(), RelationNode::Reference { binding: inner.clone() }).unwrap());
     let body = Arc::new(Relation::new(schema.clone(), RelationNode::Let { binding: inner, body: reference }).unwrap());
     let root = Arc::new(Relation::new(schema, RelationNode::Let { binding: outer, body }).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(root, &[], &memory).unwrap();
+    let runtime = crate::operators::EmittedRelation::derive(root, &[], &memory).unwrap();
     let database = DatabaseSnapshot::without_partitions(storage, crate::open_source);
     Arc::make_mut(&mut execution.context).catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    let error = crate::operators::build_columns(runtime, execution).await.err().unwrap();
+    let error = crate::open_columns::build_columns(runtime, execution).await.err().unwrap();
     assert_eq!(error.code, crate::errors::NO_PARTITION);
 }
 
@@ -2727,11 +2727,11 @@ async fn materialized_cold_scan_replays_arrow_batches_for_both_references() {
         left: Arc::clone(&reference), right: reference, operator: SetOperator::Union, all: true,
     }).unwrap());
     let relation = Arc::new(Relation::new(schema, RelationNode::Let { binding, body }).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(Arc::clone(&relation), &[], &memory).unwrap();
+    let runtime = crate::operators::EmittedRelation::derive(Arc::clone(&relation), &[], &memory).unwrap();
     for (row_threshold, expect_spill) in [(100, false), (2, true)] {
         let mut execution = execution.clone();
         Arc::make_mut(&mut execution.context).options.materialized_spill_rows = row_threshold;
-        let mut cursor = crate::operators::build_columns(Arc::clone(&runtime), execution.clone()).await.unwrap().expect("Expected Arrow CTE execution");
+        let mut cursor = crate::open_columns::build_columns(Arc::clone(&runtime), execution.clone()).await.unwrap().expect("Expected Arrow CTE execution");
         assert_eq!(execution.context.spill_bytes() > 0, expect_spill);
         let mut values = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
@@ -2748,8 +2748,8 @@ async fn materialized_cold_scan_replays_arrow_batches_for_both_references() {
     let expr = Expr::binary(BinaryOp::Add, field.expression(), Expr::Literal(Value::I64(1)));
     field.id = ColumnId(10);
     let projected = Arc::new(relation.project(vec![NamedExpr { field, expr }]).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(Arc::clone(&projected), &[], &memory).unwrap();
-    let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a nested Arrow CTE");
+    let runtime = crate::operators::EmittedRelation::derive(Arc::clone(&projected), &[], &memory).unwrap();
+    let mut cursor = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a nested Arrow CTE");
     let mut values = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
         assert!(matches!(batch.columns[0], rtdb_columnar::Column::Arrow { .. }));
@@ -2791,8 +2791,8 @@ async fn window_shifts_gather_arrow_cells_across_sorted_batches() {
         let relation = Arc::new(Relation::new(schema, RelationNode::Window {
             input: Arc::clone(&scan), partition_by: vec![], order_by: vec![SortExpr { expr: key.clone(), descending: true, nulls_first: false }], expressions,
         }).unwrap());
-        let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
-        let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a batch cursor");
+        let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+        let mut cursor = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a batch cursor");
         if offset > 1 {
             let error = cursor.next_batch().await.err().expect("Expected an offset overflow");
             assert!(error.code.name.ends_with("window-offset"));
@@ -2846,8 +2846,8 @@ async fn partitioned_window_keeps_arrow_values_and_shifts_inside_each_group() {
             WindowExpr { field: next, function: WindowFunction::Lead { column: id.id, offset: 1 } },
         ],
     }).unwrap());
-    let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
-    let mut cursor = crate::operators::build_columns(Arc::clone(&runtime), execution.clone()).await.unwrap().expect("Expected Arrow window");
+    let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+    let mut cursor = crate::open_columns::build_columns(Arc::clone(&runtime), execution.clone()).await.unwrap().expect("Expected Arrow window");
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await.unwrap() {
         assert_eq!(page.len, 1);
@@ -2889,8 +2889,8 @@ async fn grouped_reductions_keep_first_seen_keys_and_emit_counts_as_arrow() {
     }).unwrap());
     let prepared = crate::PreparedQuery::new(Arc::clone(&plan)).unwrap();
     let mut output = prepared.execute_columns(Arc::clone(&execution.context), vec![]).await.unwrap();
-    let runtime = rtdb_query_operators::EmittedRelation::derive(plan, &[], &memory).unwrap();
-    let mut arrow = crate::operators::build_columns(Arc::clone(&runtime), execution.clone()).await.unwrap().expect("Expected Arrow aggregate");
+    let runtime = crate::operators::EmittedRelation::derive(plan, &[], &memory).unwrap();
+    let mut arrow = crate::open_columns::build_columns(Arc::clone(&runtime), execution.clone()).await.unwrap().expect("Expected Arrow aggregate");
     let batch = arrow.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.len, 2);
     assert!(matches!(batch.columns[0], rtdb_columnar::Column::Arrow { .. }));

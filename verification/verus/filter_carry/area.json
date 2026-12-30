@@ -3,8 +3,8 @@
   "caller_sources": [
     "rust/crates/plan/src/rules/equalities.rs",
     "rust/crates/plan/src/pushdown.rs",
-    "rust/crates/query-operators/src/join_filters.rs",
-    "rust/crates/query/src/operators.rs"
+    "rust/crates/query/src/operators/join_filters.rs",
+    "rust/crates/query/src/open_columns.rs"
   ],
   "flags": [
     "--no-external-by-default"

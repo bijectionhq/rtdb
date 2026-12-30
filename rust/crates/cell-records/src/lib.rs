@@ -5,7 +5,9 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod gone_answer;
+pub mod head_look;
 pub mod outcome;
 pub mod records;
 pub mod routing;
 pub mod restore_points;
+pub mod seal_history;

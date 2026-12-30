@@ -1,7 +1,7 @@
 {
   "summary": "Which keys of a grouping are held in memory: a new key while there is room, and none after the first that went to disk. So all rows of a key are in one place, and a key gives one group.",
   "caller_sources": [
-    "rust/crates/query-operators/src/aggregate.rs"
+    "rust/crates/query/src/operators/aggregate.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -10,12 +10,12 @@
     "proof::laws::holds": "verification/verus/group_admission/laws.rs",
     "proof::laws::one_more": "verification/verus/group_admission/laws.rs",
     "proof::laws::one_more_key": "verification/verus/group_admission/laws.rs",
-    "proof::group_admission::Admission::measured": "rust/crates/query-operators/src/group_admission.rs",
-    "proof::group_admission::Admission::after": "rust/crates/query-operators/src/group_admission.rs",
-    "proof::group_admission::Admission::is_closed": "rust/crates/query-operators/src/group_admission.rs",
-    "proof::group_admission::Admission::room": "rust/crates/query-operators/src/group_admission.rs",
+    "proof::group_admission::Admission::measured": "rust/crates/query/src/operators/group_admission.rs",
+    "proof::group_admission::Admission::after": "rust/crates/query/src/operators/group_admission.rs",
+    "proof::group_admission::Admission::is_closed": "rust/crates/query/src/operators/group_admission.rs",
+    "proof::group_admission::Admission::room": "rust/crates/query/src/operators/group_admission.rs",
     "proof::laws::every_key_has_one_place": "verification/verus/group_admission/laws.rs",
-    "proof::group_admission::Admission::takes": "rust/crates/query-operators/src/group_admission.rs"
+    "proof::group_admission::Admission::takes": "rust/crates/query/src/operators/group_admission.rs"
   },
   "controls": {
     "law_added_key_was_never_held": {
@@ -27,14 +27,14 @@
       "defect": "A key whose first rows are on disk is held after memory was freed, and gives two groups.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "find": "            Self::Room(_) => Self::Room(room),\n            Self::Free => Self::Free,\n            Self::Closed => Self::Closed,",
           "replace": "            Self::Room(_) => Self::Room(room),\n            Self::Free => Self::Free,\n            Self::Closed => Self::Room(room),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "function": "measured",
           "category": "postcondition not satisfied"
         }
@@ -44,14 +44,14 @@
       "defect": "A key without room is refused, and the next small one is held, also where it was refused before.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "find": "            Self::Room(_) => Self::Closed,\n            Self::Free",
           "replace": "            Self::Room(left) => Self::Room(left),\n            Self::Free"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "function": "after",
           "category": "postcondition not satisfied"
         }
@@ -61,14 +61,14 @@
       "defect": "A pass over a file holds no group and writes the same file again.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "find": "            Self::Room(_) if first => Self::Room(0),\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "function": "after",
           "category": "postcondition not satisfied"
         }
@@ -78,14 +78,14 @@
       "defect": "The workers of a batch hold new keys after a key went to disk.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "find": "            Self::Closed => Some(0),\n        }\n    }\n}",
           "replace": "            Self::Closed => None,\n        }\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "function": "room",
           "category": "postcondition not satisfied"
         }
@@ -95,14 +95,14 @@
       "defect": "A row of a key that is held is judged like a new key.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "find": "        if !begins { return (self, true); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "function": "takes",
           "category": "postcondition not satisfied"
         }
@@ -112,14 +112,14 @@
       "defect": "A new key is held although it closed the admission.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "find": "(behind, !behind.is_closed())",
           "replace": "(behind, true)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "function": "takes",
           "category": "postcondition not satisfied"
         }
@@ -129,14 +129,14 @@
       "defect": "Admission::is_closed reports open states as closed and closed as open.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "find": "    pub fn is_closed(self) -> bool { matches!(self, Self::Closed) }",
           "replace": "    pub fn is_closed(self) -> bool { !matches!(self, Self::Closed) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "file": "rust/crates/query/src/operators/group_admission.rs",
           "function": "is_closed",
           "category": "postcondition not satisfied"
         }

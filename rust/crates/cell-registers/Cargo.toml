@@ -22,7 +22,6 @@ verus = [
     "rtdb-domain/verus",
     "rtdb-effects/verus",
     "rtdb-frame-evidence/verus",
-    "rtdb-head-look/verus",
     "rtdb-history/verus",
     "rtdb-identity-records/verus",
     "rtdb-identity?/verus",
@@ -56,7 +55,6 @@ rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-frame-evidence.workspace = true
-rtdb-head-look.workspace = true
 rtdb-history.workspace = true
 rtdb-identity = { workspace = true, optional = true, features = ["issuance"] }
 rtdb-log.workspace = true

@@ -1,40 +1,40 @@
 {
   "summary": "LIMIT and OFFSET page by page: take names the rows of a page that belong to the slice and moves the bounds past the page, and the parts of the pages are the slice of all rows (a_page_and_the_rest, the statement of Lean RTDB.Query.Semantics.slice_append, whose numbers link area row_slice proves equal). pass refuses rows left out unread that belong to the slice. is_done holds only where no later row is kept. List cursors skip complete pages and account for every ordinal, including skipped rows.",
   "caller_sources": [
-    "rust/crates/query-operators/src/batches.rs",
-    "rust/crates/query-operators/src/list.rs"
+    "rust/crates/query/src/operators/batches.rs",
+    "rust/crates/query/src/operators/list.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::row_slice::RowSlice::a_page_moves_the_bounds": "rust/crates/query-operators/src/row_slice.rs",
-    "proof::row_slice::RowSlice::a_page_and_the_rest": "rust/crates/query-operators/src/row_slice.rs",
-    "proof::row_slice::may_pass": "rust/crates/query-operators/src/row_slice.rs",
-    "proof::row_slice::complete_rows": "rust/crates/query-operators/src/row_slice.rs",
-    "proof::row_slice::page_width": "rust/crates/query-operators/src/row_slice.rs",
-    "proof::row_slice::page_end": "rust/crates/query-operators/src/row_slice.rs",
-    "proof::row_slice::ordinal_span": "rust/crates/query-operators/src/row_slice.rs",
-    "proof::row_slice::RowSlice::a_finished_slice_keeps_nothing": "rust/crates/query-operators/src/row_slice.rs",
-    "proof::row_slice::RowSlice::new": "rust/crates/query-operators/src/row_slice.rs",
-    "proof::row_slice::RowSlice::offset": "rust/crates/query-operators/src/row_slice.rs",
-    "proof::row_slice::RowSlice::is_done": "rust/crates/query-operators/src/row_slice.rs",
-    "proof::row_slice::RowSlice::pass": "rust/crates/query-operators/src/row_slice.rs",
-    "proof::row_slice::RowSlice::take": "rust/crates/query-operators/src/row_slice.rs"
+    "proof::row_slice::RowSlice::a_page_moves_the_bounds": "rust/crates/query/src/operators/row_slice.rs",
+    "proof::row_slice::RowSlice::a_page_and_the_rest": "rust/crates/query/src/operators/row_slice.rs",
+    "proof::row_slice::may_pass": "rust/crates/query/src/operators/row_slice.rs",
+    "proof::row_slice::complete_rows": "rust/crates/query/src/operators/row_slice.rs",
+    "proof::row_slice::page_width": "rust/crates/query/src/operators/row_slice.rs",
+    "proof::row_slice::page_end": "rust/crates/query/src/operators/row_slice.rs",
+    "proof::row_slice::ordinal_span": "rust/crates/query/src/operators/row_slice.rs",
+    "proof::row_slice::RowSlice::a_finished_slice_keeps_nothing": "rust/crates/query/src/operators/row_slice.rs",
+    "proof::row_slice::RowSlice::new": "rust/crates/query/src/operators/row_slice.rs",
+    "proof::row_slice::RowSlice::offset": "rust/crates/query/src/operators/row_slice.rs",
+    "proof::row_slice::RowSlice::is_done": "rust/crates/query/src/operators/row_slice.rs",
+    "proof::row_slice::RowSlice::pass": "rust/crates/query/src/operators/row_slice.rs",
+    "proof::row_slice::RowSlice::take": "rust/crates/query/src/operators/row_slice.rs"
   },
   "controls": {
     "a_page_leaves_the_rows_to_pass": {
       "defect": "A page is claimed to leave the count of rows to pass over as it was.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "self.after(len).passes() == less(self.passes(), len),",
           "replace": "self.after(len).passes() == self.passes(),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "a_page_moves_the_bounds",
           "category": "postcondition not satisfied"
         }
@@ -44,14 +44,14 @@
       "defect": "The rows after a page are sliced by the bounds from before the page.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "ensures self.of(page + rest) == self.of(page) + self.after(page.len()).of(rest),",
           "replace": "ensures self.of(page + rest) == self.of(page) + self.of(rest),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "a_page_and_the_rest",
           "category": "postcondition not satisfied"
         }
@@ -61,14 +61,14 @@
       "defect": "A slice that is not finished is claimed to keep none of the rest.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "        requires self.done(),\n        ensures self.of(rest) == Seq::<T>::empty(),",
           "replace": "        ensures self.of(rest) == Seq::<T>::empty(),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "a_finished_slice_keeps_nothing",
           "category": "assertion failed"
         }
@@ -76,21 +76,21 @@
     },
     "skip_requires_leftover_offset": {
       "defect": "A page ending exactly at the offset is rejected.",
-      "mutate": [{"file":"rust/crates/query-operators/src/row_slice.rs","find":"    rows <= offset\n}","replace":"    rows < offset\n}"}],
-      "expect": [{"file":"rust/crates/query-operators/src/row_slice.rs","function":"may_pass","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/row_slice.rs","find":"    rows <= offset\n}","replace":"    rows < offset\n}"}],
+      "expect": [{"file":"rust/crates/query/src/operators/row_slice.rs","function":"may_pass","category":"postcondition not satisfied"}]
     },
     "zero_width_list_page": {
       "defect": "A zero width leaves rows unread.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "if requested == 0 { 1 } else { requested }",
           "replace": "if requested == 0 { 0 } else { requested }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "page_width",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +100,14 @@
       "defect": "The second page ends at the width instead of advancing.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "let end = offset.saturating_add(width);",
           "replace": "let end = width;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "page_end",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "A short last page reaches beyond the list.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "if end < len { end } else { len }",
           "replace": "if end < len { end } else { end }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "page_end",
           "category": "postcondition not satisfied"
         }
@@ -134,14 +134,14 @@
       "defect": "A non-indexed list skips a partial page.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "if indexed && requested >= remaining as u64",
           "replace": "if requested >= remaining as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "complete_rows",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "A page ending after the offset is partially skipped.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "    limit - limit % page",
           "replace": "    limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "complete_rows",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "A nonempty page starts with the preceding ordinal.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "Some((if len == 0 { previous } else { previous + 1 }, end))",
           "replace": "Some((previous, end))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "ordinal_span",
           "category": "postcondition not satisfied"
         }
@@ -185,14 +185,14 @@
       "defect": "A page reaching exactly the last signed ordinal is refused.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "if len > i64::MAX as u64",
           "replace": "if len >= i64::MAX as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "ordinal_span",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +202,14 @@
       "defect": "A page wholly before the slice moves nothing, so later pages are passed over too.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "        self.offset = self.offset - start as u64;",
           "replace": "        self.offset = if start < len { self.offset - start as u64 } else { self.offset };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -219,14 +219,14 @@
       "defect": "The rows passed over in a page count against the fetch.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "        let left = len - start;",
           "replace": "        let left = len;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -236,14 +236,14 @@
       "defect": "An input that left out rows of the slice unread is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "        if !may_pass(self.offset, rows) { return false; }",
           "replace": "        if !may_pass(self.offset, rows) { self.offset = 0; return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "pass",
           "category": "postcondition not satisfied"
         }
@@ -253,14 +253,14 @@
       "defect": "`offset` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "pub fn offset(self) -> u64 { self.offset }",
           "replace": "pub fn offset(self) -> u64 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "offset",
           "category": "postcondition not satisfied"
         }
@@ -270,14 +270,14 @@
       "defect": "`is_done` no longer asks for `self.offset == 0`.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "Some(fetch) => self.offset == 0 && fetch == 0,",
           "replace": "Some(fetch) => fetch == 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "is_done",
           "category": "postcondition not satisfied"
         }
@@ -287,14 +287,14 @@
       "defect": "LIMIT is dropped and the query returns each row after the offset.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "find": "Self { Self { offset, fetch } }",
           "replace": "Self { Self { offset, fetch: None } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "file": "rust/crates/query/src/operators/row_slice.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }

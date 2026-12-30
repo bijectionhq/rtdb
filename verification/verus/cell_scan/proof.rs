@@ -18,10 +18,10 @@ pub mod float_bits;
 #[path = "../../../rust/crates/scalar/src/scalar_order.rs"]
 pub mod scalar_order;
 
-#[path = "../../../rust/crates/query-operators/src/truth_rows.rs"]
+#[path = "../../../rust/crates/query/src/operators/truth_rows.rs"]
 mod truth_rows;
 
-#[path = "../../../rust/crates/query-operators/src/cell_scan.rs"]
+#[path = "../../../rust/crates/query/src/operators/cell_scan.rs"]
 mod cell_scan;
 
 mod laws;

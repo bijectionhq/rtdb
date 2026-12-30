@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_plan::{ColumnId, Expr, Field, MaterializedBinding, Relation, RelationNode, Schema};
-use rtdb_query_operators::materialized::{BindingInput, BindingScope, ColumnReference, MaterializedWork, ScanDemand};
+use crate::operators::materialized::{BindingInput, BindingScope, ColumnReference, MaterializedWork, ScanDemand};
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_value::{
     error::Result,
@@ -182,7 +182,7 @@ async fn materialized_arrow_replay_keeps_the_record_fields_present_in_each_page(
     let array = copy_array(&actual, std::slice::from_ref(&value)).unwrap();
     let input = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![to_field("doc", &actual).unwrap()])), vec![array]).unwrap();
     let input = ColumnBatch::from_funded(FundedBatch::admit_raw(input, &context.memory).unwrap(), &context.memory).unwrap();
-    let input = rtdb_query_operators::single_batch(Some(input), Arc::clone(&context));
+    let input = crate::operators::single_batch(Some(input), Arc::clone(&context));
     let scope = BindingScope::columns(Arc::clone(&definition), BindingInput::Opened(input), schema, None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
     let mut cursor = scope.open_columns(&definition, ScanDemand::Rows).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
@@ -215,7 +215,7 @@ async fn a_materialized_empty_page_keeps_its_columns_under_a_tight_spill_limit()
     let schema = definition.relation.schema().clone();
     let memory = &context.memory;
     let batch = ColumnBatch::empty_with_width(1, memory).unwrap();
-    let input = rtdb_query_operators::single_batch(Some(batch), Arc::clone(&context));
+    let input = crate::operators::single_batch(Some(batch), Arc::clone(&context));
     let scope = BindingScope::columns(Arc::clone(&definition), BindingInput::Opened(input), schema, None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
     let mut reader = scope.open_columns(&definition, ScanDemand::Rows).await.unwrap();
     let page = reader.next_batch().await.unwrap().unwrap();
@@ -285,7 +285,7 @@ async fn replayed_arrow_pages_share_funding_after_both_readers_and_the_binding_c
         };
         let mut batch = ColumnBatch::settled(vec![], rows, memory.reserve(256).unwrap()).unwrap();
         batch.append_column(column, memory.reserve(shared_bytes).unwrap(), memory).unwrap();
-        let input = rtdb_query_operators::single_batch(Some(batch), Arc::clone(&context));
+        let input = crate::operators::single_batch(Some(batch), Arc::clone(&context));
         let scope = BindingScope::columns(
             Arc::clone(&definition), BindingInput::Opened(input), definition.relation.schema().clone(), None, Arc::clone(&context) as Arc<dyn MaterializedWork>,
         ).unwrap();

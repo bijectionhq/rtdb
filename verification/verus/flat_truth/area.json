@@ -1,8 +1,8 @@
 {
   "summary": "One meaning of a comparison of integers, booleans and texts with a null: one total order that ties exactly the equal cells, three truth values, the mirrored and the negated operator; a page of integers is row by row the same, and the bounds of a page never leave an answer out.",
   "caller_sources": [
-    "rust/crates/query-operators/src/vectorized_filter.rs",
-    "rust/crates/query-operators/src/theta.rs",
+    "rust/crates/query/src/operators/vectorized_filter.rs",
+    "rust/crates/query/src/operators/theta.rs",
     "rust/crates/query-scan/src/page_metadata.rs",
     "rust/crates/sql/src/attachment.rs"
   ],
@@ -19,10 +19,10 @@
     "proof::flat_truth::texts": "rust/crates/storage-encoding/src/flat_truth.rs",
     "proof::flat_truth::mirrored": "rust/crates/storage-encoding/src/flat_truth.rs",
     "proof::flat_truth::negated": "rust/crates/storage-encoding/src/flat_truth.rs",
-    "proof::flat_scan::packed_against": "rust/crates/query-operators/src/flat_scan.rs",
-    "proof::flat_scan::integers_against": "rust/crates/query-operators/src/flat_scan.rs",
-    "proof::flat_scan::packed_beside": "rust/crates/query-operators/src/flat_scan.rs",
-    "proof::flat_scan::integers_beside": "rust/crates/query-operators/src/flat_scan.rs",
+    "proof::flat_scan::packed_against": "rust/crates/query/src/operators/flat_scan.rs",
+    "proof::flat_scan::integers_against": "rust/crates/query/src/operators/flat_scan.rs",
+    "proof::flat_scan::packed_beside": "rust/crates/query/src/operators/flat_scan.rs",
+    "proof::flat_scan::integers_beside": "rust/crates/query/src/operators/flat_scan.rs",
     "proof::key_bound::byte_bounds_admit": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::an_accepted_value_keeps_its_page": "rust/crates/format/src/key_bound.rs",
     "proof::laws::a_page_of_integers_answers_as_its_rows": "verification/verus/flat_truth/laws.rs",
@@ -238,14 +238,14 @@
       "defect": "Each word of a page compares the first cells of the page.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "file": "rust/crates/query/src/operators/flat_scan.rs",
           "find": "let part = &cells[start..end];",
           "replace": "let part = &cells[0..end - start];"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "file": "rust/crates/query/src/operators/flat_scan.rs",
           "function": "packed_against",
           "category": "assertion failed"
         }
@@ -255,14 +255,14 @@
       "defect": "Two columns compare as the left one with itself.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "file": "rust/crates/query/src/operators/flat_scan.rs",
           "find": "flat_truth::integers(one_side[at], other[at])",
           "replace": "flat_truth::integers(one_side[at], one_side[at])"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "file": "rust/crates/query/src/operators/flat_scan.rs",
           "function": "packed_beside",
           "category": "unable to prove post-condition of closure"
         }
@@ -272,14 +272,14 @@
       "defect": "A page compares the constant with its cells.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "file": "rust/crates/query/src/operators/flat_scan.rs",
           "find": "flat_truth::integers(part[at], literal)",
           "replace": "flat_truth::integers(literal, part[at])"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "file": "rust/crates/query/src/operators/flat_scan.rs",
           "function": "packed_against",
           "category": "unable to prove post-condition of closure"
         }
@@ -323,14 +323,14 @@
       "defect": "The scan against a constant gives no word for any row.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "file": "rust/crates/query/src/operators/flat_scan.rs",
           "find": "    let words = decided_words(cells.len(), pack, pulse);\n    words\n",
           "replace": "    let words = decided_words(cells.len(), pack, pulse);\n    Ok(Vec::new())\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "file": "rust/crates/query/src/operators/flat_scan.rs",
           "function": "integers_against",
           "category": "postcondition not satisfied"
         }
@@ -340,14 +340,14 @@
       "defect": "The scan of two columns gives no word for any row.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "file": "rust/crates/query/src/operators/flat_scan.rs",
           "find": "    let words = decided_words(left.len(), pack, pulse);\n    words\n",
           "replace": "    let words = decided_words(left.len(), pack, pulse);\n    Ok(Vec::new())\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "file": "rust/crates/query/src/operators/flat_scan.rs",
           "function": "integers_beside",
           "category": "postcondition not satisfied"
         }

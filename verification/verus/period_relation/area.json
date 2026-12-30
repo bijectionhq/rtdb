@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/lang/src/functions/period.rs",
     "rust/crates/lang/src/functions/period/execution.rs",
-    "rust/crates/query-operators/src/batch_join.rs",
+    "rust/crates/query/src/operators/batch_join.rs",
     "rust/crates/pgwire/src/codec/text.rs",
     "rust/crates/pgwire/src/codec/transit/codec.rs",
     "rust/crates/xtql/src/literal.rs",

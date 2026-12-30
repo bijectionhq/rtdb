@@ -3,7 +3,7 @@
 #[path = "../../../rust/crates/adapter-api/src/evidence/database_end_step.rs"]
 mod database_end_step;
 mod member_read_step;
-#[path = "../../../rust/crates/query-operators/src/sort/flat_order_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/sort/flat_order_step.rs"]
 mod flat_order_step;
 #[path = "../../../rust/crates/query-scan/src/fragment_step.rs"]
 mod fragment_step;

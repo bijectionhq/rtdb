@@ -8,7 +8,7 @@ mod lexer_step;
 mod message_step;
 #[path = "../../../rust/crates/fold-persisted/src/census/census_step.rs"]
 mod census_step;
-#[path = "../../../rust/crates/query-operators/src/keys/equality/equality_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/keys/equality/equality_step.rs"]
 mod equality_step;
 
 #[path = "../../../rust/crates/adapter-api/src/status/retired_wire_step.rs"]

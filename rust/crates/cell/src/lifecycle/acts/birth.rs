@@ -20,7 +20,7 @@ use rtdb_cell_registers::records::{ForkSource, LifecycleOutcome, NamedRecord, Re
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_cell_registers::standing::{Standing, StandingEvent, TerminalDecision};
-use rtdb_head_look::told_end::{EndKind, read_end};
+use rtdb_cell_records::head_look::told_end::{EndKind, read_end};
 use super::bind_run::{self, Unborn};
 use super::create_run;
 use super::verbs::{ended, quarantined_during};

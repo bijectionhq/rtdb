@@ -4,8 +4,8 @@
     "rust/crates/adapter-api/src/typed/encode.rs",
     "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
     "rust/crates/adapter-api/src/typed/spatial_step.rs",
-    "rust/crates/query-operators/src/batch_join.rs",
-    "rust/crates/query-operators/src/join_key.rs",
+    "rust/crates/query/src/operators/batch_join.rs",
+    "rust/crates/query/src/operators/join_key.rs",
     "rust/crates/session/src/capture.rs",
     "rust/crates/cell/src/dues/due_runner/firing.rs",
     "rust/crates/cell/src/lifecycle/seats/parking.rs"
@@ -28,17 +28,17 @@
     "proof::encode_step::continuation_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::describe_table_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::staged_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-    "proof::join_key_step::sum_of": "rust/crates/query-operators/src/join_key/join_key_step.rs",
-    "proof::join_key_step::layout_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
-    "proof::join_key_step::with_condition": "rust/crates/query-operators/src/join_key/join_key_step.rs",
-    "proof::join_key_step::hash_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
-    "proof::join_key_step::larger_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
-    "proof::join_key_step::id_after": "rust/crates/query-operators/src/join_key/join_key_step.rs",
-    "proof::join_key_step::first_free_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
-    "proof::join_key_step::failure_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
-    "proof::join_key_step::row_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
-    "proof::batch_join_step::failed_key": "rust/crates/query-operators/src/batch_join_step.rs",
-    "proof::batch_join_step::retry_key_rows": "rust/crates/query-operators/src/batch_join_step.rs",
+    "proof::join_key_step::sum_of": "rust/crates/query/src/operators/join_key/join_key_step.rs",
+    "proof::join_key_step::layout_bytes": "rust/crates/query/src/operators/join_key/join_key_step.rs",
+    "proof::join_key_step::with_condition": "rust/crates/query/src/operators/join_key/join_key_step.rs",
+    "proof::join_key_step::hash_bytes": "rust/crates/query/src/operators/join_key/join_key_step.rs",
+    "proof::join_key_step::larger_id": "rust/crates/query/src/operators/join_key/join_key_step.rs",
+    "proof::join_key_step::id_after": "rust/crates/query/src/operators/join_key/join_key_step.rs",
+    "proof::join_key_step::first_free_id": "rust/crates/query/src/operators/join_key/join_key_step.rs",
+    "proof::join_key_step::failure_cells": "rust/crates/query/src/operators/join_key/join_key_step.rs",
+    "proof::join_key_step::row_cells": "rust/crates/query/src/operators/join_key/join_key_step.rs",
+    "proof::batch_join_step::failed_key": "rust/crates/query/src/operators/batch_join_step.rs",
+    "proof::batch_join_step::retry_key_rows": "rust/crates/query/src/operators/batch_join_step.rs",
     "proof::capture_step::cleared": "rust/crates/session/src/capture/capture_step.rs",
     "proof::capture_step::begin": "rust/crates/session/src/capture/capture_step.rs",
     "proof::capture_step::keep": "rust/crates/session/src/capture/capture_step.rs",
@@ -64,7 +64,7 @@
     "proof::laws::a_new_statement_was_not_stopped": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::minutes_follow_the_time": "verification/verus/w19_c09_steps/laws.rs",
     "proof::firing_step::warns": "rust/crates/cell/src/dues/due_runner/firing/firing_step.rs",
-    "proof::join_key_step::gather_failures_step": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::gather_failures_step": "rust/crates/query/src/operators/join_key/join_key_step.rs",
     "proof::lifecycle::seats::parking_step::park_tenure_step": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
     "proof::lifecycle::seats::parking_step::suspension_readback_step": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
     "proof::lifecycle::seats::parking_step::selected_here": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
@@ -79,13 +79,13 @@
   "controls": {
     "skip_first_key": {
       "defect": "Ignore a failure in the first key column.",
-      "mutate": [{"file": "rust/crates/query-operators/src/batch_join_step.rs", "find": "if position < width || position >= columns { return false; }", "replace": "if position <= width || position >= columns { return false; }"}],
-      "expect": [{"file": "rust/crates/query-operators/src/batch_join_step.rs", "function": "failed_key", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/batch_join_step.rs", "find": "if position < width || position >= columns { return false; }", "replace": "if position <= width || position >= columns { return false; }"}],
+      "expect": [{"file": "rust/crates/query/src/operators/batch_join_step.rs", "function": "failed_key", "category": "postcondition not satisfied"}]
     },
     "retry_infallible_key": {
       "defect": "Retry an infallible key projection on a row error.",
-      "mutate": [{"file": "rust/crates/query-operators/src/batch_join_step.rs", "find": "    can_fail && row_error\n}", "replace": "    row_error\n}"}],
-      "expect": [{"file": "rust/crates/query-operators/src/batch_join_step.rs", "function": "retry_key_rows", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/batch_join_step.rs", "find": "    can_fail && row_error\n}", "replace": "    row_error\n}"}],
+      "expect": [{"file": "rust/crates/query/src/operators/batch_join_step.rs", "function": "retry_key_rows", "category": "postcondition not satisfied"}]
     },
     "missing_seal_settles_cut": {
       "defect": "Accept a requested cut without an authenticated position.",
@@ -427,14 +427,14 @@
       "defect": "Count only the left schema or the previous hash pages.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "find": "left.checked_add(right)",
           "replace": "Some(left)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "function": "sum_of",
           "category": "postcondition not satisfied"
         }
@@ -444,14 +444,14 @@
       "defect": "Charge for two copies of each schema instead of four.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "find": "both.checked_mul(4)",
           "replace": "both.checked_mul(2)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "function": "layout_bytes",
           "category": "postcondition not satisfied"
         }
@@ -461,14 +461,14 @@
       "defect": "Allocate room for only half of the copies of the join predicate.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "find": "condition.checked_mul(8)",
           "replace": "condition.checked_mul(4)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "function": "with_condition",
           "category": "postcondition not satisfied"
         }
@@ -478,14 +478,14 @@
       "defect": "Charge only two bytes per u32 hash.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "find": "rows.checked_mul(4)",
           "replace": "rows.checked_mul(2)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "function": "hash_bytes",
           "category": "postcondition not satisfied"
         }
@@ -495,14 +495,14 @@
       "defect": "Let a computed key collide with an existing column on the other side.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "find": "Some(if a > b { a } else { b })",
           "replace": "Some(if a < b { a } else { b })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "function": "larger_id",
           "category": "postcondition not satisfied"
         }
@@ -512,14 +512,14 @@
       "defect": "Give two computed keys the same column identifier.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "find": "id.checked_add(1)",
           "replace": "Some(id)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "function": "id_after",
           "category": "postcondition not satisfied"
         }
@@ -529,14 +529,14 @@
       "defect": "Start the empty layout at column one.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "find": "None => Some(0),",
           "replace": "None => Some(1),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "function": "first_free_id",
           "category": "postcondition not satisfied"
         }
@@ -546,14 +546,14 @@
       "defect": "Allocate one failure bit per row regardless of the computed key count.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "find": "rows.checked_mul(keys)",
           "replace": "Some(rows)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "function": "failure_cells",
           "category": "postcondition not satisfied"
         }
@@ -563,14 +563,14 @@
       "defect": "Give an empty key mask an invalid zero stride.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "find": "if keys == 0 { 1 } else { keys }",
           "replace": "keys"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "function": "row_cells",
           "category": "postcondition not satisfied"
         }
@@ -869,14 +869,14 @@
       "defect": "An empty failure list reports a gather failure.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "find": "fn gather_failures_step(count: usize) -> bool {\n    count != 0\n}",
           "replace": "fn gather_failures_step(count: usize) -> bool {\n    count == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "file": "rust/crates/query/src/operators/join_key/join_key_step.rs",
           "function": "gather_failures_step",
           "category": "postcondition not satisfied"
         }

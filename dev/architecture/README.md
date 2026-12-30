@@ -15,12 +15,12 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `rtdb` | [rtdb.allium](../../spec/rtdb.allium) | `RTDB.Env`, `RTDB.System` | [README.md](README.md) | workspace-wide guarantees and premises |
 | `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-format-keys`, `rtdb-cow-tree`, `rtdb-fold-contract`, `rtdb-fold-core`, `rtdb-fold-persisted` |
 | `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-dr-export`, `rtdb-writer-retention`, `rtdb-writer-index`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-tx-contract`, `rtdb-resolve` |
-| `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-database`, `rtdb-adapter-feeds`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
-| `sql` | [sql.allium](../../spec/sql.allium) | `RTDB.Query` | [sql.md](sql.md) | `rtdb-sql-syntax`, `rtdb-sql`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-query-operators` |
+| `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-database`, `rtdb-adapter-feeds`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-session` |
+| `sql` | [sql.allium](../../spec/sql.allium) | `RTDB.Query` | [sql.md](sql.md) | `rtdb-sql-syntax`, `rtdb-sql`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-query` |
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-catalog`, `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-gc`, `rtdb-erasure`, `rtdb-erase-ledger`, `rtdb-file-rewrite` |
-| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-pool-feed`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-head-look` |
+| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-pool-feed`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-cell-membership` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-records`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-served` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-contract`, `rtdb-unit-store`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-scratch`, `rtdb-store`, `rtdb-keys-fs`, `rtdb-store-fs`, `rtdb-s3` |
@@ -463,7 +463,7 @@ It reads no store and holds no entry.
 
 ## 6. Query engine
 
-**Crates.** `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-xtql`.
+**Crates.** `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query`, `rtdb-query-scan`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-xtql`.
 
 **Owns.** `rtdb-sql` owns SQL binding into `rtdb-plan` contracts over `rtdb-sql-syntax`, and reads an operator's role membership script into its edits for `rtdb-host`.
 `rtdb-lang` owns the single definition of the RTDB query language below `rtdb-plan`: `FunctionCatalog`, closed callable identities, one module per callable family (`Body::{Compute, Effect}`), type promotion, `CastPlan`, `AggregateDef`, the step of EVERY and ANY (`junction`), scalar compute kernels, `Operand`, lifts, `EvalContext`, session environment, pg-catalog lookup, spatial helper contracts, and value-level scalar operations.
@@ -474,9 +474,11 @@ The `eval` feature supplies executable callbacks, column kernels, pattern matchi
 `rtdb-eval` sits above `rtdb-plan` and owns the sole synchronous expression evaluator: `Program` (`Lowered | RowOnly` lowering, lazy run-constant slots, compiled regexes), single-owner `ProgramRun` over `ColumnBatch` returning `ChargedColumn`, funded `BoundParameters`, and unconditional `Immutable` bind-time folding.
 `rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
 Planning uses owned literals and asks for parameter identities and literal page dimensions through ports.
-`rtdb-query` reads bound Arrow identities, and `rtdb-query-operators` retains funded literal batches.
-`rtdb-query-operators` owns physical operators, including grouping, aggregation, sort, windows, key extraction, output materialization and spill cursors.
+`rtdb-query` reads bound Arrow identities, and `rtdb_query::operators` retains funded literal batches.
+`rtdb_query::operators` owns physical operators, including grouping, aggregation, sort, windows, key extraction, output materialization and spill cursors.
 `rtdb-query-scan` owns scan planning and row visibility resolution.
+It must have no direct dependency on `rtdb-blob` in any configuration.
+The persisted executor in `rtdb-query` needs that provider port for held views, so scan planning stays in a separate crate.
 `rtdb-plan::index_read` owns the passive plug-in contract, and the `SectionCapture` port that gives a plug-in the facts and the signed sections of one captured partition.
 `rtdb-query-scan` implements that port over the shared fold and holds the read admission for vector routers and candidates.
 `rtdb-query` owns the registry and opens claims against the active declarations of the captured SQL partition.
@@ -491,8 +493,8 @@ Hosted planners enable `persisted` for snapshot execution over the catalog, fold
 The directory uses the shared transaction fold and section operators without the snapshot executor or the fold's optional Parquet codec.
 `rtdb-typed-plan` selects page access, scan strategies and ranking strategies from plan properties and controls what a receipt discloses.
 `rtdb-storage-encoding::algebra` keeps the first rows of an order and the hits of a bounded ranked page.
-Only `persisted` activates the direct links from `rtdb-query` to `rtdb-eval`, `rtdb-lang`, `rtdb-plan` and `rtdb-query-operators`.
-The default section readers, feeds, transaction fold, writer and directory libraries exclude these crates and `regex`.
+Only `persisted` compiles `rtdb_query::operators` and activates the direct links to `rtdb-eval`, `rtdb-lang`, `rtdb-plan` and `rtdb-scratch`.
+The default section readers, feeds, transaction fold, writer and directory libraries exclude `rtdb-eval`, `rtdb-lang`, `rtdb-plan` and `regex`.
 `rtdb-query` collects the tables of a read and lowers its shapes and postings into section page operators at the captured cut.
 `rtdb-query` judges writes, registers interests and pages change feeds.
 It reads storage through its own ports and knows no store.
@@ -504,7 +506,7 @@ Keep writer orchestration, lifecycle and provider implementations out of query e
 **Allowed dependencies.** Every crate in this layer may use Foundation and the contracts, and none uses the Write path.
 The executor, query operators, scans and side-index plug-ins may also use Index and their named storage ports for admitted page access, lineage IDs and always-sealed spill.
 `rtdb-sql-indexes` reads sections through the `rtdb-plan::index_read::SectionCapture` port and links neither `rtdb-fold-persisted`, except in its tests, nor `rtdb-catalog` (see [Forbidden edges](#forbidden-edges)).
-Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query` and the `rtdb-query-*` crates listed above.
+Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query` and `rtdb-query-scan`.
 
 - `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).
 - `rtdb-plan` derives a bound plan's places and claim footprints using Foundation types including `rtdb-storage-encoding::id::RowKeying`, with `rtdb-keys` used in its tests.
@@ -515,7 +517,7 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
   `rtdb-session` passes it to the statements it prepares, and `rtdb-engine` passes it to `rtdb-resolve`.
 - `rtdb-sql` uses `rtdb-eval` in execution tests for bound expressions.
 - `rtdb-query-scan` uses `rtdb-plan` for scan contracts, `rtdb-index` for the signed sections that its capture port hands to a plug-in, `rtdb-columnar` for batch access and `rtdb-domain` for the expiry rule.
-- `rtdb-query-operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
+- `rtdb_query::operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
 - `rtdb-query` checks the maximum hold of unjudged plaintext against `rtdb-domain`.
 - `rtdb-query` and the side-index plug-ins may use the execution crates to run plans or implement execution and scan ports.
 
@@ -633,7 +635,7 @@ It joins the query engine to the write path, so neither of them knows the other.
 
 ## 10. Control plane
 
-**Crates.** `rtdb-cell`, `rtdb-pool-feed`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-head-look`.
+**Crates.** `rtdb-cell`, `rtdb-pool-feed`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-cell-membership`.
 
 **Owns.** The cell owns database lifecycle, names, routes, members, timers and writer residency.
 `rtdb-pool-feed` owns the passive range reader and one active subscription per subscriber.
@@ -654,13 +656,13 @@ The `founder` feature of `rtdb-cell-registers` adds certificate-backed founder o
 `rtdb-cell` resolves the founder of a fork family (`family_founder`).
 `rtdb-cell-membership/network` adds the gossip protocol and membership agent, and `rtdb-cell-custody/keeper` connects to keepers with a member certificate.
 `rtdb-cell-registers` checks live log and identity evidence and owns the control protocols and lifecycle retry records.
-`rtdb-seal-history` defines the read contract that the cell implements over archived and live seals.
+`rtdb_cell_records::seal_history` defines the read contract that the cell implements over archived and live seals.
 The implementation supplies the log, register reader and evidence types so the contract can be used without opening storage or loading TLS.
 It also owns the body of a founder entry that Control signs (`founder_declaration`) and the ordering that a birth fixes (`DatabaseOrdering`), and it links neither the write path nor a TLS stack.
 `rtdb_cell::cell_bridge` stands between those records and the write path.
 It answers the read ports of a writer from the registers (`WriterPorts`), judges a call by the standing of its database, and reads the exact seals, the restores and the restorable floor that a head is told with.
-`rtdb-head-look` decides how a database ended and who is told, and reads the End on one head with the credentials of its caller.
-Of RTDB it uses only `rtdb-log`, `rtdb-storage-encoding` and `rtdb-value`, so a program can link it without the server.
+`rtdb_cell_records::head_look` decides how a database ended and who is told, and reads the End on one head with the credentials of its caller.
+Its only RTDB inputs are `rtdb-domain`, `rtdb-storage-encoding` and `rtdb-value`.
 `rtdb-cell-membership` reads those records to publish and gossip membership, rank candidates, and resolve routes.
 `rtdb-cell` uses published membership to own timer shards and drives invitations through a `DueExecutor` supplied by `rtdb-cell`.
 Its directory continuations use the cell's bound on register-derived fields.
@@ -1010,17 +1012,16 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-lineage` | `rtdb-value` | The lineage contract needs only the scalar timestamp. |
 | `rtdb-client-api` | `rtdb-budget` | The database owns planning, execution and operator memory. |
 | `rtdb-client-api` | `rtdb-plan` | The database owns planning, execution and operator memory. |
-| `rtdb-client-api` | `rtdb-query-operators` | The database owns planning, execution and operator memory. |
 | `rtdb-client-api` | `rtdb-query` | The database owns planning, execution and operator memory. |
 | `rtdb-plan` | `rtdb-submit` | The query planner owns relational plans, not write submissions. |
 | `rtdb-gc` | `rtdb-fold-persisted` | Collection coverage receives the newest readable root from erasure without linking the persisted fold. |
 | `rtdb-cell-custody` | `rtdb-erasure` | The host reads successors for a pool without linking the erasure executor into custody. |
 | `rtdb-resolve` | `rtdb-database` | Resolution implements a port of the transaction layer and cannot reach the database that calls it. |
 | `rtdb-iam` | `rtdb-dr-recovery` | Account policy names a witness key through the domain without linking the recovery path. |
-| `rtdb-seal-history` | `rtdb-store` | Sealed history reads the register schema without linking the object store client. |
+| `rtdb-cell-records` | `rtdb-store` | Sealed history reads the register schema without linking the object store client. |
 | `rtdb-cell-custody` | `rtdb-store` | Custody takes register types from the register schema, not from the object store client. |
 | `rtdb-format` | `rtdb-history` | A file format uses the shared encoding of ordered trees without linking history. |
-| `rtdb-seal-history` | `rtdb-history` | Sealed history uses the shared restore interval without linking the history of a database. |
+| `rtdb-cell-records` | `rtdb-history` | Sealed history uses the shared restore interval without linking the history of a database. |
 | `rtdb-fold-core` | `rtdb-history` | The fold uses the shared closure and erase values without linking history. |
 | `rtdb-read-token` | `rtdb-index` | A read token uses the shared token encoding without linking the index. |
 | `rtdb-plan` | `rtdb-schema` | The planner takes table names from the domain, not from the schema. |
@@ -1207,7 +1208,7 @@ It takes `logkeeper-testkit` only behind `test-support`.
 No production build enables either feature, and `production_features.py` refuses one that links `logkeeper-testkit`.
 The remaining `logkeeper-testkit` ports are `rtdb-testkit` and `rtdb-sim`.
 
-**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-contract`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-transport`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-operator-client`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-typed-index`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-xtql`.
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-contract`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-transport`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-operator-client`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-typed-index`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-xtql`.
 
 The scoped log adapter exposes RTDB operations through `RtdbLog` and translates the backend's results into RTDB evidence and refusals.
 The crate graph check rejects a public `physical` module in the adapter and imports of that former facade in consumers, including tests.

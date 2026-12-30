@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/columnar/src/join_positions.rs",
     "rust/crates/columnar/src/batch.rs",
-    "rust/crates/query-operators/src/batch_join.rs"
+    "rust/crates/query/src/operators/batch_join.rs"
   ],
   "flags": [
     "--no-external-by-default"

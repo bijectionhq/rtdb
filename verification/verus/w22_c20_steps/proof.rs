@@ -4,9 +4,9 @@
 mod claims_step;
 #[path = "../../../rust/crates/storage-encoding/src/aligned_step.rs"]
 mod aligned_step;
-#[path = "../../../rust/crates/query-operators/src/trace_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/trace_step.rs"]
 mod trace_step;
-#[path = "../../../rust/crates/query-operators/src/window/top_k_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/window/top_k_step.rs"]
 mod top_k_step;
 #[path = "../../../rust/crates/cell/src/peer/pool_dues_step.rs"]
 mod pool_dues_step;

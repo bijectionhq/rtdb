@@ -1,8 +1,8 @@
 {
   "summary": "How a key hash takes in its members: a list folds them in order, and a set, a map or a struct adds them, so its hash is their total modulo 2^32 whatever order they are stored in (Lean RTDB.Query.KeyHash.hashAll and total).",
   "caller_sources": [
-    "rust/crates/query-operators/src/keys/equality.rs",
-    "rust/crates/query-operators/src/keys/batch.rs"
+    "rust/crates/query/src/operators/keys/equality.rs",
+    "rust/crates/query/src/operators/keys/batch.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -10,29 +10,29 @@
     "production"
   ],
   "required_functions": {
-    "proof::production::fold_member": "rust/crates/query-operators/src/keys/member_hash.rs",
-    "proof::production::interval_hash": "rust/crates/query-operators/src/keys/member_hash.rs",
-    "proof::production::add_member": "rust/crates/query-operators/src/keys/member_hash.rs",
-    "proof::production::sum_is_total": "rust/crates/query-operators/src/keys/member_hash.rs"
+    "proof::production::fold_member": "rust/crates/query/src/operators/keys/member_hash.rs",
+    "proof::production::interval_hash": "rust/crates/query/src/operators/keys/member_hash.rs",
+    "proof::production::add_member": "rust/crates/query/src/operators/keys/member_hash.rs",
+    "proof::production::sum_is_total": "rust/crates/query/src/operators/keys/member_hash.rs"
   },
   "controls": {
     "the_rest_of_the_members_is_unproved": {
       "defect": "Reduce the total of a set without the total of its other members.",
-      "mutate": [{"file": "rust/crates/query-operators/src/keys/member_hash.rs", "find": "        sum_is_total(rest);\n", "replace": ""}],
-      "expect": [{"file": "rust/crates/query-operators/src/keys/member_hash.rs", "function": "sum_is_total", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/keys/member_hash.rs", "find": "        sum_is_total(rest);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/query/src/operators/keys/member_hash.rs", "function": "sum_is_total", "category": "postcondition not satisfied"}]
     },
     "the_interval_swaps_its_first_two_fields": {
       "defect": "Mix the day before the month in the interval hash.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "file": "rust/crates/query/src/operators/keys/member_hash.rs",
           "find": "fold_member(fold_member(months, days), nanos)",
           "replace": "fold_member(fold_member(days, months), nanos)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "file": "rust/crates/query/src/operators/keys/member_hash.rs",
           "function": "interval_hash",
           "category": "postcondition not satisfied"
         }
@@ -42,14 +42,14 @@
       "defect": "A list hashes to the sum of its members, so a step no longer follows the fold that the model states.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "file": "rust/crates/query/src/operators/keys/member_hash.rs",
           "find": "((hash as u64 * 31 + member as u64) % 4_294_967_296)",
           "replace": "((hash as u64 + member as u64) % 4_294_967_296)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "file": "rust/crates/query/src/operators/keys/member_hash.rs",
           "function": "fold_member",
           "category": "postcondition not satisfied"
         }
@@ -59,14 +59,14 @@
       "defect": "A set folds its members in stored order, so one set stored twice becomes two groups.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "file": "rust/crates/query/src/operators/keys/member_hash.rs",
           "find": "((sum as u64 + member as u64) % 4_294_967_296)",
           "replace": "((sum as u64 * 31 + member as u64) % 4_294_967_296)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "file": "rust/crates/query/src/operators/keys/member_hash.rs",
           "function": "add_member",
           "category": "postcondition not satisfied"
         }

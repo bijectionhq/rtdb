@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{read::Partition, snapshot::Snapshot};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{AccessClaim, ClaimShape, ColumnId, Expr, ScalarId, Scan, ScanPath, Schema, UnaryOp};
 use rtdb_columnar::{BatchCursor, ColumnBatch};
-use rtdb_query_operators::{Predicates, expressions::BatchFilter, join_filters::Pushdowns};
+use crate::operators::{Predicates, expressions::BatchFilter, join_filters::Pushdowns};
 use rtdb_plan::CandidateIids;
 use rtdb_query_scan::{BoundMerge, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanFragmenter, ScanObservation, ScanPart, ScanParts, basis::bounds_at};
 use rtdb_storage_encoding::{id::Iid, order::OrderBound};

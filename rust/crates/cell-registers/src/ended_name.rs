@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_head_look::told_end::EndRead;
+use rtdb_cell_records::head_look::told_end::EndRead;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

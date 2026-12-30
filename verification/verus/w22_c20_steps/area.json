@@ -4,8 +4,8 @@
     "rust/crates/unit-store/src/publication/claims.rs",
     "rust/crates/storage-encoding/src/aligned.rs",
     "rust/crates/storage-encoding/src/aligned/layout.rs",
-    "rust/crates/query-operators/src/trace.rs",
-    "rust/crates/query-operators/src/window/top_k.rs",
+    "rust/crates/query/src/operators/trace.rs",
+    "rust/crates/query/src/operators/window/top_k.rs",
     "rust/crates/cell/src/peer/pool_dues.rs",
     "rust/crates/columnar/src/cells.rs"
   ],
@@ -38,29 +38,29 @@
     "proof::aligned_step::entry_span": "rust/crates/storage-encoding/src/aligned_step.rs",
     "proof::aligned_step::growth": "rust/crates/storage-encoding/src/aligned_step.rs",
     "proof::aligned_step::field_limit": "rust/crates/storage-encoding/src/aligned_step.rs",
-    "proof::trace_step::counter_name": "rust/crates/query-operators/src/trace_step.rs",
-    "proof::trace_step::flag_name": "rust/crates/query-operators/src/trace_step.rs",
-    "proof::trace_step::byte_counter": "rust/crates/query-operators/src/trace_step.rs",
-    "proof::trace_step::inner_executions": "rust/crates/query-operators/src/trace_step.rs",
-    "proof::trace_step::unnest_counter": "rust/crates/query-operators/src/trace_step.rs",
-    "proof::trace_step::window_counter": "rust/crates/query-operators/src/trace_step.rs",
-    "proof::trace_step::join_replay": "rust/crates/query-operators/src/trace_step.rs",
-    "proof::trace_step::peak_partition": "rust/crates/query-operators/src/trace_step.rs",
-    "proof::trace_step::mark_replay": "rust/crates/query-operators/src/trace_step.rs",
-    "proof::trace_step::union_flag": "rust/crates/query-operators/src/trace_step.rs",
-    "proof::trace_step::sort_flag": "rust/crates/query-operators/src/trace_step.rs",
-    "proof::top_k_step::candidate_order": "rust/crates/query-operators/src/window/top_k_step.rs",
-    "proof::top_k_step::selection": "rust/crates/query-operators/src/window/top_k_step.rs",
-    "proof::top_k_step::numeric_kind": "rust/crates/query-operators/src/window/top_k_step.rs",
-    "proof::top_k_step::nonempty": "rust/crates/query-operators/src/window/top_k_step.rs",
-    "proof::top_k_step::has_room": "rust/crates/query-operators/src/window/top_k_step.rs",
-    "proof::top_k_step::needs_growth": "rust/crates/query-operators/src/window/top_k_step.rs",
-    "proof::top_k_step::input_position": "rust/crates/query-operators/src/window/top_k_step.rs",
-    "proof::top_k_step::ordinal": "rust/crates/query-operators/src/window/top_k_step.rs",
-    "proof::top_k_step::reserved": "rust/crates/query-operators/src/window/top_k_step.rs",
-    "proof::top_k_step::fits": "rust/crates/query-operators/src/window/top_k_step.rs",
-    "proof::top_k_step::inventory": "rust/crates/query-operators/src/window/top_k_step.rs",
-    "proof::top_k_step::double_charge": "rust/crates/query-operators/src/window/top_k_step.rs",
+    "proof::trace_step::counter_name": "rust/crates/query/src/operators/trace_step.rs",
+    "proof::trace_step::flag_name": "rust/crates/query/src/operators/trace_step.rs",
+    "proof::trace_step::byte_counter": "rust/crates/query/src/operators/trace_step.rs",
+    "proof::trace_step::inner_executions": "rust/crates/query/src/operators/trace_step.rs",
+    "proof::trace_step::unnest_counter": "rust/crates/query/src/operators/trace_step.rs",
+    "proof::trace_step::window_counter": "rust/crates/query/src/operators/trace_step.rs",
+    "proof::trace_step::join_replay": "rust/crates/query/src/operators/trace_step.rs",
+    "proof::trace_step::peak_partition": "rust/crates/query/src/operators/trace_step.rs",
+    "proof::trace_step::mark_replay": "rust/crates/query/src/operators/trace_step.rs",
+    "proof::trace_step::union_flag": "rust/crates/query/src/operators/trace_step.rs",
+    "proof::trace_step::sort_flag": "rust/crates/query/src/operators/trace_step.rs",
+    "proof::top_k_step::candidate_order": "rust/crates/query/src/operators/window/top_k_step.rs",
+    "proof::top_k_step::selection": "rust/crates/query/src/operators/window/top_k_step.rs",
+    "proof::top_k_step::numeric_kind": "rust/crates/query/src/operators/window/top_k_step.rs",
+    "proof::top_k_step::nonempty": "rust/crates/query/src/operators/window/top_k_step.rs",
+    "proof::top_k_step::has_room": "rust/crates/query/src/operators/window/top_k_step.rs",
+    "proof::top_k_step::needs_growth": "rust/crates/query/src/operators/window/top_k_step.rs",
+    "proof::top_k_step::input_position": "rust/crates/query/src/operators/window/top_k_step.rs",
+    "proof::top_k_step::ordinal": "rust/crates/query/src/operators/window/top_k_step.rs",
+    "proof::top_k_step::reserved": "rust/crates/query/src/operators/window/top_k_step.rs",
+    "proof::top_k_step::fits": "rust/crates/query/src/operators/window/top_k_step.rs",
+    "proof::top_k_step::inventory": "rust/crates/query/src/operators/window/top_k_step.rs",
+    "proof::top_k_step::double_charge": "rust/crates/query/src/operators/window/top_k_step.rs",
     "proof::pool_dues_step::checked_millis": "rust/crates/cell/src/peer/pool_dues_step.rs",
     "proof::pool_dues_step::clock_millis": "rust/crates/cell/src/peer/pool_dues_step.rs",
     "proof::pool_dues_step::checked_works": "rust/crates/cell/src/peer/pool_dues_step.rs",
@@ -501,14 +501,14 @@
       "defect": "Report probe replays as build replays even with a correct name for each side.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "find": "OperatorCounter::JoinSpillProbeReplayFrames => join_replay(true),",
           "replace": "OperatorCounter::JoinSpillProbeReplayFrames => join_replay(false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "function": "counter_name",
           "category": "postcondition not satisfied"
         }
@@ -518,14 +518,14 @@
       "defect": "Lose the spill indication when dispatching a columnar sort flag.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "find": "OperatorFlag::SortColumnarSpill => sort_flag(true),",
           "replace": "OperatorFlag::SortColumnarSpill => sort_flag(false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "function": "flag_name",
           "category": "postcondition not satisfied"
         }
@@ -535,14 +535,14 @@
       "defect": "Interchanges the trace names for PeakMemoryBytes and SpillBytesWritten.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "find": "if spilled { \"cursor.spill.bytes_written\" } else { \"cursor.peak_memory_bytes\" }",
           "replace": "if !spilled { \"cursor.spill.bytes_written\" } else { \"cursor.peak_memory_bytes\" }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "function": "byte_counter",
           "category": "postcondition not satisfied"
         }
@@ -552,14 +552,14 @@
       "defect": "Emits another attribute in place of InnerExecutions.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "find": "fn inner_executions() -> &'static str {\n    \"cursor.apply.inner_executions\"\n}",
           "replace": "fn inner_executions() -> &'static str {\n    \"cursor.left_unnest.candidates\"\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "function": "inner_executions",
           "category": "postcondition not satisfied"
         }
@@ -569,14 +569,14 @@
       "defect": "Interchanges the trace names for LeftUnnestCandidates and LeftUnnestSurvivors.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "find": "if survived { \"cursor.left_unnest.survivors\" } else { \"cursor.left_unnest.candidates\" }",
           "replace": "if !survived { \"cursor.left_unnest.survivors\" } else { \"cursor.left_unnest.candidates\" }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "function": "unnest_counter",
           "category": "postcondition not satisfied"
         }
@@ -586,14 +586,14 @@
       "defect": "Interchanges the trace names for InputOrderReused and RowNumberLimit.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "find": "if limited { \"cursor.window.row_number_limit\" } else { \"cursor.window.input_order_reused\" }",
           "replace": "if !limited { \"cursor.window.row_number_limit\" } else { \"cursor.window.input_order_reused\" }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "function": "window_counter",
           "category": "postcondition not satisfied"
         }
@@ -603,14 +603,14 @@
       "defect": "Interchanges the trace names for JoinSpillBuildReplayFrames and JoinSpillProbeReplayFrames.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "find": "if probe { \"cursor.join_spill.probe_replay_frames\" } else { \"cursor.join_spill.build_replay_frames\" }",
           "replace": "if !probe { \"cursor.join_spill.probe_replay_frames\" } else { \"cursor.join_spill.build_replay_frames\" }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "function": "join_replay",
           "category": "postcondition not satisfied"
         }
@@ -620,14 +620,14 @@
       "defect": "Emits another attribute in place of JoinSpillPeakBuildPartitionRows.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "find": "fn peak_partition() -> &'static str {\n    \"cursor.join_spill.peak_build_partition_rows\"\n}",
           "replace": "fn peak_partition() -> &'static str {\n    \"cursor.mark_spill.candidate_replay_frames\"\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "function": "peak_partition",
           "category": "postcondition not satisfied"
         }
@@ -637,14 +637,14 @@
       "defect": "Emits another attribute in place of MarkSpillCandidateReplayFrames.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "find": "fn mark_replay() -> &'static str {\n    \"cursor.mark_spill.candidate_replay_frames\"\n}",
           "replace": "fn mark_replay() -> &'static str {\n    \"union_all_columnar\"\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "function": "mark_replay",
           "category": "postcondition not satisfied"
         }
@@ -654,14 +654,14 @@
       "defect": "Emits another attribute in place of UnionAllColumnar.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "find": "fn union_flag() -> &'static str {\n    \"union_all_columnar\"\n}",
           "replace": "fn union_flag() -> &'static str {\n    \"sort_columnar\"\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "function": "union_flag",
           "category": "postcondition not satisfied"
         }
@@ -671,14 +671,14 @@
       "defect": "Interchanges the trace names for SortColumnar and SortColumnarSpill.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "find": "if spilled { \"sort_columnar_spill\" } else { \"sort_columnar\" }",
           "replace": "if !spilled { \"sort_columnar_spill\" } else { \"sort_columnar\" }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "file": "rust/crates/query/src/operators/trace_step.rs",
           "function": "sort_flag",
           "category": "postcondition not satisfied"
         }
@@ -688,14 +688,14 @@
       "defect": "Check the extra charge alone against the budget.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "find": "if fits(total, budget) { Inventory::Cover(total) }",
           "replace": "if fits(extra, budget) { Inventory::Cover(total) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "function": "inventory",
           "category": "postcondition not satisfied"
         }
@@ -703,31 +703,31 @@
     },
     "window_top_k_ignores_missing_key": {
       "defect": "A page stays eligible for output after a key could not be read.",
-      "mutate": [{"file": "rust/crates/query-operators/src/window/top_k_step.rs", "find": "            *progress = None;", "replace": "            *progress = Some(seen);"}],
-      "expect": [{"file": "rust/crates/query-operators/src/window/top_k_step.rs", "function": "candidate_order", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/window/top_k_step.rs", "find": "            *progress = None;", "replace": "            *progress = Some(seen);"}],
+      "expect": [{"file": "rust/crates/query/src/operators/window/top_k_step.rs", "function": "candidate_order", "category": "postcondition not satisfied"}]
     },
     "window_top_k_uses_page_local_position": {
       "defect": "The candidate loses the arrival offset of its batch.",
-      "mutate": [{"file": "rust/crates/query-operators/src/window/top_k_step.rs", "find": "Some((key, input_position(seen, row)))", "replace": "Some((key, row))"}],
-      "expect": [{"file": "rust/crates/query-operators/src/window/top_k_step.rs", "function": "candidate_order", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/window/top_k_step.rs", "find": "Some((key, input_position(seen, row)))", "replace": "Some((key, row))"}],
+      "expect": [{"file": "rust/crates/query/src/operators/window/top_k_step.rs", "function": "candidate_order", "category": "postcondition not satisfied"}]
     },
     "window_top_k_swallows_non_memory_error": {
       "defect": "A cancellation or input failure is retried as an ordinary window.",
-      "mutate": [{"file": "rust/crates/query-operators/src/window/top_k_step.rs", "find": "Err((false, error)) => Err(error),", "replace": "Err((false, _)) => Ok(None),"}],
-      "expect": [{"file": "rust/crates/query-operators/src/window/top_k_step.rs", "function": "selection", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/window/top_k_step.rs", "find": "Err((false, error)) => Err(error),", "replace": "Err((false, _)) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/query/src/operators/window/top_k_step.rs", "function": "selection", "category": "postcondition not satisfied"}]
     },
     "w22_c20_top_k_numeric_kind": {
       "defect": "Uses a numeric column of the wrong representation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "find": "    expected_float == is_float\n",
           "replace": "    expected_float != is_float\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "function": "numeric_kind",
           "category": "postcondition not satisfied"
         }
@@ -737,14 +737,14 @@
       "defect": "Skips populated pages.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "find": "    rows > 0\n",
           "replace": "    rows == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "function": "nonempty",
           "category": "postcondition not satisfied"
         }
@@ -754,14 +754,14 @@
       "defect": "Pushes past the partition limit.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "find": "    held < limit\n",
           "replace": "    held <= limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "function": "has_room",
           "category": "postcondition not satisfied"
         }
@@ -771,14 +771,14 @@
       "defect": "Reserves when spare capacity remains.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "find": "    held == capacity\n",
           "replace": "    held != capacity\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "function": "needs_growth",
           "category": "postcondition not satisfied"
         }
@@ -788,14 +788,14 @@
       "defect": "Resets tie breaking at every batch.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "find": "    seen + row\n",
           "replace": "    row\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "function": "input_position",
           "category": "postcondition not satisfied"
         }
@@ -805,14 +805,14 @@
       "defect": "Emits zero-based ranks.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "find": "    index as i64 + 1",
           "replace": "    index as i64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "function": "ordinal",
           "category": "postcondition not satisfied"
         }
@@ -822,14 +822,14 @@
       "defect": "Ignores newly retained storage.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "find": "    current.checked_add(additional)",
           "replace": "    Some(current)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "function": "reserved",
           "category": "postcondition not satisfied"
         }
@@ -839,14 +839,14 @@
       "defect": "Rejects an exactly funded reservation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "find": "    total <= budget\n",
           "replace": "    total < budget\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "function": "fits",
           "category": "postcondition not satisfied"
         }
@@ -856,14 +856,14 @@
       "defect": "Charges only one copy during growth.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "find": "    2 * size\n",
           "replace": "    size\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "file": "rust/crates/query/src/operators/window/top_k_step.rs",
           "function": "double_charge",
           "category": "postcondition not satisfied"
         }

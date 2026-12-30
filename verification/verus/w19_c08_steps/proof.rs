@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/budget/src/arena/arena_step.rs"]
 mod arena_step;
-#[path = "../../../rust/crates/query-operators/src/grouped/grouped_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/grouped/grouped_step.rs"]
 mod grouped_step;
 #[path = "../../../rust/crates/sql-indexes/src/ordered/ordered_step.rs"]
 mod ordered_step;

@@ -1,36 +1,36 @@
 {
   "summary": "The winner of a part replaces the kept one where it is better, or where the two tie and it stood in an earlier row. So the parts of a batch give the answer of one fold in each order. An SQL SUM refuses an infinite total without an infinite input, on each path alike.",
   "caller_sources": [
-    "rust/crates/query-operators/src/reduction.rs",
-    "rust/crates/query-operators/src/vectorized_agg.rs"
+    "rust/crates/query/src/operators/reduction.rs",
+    "rust/crates/query/src/operators/vectorized_agg.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::part_merge::one_of_two_wins": "rust/crates/query-operators/src/part_merge.rs",
-    "proof::part_merge::winners_are_transitive": "rust/crates/query-operators/src/part_merge.rs",
-    "proof::part_merge::wins": "rust/crates/query-operators/src/part_merge.rs",
-    "proof::part_merge::refuses": "rust/crates/query-operators/src/part_merge.rs"
+    "proof::part_merge::one_of_two_wins": "rust/crates/query/src/operators/part_merge.rs",
+    "proof::part_merge::winners_are_transitive": "rust/crates/query/src/operators/part_merge.rs",
+    "proof::part_merge::wins": "rust/crates/query/src/operators/part_merge.rs",
+    "proof::part_merge::refuses": "rust/crates/query/src/operators/part_merge.rs"
   },
   "controls": {
     "a_third_part_never_meets_the_second": {
       "defect": "Let the first part beat a third that was never compared with the second.",
-      "mutate": [{"file": "rust/crates/query-operators/src/part_merge.rs", "find": "        beats(other, third, minimum),\n", "replace": ""}],
-      "expect": [{"file": "rust/crates/query-operators/src/part_merge.rs", "function": "winners_are_transitive", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/part_merge.rs", "find": "        beats(other, third, minimum),\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/query/src/operators/part_merge.rs", "function": "winners_are_transitive", "category": "postcondition not satisfied"}]
     },
     "a_tie_goes_to_the_later_part": {
       "defect": "The answer of a tie depends on which worker is merged last.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "file": "rust/crates/query/src/operators/part_merge.rs",
           "find": "        Some(Order::Equal) => offered_row < kept_row,",
           "replace": "        Some(Order::Equal) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "file": "rust/crates/query/src/operators/part_merge.rs",
           "function": "wins",
           "category": "postcondition not satisfied"
         }
@@ -40,14 +40,14 @@
       "defect": "MAX over two parts gives the smaller of their answers.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "file": "rust/crates/query/src/operators/part_merge.rs",
           "find": "        Some(Order::Less) => minimum,",
           "replace": "        Some(Order::Less) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "file": "rust/crates/query/src/operators/part_merge.rs",
           "function": "wins",
           "category": "postcondition not satisfied"
         }
@@ -57,19 +57,19 @@
       "defect": "The better of two rows is not told where they tie, so the order of the parts decides.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "file": "rust/crates/query/src/operators/part_merge.rs",
           "find": "        Order::Equal => offered < kept,",
           "replace": "        Order::Equal => minimum && offered < kept,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "file": "rust/crates/query/src/operators/part_merge.rs",
           "function": "one_of_two_wins",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "file": "rust/crates/query/src/operators/part_merge.rs",
           "function": "wins",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "SUM over a column with an infinity fails.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "file": "rust/crates/query/src/operators/part_merge.rs",
           "find": "    is_sql && is_infinite && !has_special_input\n}",
           "replace": "    is_sql && is_infinite\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "file": "rust/crates/query/src/operators/part_merge.rs",
           "function": "refuses",
           "category": "postcondition not satisfied"
         }

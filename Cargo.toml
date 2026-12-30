@@ -19,7 +19,6 @@ default-members = [
     "rust/crates/pool-feed",
     "rust/crates/cell-custody",
     "rust/crates/cell-ingress",
-    "rust/crates/seal-history",
     "rust/crates/served",
     "rust/crates/cell-membership",
     "rust/crates/cell-records",
@@ -61,7 +60,6 @@ default-members = [
     "rust/crates/geometry",
     "rust/crates/grpc",
     "rust/crates/grpc-transport",
-    "rust/crates/head-look",
     "rust/crates/guidance",
     "rust/crates/history",
     "rust/crates/host",
@@ -90,7 +88,6 @@ default-members = [
     "rust/crates/pgwire",
     "rust/crates/plan",
     "rust/crates/query",
-    "rust/crates/query-operators",
     "rust/crates/query-scan",
     "rust/crates/read",
     "rust/crates/read-tiers",
@@ -217,7 +214,6 @@ rtdb-lang = { path = "rust/crates/lang" }
 rtdb-eval = { path = "rust/crates/eval" }
 rtdb-plan = { path = "rust/crates/plan" }
 rtdb-query = { path = "rust/crates/query" }
-rtdb-query-operators = { path = "rust/crates/query-operators" }
 rtdb-query-scan = { path = "rust/crates/query-scan" }
 rtdb-xtql = { path = "rust/crates/xtql" }
 rtdb-sql-indexes = { path = "rust/crates/sql-indexes" }
@@ -286,12 +282,10 @@ rtdb-cell = { path = "rust/crates/cell" }
 rtdb-pool-feed = { path = "rust/crates/pool-feed" }
 rtdb-cell-custody = { path = "rust/crates/cell-custody" }
 rtdb-cell-ingress = { path = "rust/crates/cell-ingress" }
-rtdb-seal-history = { path = "rust/crates/seal-history" }
 rtdb-served = { path = "rust/crates/served" }
 rtdb-cell-membership = { path = "rust/crates/cell-membership" }
 rtdb-cell-records = { path = "rust/crates/cell-records" }
 rtdb-cell-registers = { path = "rust/crates/cell-registers" }
-rtdb-head-look = { path = "rust/crates/head-look" }
 rtdb-database = { path = "rust/crates/database" }
 rtdb-embedded = { path = "rust/crates/embedded" }
 rtdb-sim = { path = "rust/crates/sim" }

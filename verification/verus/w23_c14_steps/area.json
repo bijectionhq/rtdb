@@ -1,11 +1,11 @@
 {
   "summary": "Cache replay, key-watch retention, grouped counts, Arrow inputs and list pages.",
   "caller_sources": [
-    "rust/crates/query-operators/src/compiled.rs",
+    "rust/crates/query/src/operators/compiled.rs",
     "rust/crates/cell/src/agent/key_watch.rs",
     "rust/crates/fold-persisted/src/history/group_counts.rs",
     "rust/crates/lang/src/arrow_kernel.rs",
-    "rust/crates/query-operators/src/list.rs"
+    "rust/crates/query/src/operators/list.rs"
   ],
   "flags": [
     "--edition",
@@ -15,14 +15,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::compiled_step::cached_or_build": "rust/crates/query-operators/src/compiled_step.rs",
-    "proof::compiled_step::optional_binding": "rust/crates/query-operators/src/compiled_step.rs",
-    "proof::compiled_step::replay": "rust/crates/query-operators/src/compiled_step.rs",
-    "proof::compiled_step::same_arity": "rust/crates/query-operators/src/compiled_step.rs",
-    "proof::compiled_step::has_expressions": "rust/crates/query-operators/src/compiled_step.rs",
-    "proof::compiled_step::comparison": "rust/crates/query-operators/src/compiled_step.rs",
-    "proof::compiled_step::has_parameters": "rust/crates/query-operators/src/compiled_step.rs",
-    "proof::compiled_step::single_conjunct": "rust/crates/query-operators/src/compiled_step.rs",
+    "proof::compiled_step::cached_or_build": "rust/crates/query/src/operators/compiled_step.rs",
+    "proof::compiled_step::optional_binding": "rust/crates/query/src/operators/compiled_step.rs",
+    "proof::compiled_step::replay": "rust/crates/query/src/operators/compiled_step.rs",
+    "proof::compiled_step::same_arity": "rust/crates/query/src/operators/compiled_step.rs",
+    "proof::compiled_step::has_expressions": "rust/crates/query/src/operators/compiled_step.rs",
+    "proof::compiled_step::comparison": "rust/crates/query/src/operators/compiled_step.rs",
+    "proof::compiled_step::has_parameters": "rust/crates/query/src/operators/compiled_step.rs",
+    "proof::compiled_step::single_conjunct": "rust/crates/query/src/operators/compiled_step.rs",
     "proof::key_watch_step::failure_for": "rust/crates/cell/src/agent/key_watch_step.rs",
     "proof::key_watch_step::streak_input": "rust/crates/cell/src/agent/key_watch_step.rs",
     "proof::key_watch_step::within_window": "rust/crates/cell/src/agent/key_watch_step.rs",
@@ -47,16 +47,16 @@
     "proof::arrow_kernel_step::widen_i8": "rust/crates/lang/src/arrow_kernel_step.rs",
     "proof::arrow_kernel_step::widen_i16": "rust/crates/lang/src/arrow_kernel_step.rs",
     "proof::arrow_kernel_step::widen_i32": "rust/crates/lang/src/arrow_kernel_step.rs",
-    "proof::list_step::base_bytes": "rust/crates/query-operators/src/list_step.rs",
-    "proof::list_step::occupied_bytes": "rust/crates/query-operators/src/list_step.rs",
-    "proof::list_step::rename_bound": "rust/crates/query-operators/src/list_step.rs",
-    "proof::list_step::metadata_bound": "rust/crates/query-operators/src/list_step.rs",
-    "proof::list_step::retained_bytes": "rust/crates/query-operators/src/list_step.rs",
-    "proof::list_step::temporal_cap": "rust/crates/query-operators/src/list_step.rs",
-    "proof::list_step::page_length": "rust/crates/query-operators/src/list_step.rs",
-    "proof::list_step::initial_rows": "rust/crates/query-operators/src/list_step.rs",
-    "proof::list_step::prior_rows": "rust/crates/query-operators/src/list_step.rs",
-    "proof::list_step::after_page": "rust/crates/query-operators/src/list_step.rs",
+    "proof::list_step::base_bytes": "rust/crates/query/src/operators/list_step.rs",
+    "proof::list_step::occupied_bytes": "rust/crates/query/src/operators/list_step.rs",
+    "proof::list_step::rename_bound": "rust/crates/query/src/operators/list_step.rs",
+    "proof::list_step::metadata_bound": "rust/crates/query/src/operators/list_step.rs",
+    "proof::list_step::retained_bytes": "rust/crates/query/src/operators/list_step.rs",
+    "proof::list_step::temporal_cap": "rust/crates/query/src/operators/list_step.rs",
+    "proof::list_step::page_length": "rust/crates/query/src/operators/list_step.rs",
+    "proof::list_step::initial_rows": "rust/crates/query/src/operators/list_step.rs",
+    "proof::list_step::prior_rows": "rust/crates/query/src/operators/list_step.rs",
+    "proof::list_step::after_page": "rust/crates/query/src/operators/list_step.rs",
     "proof::laws::comparable_inputs_agree_on_emptiness": "verification/verus/w23_c14_steps/laws.rs",
     "proof::laws::expired_activity_leaves_only_moves": "verification/verus/w23_c14_steps/laws.rs",
     "proof::laws::a_continued_rule_is_live": "verification/verus/w23_c14_steps/laws.rs",
@@ -112,14 +112,14 @@
       "defect": "Rebuilds an already cached value.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "find": "        Some(value) => Ok(value),\n",
           "replace": "        Some(_) => Err(build),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "function": "cached_or_build",
           "category": "postcondition not satisfied"
         }
@@ -129,14 +129,14 @@
       "defect": "Drops a successful binding.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "find": "        Ok(value) => Ok(Some(value)),\n",
           "replace": "        Ok(_) => Ok(None),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "function": "optional_binding",
           "category": "postcondition not satisfied"
         }
@@ -146,14 +146,14 @@
       "defect": "Treats a cached refusal as a miss.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "find": "        Some(result) => optional_binding(result),\n",
           "replace": "        Some(_) => Ok(None),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "function": "replay",
           "category": "postcondition not satisfied"
         }
@@ -163,14 +163,14 @@
       "defect": "Compares expression lists of different widths.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "find": "    left == right\n",
           "replace": "    left != right\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "function": "same_arity",
           "category": "postcondition not satisfied"
         }
@@ -180,14 +180,14 @@
       "defect": "Treats a populated expression list as empty.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "find": "    width != 0\n",
           "replace": "    width == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "function": "has_expressions",
           "category": "postcondition not satisfied"
         }
@@ -197,14 +197,14 @@
       "defect": "Equates expressions bound against different schemas.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "find": "        Some(false)\n",
           "replace": "        Some(true)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "function": "comparison",
           "category": "postcondition not satisfied"
         }
@@ -214,14 +214,14 @@
       "defect": "Skips the declaration of a single parameter.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "find": "    width > 0\n",
           "replace": "    width > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "function": "has_parameters",
           "category": "postcondition not satisfied"
         }
@@ -231,14 +231,14 @@
       "defect": "Takes only the first test of a conjunction.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "find": "    count == 1\n",
           "replace": "    count != 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/compiled_step.rs",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "function": "single_conjunct",
           "category": "postcondition not satisfied"
         }
@@ -656,14 +656,14 @@
       "defect": "Omits the column header from the reservation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "find": "        Some(owned) => owned.checked_add(overhead),\n",
           "replace": "        Some(owned) => Some(owned),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "function": "base_bytes",
           "category": "postcondition not satisfied"
         }
@@ -673,14 +673,14 @@
       "defect": "Drops the field from occupied memory.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "find": "    base.checked_add(field)\n",
           "replace": "    base.checked_add(0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "function": "occupied_bytes",
           "category": "postcondition not satisfied"
         }
@@ -690,14 +690,14 @@
       "defect": "Underfunds the rename by one byte.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "find": "        Some(bytes) => bytes.checked_add(64),\n",
           "replace": "        Some(bytes) => bytes.checked_add(63),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "function": "rename_bound",
           "category": "postcondition not satisfied"
         }
@@ -707,14 +707,14 @@
       "defect": "Ignores temporary metadata space.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "find": "        Some(extra) => occupied.checked_add(extra),\n",
           "replace": "        Some(_) => Some(occupied),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "function": "metadata_bound",
           "category": "postcondition not satisfied"
         }
@@ -724,14 +724,14 @@
       "defect": "Drops the retained logical type.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "find": "        Some(bytes) => occupied.checked_add(bytes),\n",
           "replace": "        Some(_) => Some(occupied),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "function": "retained_bytes",
           "category": "postcondition not satisfied"
         }
@@ -741,14 +741,14 @@
       "defect": "Stops temporal series before filling a short page.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "find": "    if width < i32::MAX as usize { width } else { i32::MAX as usize }\n",
           "replace": "    if width < i32::MAX as usize { 0 } else { i32::MAX as usize }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "function": "temporal_cap",
           "category": "postcondition not satisfied"
         }
@@ -758,14 +758,14 @@
       "defect": "Uses an absolute page end as a length.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "find": "    if offset < end { Some(end - offset) } else { None }\n",
           "replace": "    if offset < end { Some(end) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "function": "page_length",
           "category": "postcondition not satisfied"
         }
@@ -775,14 +775,14 @@
       "defect": "Swaps page and relation ordinality.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "find": "    if relation { Some(0) } else { None }\n",
           "replace": "    if relation { None } else { Some(0) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "function": "initial_rows",
           "category": "postcondition not satisfied"
         }
@@ -792,14 +792,14 @@
       "defect": "Starts a page one row late.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "find": "        None => 0,\n",
           "replace": "        None => 1,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "function": "prior_rows",
           "category": "postcondition not satisfied"
         }
@@ -809,14 +809,14 @@
       "defect": "Forgets the advance of a relation ordinal.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "find": "        Some(_) => Some(end),\n",
           "replace": "        Some(_) => rows,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_step.rs",
+          "file": "rust/crates/query/src/operators/list_step.rs",
           "function": "after_page",
           "category": "postcondition not satisfied"
         }

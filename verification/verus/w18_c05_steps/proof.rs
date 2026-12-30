@@ -4,7 +4,7 @@
 mod ephemeral_step;
 #[path = "../../../rust/crates/columnar/src/apply/apply_step.rs"]
 mod apply_step;
-#[path = "../../../rust/crates/query-operators/src/theta/theta_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/theta/theta_step.rs"]
 mod theta_step;
 #[path = "../../../rust/crates/unit-store/src/publication/publication_step.rs"]
 mod publication_step;

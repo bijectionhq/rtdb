@@ -2,9 +2,9 @@
   "summary": "Streaming Parquet groups, column batches, relay witnesses and series.",
   "caller_sources": [
     "rust/crates/format/src/parquet/write.rs",
-    "rust/crates/query-operators/src/batch_shape.rs",
-    "rust/crates/query-operators/src/batches.rs",
-    "rust/crates/query-operators/src/cross.rs",
+    "rust/crates/query/src/operators/batch_shape.rs",
+    "rust/crates/query/src/operators/batches.rs",
+    "rust/crates/query/src/operators/cross.rs",
     "rust/crates/database/src/delivery.rs",
     "rust/crates/lang/src/series_args_step.rs",
     "rust/crates/lang/src/series.rs"
@@ -27,23 +27,23 @@
     "proof::write_step::next_offset": "rust/crates/format/src/parquet/write_step.rs",
     "proof::write_step::flush_due": "rust/crates/format/src/parquet/write_step.rs",
     "proof::write_step::remaining_rows": "rust/crates/format/src/parquet/write_step.rs",
-    "proof::batches_step::stream_distinct": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::set_selection": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::set_progress": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::unnest_input": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::child_span": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::expansion": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::skip_pages": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::nonempty": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::estimate_needed": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::seen_bytes": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::spill_required": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::side_budget": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::field_charge": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::child_number": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::full": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::next_capacity": "rust/crates/query-operators/src/batches_step.rs",
-    "proof::batches_step::inventory_charge": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::stream_distinct": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::set_selection": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::set_progress": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::unnest_input": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::child_span": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::expansion": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::skip_pages": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::nonempty": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::estimate_needed": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::seen_bytes": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::spill_required": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::side_budget": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::field_charge": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::child_number": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::full": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::next_capacity": "rust/crates/query/src/operators/batches_step.rs",
+    "proof::batches_step::inventory_charge": "rust/crates/query/src/operators/batches_step.rs",
     "proof::delivery_step::separator": "rust/crates/database/src/delivery_step.rs",
     "proof::delivery_step::sign": "rust/crates/database/src/delivery_step.rs",
     "proof::delivery_step::digit": "rust/crates/database/src/delivery_step.rs",
@@ -79,7 +79,7 @@
     "proof::laws::signed_decimal_limits": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::an_inclusive_endpoint_is_emitted_once": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::growth_fits_the_remaining_slots": "verification/verus/w19_c15_steps/laws.rs",
-    "proof::batches_step::distinct_page_step": "rust/crates/query-operators/src/batches_step.rs"
+    "proof::batches_step::distinct_page_step": "rust/crates/query/src/operators/batches_step.rs"
   },
   "controls": {
     "stride_precision_ignored": {
@@ -181,14 +181,14 @@
       "defect": "A non-memory refusal triggers a spill instead of returning the original error.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "Err((false, error)) => Err(error),",
           "replace": "Err((false, error)) => Ok(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "stream_distinct",
           "category": "postcondition not satisfied"
         }
@@ -198,14 +198,14 @@
       "defect": "The ALL path visits only the first copy and leaves the build side unconsumed.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "if all { every(state, true) } else { first(state, false) }",
           "replace": "if all { first(state, false) } else { every(state, true) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "set_selection",
           "category": "postcondition not satisfied"
         }
@@ -215,14 +215,14 @@
       "defect": "A run advances without returning the selected page.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "    (next, page)",
           "replace": "    (next, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "set_progress",
           "category": "postcondition not satisfied"
         }
@@ -232,14 +232,14 @@
       "defect": "A bound list always reads the first input column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "Some(at) => UnnestInput::Column(at),\n        None if list",
           "replace": "Some(at) => UnnestInput::Column(0),\n        None if list"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "unnest_input",
           "category": "postcondition not satisfied"
         }
@@ -249,14 +249,14 @@
       "defect": "A slice with an offset reads the prefix of the backing array.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "Some((owner, start, end - start))",
           "replace": "Some((owner, 0, end - start))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "child_span",
           "category": "postcondition not satisfied"
         }
@@ -266,14 +266,14 @@
       "defect": "A completed page with no output is evaluated again.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "if nonempty(rows) { Expansion::Emit(batch) } else { Expansion::Skip }",
           "replace": "if nonempty(rows) { Expansion::Emit(batch) } else { Expansion::Evaluate }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "expansion",
           "category": "postcondition not satisfied"
         }
@@ -453,14 +453,14 @@
       "defect": "Skips no page at offset one.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "    offset != 0\n",
           "replace": "    offset > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "skip_pages",
           "category": "postcondition not satisfied"
         }
@@ -470,14 +470,14 @@
       "defect": "Loses singleton batches.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "    rows != 0\n",
           "replace": "    rows > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "nonempty",
           "category": "postcondition not satisfied"
         }
@@ -487,14 +487,14 @@
       "defect": "Omits the first 128-row estimate.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "pub(crate) fn estimate_needed(seen: usize, rows: usize) -> bool {\n    seen > 0 || rows >= 128\n",
           "replace": "pub(crate) fn estimate_needed(seen: usize, rows: usize) -> bool {\n    seen > 0 || rows > 128\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "estimate_needed",
           "category": "postcondition not satisfied"
         }
@@ -504,14 +504,14 @@
       "defect": "Charges one byte per key.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "    if seen > usize::MAX / 192 { usize::MAX } else { seen * 192 }\n",
           "replace": "    if seen > usize::MAX / 192 { usize::MAX } else { seen }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "seen_bytes",
           "category": "postcondition not satisfied"
         }
@@ -521,14 +521,14 @@
       "defect": "Disregards retained keys.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "    limit < usize::MAX && (batch > limit || keys > limit - batch)\n",
           "replace": "    limit < usize::MAX && batch > limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "spill_required",
           "category": "postcondition not satisfied"
         }
@@ -538,14 +538,14 @@
       "defect": "Gives the right side the entire budget.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "    limit / 2\n",
           "replace": "    limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "side_budget",
           "category": "postcondition not satisfied"
         }
@@ -555,14 +555,14 @@
       "defect": "Omits backing metadata.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "    if size <= usize::MAX - 512 { Some(size + 512) } else { None }\n",
           "replace": "    if size <= usize::MAX - 512 { Some(size) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "field_charge",
           "category": "postcondition not satisfied"
         }
@@ -572,14 +572,14 @@
       "defect": "Reuses the parent index.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "    count.checked_add(1)\n",
           "replace": "    Some(count)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "child_number",
           "category": "postcondition not satisfied"
         }
@@ -589,14 +589,14 @@
       "defect": "Grows only a non-full inventory.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "    count == capacity\n",
           "replace": "    count != capacity\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "full",
           "category": "postcondition not satisfied"
         }
@@ -606,14 +606,14 @@
       "defect": "Never starts the inventory.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "    if capacity == 0 { Some(1) } else if capacity <= usize::MAX / 2 { Some(capacity * 2) } else { None }\n",
           "replace": "    if capacity == 0 { Some(0) } else if capacity <= usize::MAX / 2 { Some(capacity * 2) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "next_capacity",
           "category": "postcondition not satisfied"
         }
@@ -623,14 +623,14 @@
       "defect": "Drops the inventory overhead.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "    if bytes <= usize::MAX - 256 { Some(bytes + 256) } else { None }\n",
           "replace": "    if bytes <= usize::MAX - 256 { Some(bytes) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "inventory_charge",
           "category": "postcondition not satisfied"
         }
@@ -912,14 +912,14 @@
       "defect": "An empty distinct selection emits a batch instead of advancing.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "find": "if empty { return DistinctPage::Advance(next); }",
           "replace": "if empty { return DistinctPage::Emit(next, batch, selection); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "file": "rust/crates/query/src/operators/batches_step.rs",
           "function": "distinct_page_step",
           "category": "postcondition not satisfied"
         }

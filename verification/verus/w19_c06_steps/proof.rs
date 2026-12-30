@@ -13,7 +13,7 @@ mod ingress_step;
 #[path = "../../../rust/crates/cell-ingress/src/pool_connections_step.rs"]
 mod pool_connections_step;
 
-#[path = "../../../rust/crates/query-operators/src/runtime_schema/schema_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/runtime_schema/schema_step.rs"]
 mod schema_step;
 #[path = "../../../rust/crates/cell-registers/src/records/ended/ended_step.rs"]
 mod ended_step;

@@ -3,7 +3,7 @@
 The [SQL specification](../../spec/sql.allium) covers statement settings, scalar expressions, casts, result types and window functions.
 
 `rtdb-sql-syntax` owns the SQL grammar, and `rtdb-sql` binds it to `rtdb-plan` using the language contracts in `rtdb-lang`.
-`rtdb-eval` evaluates bound expressions, and `rtdb-query-operators` supplies the execution operators.
+`rtdb-eval` evaluates bound expressions, and `rtdb_query::operators` supplies the execution operators.
 The [read subsystem](read.md) admits the catalog, snapshot and visibility used by a statement.
 
 ## Rewrite laws
@@ -79,7 +79,7 @@ An external row lies outside every guarantee that RTDB gives for its own rows:
 
 `rtdb_plan::prepare` uses `fuse_bounds` to rebuild only a successful path to an unfetched sort.
 `Relation::validate` binds column references to the child and restricts counts to literals or parameters.
-The planner and `rtdb_query::operators` share `Expr::direct_column_id`, the test for positional `BatchProject` execution.
+The planner and `rtdb_query::open_columns` share `Expr::direct_column_id`, the test for positional `BatchProject` execution.
 For sorted keys 0 and 1, projecting 1/k before skipping one row must still encounter division by zero.
 Copying k twice instead permits slicing first and retains both output positions.
 Projection may discard the tie key only after ordering.

@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/storage-encoding/src/numeric/numeric_step.rs"]
 mod numeric_step;
-#[path = "../../../rust/crates/query-operators/src/hash_spill/hash_spill_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/hash_spill/hash_spill_step.rs"]
 mod hash_spill_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/staging/staging_step.rs"]
 mod staging_step;

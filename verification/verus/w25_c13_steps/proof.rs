@@ -8,7 +8,7 @@ mod disposal_step;
 mod ledger_loss_step;
 #[path = "../../../rust/crates/telemetry/src/tracing_step.rs"]
 mod tracing_step;
-#[path = "../../../rust/crates/query-operators/src/list_collection_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/list_collection_step.rs"]
 mod list_collection_step;
 #[path = "../../../rust/crates/reclaim/src/unit_evidence.rs"]
 mod unit_evidence;

@@ -5,9 +5,9 @@
     "rust/crates/cell/src/peer/node.rs",
     "rust/crates/format/src/event_file.rs",
     "rust/crates/query/src/sections/read/work.rs",
-    "rust/crates/query-operators/src/window.rs",
-    "rust/crates/query-operators/src/window/order.rs",
-    "rust/crates/query-operators/src/window/top_k.rs"
+    "rust/crates/query/src/operators/window.rs",
+    "rust/crates/query/src/operators/window/order.rs",
+    "rust/crates/query/src/operators/window/top_k.rs"
   ],
   "flags": [
     "--edition",
@@ -41,30 +41,30 @@
     "proof::work_step::first_named": "rust/crates/query/src/sections/read/work/work_step.rs",
     "proof::work_step::disagree_after": "rust/crates/query/src/sections/read/work/work_step.rs",
     "proof::work_step::reason_stands": "rust/crates/query/src/sections/read/work/work_step.rs",
-    "proof::window_step::admits_layout": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::order_storage": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::storage": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::storage_with_next": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::breaks_pages": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::is_short": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::rows_after": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::spares_sort": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::begins_partition": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::end_in_page": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::last_row": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::reading_rows": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::target_rows": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs",
+    "proof::window_step::admits_layout": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::order_storage": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::storage": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::storage_with_next": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::breaks_pages": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::is_short": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::rows_after": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::spares_sort": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::begins_partition": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::end_in_page": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::last_row": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::reading_rows": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::target_rows": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::text_cell": "rust/crates/query/src/operators/window/window_step.rs",
     "proof::laws::a_keyring_never_seals_more_than_it_may": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::the_room_for_the_largest_block_holds_each_other": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::an_older_probe_states_no_smaller_age": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::right_pages_accumulate_without_changing_the_left": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::a_counter_ignores_the_order_of_its_parts": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::each_part_of_numbered_rows_is_numbered": "verification/verus/w18_c06_steps/laws.rs",
-    "proof::window_step::admits_heap": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::heap_growth": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::page_capacity": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::numeric_rank": "rust/crates/query-operators/src/window/window_step.rs"
+    "proof::window_step::admits_heap": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::heap_growth": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::page_capacity": "rust/crates/query/src/operators/window/window_step.rs",
+    "proof::window_step::numeric_rank": "rust/crates/query/src/operators/window/window_step.rs"
   },
   "controls": {
     "law_exclude_full_keyring": {
@@ -541,23 +541,23 @@
     },
     "window_nothing_has_null_rows": {
       "defect": "A nullable physical field hides a logical type that cannot have rows.",
-      "mutate": [{"file":"rust/crates/query-operators/src/window/window_step.rs","find":"nullable && !matches!(logical, LogicalKey::Nothing)","replace":"nullable"}],
-      "expect": [{"file":"rust/crates/query-operators/src/window/window_step.rs","function":"admits_layout","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/window/window_step.rs","find":"nullable && !matches!(logical, LogicalKey::Nothing)","replace":"nullable"}],
+      "expect": [{"file":"rust/crates/query/src/operators/window/window_step.rs","function":"admits_layout","category":"postcondition not satisfied"}]
     },
     "window_extension_is_plain_storage": {
       "defect": "The extension may change key semantics while retaining the same physical layout.",
-      "mutate": [{"file":"rust/crates/query-operators/src/window/window_step.rs","find":"if !array_agrees || extension { return false; }","replace":"if !array_agrees { return false; }"}],
-      "expect": [{"file":"rust/crates/query-operators/src/window/window_step.rs","function":"admits_layout","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/window/window_step.rs","find":"if !array_agrees || extension { return false; }","replace":"if !array_agrees { return false; }"}],
+      "expect": [{"file":"rust/crates/query/src/operators/window/window_step.rs","function":"admits_layout","category":"postcondition not satisfied"}]
     },
     "w18_c06_window_order_storage": {
       "defect": "Admit an empty ordering as evidence for bypassing a sort.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/window/window_step.rs",
+        "file": "rust/crates/query/src/operators/window/window_step.rs",
         "find": "if width == 0 { None } else { storage(width, each, 256) }",
         "replace": "storage(width, each, 256)"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/window/window_step.rs",
+        "file": "rust/crates/query/src/operators/window/window_step.rs",
         "function": "order_storage",
         "category": "postcondition not satisfied"
       }]
@@ -566,14 +566,14 @@
       "defect": "Leaves the spare bytes out.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "        Some(bytes) => bytes.checked_add(spare),\n",
           "replace": "        Some(bytes) => Some(bytes),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "storage",
           "category": "postcondition not satisfied"
         }
@@ -583,14 +583,14 @@
       "defect": "Leaves the next entry out.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "storage(held + 1, each, 256)",
           "replace": "storage(held, each, 256)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "storage_with_next",
           "category": "postcondition not satisfied"
         }
@@ -600,14 +600,14 @@
       "defect": "Keeps the order of pages that follow a short one.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "    after_short || length > page_rows\n",
           "replace": "    length > page_rows\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "breaks_pages",
           "category": "postcondition not satisfied"
         }
@@ -617,14 +617,14 @@
       "defect": "Takes a full page for the last one.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "    length < page_rows\n",
           "replace": "    length <= page_rows\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "is_short",
           "category": "postcondition not satisfied"
         }
@@ -634,14 +634,14 @@
       "defect": "Numbers rows past the last signed number.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "{ Some(rows) } else { None }",
           "replace": "{ Some(rows) } else { Some(rows) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "rows_after",
           "category": "postcondition not satisfied"
         }
@@ -651,14 +651,14 @@
       "defect": "Counts a window without rows as a sort that was spared.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "    held && total != 0\n",
           "replace": "    held\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "spares_sort",
           "category": "postcondition not satisfied"
         }
@@ -668,14 +668,14 @@
       "defect": "Finds one partition where the group changes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "        Some(before) => before != group,\n",
           "replace": "        Some(_) => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "begins_partition",
           "category": "postcondition not satisfied"
         }
@@ -685,14 +685,14 @@
       "defect": "Ends the rows where they begin.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "{ Some(first + length) } else",
           "replace": "{ Some(first) } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "end_in_page",
           "category": "postcondition not satisfied"
         }
@@ -702,14 +702,14 @@
       "defect": "Takes the first row of a run for its last one.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "start.checked_add(length - 1)",
           "replace": "Some(start)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "last_row",
           "category": "postcondition not satisfied"
         }
@@ -719,14 +719,14 @@
       "defect": "Puts the rows that read none before those that read.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "if lead { (start, bound, 0, end - bound) }",
           "replace": "if lead { (start, bound, end - bound, 0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "reading_rows",
           "category": "postcondition not satisfied"
         }
@@ -736,14 +736,14 @@
       "defect": "Leaves the last target out.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "        (Some(first), Some(last)) => (first, last + 1),\n",
           "replace": "        (Some(first), Some(last)) => (first, last),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "target_rows",
           "category": "postcondition not satisfied"
         }
@@ -753,14 +753,14 @@
       "defect": "Packs text of an extension type as plain text.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "    } else if utf8 && !extended {",
           "replace": "    } else if utf8 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "text_cell",
           "category": "postcondition not satisfied"
         }
@@ -770,14 +770,14 @@
       "defect": "Require spare inventory above the minimum.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "count <= maximum && budget >= 256\n}",
           "replace": "count <= maximum && budget > 256\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "admits_heap",
           "category": "postcondition not satisfied"
         }
@@ -787,14 +787,14 @@
       "defect": "Always double a nonempty heap.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "if held < remaining { held } else { remaining }",
           "replace": "held"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "heap_growth",
           "category": "postcondition not satisfied"
         }
@@ -804,14 +804,14 @@
       "defect": "Ignore the output page limit.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "if selected < page_rows { selected } else { page_rows }",
           "replace": "selected"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "page_capacity",
           "category": "postcondition not satisfied"
         }
@@ -821,14 +821,14 @@
       "defect": "Reverse the NULL rank with descending order.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "find": "None => (!nulls_first, 0)",
           "replace": "None => (descending == nulls_first, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "file": "rust/crates/query/src/operators/window/window_step.rs",
           "function": "numeric_rank",
           "category": "postcondition not satisfied"
         }

@@ -8,7 +8,7 @@ mod node_step;
 mod event_file_step;
 #[path = "../../../rust/crates/query/src/sections/read/work/work_step.rs"]
 mod work_step;
-#[path = "../../../rust/crates/query-operators/src/window/window_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/window/window_step.rs"]
 mod window_step;
 
 mod laws;

@@ -4,39 +4,39 @@
     "rust/crates/cell/src/head_evidence.rs",
     "rust/crates/cell/src/head_access.rs",
     "rust/crates/cell/src/head_access/ended.rs",
-    "rust/crates/head-look/src/lib.rs"
+    "rust/crates/cell-records/src/head_look/mod.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::told_end::NamedPlace::default": "rust/crates/head-look/src/told_end.rs",
+    "proof::told_end::NamedPlace::default": "rust/crates/cell-records/src/head_look/told_end.rs",
     "proof::laws::an_unqualified_look_accepts_any_end_place": "verification/verus/told_end/laws.rs",
-    "proof::told_end::reported_kind": "rust/crates/head-look/src/told_end.rs",
-    "proof::told_end::read_end": "rust/crates/head-look/src/told_end.rs",
-    "proof::told_end::told_end": "rust/crates/head-look/src/told_end.rs",
+    "proof::told_end::reported_kind": "rust/crates/cell-records/src/head_look/told_end.rs",
+    "proof::told_end::read_end": "rust/crates/cell-records/src/head_look/told_end.rs",
+    "proof::told_end::told_end": "rust/crates/cell-records/src/head_look/told_end.rs",
     "proof::laws::a_drop_needs_its_proof": "verification/verus/told_end/laws.rs",
     "proof::laws::data_that_lives_on_is_no_drop": "verification/verus/told_end/laws.rs",
     "proof::laws::a_dropped_head_is_told": "verification/verus/told_end/laws.rs",
     "proof::laws::a_pending_loss_waits_for_its_seal": "verification/verus/told_end/laws.rs",
-    "proof::told_end::hears_end": "rust/crates/head-look/src/told_end.rs",
+    "proof::told_end::hears_end": "rust/crates/cell-records/src/head_look/told_end.rs",
     "proof::laws::the_birth_key_alone_admits_nobody": "verification/verus/told_end/laws.rs",
     "proof::laws::an_unrecorded_audience_hears_nothing": "verification/verus/told_end/laws.rs",
     "proof::laws::an_admitted_reader_hears_the_end": "verification/verus/told_end/laws.rs",
-    "proof::told_end::same_end": "rust/crates/head-look/src/told_end.rs",
-    "proof::told_end::state_end": "rust/crates/head-look/src/told_end.rs",
+    "proof::told_end::same_end": "rust/crates/cell-records/src/head_look/told_end.rs",
+    "proof::told_end::state_end": "rust/crates/cell-records/src/head_look/told_end.rs",
     "proof::laws::an_unheard_caller_learns_nothing": "verification/verus/told_end/laws.rs",
     "proof::laws::a_record_alone_is_not_signed": "verification/verus/told_end/laws.rs",
     "proof::laws::only_a_dropped_head_is_signed_as_dropped": "verification/verus/told_end/laws.rs",
     "proof::laws::a_contradiction_is_reported": "verification/verus/told_end/laws.rs",
     "proof::laws::a_stated_end_is_signed": "verification/verus/told_end/laws.rs",
-    "proof::told_end::own_look": "rust/crates/head-look/src/told_end.rs",
-    "proof::told_end::exit_code": "rust/crates/head-look/src/told_end.rs",
+    "proof::told_end::own_look": "rust/crates/cell-records/src/head_look/told_end.rs",
+    "proof::told_end::exit_code": "rust/crates/cell-records/src/head_look/told_end.rs",
     "proof::laws::only_an_end_exits_with_zero": "verification/verus/told_end/laws.rs",
     "proof::laws::an_end_elsewhere_exits_with_another_code": "verification/verus/told_end/laws.rs",
     "proof::laws::a_stated_place_is_found": "verification/verus/told_end/laws.rs",
     "proof::laws::a_loss_preserves_its_successor": "verification/verus/told_end/laws.rs",
-    "proof::told_end::terminal_look_step": "rust/crates/head-look/src/told_end.rs"
+    "proof::told_end::terminal_look_step": "rust/crates/cell-records/src/head_look/told_end.rs"
   },
   "controls": {
     "a_silent_head_exits_with_zero": {
@@ -128,14 +128,14 @@
       "defect": "A look without coordinates refuses a nonzero head version.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "Self { head_version: None, position: None }",
           "replace": "Self { head_version: Some(0), position: None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "default",
           "category": "postcondition not satisfied"
         }
@@ -145,14 +145,14 @@
       "defect": "A look without coordinates refuses a nonzero end position.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "Self { head_version: None, position: None }",
           "replace": "Self { head_version: None, position: Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "default",
           "category": "postcondition not satisfied"
         }
@@ -162,14 +162,14 @@
       "defect": "A dropped end is reported as ended.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "EndRead::Dropped => ReportedKind::Dropped,",
           "replace": "EndRead::Dropped => ReportedKind::Ended,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "reported_kind",
           "category": "postcondition not satisfied"
         }
@@ -179,14 +179,14 @@
       "defect": "A name that no birth has bound yet tells of a drop.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "(_, NameRead::Idle) => ToldEnd::UnderWay,",
           "replace": "(_, NameRead::Idle) => ToldEnd::Dropped,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "told_end",
           "category": "postcondition not satisfied"
         }
@@ -196,14 +196,14 @@
       "defect": "A name that is marked free tells of a drop, although a lost or a split database frees its name too.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "(_, NameRead::Freed) => ToldEnd::UnderWay,",
           "replace": "(_, NameRead::Freed) => ToldEnd::Dropped,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "told_end",
           "category": "postcondition not satisfied"
         }
@@ -213,14 +213,14 @@
       "defect": "A terminal seal whose order named successors reads as a drop.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "EndKind::Terminal { named: true } | EndKind::Split => EndRead::Ended,",
           "replace": "EndKind::Terminal { named: true } => EndRead::Dropped,\n        EndKind::Split => EndRead::Ended,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "read_end",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "A loss that is declared and not sealed is told as one.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "(LossRead::Decided, _) | (LossRead::Pending, NameRead::Own | NameRead::Successor)",
           "replace": "(LossRead::Decided | LossRead::Pending, _)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "told_end",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "Whoever names the birth key hears the end.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "same_birth && matches!(audience, AudienceRead::Admits) && covered",
           "replace": "same_birth"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "hears_end",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "A record without an audience tells its end to every grant that covers it.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "same_birth && matches!(audience, AudienceRead::Admits) && covered",
           "replace": "same_birth && !matches!(audience, AudienceRead::Refuses) && covered"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "hears_end",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "A grant of another pool hears the end.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "same_birth && matches!(audience, AudienceRead::Admits) && covered",
           "replace": "same_birth && matches!(audience, AudienceRead::Admits)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "hears_end",
           "category": "postcondition not satisfied"
         }
@@ -298,14 +298,14 @@
       "defect": "A caller that may not hear of the database gets the answer of its head.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "    if !heard { return EndStatement::Unknown; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "state_end",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "A recorded drop is signed although the head could not be read.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "(HeadLook::Unread, _) => return EndStatement::AskAgain,",
           "replace": "(HeadLook::Unread, KeptEnd::Recorded { .. }) => return EndStatement::Sign(SignedCause::Dropped),\n        (HeadLook::Unread, _) => return EndStatement::AskAgain,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "state_end",
           "category": "postcondition not satisfied"
         }
@@ -332,14 +332,14 @@
       "defect": "A record of an end whose head is missing makes the caller ask again for ever, and nobody is told.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "(HeadLook::Absent | HeadLook::Unborn, KeptEnd::Recorded { .. }) => return EndStatement::Disagreement,",
           "replace": "(HeadLook::Absent | HeadLook::Unborn, KeptEnd::Recorded { .. }) => return EndStatement::AskAgain,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "state_end",
           "category": "postcondition not satisfied"
         }
@@ -349,14 +349,14 @@
       "defect": "The kind of the head is signed although the record names another.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "if !same_facts || !same_end(end, kind)",
           "replace": "if !same_facts"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "state_end",
           "category": "postcondition not satisfied"
         }
@@ -366,14 +366,14 @@
       "defect": "A statement is signed although the record names another version, position or time.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "if !same_facts || !same_end(end, kind)",
           "replace": "if !same_end(end, kind)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "state_end",
           "category": "postcondition not satisfied"
         }
@@ -383,14 +383,14 @@
       "defect": "A database whose data others carry on is signed as dropped.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "ToldEnd::Ended => EndStatement::Sign(SignedCause::Ended),",
           "replace": "ToldEnd::Ended => EndStatement::Sign(SignedCause::Dropped),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "state_end",
           "category": "postcondition not satisfied"
         }
@@ -400,14 +400,14 @@
       "defect": "An End that names no kind is signed as lost.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "ToldEnd::Unknown => EndStatement::Unexplained,",
           "replace": "ToldEnd::Unknown => EndStatement::Sign(SignedCause::Lost),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "state_end",
           "category": "postcondition not satisfied"
         }
@@ -417,14 +417,14 @@
       "defect": "Report success for an unreadable head.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "RootRead::Unread(reason) => return OwnLook::Unreadable(reason),",
           "replace": "RootRead::Unread(_) => return OwnLook::Ended { kind: ReportedKind::NotStated, at: EndPlace { head_version: 0, position: 0 }, as_named: true, successor: None, order: None },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "own_look",
           "category": "postcondition not satisfied"
         }
@@ -434,14 +434,14 @@
       "defect": "Mistake a retirement before birth for a recorded drop.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "RootRead::Unborn => return OwnLook::NeverBorn,",
           "replace": "RootRead::Unborn => return OwnLook::Ended { kind: ReportedKind::Dropped, at: EndPlace { head_version: 0, position: 0 }, as_named: true, successor: None, order: None },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "own_look",
           "category": "postcondition not satisfied"
         }
@@ -451,14 +451,14 @@
       "defect": "A living database passes for ended.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "RootRead::Settled { end: EndRead::Silent, .. } => return OwnLook::Living,",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "own_look",
           "category": "postcondition not satisfied"
         }
@@ -468,14 +468,14 @@
       "defect": "Accept a different version at the requested position.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "as_named: same_version && same_position,",
           "replace": "as_named: same_position,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "own_look",
           "category": "postcondition not satisfied"
         }
@@ -485,14 +485,14 @@
       "defect": "Accept a different position at the requested version.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "as_named: same_version && same_position,",
           "replace": "as_named: same_version,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "own_look",
           "category": "postcondition not satisfied"
         }
@@ -502,14 +502,14 @@
       "defect": "Exit with zero when the requested place differs.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "OwnLook::Ended { as_named: false, .. } => 12,",
           "replace": "OwnLook::Ended { as_named: false, .. } => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "exit_code",
           "category": "postcondition not satisfied"
         }
@@ -519,14 +519,14 @@
       "defect": "The program exits with zero for a living database.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "OwnLook::Living => 10,",
           "replace": "OwnLook::Living => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "exit_code",
           "category": "postcondition not satisfied"
         }
@@ -536,14 +536,14 @@
       "defect": "Exit with zero for an unreadable head.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "OwnLook::Unreadable(_) => 13,",
           "replace": "OwnLook::Unreadable(_) => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "exit_code",
           "category": "postcondition not satisfied"
         }
@@ -553,14 +553,14 @@
       "defect": "`same_end` answers `false` where it must answer `true` for `(EndRead::Silent, EndRead::Silent) | (EndRead::Dropped, EndRead::Dropped) | (EndRead::Ended, EndR...`.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "| (EndRead::Lost, EndRead::Lost) | (EndRead::Unexplained, EndRead::Unexplained) => true,",
           "replace": "| (EndRead::Lost, EndRead::Lost) | (EndRead::Unexplained, EndRead::Unexplained) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "same_end",
           "category": "postcondition not satisfied"
         }
@@ -570,14 +570,14 @@
       "defect": "Discard the successor named by a declared loss.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "successor: if matches!(end, EndRead::Lost) { successor } else { None },",
           "replace": "successor: None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "own_look",
           "category": "postcondition not satisfied"
         }
@@ -587,14 +587,14 @@
       "defect": "Omit the order of the observed End.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "        order,\n    }",
           "replace": "        order: None,\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "own_look",
           "category": "postcondition not satisfied"
         }
@@ -604,14 +604,14 @@
       "defect": "Swap the observed version and position in the report.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "        at,\n        as_named:",
           "replace": "        at: EndPlace { head_version: at.position, position: at.head_version },\n        as_named:"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "own_look",
           "category": "postcondition not satisfied"
         }
@@ -621,14 +621,14 @@
       "defect": "A terminal read reports an unborn head despite a stated end.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "find": "Some(end) => HeadLook::Read(end),",
           "replace": "Some(_) => HeadLook::Unborn,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/told_end.rs",
+          "file": "rust/crates/cell-records/src/head_look/told_end.rs",
           "function": "terminal_look_step",
           "category": "postcondition not satisfied"
         }

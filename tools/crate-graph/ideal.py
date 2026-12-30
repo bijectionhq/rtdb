@@ -25,12 +25,11 @@ BANDS = {
     'Transport and security': 'auth identity identity-records net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger scratch served store token-issuer unit-store',
     'Index': 'catalog erase-ledger fold-contract fold-core fold-persisted typed-index',
-    'Query engine': 'eval lang plan query '
-                    'query-operators query-scan sql sql-indexes xtql',
+    'Query engine': 'eval lang plan query query-scan sql sql-indexes xtql',
     'Write path': 'erasure file-rewrite gc maintenance tx tx-derive writer writer-index writer-retention dr-export',
     'Database serving': 'database adapter-feeds embedded',
     'Write resolution': 'resolve',
-    'Control plane': 'cell-records cell-registers seal-history cell-membership cell head-look cell-ingress cell-custody pool-feed',
+    'Control plane': 'cell-records cell-registers cell-membership cell cell-ingress cell-custody pool-feed',
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-transport native-api operator-client pgwire',
     'Provider leaves': 'identity-aws keys-fs s3 store-fs telemetry',
@@ -135,20 +134,19 @@ USES = {
     'xtql': 'lang plan',
     'plan': 'lang',
     'eval': 'lang plan',
-    'query-operators': 'eval lang scratch plan',
     'query-scan': 'unit-store plan',
     'tx': 'query tx-derive',  # The ordered predecessor supplies the write judge in query.
     'adapter-feeds': 'query',  # It supplies captured sections and change windows over persisted pages.
     'database': 'query adapter-feeds',
     'resolve': 'eval plan query sql tx unit-store',  # It implements the resolution port of the transaction layer over the query engine.
-    'cell-registers': 'cell-records head-look pool-feed',
+    'cell-registers': 'cell-records pool-feed',
     'cell-membership': 'cell-records cell-registers',
-    'cell': 'pool-feed adapter-feeds cell-records cell-registers cell-membership database head-look seal-history',
+    'cell': 'pool-feed adapter-feeds cell-records cell-registers cell-membership database',
     'auth': 'outbound trust',
     'session': 'adapter-feeds database trust',
     'adapter-server': 'grpc-transport wire',
     'operator-client': 'cell-records cell-registers grpc-transport identity net',
-    'adapter-services': 'operator-client query pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-services': 'operator-client query pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api client-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
@@ -240,7 +238,6 @@ FORBIDDEN = {
     ('rtdb-plan', 'rtdb-read'): 'Only the query engine lowers typed read requests to section page operators.',
     ('rtdb-client-api', 'rtdb-budget'): 'The database owns planning, execution and operator memory.',
     ('rtdb-client-api', 'rtdb-plan'): 'The database owns planning, execution and operator memory.',
-    ('rtdb-client-api', 'rtdb-query-operators'): 'The database owns planning, execution and operator memory.',
     ('rtdb-client-api', 'rtdb-query'): 'The database owns planning, execution and operator memory.',
     ('rtdb-plan', 'rtdb-submit'): 'The query planner owns relational plans, not write submissions.',
     ('rtdb-gc', 'rtdb-fold-persisted'): 'Collection coverage receives the newest readable root from erasure without linking the persisted fold.',
@@ -249,10 +246,10 @@ FORBIDDEN = {
     ('rtdb-writer-retention', 'rtdb-tx'): 'Parked floor projection opens cold roots through fold-persisted without linking the transaction or query engine.',
     ('rtdb-resolve', 'rtdb-database'): 'Resolution implements a port of the transaction layer and cannot reach the database that calls it.',
     ('rtdb-iam', 'rtdb-dr-recovery'): 'Account policy names a witness key through the domain without linking the recovery path.',
-    ('rtdb-seal-history', 'rtdb-store'): 'Sealed history reads the register schema without linking the object store client.',
+    ('rtdb-cell-records', 'rtdb-store'): 'Sealed history reads the register schema without linking the object store client.',
     ('rtdb-cell-custody', 'rtdb-store'): 'Custody takes register types from the register schema, not from the object store client.',
     ('rtdb-format', 'rtdb-history'): 'A file format uses the shared encoding of ordered trees without linking history.',
-    ('rtdb-seal-history', 'rtdb-history'): 'Sealed history uses the shared restore interval without linking the history of a database.',
+    ('rtdb-cell-records', 'rtdb-history'): 'Sealed history uses the shared restore interval without linking the history of a database.',
     ('rtdb-fold-core', 'rtdb-history'): 'The fold uses the shared closure and erase values without linking history.',
     ('rtdb-read-token', 'rtdb-index'): 'A read token uses the shared token encoding without linking the index.',
     ('rtdb-plan', 'rtdb-schema'): 'The planner takes table names from the domain, not from the schema.',
@@ -547,7 +544,7 @@ def permits(src_crate, dst_crate, kind):
     if source == 'Query engine':
         if src in PLUGINS | {'query'}:
             return dst in QUERY_CORE | {'blob', 'keys', 'read-tiers', 'scratch', 'store', 'unit-store'} or target in LOWER_LAYERS[source]
-        if src in {'query-scan', 'query-operators'}:
+        if src == 'query-scan':
             return target in LOWER_LAYERS[source]
         return target in PASSIVE
     if src == 'session':
@@ -590,6 +587,9 @@ OPTIONAL_PORTS = {
     ('rtdb-log', 'logkeeper-testkit'): 'test-support',
     ('rtdb-embedded', 'rtdb-tx-contract'): 'test-support',
     **{('rtdb-query', dep): 'persisted' for dep in production_features.RELATIONAL_ENGINE},
+    **{('rtdb-query', dep): 'persisted' for dep in (
+        'async-lock', 'num-bigint', 'num-rational', 'num-traits', 'rtdb-arrow-ipc', 'rtdb-scratch', 'serde_json',
+    )},
 }
 
 
@@ -789,6 +789,15 @@ def quarantined_edges(packages):
 # These modules consume their inputs without reaching back into their owner.
 # Include test imports here too, as for the forbidden crate edges.
 MODULE_INPUTS = {
+    'rtdb-query': {'operators': 'arrow-array arrow-buffer arrow-schema async-lock async-trait bijection-effects '
+                                'num-bigint num-rational num-traits rtdb-arrow-ipc rtdb-budget rtdb-buggify '
+                                'rtdb-columnar rtdb-effects rtdb-eval rtdb-format rtdb-ipc rtdb-keys rtdb-lang '
+                                'rtdb-observe rtdb-plan rtdb-scalar rtdb-schema-vocab rtdb-scratch '
+                                'rtdb-storage-encoding rtdb-value serde_json stacker tokio tokio-util'},
+    'rtdb-cell-records': {
+        'head_look': 'rtdb-domain rtdb-storage-encoding rtdb-value serde serde_json',
+        'seal_history': 'rtdb-register-schema rtdb-storage-encoding rtdb-value',
+    },
     'rtdb-pgwire': {'codec': 'arrow-array arrow-buffer arrow-schema base64 bigdecimal bytes half num-bigint num-traits '
                              'rtdb-arrow-ipc rtdb-budget rtdb-columnar rtdb-ipc rtdb-scalar rtdb-storage-encoding '
                              'rtdb-value serde serde_json uuid'},

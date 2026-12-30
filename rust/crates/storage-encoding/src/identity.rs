@@ -342,7 +342,7 @@ pub fn same(left: Held<'_>, right: Held<'_>) -> bool {
 ///
 /// A digest that says "the same rows" is taken over these bytes, so two rows that differ share it only where the digest
 /// itself collides. A table of keys needs the other relation, the KEY EQUALITY of GROUP BY, DISTINCT and joins, where the
-/// two zeros are one key and every NaN is one: that is `KeyHash` of `rtdb-query-operators`, and it never reads these bytes.
+/// two zeros are one key and every NaN is one: that is `KeyHash` of `rtdb_query::operators`, and it never reads these bytes.
 pub struct Identity(Framing);
 
 #[cfg(verus_keep_ghost)]

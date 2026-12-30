@@ -5,7 +5,7 @@ extern crate self as rtdb_scalar;
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 
-#[path = "../../../rust/crates/query-operators/src/part_merge.rs"]
+#[path = "../../../rust/crates/query/src/operators/part_merge.rs"]
 pub mod part_merge;
 
 fn main() {}

@@ -47,7 +47,6 @@ verus = [
     "rtdb-fold-contract/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-frame-evidence/verus",
-    "rtdb-head-look/verus",
     "rtdb-history/verus",
     "rtdb-identity-records/verus",
     "rtdb-identity/verus",
@@ -92,7 +91,6 @@ rtdb-dr-export.workspace = true
 rtdb-register-schema.workspace = true
 rtdb-adapter-feeds = { workspace = true, features = ["writer"] }
 rtdb-cell-records.workspace = true
-rtdb-seal-history.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
 rtdb-domain.workspace = true
@@ -100,7 +98,6 @@ rtdb-cell-membership = { workspace = true, features = ["network"] }
 rtdb-cell-registers = { workspace = true, features = ["founder"] }
 rtdb-dr-recovery.workspace = true
 rtdb-frame-evidence.workspace = true
-rtdb-head-look.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true

@@ -1392,7 +1392,7 @@
     "rust/crates/pool-feed/src/commits.rs::until_due": {
       "test": "rust/crates/pool-feed/src/commits/tests.rs::a_wait_moves_past_other_databases_and_past_no_commit_of_its_own"
     },
-    "rust/crates/query-operators/src/materialized.rs::replay": {
+    "rust/crates/query/src/operators/materialized.rs::replay": {
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/query/src/materialized_tests.rs::dropping_materialization_future_closes_input_and_deletes_partial_spill"
     },
@@ -1423,9 +1423,9 @@
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/query/src/cursor.rs::an_abandoned_consuming_pull_retires_its_position"
     },
-    "rust/crates/query/src/operators.rs::open_batch_cursor_with_state": {
+    "rust/crates/query/src/open_columns.rs::open_batch_cursor_with_state": {
       "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/query/src/operators.rs::a_compiled_plan_decides_operator_templates_consistently"
+      "test": "rust/crates/query/src/open_columns.rs::a_compiled_plan_decides_operator_templates_consistently"
     },
     "rust/crates/query/src/query_cpu.rs::measure": {
       "model": "QueryAndMaintenanceConcurrency",
@@ -1664,7 +1664,7 @@
     "rust/crates/embedded/src/log.rs::replace_root": {
       "test": "rust/crates/embedded/src/log.rs::stale_checkpoint_cannot_stage_or_retire_successor_images"
     },
-    "rust/crates/query-operators/src/materialized.rs::admit": {
+    "rust/crates/query/src/operators/materialized.rs::admit": {
       "test": "rust/crates/query/src/materialized_tests.rs::an_admission_check_leaves_a_deferred_input_to_the_reference_that_reads_it"
     },
     "rust/crates/writer/src/pipeline/fork/import.rs::import_image": {

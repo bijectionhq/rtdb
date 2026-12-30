@@ -459,7 +459,7 @@ impl ControlPlane {
         let db = request.database;
         let (hi, lo) = db.0.as_u64_pair();
         if !control_step::database_id_nonzero(hi, lo) {
-            return Err(Anomaly::from_code(rtdb_head_look::errors::DATABASE_ID, "A placed database needs a nonzero id").into());
+            return Err(Anomaly::from_code(rtdb_cell_records::head_look::errors::DATABASE_ID, "A placed database needs a nonzero id").into());
         }
         request.ceilings.require_within(&request.audience)?;
         let placed = PlacedOrder::Create { database: db, feed_key: &request.feed_key, name: &request.name };
@@ -1354,7 +1354,7 @@ impl ControlPlane {
 fn require_founder_id(founder: Db) -> Result<()> {
     let (hi, lo) = founder.0.as_u64_pair();
     if !control_step::database_id_nonzero(hi, lo) {
-        return Err(Anomaly::from_code(rtdb_head_look::errors::DATABASE_ID, "A founder must have a nonzero database ID"));
+        return Err(Anomaly::from_code(rtdb_cell_records::head_look::errors::DATABASE_ID, "A founder must have a nonzero database ID"));
     }
     Ok(())
 }

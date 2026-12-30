@@ -2,7 +2,7 @@
   "summary": "Pure decisions for refusal codes, selection forms, spilled join frames, pool reads and attested key buckets.",
   "caller_sources": [
     "rust/crates/log/src/refusal.rs",
-    "rust/crates/query-operators/src/join_spill.rs",
+    "rust/crates/query/src/operators/join_spill.rs",
     "rust/crates/eval/src/run/column/selection.rs",
     "rust/crates/cell/src/pool_reads.rs",
     "rust/crates/keys/src/keyrings/lineage_secrets.rs"
@@ -15,20 +15,20 @@
     "silent"
   ],
   "required_functions": {
-    "proof::join_spill_step::charge_bytes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
-    "proof::join_spill_step::schema_bytes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
-    "proof::join_spill_step::record_bytes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
-    "proof::join_spill_step::deal_bytes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
-    "proof::join_spill_step::block_after": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
-    "proof::join_spill_step::open_block": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
-    "proof::join_spill_step::blocks_with": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
-    "proof::join_spill_step::passes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
-    "proof::join_spill_step::writes_first": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
-    "proof::join_spill_step::frame_full": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
-    "proof::join_spill_step::nulls_fit": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
-    "proof::join_spill_step::same_layout": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
-    "proof::join_spill_step::holds_record": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
-    "proof::join_spill_step::spilled_total": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::charge_bytes": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::schema_bytes": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::record_bytes": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::deal_bytes": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::block_after": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::open_block": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::blocks_with": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::passes": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::writes_first": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::frame_full": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::nulls_fit": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::same_layout": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::holds_record": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::spilled_total": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
     "proof::selection_step::needs_both": "rust/crates/eval/src/run/column/selection/selection_step.rs",
     "proof::selection_step::keeps_unknown": "rust/crates/eval/src/run/column/selection/selection_step.rs",
     "proof::selection_step::whole_page": "rust/crates/eval/src/run/column/selection/selection_step.rs",
@@ -84,14 +84,14 @@
       "defect": "charge_bytes answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "pub(super) fn charge_bytes(count: usize, size: usize, beside: usize) -> Option<usize> {\n    match count.checked_mul(size) {\n        Some(bytes) => bytes.checked_add(beside),\n        None => None,",
           "replace": "pub(super) fn charge_bytes(count: usize, size: usize, beside: usize) -> Option<usize> {\n    match count.checked_mul(size) {\n        Some(bytes) => bytes.checked_add(beside),\n        None => Some(beside),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "charge_bytes",
           "category": "postcondition not satisfied"
         }
@@ -101,14 +101,14 @@
       "defect": "schema_bytes answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "charge_bytes(logical, 16, 4096)",
           "replace": "charge_bytes(logical, 16, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "schema_bytes",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
       "defect": "record_bytes answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "charge_bytes(columns, 192, 512)",
           "replace": "charge_bytes(columns, 192, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "record_bytes",
           "category": "postcondition not satisfied"
         }
@@ -135,14 +135,14 @@
       "defect": "deal_bytes answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "charge_bytes(parts, list, places)",
           "replace": "charge_bytes(parts, list, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "deal_bytes",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "block_after answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "if rows > threshold { Some((0, true)) }",
           "replace": "if rows >= threshold { Some((0, true)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "block_after",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "open_block answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "    rows != 0\n",
           "replace": "    rows > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "open_block",
           "category": "postcondition not satisfied"
         }
@@ -186,14 +186,14 @@
       "defect": "blocks_with answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "        Some(blocks + 1)",
           "replace": "        Some(blocks)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "blocks_with",
           "category": "postcondition not satisfied"
         }
@@ -203,14 +203,14 @@
       "defect": "passes answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "held > most || more > most - held",
           "replace": "held > most || more >= most - held"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "passes",
           "category": "postcondition not satisfied"
         }
@@ -220,14 +220,14 @@
       "defect": "writes_first answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "    queued > 0 && (too_long || too_large)\n",
           "replace": "    queued > 0 && too_long\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "writes_first",
           "category": "postcondition not satisfied"
         }
@@ -237,14 +237,14 @@
       "defect": "frame_full answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "    rows >= most\n",
           "replace": "    rows > most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "frame_full",
           "category": "postcondition not satisfied"
         }
@@ -254,14 +254,14 @@
       "defect": "nulls_fit answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "    nullable || nulls == 0\n",
           "replace": "    nullable\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "nulls_fit",
           "category": "postcondition not satisfied"
         }
@@ -271,14 +271,14 @@
       "defect": "same_layout answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "    storage && metadata && logical\n",
           "replace": "    storage && logical\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "same_layout",
           "category": "postcondition not satisfied"
         }
@@ -288,14 +288,14 @@
       "defect": "holds_record answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "pub(super) fn holds_record(marker: &[u8]) -> bool {\n    marker.len() == 1 && marker[0] == 3\n}",
           "replace": "pub(super) fn holds_record(marker: &[u8]) -> bool {\n    marker.len() == 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "holds_record",
           "category": "postcondition not satisfied"
         }
@@ -305,14 +305,14 @@
       "defect": "spilled_total answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "find": "{ total + bytes } else { u64::MAX }",
           "replace": "{ total + bytes } else { total }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "file": "rust/crates/query/src/operators/join_spill/join_spill_step.rs",
           "function": "spilled_total",
           "category": "postcondition not satisfied"
         }

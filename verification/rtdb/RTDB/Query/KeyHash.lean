@@ -25,7 +25,7 @@ their hashes modulo 2^32 (`sum_is_total`), which `summed_of_tied` consumes.
 Premises, by reading: the conversion of an integer or decimal to binary64 depends on its value alone, and
 `rtdb_columnar::xxhash32` is a function of its bytes.
 
-Rust refinement: `rtdb_query_operators::keys::equality::KeyHash::{scalar, value}` and `keys::member_hash`, beside
+Rust refinement: `rtdb_query::operators::keys::equality::KeyHash::{scalar, value}` and `keys::member_hash`, beside
 `OrderKey::{equality, same_sql_group}`. The numeric form of a float is Verus `float_bits::numeric_classes`.
 -/
 

@@ -6,7 +6,7 @@
     "rust/crates/plan/src/rules.rs",
     "rust/crates/plan/src/pushdown.rs",
     "rust/crates/plan/src/relation.rs",
-    "rust/crates/query-operators/src/batch_join.rs"
+    "rust/crates/query/src/operators/batch_join.rs"
   ],
   "flags": [
     "--no-external-by-default",

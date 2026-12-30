@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/query-operators/src/group_admission.rs"]
+#[path = "../../../rust/crates/query/src/operators/group_admission.rs"]
 pub mod group_admission;
 
 mod laws;

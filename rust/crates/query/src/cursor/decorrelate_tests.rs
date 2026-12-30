@@ -644,7 +644,7 @@ async fn document_reuse_still_reaches_the_first_multirow_single_document_key() {
         apply(&probes, dependent, by_customer(), ApplyKind::Pull, Some(typed(85, "document", document.maybe())))
     });
     let prepared = PreparedQuery::new(relation).unwrap();
-    assert_eq!(run_in_order(&prepared).await, Err(rtdb_query_operators::cardinality_violation().code.to_string()));
+    assert_eq!(run_in_order(&prepared).await, Err(crate::operators::cardinality_violation().code.to_string()));
 }
 
 #[tokio::test]
@@ -762,7 +762,7 @@ async fn correlated_queries_return_the_same_rows_and_errors_decorrelated() {
 async fn a_scalar_subquery_of_several_rows_still_fails_its_cardinality_check() {
     let relation = scalar(keep(customer_orders(), &[order_amount()]), by_customer());
     let (correlated, rewritten) = both_ways(&relation);
-    let violation = rtdb_query_operators::cardinality_violation().code.to_string();
+    let violation = crate::operators::cardinality_violation().code.to_string();
     assert_eq!(run(&correlated).await, Err(violation.clone()));
     assert_eq!(run(&rewritten).await, Err(violation));
 }
@@ -1005,7 +1005,7 @@ async fn left_unnest_keeps_validation_of_unused_arrow_cells() {
     let record = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![1, 2])), Arc::new(lists), Arc::new(uris)]).unwrap();
     let page = FundedBatch::admit_raw(record, &context().memory).unwrap();
     let input = Arc::new(Relation::new(Schema::new(vec![customer_id(), tags(), uri]).unwrap(), RelationNode::ArrowLiteralPages {
-        pages: rtdb_query_operators::literals::literal_pages(vec![page]),
+        pages: crate::operators::literals::literal_pages(vec![page]),
     }).unwrap());
     let relation = left_filtered_tags(&input, Expr::binary(BinaryOp::Gt, integer(41, "tag").expression(), literal(10)), Vec::new());
     let output = relation.schema().get(ColumnId(41)).unwrap().clone();
@@ -1029,7 +1029,7 @@ async fn left_unnest_reuses_apply_for_a_page_with_an_incompatible_list_layout() 
     let record = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![1, 2])), Arc::new(lists)]).unwrap();
     let page = FundedBatch::admit_raw(record, &context().memory).unwrap();
     let input = Arc::new(Relation::new(Schema::new(vec![customer_id(), tags()]).unwrap(), RelationNode::ArrowLiteralPages {
-        pages: rtdb_query_operators::literals::literal_pages(vec![page]),
+        pages: crate::operators::literals::literal_pages(vec![page]),
     }).unwrap());
     let predicate = equals(typed(42, "n", int()).expression(), literal(2));
     let relation = left_filtered_tags(&input, predicate, Vec::new());
@@ -1059,7 +1059,7 @@ async fn left_unnest_batches_dense_unions_and_refuses_mixed_ordering_at_bind_tim
             FundedBatch::admit_raw(record, &context.memory).unwrap()
         }).collect();
         let input = Arc::new(Relation::new(Schema::new(vec![list.clone()]).unwrap(), RelationNode::ArrowLiteralPages {
-            pages: rtdb_query_operators::literals::literal_pages(pages),
+            pages: crate::operators::literals::literal_pages(pages),
         }).unwrap());
         let table = Arc::new(Relation::new(Schema::new(vec![element.clone()]).unwrap(),
             RelationNode::ColumnTable { expr: parameter(0, &list), element: element.clone() }).unwrap());
@@ -1177,7 +1177,7 @@ fn filtered_fixed_size_tags(
     let mut fields = vec![customer_id(), tags.clone()];
     fields.extend(payload);
     let input = Arc::new(Relation::new(Schema::new(fields).unwrap(), RelationNode::ArrowLiteralPages {
-        pages: rtdb_query_operators::literals::literal_pages(pages),
+        pages: crate::operators::literals::literal_pages(pages),
     }).unwrap());
     let element = integer(41, "tag");
     let table = Arc::new(Relation::new(Schema::new(vec![element.clone()]).unwrap(),

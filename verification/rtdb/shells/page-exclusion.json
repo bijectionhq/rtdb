@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "rust/crates/query-operators/src/join_filters.rs"
+        "rust/crates/query/src/operators/join_filters.rs"
       ],
       "require": {
         "unsummarized pages always survive join pruning": "let Some\\(schema\\) = join_filters_step::summarized_fields\\(columns\\.is_empty\\(\\), schema\\) else \\{ return Ok\\(true\\); \\};",
@@ -98,7 +98,7 @@
     },
     {
       "paths": [
-        "rust/crates/query-operators/src/keys/equality.rs"
+        "rust/crates/query/src/operators/keys/equality.rs"
       ],
       "require": {
         "both zeros and every spelling of a URI share a join hash": "H::Number\\(bits\\) => number\\(NumberWord::double\\(bits\\)\\),\\s*H::Bytes\\(bytes\\) => rtdb_columnar::xxhash32\\(bytes, 0\\),\\s*H::Uri\\(text\\) => equality_step::uri_word\\(UriParts::parse\\(text\\)\\.map\\(\\|uri\\| fnv\\(uri\\.form\\(\\)\\)\\)\\),",
@@ -114,7 +114,7 @@
     },
     {
       "paths": [
-        "rust/crates/query-operators/src/keys/equality/word_step.rs"
+        "rust/crates/query/src/operators/keys/equality/word_step.rs"
       ],
       "require": {
         "the order word selects the corresponding hash input": "pub\\(super\\) fn hash_input_step<'a>\\(word: Word<'a>\\) \\-> HashInput<'a> \\{\\s*match word \\{\\s*Word::Absent \\| Word::Members => HashInput::Fixed\\(0\\),\\s*Word::Truth\\(truth\\) => HashInput::Fixed\\(equality_step::truth_hash\\(truth\\)\\),\\s*Word::Number\\(bits\\) => HashInput::Number\\(bits\\),\\s*Word::Bytes\\(bytes\\) => HashInput::Bytes\\(bytes\\),\\s*Word::Uri\\(text\\) => HashInput::Uri\\(text\\),\\s*Word::Time\\(place\\) => HashInput::Time\\(place\\),\\s*Word::One\\(count\\) => HashInput::One\\(count\\),\\s*Word::Two\\(first, second\\) => HashInput::Two\\(first, second\\),\\s*Word::Three\\(first, second, third\\) => HashInput::Three\\(first as i64, second as i64, third\\),\\s*\\}"
@@ -122,7 +122,7 @@
     },
     {
       "paths": [
-        "rust/crates/query-operators/src/keys/batch.rs"
+        "rust/crates/query/src/operators/keys/batch.rs"
       ],
       "require": {
         "a direct reader hashes a date-time as its value does": "Self::Timestamp\\(key\\)\\ =>\\ hashing\\.placed\\(\\|zone\\|\\ key\\.placed\\(zone\\)\\),\\s*Self::Date\\(days\\)\\ =>\\ hashing\\.placed\\(\\|zone\\|\\ OrderKey::from_day\\(days,\\ zone\\)\\),",
@@ -139,7 +139,7 @@
     },
     {
       "paths": [
-        "rust/crates/query-operators/src/batch_join.rs"
+        "rust/crates/query/src/operators/batch_join.rs"
       ],
       "require": {
         "every join keys its table by the join hash": "let\\ hash\\ =\\ KeyHash::join\\(work\\.timezone\\(\\)\\);",
@@ -148,7 +148,7 @@
     },
     {
       "paths": [
-        "rust/crates/query-operators/src/theta.rs"
+        "rust/crates/query/src/operators/theta.rs"
       ],
       "require": {
         "a join comparison of numbers is the exact one": "=>\\ scalar_order::int_float\\(left,\\ right\\.to_bits\\(\\)\\),[\\s\\S]*?scalar_order::reversed\\(scalar_order::int_float\\(right,\\ left\\.to_bits\\(\\)\\)\\),[\\s\\S]*?TotalF64::new\\(left\\)\\.cmp\\(\\&TotalF64::new\\(right\\)\\)"
@@ -156,7 +156,7 @@
     },
     {
       "paths": [
-        "rust/crates/query-operators/src/vectorized_filter.rs"
+        "rust/crates/query/src/operators/vectorized_filter.rs"
       ],
       "require": {
         "a vector filter compares floats as SQL equality does": "double_admitted\\(admits, cell\\.to_bits\\(\\), literal\\)[\\s\\S]*?double_admitted\\(admits, left\\.to_bits\\(\\), right\\.to_bits\\(\\)\\)",
@@ -164,14 +164,14 @@
       }
     },
     {
-      "paths": ["rust/crates/query-operators/src/keys/purpose.rs"],
+      "paths": ["rust/crates/query/src/operators/keys/purpose.rs"],
       "require": {
         "only grouped equality groups absent decoded keys": "fn groups_absent\\(nulls: NullEquality\\) -> bool \\{\\s*match nulls \\{\\s*NullEquality::Unknown => false,\\s*NullEquality::Grouped => true,\\s*\\}\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/query-operators/src/keys/mod.rs"
+        "rust/crates/query/src/operators/keys/mod.rs"
       ],
       "require": {
         "a decoded key compares by the one group relation": "fn compare_key_values\\(&self, left: &Value, right: &Value, equality: NullEquality, scope: &AllocationScope\\) -> Result<Option<bool>> \\{\\s*if purpose::groups_absent\\(equality\\) \\{\\s*return rtdb_lang::same_group_in_timezone\\(left, right, self\\.timezone\\(\\)\\)\\.map\\(Some\\);\\s*\\}\\s*rtdb_lang::sql_eq_in_timezone\\(left, right, self\\.timezone\\(\\), scope\\)\\s*\\}"

@@ -9,8 +9,8 @@ use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::time
 use tokio_util::sync::CancellationToken;
 use rtdb_eval::parameters::BoundParameters;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
-use rtdb_query_operators::BatchInput;
-use rtdb_query_operators::{RuntimeSchema, expression_execution::OuterRows};
+use crate::operators::BatchInput;
+use crate::operators::{RuntimeSchema, expression_execution::OuterRows};
 
 struct Input { pages: VecDeque<Vec<i64>>,polls: Arc<AtomicUsize>,failure: Option<usize>,memory: Arc<MemoryBudget> }
 #[async_trait]
@@ -48,7 +48,7 @@ async fn computed_unnest_lends_reached_text_and_marks_only_outer_rows_without_or
     use arrow_array::{Array, ListArray, StringArray};
     use arrow_buffer::{NullBuffer, OffsetBuffer};
     use arrow_schema::{DataType, Field as ArrowField};
-    use {rtdb_columnar::Column, rtdb_query_operators::single_batch};
+    use {rtdb_columnar::Column, crate::operators::single_batch};
 
     let execution = execution(1);
     let memory = &execution.context.memory;
@@ -104,7 +104,7 @@ async fn computed_unnest_lends_reached_text_and_marks_only_outer_rows_without_or
 async fn computed_unnest_interleaves_compatible_text_columns_into_one_child_vector() {
     use arrow_array::StringArray;
     use arrow_schema::{DataType, Field as ArrowField};
-    use {rtdb_columnar::Column, rtdb_query_operators::single_batch};
+    use {rtdb_columnar::Column, crate::operators::single_batch};
 
     let execution = execution(1);
     let memory = &execution.context.memory;
@@ -277,7 +277,7 @@ async fn union_and_distinct_keep_complete_nonempty_source_selections() {
     let runtime = RuntimeSchema::fixed(&schema(), &execution.context.memory).unwrap();
     let baseline = execution.context.memory.used_bytes();
     let input = Box::new(BatchUnion::new(left, right));
-    let mut cursor = BatchDistinct::new(BatchInput::native(input), Arc::clone(&runtime), Arc::clone(&execution.context) as Arc<dyn rtdb_query_operators::keys::KeyWork + Send>, execution.context.spill_access()).unwrap();
+    let mut cursor = BatchDistinct::new(BatchInput::native(input), Arc::clone(&runtime), Arc::clone(&execution.context) as Arc<dyn crate::operators::keys::KeyWork + Send>, execution.context.spill_access()).unwrap();
     assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[1,2]);
     assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[3,4]);
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -299,7 +299,7 @@ async fn intersection_and_difference_preserve_left_pages_and_multiplicities() {
         let (right,_) = input(vec![vec![],vec![1,2]],&execution);
         let baseline = execution.context.memory.used_bytes();
         let mut cursor = BatchSet::new(
-            BatchInput::native(left), BatchInput::native(right), operator, all, Arc::clone(&runtime), Arc::clone(&execution.context) as Arc<dyn rtdb_query_operators::keys::KeyWork + Send>,
+            BatchInput::native(left), BatchInput::native(right), operator, all, Arc::clone(&runtime), Arc::clone(&execution.context) as Arc<dyn crate::operators::keys::KeyWork + Send>,
             execution.context.spill_access(),
         );
         let mut observed = Vec::new();
@@ -666,8 +666,8 @@ async fn mixed_values_copies_exact_bound_columns_without_decoding_their_paramete
         (4, vec![Value::F32(-0.0); 3]),
     ] {
         let baseline = memory.used_bytes();
-        let nulls = rtdb_query_operators::literals::bound_values_nulls(&rows, position, &execution.expressions()).unwrap().unwrap();
-        let (column, charge) = rtdb_query_operators::literals::pack_bound_values_column(&rows, position, nulls, &execution.expressions()).unwrap();
+        let nulls = crate::operators::literals::bound_values_nulls(&rows, position, &execution.expressions()).unwrap().unwrap();
+        let (column, charge) = crate::operators::literals::pack_bound_values_column(&rows, position, nulls, &execution.expressions()).unwrap();
         assert!(memory.used_bytes() > baseline);
         for (row, value) in values.iter().enumerate() {
             assert_eq!(column.value(row).unwrap(), *value);
@@ -832,7 +832,7 @@ async fn coalescing_keeps_semantic_batch_order_and_drops_partial_output_on_failu
     let context = &execution.context;
     let pages = (0..5).map(|page| (page * 60..(page + 1) * 60).collect::<Vec<i64>>()).collect::<Vec<_>>();
     let (input, _) = input(pages.clone(), &execution);
-    let mut cursor = rtdb_query_operators::coalesce_pages(input, Arc::clone(context));
+    let mut cursor = crate::operators::coalesce_pages(input, Arc::clone(context));
     for span in [0..60, 60..120, 120..240, 240..300] {
         let batch = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(values(batch), span.collect::<Vec<_>>());
@@ -844,7 +844,7 @@ async fn coalescing_keeps_semantic_batch_order_and_drops_partial_output_on_failu
         pages: pages.into(), polls: Arc::new(AtomicUsize::new(0)), failure: Some(3), memory: Arc::clone(&context.memory),
     });
     let baseline = context.memory.used_bytes();
-    let mut cursor = rtdb_query_operators::coalesce_pages(input, Arc::clone(context));
+    let mut cursor = crate::operators::coalesce_pages(input, Arc::clone(context));
     drop(cursor.next_batch().await.unwrap().unwrap());
     drop(cursor.next_batch().await.unwrap().unwrap());
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "test/page");

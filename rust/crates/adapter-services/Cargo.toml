@@ -61,7 +61,6 @@ rtdb-cell-ingress.workspace = true
 rtdb-adapter-server.workspace = true
 rtdb-adapter-feeds = { workspace = true, features = ["writer"] }
 rtdb-cell-records.workspace = true
-rtdb-seal-history.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
 rtdb-domain.workspace = true

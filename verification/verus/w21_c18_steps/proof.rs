@@ -4,7 +4,7 @@
 mod cut_step;
 #[path = "../../../rust/crates/adapter-api/src/evidence/seal_step.rs"]
 mod seal_step;
-#[path = "../../../rust/crates/query-operators/src/literals/literals_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/literals/literals_step.rs"]
 mod literals_step;
 #[path = "../../../rust/crates/query/src/scan/open/open_step.rs"]
 mod open_step;

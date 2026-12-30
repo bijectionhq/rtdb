@@ -2,7 +2,7 @@
   "summary": "Pure steps for database end statements, member reads, flat sort words, scan fragments, census timelines and row address histories.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/database_end.rs",
-    "rust/crates/query-operators/src/sort/flat_order.rs",
+    "rust/crates/query/src/operators/sort/flat_order.rs",
     "rust/crates/query-scan/src/fragment.rs",
     "rust/crates/fold-persisted/src/census/timeline.rs",
     "rust/crates/fold-persisted/src/history/address_history.rs"
@@ -33,14 +33,14 @@
     "proof::member_read_step::copy_digest": "verification/verus/w21_c19_steps/member_read_step.rs",
     "proof::member_read_step::read_digest": "verification/verus/w21_c19_steps/member_read_step.rs",
     "proof::member_read_step::complete": "verification/verus/w21_c19_steps/member_read_step.rs",
-    "proof::flat_order_step::word_decides": "rust/crates/query-operators/src/sort/flat_order_step.rs",
-    "proof::flat_order_step::kind_fits": "rust/crates/query-operators/src/sort/flat_order_step.rs",
-    "proof::flat_order_step::present": "rust/crates/query-operators/src/sort/flat_order_step.rs",
-    "proof::flat_order_step::boolean_word": "rust/crates/query-operators/src/sort/flat_order_step.rs",
-    "proof::flat_order_step::widen": "rust/crates/query-operators/src/sort/flat_order_step.rs",
-    "proof::flat_order_step::compare_words": "rust/crates/query-operators/src/sort/flat_order_step.rs",
-    "proof::flat_order_step::prefix_byte": "rust/crates/query-operators/src/sort/flat_order_step.rs",
-    "proof::flat_order_step::prefix": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+    "proof::flat_order_step::word_decides": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+    "proof::flat_order_step::kind_fits": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+    "proof::flat_order_step::present": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+    "proof::flat_order_step::boolean_word": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+    "proof::flat_order_step::widen": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+    "proof::flat_order_step::compare_words": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+    "proof::flat_order_step::prefix_byte": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+    "proof::flat_order_step::prefix": "rust/crates/query/src/operators/sort/flat_order_step.rs",
     "proof::fragment_step::prefix_fits": "rust/crates/query-scan/src/fragment_step.rs",
     "proof::fragment_step::valid_bucket": "rust/crates/query-scan/src/fragment_step.rs",
     "proof::fragment_step::split_depth": "rust/crates/query-scan/src/fragment_step.rs",
@@ -348,14 +348,14 @@
       "defect": "Trusts a fixed binary prefix even on ties.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "find": "    !variable_bytes && !fixed_bytes\n",
           "replace": "    !variable_bytes\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "function": "word_decides",
           "category": "postcondition not satisfied"
         }
@@ -365,14 +365,14 @@
       "defect": "Rejects an untyped null column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "find": "    match agreement {\n        None => true,\n",
           "replace": "    match agreement {\n        None => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "function": "kind_fits",
           "category": "postcondition not satisfied"
         }
@@ -382,14 +382,14 @@
       "defect": "Reverses the null bitmap.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "find": "        Some(valid) => valid,\n",
           "replace": "        Some(valid) => !valid,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "function": "present",
           "category": "postcondition not satisfied"
         }
@@ -399,14 +399,14 @@
       "defect": "Sorts true before false.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "find": "    if value { 1 } else { 0 }\n",
           "replace": "    if value { 0 } else { 1 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "function": "boolean_word",
           "category": "postcondition not satisfied"
         }
@@ -416,14 +416,14 @@
       "defect": "Collapses every signed key to zero.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "find": "    value as i64\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "function": "widen",
           "category": "postcondition not satisfied"
         }
@@ -433,14 +433,14 @@
       "defect": "Reverses unequal words before direction is applied.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "find": "    if left == right { 0 } else if left < right { -1 } else { 1 }\n",
           "replace": "    if left == right { 0 } else if left < right { 1 } else { -1 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "function": "compare_words",
           "category": "postcondition not satisfied"
         }
@@ -450,14 +450,14 @@
       "defect": "Pads a short prefix with a nonzero byte.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "find": "    if at < bytes.len() { bytes[at] } else { 0 }\n",
           "replace": "    if at < bytes.len() { bytes[at] } else { 1 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "function": "prefix_byte",
           "category": "postcondition not satisfied"
         }
@@ -467,14 +467,14 @@
       "defect": "Drops all bytes in the short prefix.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "find": "    word\n",
           "replace": "    [0u8; 8]\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "function": "prefix",
           "category": "postcondition not satisfied"
         }

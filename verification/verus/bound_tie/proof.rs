@@ -5,7 +5,7 @@ extern crate self as rtdb_scalar;
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 
-#[path = "../../../rust/crates/query-operators/src/sort/bound_cutoff.rs"]
+#[path = "../../../rust/crates/query/src/operators/sort/bound_cutoff.rs"]
 pub mod bound_cutoff;
 
 #[path = "../../../rust/crates/query-scan/src/bound_tie.rs"]

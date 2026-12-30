@@ -5,7 +5,7 @@ use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Catalog, CatalogLookups, ColumnId, Field, PreparedStatement, RecordingCatalog, Schema, SqlNotice, Statement};
 use rtdb_observe::TraceValue;
-use rtdb_query_operators::RuntimeSchema;
+use rtdb_query::operators::RuntimeSchema;
 use rtdb_query::{PreparedQuery, QueryAdmission, QueryBinding, QueryContext, QueryCursor, StatementSettings};
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, RowUse, StatementKind, StatementSyntaxBatch};

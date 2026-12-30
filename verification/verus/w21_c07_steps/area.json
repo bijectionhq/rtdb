@@ -5,9 +5,9 @@
     "rust/crates/cell-registers/src/records/drop.rs",
     "rust/crates/eval/src/run/column/nested.rs",
     "rust/crates/identity/src/trust.rs",
-    "rust/crates/query-operators/src/flat_keys.rs",
-    "rust/crates/query-operators/src/flat_keys/cell.rs",
-    "rust/crates/query-operators/src/sort/mod.rs"
+    "rust/crates/query/src/operators/flat_keys.rs",
+    "rust/crates/query/src/operators/flat_keys/cell.rs",
+    "rust/crates/query/src/operators/sort/mod.rs"
   ],
   "flags": [
     "--edition",
@@ -33,14 +33,14 @@
     "proof::counter_admission::wait_allowed": "rust/crates/bounds/src/owner_counter/admission.rs",
     "proof::laws::adds_and_settlements_share_the_key": "verification/verus/w21_c07_steps/laws.rs",
     "proof::laws::retry_wait_is_decision_only": "verification/verus/w21_c07_steps/laws.rs",
-    "proof::order_step::scalar_class": "rust/crates/query-operators/src/sort/order_step.rs",
-    "proof::order_step::refuses": "rust/crates/query-operators/src/sort/order_step.rs",
-    "proof::order_step::is_exact": "rust/crates/query-operators/src/sort/order_step.rs",
-    "proof::order_step::is_inexact": "rust/crates/query-operators/src/sort/order_step.rs",
-    "proof::order_step::no_legs": "rust/crates/query-operators/src/sort/order_step.rs",
-    "proof::order_step::with_leg": "rust/crates/query-operators/src/sort/order_step.rs",
-    "proof::order_step::stands_after": "rust/crates/query-operators/src/sort/order_step.rs",
-    "proof::order_step::joins_types": "rust/crates/query-operators/src/sort/order_step.rs",
+    "proof::order_step::scalar_class": "rust/crates/query/src/operators/sort/order_step.rs",
+    "proof::order_step::refuses": "rust/crates/query/src/operators/sort/order_step.rs",
+    "proof::order_step::is_exact": "rust/crates/query/src/operators/sort/order_step.rs",
+    "proof::order_step::is_inexact": "rust/crates/query/src/operators/sort/order_step.rs",
+    "proof::order_step::no_legs": "rust/crates/query/src/operators/sort/order_step.rs",
+    "proof::order_step::with_leg": "rust/crates/query/src/operators/sort/order_step.rs",
+    "proof::order_step::stands_after": "rust/crates/query/src/operators/sort/order_step.rs",
+    "proof::order_step::joins_types": "rust/crates/query/src/operators/sort/order_step.rs",
     "proof::nested_step::offsets_fit": "rust/crates/eval/src/run/column/nested/nested_step.rs",
     "proof::nested_step::list_offset": "rust/crates/eval/src/run/column/nested/nested_step.rs",
     "proof::nested_step::is_empty_list": "rust/crates/eval/src/run/column/nested/nested_step.rs",
@@ -56,14 +56,14 @@
     "proof::trust_step::last_place": "rust/crates/identity/src/trust/trust_step.rs",
     "proof::address::address_step::end_agrees": "rust/crates/bounds/src/owner_counter/address_step.rs",
     "proof::drop_step::label_fits": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
-    "proof::flat_keys_step::place_word": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
-    "proof::flat_keys_step::place_number": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
-    "proof::flat_keys_step::fixed_hash": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
-    "proof::flat_keys_step::is_missing": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
-    "proof::flat_keys_step::is_flat": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
-    "proof::flat_keys_step::holds_cells": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
-    "proof::flat_keys_step::kind_stands": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
-    "proof::flat_keys_step::reads_nulls": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::place_word": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::place_number": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::fixed_hash": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::is_missing": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::is_flat": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::holds_cells": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::kind_stands": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::reads_nulls": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
     "proof::address::Tenure::opened_all": "rust/crates/bounds/src/owner_counter/address.rs",
     "proof::address::Address::cmp": "rust/crates/bounds/src/owner_counter/address.rs",
     "proof::address::Address::partial_cmp": "rust/crates/bounds/src/owner_counter/address.rs",
@@ -160,12 +160,12 @@
     "w21_c07_flat_place_word": {
       "defect": "Refuse the last legal group number.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "find": "if number < u32::MAX as usize {",
         "replace": "if number < u32::MAX as usize - 1 {"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "function": "place_word",
         "category": "postcondition not satisfied"
       }]
@@ -173,12 +173,12 @@
     "w21_c07_flat_place_number": {
       "defect": "Read the packed word as the row without reversing the offset.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "find": "word.wrapping_sub(1) as usize",
         "replace": "word as usize"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "function": "place_number",
         "category": "postcondition not satisfied"
       }]
@@ -186,12 +186,12 @@
     "w21_c07_flat_fixed_hash": {
       "defect": "Send true to the fixed hash of false.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "find": "Some(true) => 0x243f_6a88_85a3_08d3,",
         "replace": "Some(true) => 0x1319_8a2e_0370_7344,"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "function": "fixed_hash",
         "category": "postcondition not satisfied"
       }]
@@ -199,11 +199,11 @@
     "w21_c07_fixed_hash_collision": {
       "defect": "Make the contract and implementation agree on a collision between true and false.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "find": "Some(true) => 0x243f_6a88_85a3_08d3u64,",
         "replace": "Some(true) => 0x1319_8a2e_0370_7344u64,"
       }, {
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "find": "Some(true) => 0x243f_6a88_85a3_08d3,",
         "replace": "Some(true) => 0x1319_8a2e_0370_7344,"
       }],
@@ -216,12 +216,12 @@
     "w21_c07_flat_is_missing": {
       "defect": "Read a valid cell as absent.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "find": "matches!(valid, Some(false))",
         "replace": "matches!(valid, Some(true))"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "function": "is_missing",
         "category": "postcondition not satisfied"
       }]
@@ -229,12 +229,12 @@
     "w21_c07_flat_is_flat": {
       "defect": "Read an array under a different physical field type.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "find": "    rows == expected && same_type && metadata == 0",
         "replace": "    rows == expected && metadata == 0"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "function": "is_flat",
         "category": "postcondition not satisfied"
       }]
@@ -242,12 +242,12 @@
     "w21_c07_flat_holds_cells": {
       "defect": "Read values from a declared bottom type.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "find": "!matches!(nothing, Some(true))",
         "replace": "!matches!(nothing, Some(false))"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "function": "holds_cells",
         "category": "postcondition not satisfied"
       }]
@@ -255,12 +255,12 @@
     "w21_c07_flat_kind_stands": {
       "defect": "Bind a logical type that disagrees with the physical kind.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "find": "!matches!(agrees, Some(false))",
         "replace": "!matches!(agrees, Some(true))"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "function": "kind_stands",
         "category": "postcondition not satisfied"
       }]
@@ -268,12 +268,12 @@
     "w21_c07_flat_reads_nulls": {
       "defect": "Discard a validity mask containing a single missing cell.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "find": "    missing != 0",
         "replace": "    missing > 1"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "file": "rust/crates/query/src/operators/flat_keys/flat_keys_step.rs",
         "function": "reads_nulls",
         "category": "postcondition not satisfied"
       }]
@@ -282,14 +282,14 @@
       "defect": "Forgets the unsigned 64-bit leg of a mixed numeric key.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "find": "S::U32 | S::U64 => LegClass::Exact,",
           "replace": "S::U32 => LegClass::Exact,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "function": "scalar_class",
           "category": "postcondition not satisfied"
         }
@@ -299,12 +299,12 @@
       "defect": "Both the classifier and the contract allow partial sorting of URI keys.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "find": "S::IntervalMonthDayMicro | S::Uri => LegClass::Refusing,",
           "replace": "S::IntervalMonthDayMicro => LegClass::Refusing,"
         },
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "find": "(*ty) is IntervalMonthDayMicro || (*ty) is Uri",
           "replace": "(*ty) is IntervalMonthDayMicro"
         }
@@ -321,14 +321,14 @@
       "defect": "Takes legs that can refuse for harmless ones.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "find": "matches!(class, LegClass::Refusing)",
           "replace": "matches!(class, LegClass::Plain)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "function": "refuses",
           "category": "postcondition not satisfied"
         }
@@ -338,14 +338,14 @@
       "defect": "Overlooks whole numbers.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "find": "matches!(class, LegClass::Exact)",
           "replace": "matches!(class, LegClass::Plain)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "function": "is_exact",
           "category": "postcondition not satisfied"
         }
@@ -355,14 +355,14 @@
       "defect": "Overlooks the other numbers.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "find": "matches!(class, LegClass::Inexact)",
           "replace": "matches!(class, LegClass::Plain)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "function": "is_inexact",
           "category": "postcondition not satisfied"
         }
@@ -372,14 +372,14 @@
       "defect": "Finds whole numbers in a type without legs.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "find": "Legs { may_refuse: false, exact: false, inexact: false }",
           "replace": "Legs { may_refuse: false, exact: true, inexact: false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "function": "no_legs",
           "category": "postcondition not satisfied"
         }
@@ -389,14 +389,14 @@
       "defect": "Forgets the whole numbers of the earlier legs.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "find": "exact: legs.exact || is_exact(class),",
           "replace": "exact: is_exact(class),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "function": "with_leg",
           "category": "postcondition not satisfied"
         }
@@ -406,14 +406,14 @@
       "defect": "Moves a row back that ties.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "find": "matches!(order, Ordering::Greater)",
           "replace": "!matches!(order, Ordering::Less)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "function": "stands_after",
           "category": "postcondition not satisfied"
         }
@@ -423,14 +423,14 @@
       "defect": "Never joins a new tuple of types.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "find": "        None => true,",
           "replace": "        None => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "function": "joins_types",
           "category": "postcondition not satisfied"
         }

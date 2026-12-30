@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/unit-store/src/ephemeral.rs",
     "rust/crates/columnar/src/apply.rs",
-    "rust/crates/query-operators/src/theta.rs",
+    "rust/crates/query/src/operators/theta.rs",
     "rust/crates/unit-store/src/publication.rs",
     "rust/crates/cell/src/analytical_pool.rs",
     "rust/crates/format/src/hll.rs",
@@ -31,15 +31,15 @@
     "proof::apply_step::descriptor_bytes": "rust/crates/columnar/src/apply/apply_step.rs",
     "proof::apply_step::is_one_page": "rust/crates/columnar/src/apply/apply_step.rs",
     "proof::apply_step::is_nullable": "rust/crates/columnar/src/apply/apply_step.rs",
-    "proof::theta_step::shared_kind": "rust/crates/query-operators/src/theta/theta_step.rs",
-    "proof::theta_step::needs_residual_keys": "rust/crates/query-operators/src/theta/theta_step.rs",
-    "proof::theta_step::test_bytes": "rust/crates/query-operators/src/theta/theta_step.rs",
-    "proof::theta_step::day_of": "rust/crates/query-operators/src/theta/theta_step.rs",
-    "proof::theta_step::settled_by_left": "rust/crates/query-operators/src/theta/theta_step.rs",
-    "proof::theta_step::holds": "rust/crates/query-operators/src/theta/theta_step.rs",
-    "proof::theta_step::reads_null": "rust/crates/query-operators/src/theta/theta_step.rs",
-    "proof::theta_step::reads_counts": "rust/crates/query-operators/src/theta/theta_step.rs",
-    "proof::theta_step::counts_alike": "rust/crates/query-operators/src/theta/theta_step.rs",
+    "proof::theta_step::shared_kind": "rust/crates/query/src/operators/theta/theta_step.rs",
+    "proof::theta_step::needs_residual_keys": "rust/crates/query/src/operators/theta/theta_step.rs",
+    "proof::theta_step::test_bytes": "rust/crates/query/src/operators/theta/theta_step.rs",
+    "proof::theta_step::day_of": "rust/crates/query/src/operators/theta/theta_step.rs",
+    "proof::theta_step::settled_by_left": "rust/crates/query/src/operators/theta/theta_step.rs",
+    "proof::theta_step::holds": "rust/crates/query/src/operators/theta/theta_step.rs",
+    "proof::theta_step::reads_null": "rust/crates/query/src/operators/theta/theta_step.rs",
+    "proof::theta_step::reads_counts": "rust/crates/query/src/operators/theta/theta_step.rs",
+    "proof::theta_step::counts_alike": "rust/crates/query/src/operators/theta/theta_step.rs",
     "proof::publication_step::attempt_id": "rust/crates/unit-store/src/publication/publication_step.rs",
     "proof::publication_step::attempt_position": "rust/crates/unit-store/src/publication/publication_step.rs",
     "proof::publication_step::claim_end": "rust/crates/unit-store/src/publication/publication_step.rs",
@@ -358,14 +358,14 @@
       "defect": "Compares two types that have no kind in common as numbers.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "find": "else { Shared::Nothing }",
           "replace": "else { Shared::Number }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "function": "shared_kind",
           "category": "postcondition not satisfied"
         }
@@ -375,14 +375,14 @@
       "defect": "Forgets that an earlier test asked for residual keys.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "find": "    asked || !number\n",
           "replace": "    !number\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "function": "needs_residual_keys",
           "category": "postcondition not satisfied"
         }
@@ -392,14 +392,14 @@
       "defect": "Leaves the new test uncharged.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "find": "    count.checked_mul(each)\n",
           "replace": "    held.checked_mul(each)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "function": "test_bytes",
           "category": "postcondition not satisfied"
         }
@@ -409,14 +409,14 @@
       "defect": "Puts a moment before the epoch on the day after it.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "find": "{ -whole - 1 }",
           "replace": "{ -whole }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "function": "day_of",
           "category": "postcondition not satisfied"
         }
@@ -426,14 +426,14 @@
       "defect": "Reads no right side where the left one is there.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "find": "    residual && !left\n",
           "replace": "    residual && left\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "function": "settled_by_left",
           "category": "postcondition not satisfied"
         }
@@ -443,14 +443,14 @@
       "defect": "Lets a comparison without an answer hold.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "find": "    matches!(answer, Some(true))\n",
           "replace": "    !matches!(answer, Some(false))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "function": "holds",
           "category": "postcondition not satisfied"
         }
@@ -460,14 +460,14 @@
       "defect": "Reads a column that can hold no null as null.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "find": "    marked || (null_column && nullable)\n",
           "replace": "    marked || null_column\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "function": "reads_null",
           "category": "postcondition not satisfied"
         }
@@ -477,14 +477,14 @@
       "defect": "Reads the counts of a column that declares another kind.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "find": "    !extension && !matches!(declared, Some(false))\n",
           "replace": "    !extension\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "function": "reads_counts",
           "category": "postcondition not satisfied"
         }
@@ -494,14 +494,14 @@
       "defect": "Compares a timestamp with a zone to one without.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "find": "    same_unit && zoned == other_zoned\n",
           "replace": "    same_unit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "file": "rust/crates/query/src/operators/theta/theta_step.rs",
           "function": "counts_alike",
           "category": "postcondition not satisfied"
         }

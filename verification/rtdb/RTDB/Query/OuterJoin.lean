@@ -54,7 +54,7 @@ A hash join probes one side against a table built from the other. It keeps a pro
 nothing matched it (`extendsProbe`), and a build row by tracking whether a probe row matched it. Which sides are kept is
 `JoinKind.extendsSide`. One kept probe row's output is `matchFor` (`probe_output_is_match`), and
 `Semantics.hash_join_is_kept` proves the whole join for either build side.
-Rust: `rtdb-query-operators` `join_sides` (Verus area and link area `join_sides`). -/
+Rust: `rtdb_query::operators` `join_sides` (Verus area and link area `join_sides`). -/
 
 /-- A probe row is extended with NULL when its side is kept and no build row matched it. -/
 def extendsProbe (keeps matched : Bool) : Bool := keeps && !matched

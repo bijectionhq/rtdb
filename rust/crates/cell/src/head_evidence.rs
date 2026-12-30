@@ -22,7 +22,7 @@ use crate::floor_evidence::{FloorEvidence, birth_packet, restorable_floor};
 use crate::observed::{LogPlace, Observed, end_position};
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use crate::stored_seal_history::StoredSealHistory;
-use rtdb_head_look::told_end::{EndRead, LossRead, NameRead, ToldEnd, told_end};
+use rtdb_cell_records::head_look::told_end::{EndRead, LossRead, NameRead, ToldEnd, told_end};
 
 #[path = "head_evidence_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

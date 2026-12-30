@@ -32,10 +32,10 @@ pub mod lex_native;
 #[path = "../../../rust/crates/storage-encoding/src/flat_truth.rs"]
 pub mod flat_truth;
 
-#[path = "../../../rust/crates/query-operators/src/truth_rows.rs"]
+#[path = "../../../rust/crates/query/src/operators/truth_rows.rs"]
 mod truth_rows;
 
-#[path = "../../../rust/crates/query-operators/src/flat_scan.rs"]
+#[path = "../../../rust/crates/query/src/operators/flat_scan.rs"]
 mod flat_scan;
 
 #[path = "../../../rust/crates/format/src/key_bound.rs"]

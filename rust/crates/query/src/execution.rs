@@ -2,13 +2,13 @@ use std::sync::OnceLock;
 use rtdb_budget::memory::MemoryBudget;
 
 use std::sync::Arc;
-use rtdb_query_operators::RuntimeSchema;
+use crate::operators::RuntimeSchema;
 use {rtdb_value::error::Result, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 use crate::{QueryContext, invalid};
-use rtdb_query_operators::expression_execution::{ExpressionExecution, OuterInput, OuterRows};
+use crate::operators::expression_execution::{ExpressionExecution, OuterInput, OuterRows};
 use rtdb_eval::parameters::{ArrowBinding, OverlayValue, ParameterTypes};
 use rtdb_budget::allocation::AllocationScope;
-use rtdb_query_operators::list::ListCursor;
+use crate::operators::list::ListCursor;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod execution_step;
@@ -18,7 +18,7 @@ pub(crate) struct Execution {
     pub context: Arc<QueryContext>,
     pub parameters: Arc<rtdb_eval::parameters::BoundParameters>,
     pub outer: Arc<OuterRows>,
-    pub bindings: Option<Arc<rtdb_query_operators::materialized::BindingScope>>,
+    pub bindings: Option<Arc<crate::operators::materialized::BindingScope>>,
     pub analysis: Option<Arc<crate::analysis::AnalysisNode>>,
 }
 
@@ -30,10 +30,10 @@ impl Execution {
         }
     }
 
-    pub(crate) fn operator_observation(&self) -> Arc<dyn rtdb_query_operators::trace::OperatorObservation> {
+    pub(crate) fn operator_observation(&self) -> Arc<dyn crate::operators::trace::OperatorObservation> {
         match &self.analysis {
-            Some(node) => Arc::clone(node) as Arc<dyn rtdb_query_operators::trace::OperatorObservation>,
-            None => rtdb_query_operators::trace::discarding_operator_observation(),
+            Some(node) => Arc::clone(node) as Arc<dyn crate::operators::trace::OperatorObservation>,
+            None => crate::operators::trace::discarding_operator_observation(),
         }
     }
 }
@@ -265,7 +265,7 @@ mod apply_argument_tests {
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::timestamp::Timestamp;
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_query_operators::expression_execution::ExpressionInputs;
+    use crate::operators::expression_execution::ExpressionInputs;
     use tokio_util::sync::CancellationToken;
     use arrow_array::{Int64Array, RecordBatch};
     use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};

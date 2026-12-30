@@ -1,19 +1,19 @@
 {
   "summary": "A page of cells is tested in one pass. The bit of a row is what the test says of the cell of that row, for one column, for two side by side and for rows asked by number. Two doubles compare by the key relation of their numeric values: the zeros are equal, and all NaNs are one value.",
   "caller_sources": [
-    "rust/crates/query-operators/src/vectorized_filter.rs"
+    "rust/crates/query/src/operators/vectorized_filter.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::cell_scan::double_admitted": "rust/crates/query-operators/src/cell_scan.rs",
-    "proof::cell_scan::word_of_cells": "rust/crates/query-operators/src/cell_scan.rs",
-    "proof::cell_scan::cells_where": "rust/crates/query-operators/src/cell_scan.rs",
-    "proof::cell_scan::word_of_pairs": "rust/crates/query-operators/src/cell_scan.rs",
-    "proof::cell_scan::pairs_where": "rust/crates/query-operators/src/cell_scan.rs",
-    "proof::cell_scan::word_of_rows": "rust/crates/query-operators/src/cell_scan.rs",
-    "proof::cell_scan::rows_where": "rust/crates/query-operators/src/cell_scan.rs",
+    "proof::cell_scan::double_admitted": "rust/crates/query/src/operators/cell_scan.rs",
+    "proof::cell_scan::word_of_cells": "rust/crates/query/src/operators/cell_scan.rs",
+    "proof::cell_scan::cells_where": "rust/crates/query/src/operators/cell_scan.rs",
+    "proof::cell_scan::word_of_pairs": "rust/crates/query/src/operators/cell_scan.rs",
+    "proof::cell_scan::pairs_where": "rust/crates/query/src/operators/cell_scan.rs",
+    "proof::cell_scan::word_of_rows": "rust/crates/query/src/operators/cell_scan.rs",
+    "proof::cell_scan::rows_where": "rust/crates/query/src/operators/cell_scan.rs",
     "proof::laws::a_page_of_doubles_answers_as_its_rows": "verification/verus/cell_scan/laws.rs",
     "proof::laws::two_columns_of_doubles_answer_as_their_rows": "verification/verus/cell_scan/laws.rs",
     "proof::laws::a_list_answers_as_its_rows": "verification/verus/cell_scan/laws.rs",
@@ -41,14 +41,14 @@
       "defect": "Two doubles compare by their own bits, so -0.0 is below +0.0.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "find": "scalar_order::floats(float_bits::numeric(left), float_bits::numeric(right))",
           "replace": "scalar_order::floats(left, right)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "function": "double_admitted",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "A comparison of two doubles exchanges its sides.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "find": "scalar_order::floats(float_bits::numeric(left), float_bits::numeric(right))",
           "replace": "scalar_order::floats(float_bits::numeric(right), float_bits::numeric(left))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "function": "double_admitted",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
       "defect": "Each word of a page tests the first cells of the page.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "find": "let part = &cells[start..end];",
           "replace": "let part = &cells[0..end - start];"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "function": "word_of_cells",
           "category": "assertion failed"
         }
@@ -92,14 +92,14 @@
       "defect": "Each row of a word tests the first cell of the word.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "find": "{ test(part[at]) }",
           "replace": "{ test(part[0]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "function": "word_of_cells",
           "category": "unable to prove post-condition of closure"
         }
@@ -109,14 +109,14 @@
       "defect": "Two columns are tested as the left one with itself.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "find": "{ test(one_side[at], other[at]) }",
           "replace": "{ test(one_side[at], one_side[at]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "function": "word_of_pairs",
           "category": "unable to prove post-condition of closure"
         }
@@ -126,14 +126,14 @@
       "defect": "The right column gives its first cells to every word.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "find": "(&left[start..end], &right[start..end])",
           "replace": "(&left[start..end], &right[0..end - start])"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "function": "word_of_pairs",
           "category": "assertion failed"
         }
@@ -143,14 +143,14 @@
       "defect": "Each word of a page asks for the first rows of the page.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "find": "{ test(start + at) }",
           "replace": "{ test(at) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "function": "word_of_rows",
           "category": "unable to prove post-condition of closure"
         }
@@ -160,14 +160,14 @@
       "defect": "The scan of a column gives no word for any row.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "find": "decided_words(cells.len(), pack, pulse);\n    words\n",
           "replace": "decided_words(cells.len(), pack, pulse);\n    Ok(Vec::new())\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "function": "cells_where",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +177,14 @@
       "defect": "The scan of two columns gives no word for any row.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "find": "decided_words(left.len(), pack, pulse);\n    words\n",
           "replace": "decided_words(left.len(), pack, pulse);\n    Ok(Vec::new())\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "function": "pairs_where",
           "category": "postcondition not satisfied"
         }
@@ -194,14 +194,14 @@
       "defect": "The scan by row number gives no word for any row.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "find": "decided_words(len, pack, pulse);\n    words\n",
           "replace": "decided_words(len, pack, pulse);\n    Ok(Vec::new())\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "file": "rust/crates/query/src/operators/cell_scan.rs",
           "function": "rows_where",
           "category": "postcondition not satisfied"
         }

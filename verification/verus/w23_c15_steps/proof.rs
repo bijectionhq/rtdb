@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/query-operators/src/morsel_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/morsel_step.rs"]
 mod morsel_step;
 #[path = "../../../rust/crates/query/src/erase/parts_step.rs"]
 mod parts_step;
@@ -10,7 +10,7 @@ mod pool_kek_step;
 mod fork_child_step;
 #[path = "../../../rust/crates/unit-store/src/lineage/body_step.rs"]
 mod body_step;
-#[path = "../../../rust/crates/query-operators/src/column_table_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/column_table_step.rs"]
 mod column_table_step;
 
 mod laws;

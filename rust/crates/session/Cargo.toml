@@ -23,7 +23,6 @@ verus = [
     "rtdb-lang/verus",
     "rtdb-observe/verus",
     "rtdb-plan/verus",
-    "rtdb-query-operators/verus",
     "rtdb-query-scan/verus",
     "rtdb-query/verus",
     "rtdb-schema-vocab/verus",
@@ -62,7 +61,6 @@ arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true
 parking_lot.workspace = true
-rtdb-query-operators.workspace = true
 rtdb-sql.workspace = true
 stacker.workspace = true
 base64.workspace = true

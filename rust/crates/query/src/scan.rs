@@ -5,7 +5,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
-use rtdb_query_operators::{Predicates, expressions::{BatchFilter, admitted_predicate_selection}};
+use crate::operators::{Predicates, expressions::{BatchFilter, admitted_predicate_selection}};
 use rtdb_query_scan::{
     IidProbe, PartitionFilter, TextPredicate, PartitionNarrowing, PartitionRead, PartitionScan,
     ScanEvaluator, ScanFragment, ScanParts, ScanPolicy,
@@ -185,7 +185,7 @@ pub async fn evaluate_fragment(context: Arc<QueryContext>, fragment: &ScanFragme
         arguments.use_execution_budget(&memory);
         let execution = Execution {
             parameters: Arc::new(arguments),
-            outer: rtdb_query_operators::expression_execution::OuterRows::empty(&memory)?,
+            outer: crate::operators::expression_execution::OuterRows::empty(&memory)?,
             context: Arc::clone(&context),
             bindings: None,
             analysis: None,
@@ -201,7 +201,7 @@ pub async fn evaluate_fragment(context: Arc<QueryContext>, fragment: &ScanFragme
         .await
     };
     let work = owner.run_until_cancelled(cancellation.run_until_cancelled(work));
-    context.reading(async { work.await.flatten().ok_or_else(rtdb_query_operators::expression_execution::cancelled)? }).await
+    context.reading(async { work.await.flatten().ok_or_else(crate::operators::expression_execution::cancelled)? }).await
 }
 
 impl ScanCursor {
@@ -264,7 +264,7 @@ impl BatchCursor for ScanCursor {
 
 
 #[derive(Clone)]
-pub(crate) struct PushdownFilters(pub(crate) Arc<rtdb_query_operators::join_filters::Pushdowns>);
+pub(crate) struct PushdownFilters(pub(crate) Arc<crate::operators::join_filters::Pushdowns>);
 struct SortedProbe<'a>(rtdb_format::SelectionWalk<'a>);
 
 impl IidProbe for SortedProbe<'_> {

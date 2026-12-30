@@ -2,7 +2,7 @@
   "summary": "The exact sum that SUM and AVG over decimals and durations keep: 384 bits hold every partial sum of fewer than 2^64 rows, the total is judged once at the end, and so the answer and the refusal are a function of the multiset of the rows.",
   "caller_sources": [
     "rust/crates/storage-encoding/src/exact_sum.rs",
-    "rust/crates/query-operators/src/reduction.rs",
+    "rust/crates/query/src/operators/reduction.rs",
     "rust/crates/lang/src/decimal.rs"
   ],
   "flags": [

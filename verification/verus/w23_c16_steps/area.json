@@ -1,7 +1,7 @@
 {
   "summary": "Patch pages, cell reclamation, owed erases and column pruning.",
   "caller_sources": [
-    "rust/crates/query-operators/src/patch.rs",
+    "rust/crates/query/src/operators/patch.rs",
     "rust/crates/cell/src/control/reclamation.rs",
     "rust/crates/unit-store/src/lineage/owed_erase.rs",
     "rust/crates/plan/src/rules/columns.rs"
@@ -14,16 +14,16 @@
     "silent"
   ],
   "required_functions": {
-    "proof::patch_step::parameter_bytes": "rust/crates/query-operators/src/patch_step.rs",
-    "proof::patch_step::scaled_bytes": "rust/crates/query-operators/src/patch_step.rs",
-    "proof::patch_step::span_capacity": "rust/crates/query-operators/src/patch_step.rs",
-    "proof::patch_step::output_bytes": "rust/crates/query-operators/src/patch_step.rs",
-    "proof::patch_step::valid_interval": "rust/crates/query-operators/src/patch_step.rs",
-    "proof::patch_step::open_end": "rust/crates/query-operators/src/patch_step.rs",
-    "proof::patch_step::direct_time": "rust/crates/query-operators/src/patch_step.rs",
-    "proof::patch_step::finished": "rust/crates/query-operators/src/patch_step.rs",
-    "proof::patch_step::gather_document": "rust/crates/query-operators/src/patch_step.rs",
-    "proof::patch_step::document_row": "rust/crates/query-operators/src/patch_step.rs",
+    "proof::patch_step::parameter_bytes": "rust/crates/query/src/operators/patch_step.rs",
+    "proof::patch_step::scaled_bytes": "rust/crates/query/src/operators/patch_step.rs",
+    "proof::patch_step::span_capacity": "rust/crates/query/src/operators/patch_step.rs",
+    "proof::patch_step::output_bytes": "rust/crates/query/src/operators/patch_step.rs",
+    "proof::patch_step::valid_interval": "rust/crates/query/src/operators/patch_step.rs",
+    "proof::patch_step::open_end": "rust/crates/query/src/operators/patch_step.rs",
+    "proof::patch_step::direct_time": "rust/crates/query/src/operators/patch_step.rs",
+    "proof::patch_step::finished": "rust/crates/query/src/operators/patch_step.rs",
+    "proof::patch_step::gather_document": "rust/crates/query/src/operators/patch_step.rs",
+    "proof::patch_step::document_row": "rust/crates/query/src/operators/patch_step.rs",
     "proof::reclamation_step::next_drain": "rust/crates/cell/src/control/reclamation_step.rs",
     "proof::reclamation_step::retry_soon": "rust/crates/cell/src/control/reclamation_step.rs",
     "proof::reclamation_step::wait_for": "rust/crates/cell/src/control/reclamation_step.rs",
@@ -102,14 +102,14 @@
       "defect": "Omits the conversion scratch space.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "find": "        Some(total) => scaled_bytes(total, 8, 16384),\n",
           "replace": "        Some(total) => scaled_bytes(total, 8, 0),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "function": "parameter_bytes",
           "category": "postcondition not satisfied"
         }
@@ -119,14 +119,14 @@
       "defect": "Drops the fixed allocation from the checked total.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "find": "        Some(bytes) => bytes.checked_add(extra),\n",
           "replace": "        Some(bytes) => Some(bytes),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "function": "scaled_bytes",
           "category": "postcondition not satisfied"
         }
@@ -136,14 +136,14 @@
       "defect": "Leaves no room for a closing gap.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "find": "        None => Some(1),\n",
           "replace": "        None => Some(0),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "function": "span_capacity",
           "category": "postcondition not satisfied"
         }
@@ -153,14 +153,14 @@
       "defect": "Forgets the four timestamp slots per span.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "find": "    match scaled_bytes(spans, 48, 1024) {\n",
           "replace": "    match scaled_bytes(spans, 16, 1024) {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "function": "output_bytes",
           "category": "postcondition not satisfied"
         }
@@ -170,14 +170,14 @@
       "defect": "Permits a zero length patch.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "find": "    from < to\n",
           "replace": "    from <= to\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "function": "valid_interval",
           "category": "postcondition not satisfied"
         }
@@ -187,14 +187,14 @@
       "defect": "Treats every upper bound as unbounded.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "find": "    upper && missing\n",
           "replace": "    upper || missing\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "function": "open_end",
           "category": "postcondition not satisfied"
         }
@@ -204,14 +204,14 @@
       "defect": "Bypasses conversion for a timestamp without a zone.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "find": "    valid && zoned\n",
           "replace": "    valid\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "function": "direct_time",
           "category": "postcondition not satisfied"
         }
@@ -221,14 +221,14 @@
       "defect": "Drops a trailing gap when input ends.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "find": "    spans == 0 && !input\n",
           "replace": "    !input\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "function": "finished",
           "category": "postcondition not satisfied"
         }
@@ -238,14 +238,14 @@
       "defect": "Gathers the wrong column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "find": "    if position == document { input } else { None }\n",
           "replace": "    if position != document { input } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "function": "gather_document",
           "category": "postcondition not satisfied"
         }
@@ -255,14 +255,14 @@
       "defect": "Gathers a document from a second page.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "find": "        Some(row) => Some((0, row)),\n",
           "replace": "        Some(row) => Some((1, row)),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/patch_step.rs",
+          "file": "rust/crates/query/src/operators/patch_step.rs",
           "function": "document_row",
           "category": "postcondition not satisfied"
         }

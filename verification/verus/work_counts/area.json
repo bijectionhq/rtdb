@@ -2,45 +2,45 @@
   "summary": "What EXPLAIN ANALYZE says of the work of a scan and of a spilled join. Each count is the sum of the parts that threads and shards report, in any order, and stays at the greatest number once it is past it. The evidence of a join filter is complete only if every part is. The peak of a spilled join is the largest build partition that was read back.",
   "caller_sources": [
     "rust/crates/query/src/analysis.rs",
-    "rust/crates/query-operators/src/join_spill.rs",
-    "rust/crates/query-operators/src/mark.rs",
-    "rust/crates/query-operators/src/batch_join.rs"
+    "rust/crates/query/src/operators/join_spill.rs",
+    "rust/crates/query/src/operators/mark.rs",
+    "rust/crates/query/src/operators/batch_join.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::replay_stats::ReplayStats::default": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+    "proof::replay_stats::ReplayStats::default": "rust/crates/query/src/operators/join_spill/replay_stats.rs",
     "proof::scan_counts::JoinFilterHeaders::default": "rust/crates/query-scan/src/scan_counts.rs",
     "proof::scan_counts::ScanCounts::default": "rust/crates/query-scan/src/scan_counts.rs",
     "proof::scan_counts::parts_add_in_any_order": "rust/crates/query-scan/src/scan_counts.rs",
     "proof::scan_counts::ScanCounts::add": "rust/crates/query-scan/src/scan_counts.rs",
     "proof::scan_counts::JoinFilterBuild::add": "rust/crates/query-scan/src/scan_counts.rs",
     "proof::scan_counts::JoinFilterHeaders::add": "rust/crates/query-scan/src/scan_counts.rs",
-    "proof::replay_stats::ReplayStats::start_build_partition": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
-    "proof::replay_stats::ReplayStats::build_frame": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
-    "proof::replay_stats::ReplayStats::probe_frame": "rust/crates/query-operators/src/join_spill/replay_stats.rs"
+    "proof::replay_stats::ReplayStats::start_build_partition": "rust/crates/query/src/operators/join_spill/replay_stats.rs",
+    "proof::replay_stats::ReplayStats::build_frame": "rust/crates/query/src/operators/join_spill/replay_stats.rs",
+    "proof::replay_stats::ReplayStats::probe_frame": "rust/crates/query/src/operators/join_spill/replay_stats.rs"
   },
   "controls": {
     "nonzero_initial_build_frames": {
       "defect": "The ReplayStats counter build_frames starts at one.",
-      "mutate": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "find": "            build_frames: 0,", "replace": "            build_frames: 1,"}],
-      "expect": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "function": "default", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/join_spill/replay_stats.rs", "find": "            build_frames: 0,", "replace": "            build_frames: 1,"}],
+      "expect": [{"file": "rust/crates/query/src/operators/join_spill/replay_stats.rs", "function": "default", "category": "postcondition not satisfied"}]
     },
     "nonzero_initial_probe_frames": {
       "defect": "The ReplayStats counter probe_frames starts at one.",
-      "mutate": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "find": "            probe_frames: 0,", "replace": "            probe_frames: 1,"}],
-      "expect": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "function": "default", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/join_spill/replay_stats.rs", "find": "            probe_frames: 0,", "replace": "            probe_frames: 1,"}],
+      "expect": [{"file": "rust/crates/query/src/operators/join_spill/replay_stats.rs", "function": "default", "category": "postcondition not satisfied"}]
     },
     "nonzero_initial_build_partition_rows": {
       "defect": "The ReplayStats counter build_partition_rows starts at one.",
-      "mutate": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "find": "            build_partition_rows: 0,", "replace": "            build_partition_rows: 1,"}],
-      "expect": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "function": "default", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/join_spill/replay_stats.rs", "find": "            build_partition_rows: 0,", "replace": "            build_partition_rows: 1,"}],
+      "expect": [{"file": "rust/crates/query/src/operators/join_spill/replay_stats.rs", "function": "default", "category": "postcondition not satisfied"}]
     },
     "nonzero_initial_peak_build_partition_rows": {
       "defect": "The ReplayStats counter peak_build_partition_rows starts at one.",
-      "mutate": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "find": "            peak_build_partition_rows: 0,", "replace": "            peak_build_partition_rows: 1,"}],
-      "expect": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "function": "default", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/join_spill/replay_stats.rs", "find": "            peak_build_partition_rows: 0,", "replace": "            peak_build_partition_rows: 1,"}],
+      "expect": [{"file": "rust/crates/query/src/operators/join_spill/replay_stats.rs", "function": "default", "category": "postcondition not satisfied"}]
     },
     "nonzero_initial_checked": {
       "defect": "The JoinFilterHeaders counter checked starts at one.",
@@ -130,14 +130,14 @@
       "defect": "The peak is the rows of the partition that was read last.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "file": "rust/crates/query/src/operators/join_spill/replay_stats.rs",
           "find": "if self.peak_build_partition_rows < self.build_partition_rows { self.peak",
           "replace": "{ self.peak"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "file": "rust/crates/query/src/operators/join_spill/replay_stats.rs",
           "function": "build_frame",
           "category": "postcondition not satisfied"
         }
@@ -147,14 +147,14 @@
       "defect": "The rows of a new build partition are added to those of the partition before it.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "file": "rust/crates/query/src/operators/join_spill/replay_stats.rs",
           "find": "{ self.build_partition_rows = 0; }",
           "replace": "{}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "file": "rust/crates/query/src/operators/join_spill/replay_stats.rs",
           "function": "start_build_partition",
           "category": "postcondition not satisfied"
         }
@@ -164,14 +164,14 @@
       "defect": "A replayed probe frame is left out of the count.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "file": "rust/crates/query/src/operators/join_spill/replay_stats.rs",
           "find": "self.probe_frames.saturating_add(1)",
           "replace": "self.probe_frames"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "file": "rust/crates/query/src/operators/join_spill/replay_stats.rs",
           "function": "probe_frame",
           "category": "postcondition not satisfied"
         }

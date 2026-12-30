@@ -3,9 +3,9 @@
   "caller_sources": [
     "rust/crates/read/src/spatial.rs",
     "rust/crates/query/src/judge/bounds.rs",
-    "rust/crates/query-operators/src/group_table.rs",
-    "rust/crates/query-operators/src/reduction.rs",
-    "rust/crates/query-operators/src/vectorized_agg.rs",
+    "rust/crates/query/src/operators/group_table.rs",
+    "rust/crates/query/src/operators/reduction.rs",
+    "rust/crates/query/src/operators/vectorized_agg.rs",
     "rust/crates/query-scan/src/partition.rs"
   ],
   "flags": [
@@ -40,45 +40,45 @@
     "proof::bounds_step::credit_update_action": "rust/crates/query/src/judge/bounds/bounds_step.rs",
     "proof::bounds_step::group_ended_in_table": "rust/crates/query/src/judge/bounds/bounds_step.rs",
     "proof::bounds_step::timeline_denial_is_full": "rust/crates/query/src/judge/bounds/bounds_step.rs",
-    "proof::group_table_step::text_offset_end": "rust/crates/query-operators/src/group_table_step.rs",
-    "proof::group_table_step::hashed_key_matches": "rust/crates/query-operators/src/group_table_step.rs",
-    "proof::group_table_step::bool_group_slot": "rust/crates/query-operators/src/group_table_step.rs",
-    "proof::group_table_step::slot_store_outcome": "rust/crates/query-operators/src/group_table_step.rs",
-    "proof::group_table_step::doubled_slots_bytes": "rust/crates/query-operators/src/group_table_step.rs",
-    "proof::group_table_step::key_store_supported": "rust/crates/query-operators/src/group_table_step.rs",
-    "proof::group_table_step::choose_group_layout": "rust/crates/query-operators/src/group_table_step.rs",
-    "proof::group_table_step::batch_positions_match": "rust/crates/query-operators/src/group_table_step.rs",
-    "proof::group_table_step::column_kind_compatible": "rust/crates/query-operators/src/group_table_step.rs",
-    "proof::group_table_step::has_any_nulls": "rust/crates/query-operators/src/group_table_step.rs",
-    "proof::group_table_step::retained_with_overhead": "rust/crates/query-operators/src/group_table_step.rs",
-    "proof::group_table_step::group_keys_header_bytes": "rust/crates/query-operators/src/group_table_step.rs",
-    "proof::reduction_step::is_filtered_execution": "rust/crates/query-operators/src/reduction_step.rs",
-    "proof::reduction_step::with_digits_matches": "rust/crates/query-operators/src/reduction_step.rs",
-    "proof::reduction_step::retained_charge_bytes": "rust/crates/query-operators/src/reduction_step.rs",
-    "proof::reduction_step::fraction_charge_action": "rust/crates/query-operators/src/reduction_step.rs",
-    "proof::reduction_step::float_square_overflows": "rust/crates/query-operators/src/reduction_step.rs",
-    "proof::reduction_step::integer_square_fits_i64": "rust/crates/query-operators/src/reduction_step.rs",
-    "proof::reduction_step::scale_duration_value": "rust/crates/query-operators/src/reduction_step.rs",
-    "proof::reduction_step::numeric_sum_admitted": "rust/crates/query-operators/src/reduction_step.rs",
-    "proof::reduction_step::average_has_rows": "rust/crates/query-operators/src/reduction_step.rs",
-    "proof::reduction_step::variance_divisor": "rust/crates/query-operators/src/reduction_step.rs",
-    "proof::reduction_step::percentile_request_valid": "rust/crates/query-operators/src/reduction_step.rs",
-    "proof::reduction_step::continuous_index_max": "rust/crates/query-operators/src/reduction_step.rs",
-    "proof::reduction_step::judge_sum_factory": "rust/crates/query-operators/src/reduction_step.rs",
-    "proof::vectorized_agg_step::flat_pair_bytes": "rust/crates/query-operators/src/vectorized_agg_step.rs",
-    "proof::vectorized_agg_step::flat_plus_extra_bytes": "rust/crates/query-operators/src/vectorized_agg_step.rs",
-    "proof::vectorized_agg_step::ensure_growth_needed": "rust/crates/query-operators/src/vectorized_agg_step.rs",
-    "proof::vectorized_agg_step::text_emit_nullability": "rust/crates/query-operators/src/vectorized_agg_step.rs",
-    "proof::vectorized_agg_step::text_emit_total_valid": "rust/crates/query-operators/src/vectorized_agg_step.rs",
-    "proof::vectorized_agg_step::text_emit_charge_bytes": "rust/crates/query-operators/src/vectorized_agg_step.rs",
-    "proof::vectorized_agg_step::fraction_growth": "rust/crates/query-operators/src/vectorized_agg_step.rs",
-    "proof::vectorized_agg_step::f64_answer_row": "rust/crates/query-operators/src/vectorized_agg_step.rs",
-    "proof::vectorized_agg_step::global_parallel_eligible": "rust/crates/query-operators/src/vectorized_agg_step.rs",
-    "proof::vectorized_agg_step::grouped_parallel_eligible": "rust/crates/query-operators/src/vectorized_agg_step.rs",
-    "proof::vectorized_agg_step::per_worker_spill_cap": "rust/crates/query-operators/src/vectorized_agg_step.rs",
-    "proof::vectorized_agg_step::worker_group_id_sequential": "rust/crates/query-operators/src/vectorized_agg_step.rs",
-    "proof::vectorized_agg_step::grouped_spill_exceeds_allowance": "rust/crates/query-operators/src/vectorized_agg_step.rs",
-    "proof::vectorized_agg_step::merge_reservation_bytes": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::group_table_step::text_offset_end": "rust/crates/query/src/operators/group_table_step.rs",
+    "proof::group_table_step::hashed_key_matches": "rust/crates/query/src/operators/group_table_step.rs",
+    "proof::group_table_step::bool_group_slot": "rust/crates/query/src/operators/group_table_step.rs",
+    "proof::group_table_step::slot_store_outcome": "rust/crates/query/src/operators/group_table_step.rs",
+    "proof::group_table_step::doubled_slots_bytes": "rust/crates/query/src/operators/group_table_step.rs",
+    "proof::group_table_step::key_store_supported": "rust/crates/query/src/operators/group_table_step.rs",
+    "proof::group_table_step::choose_group_layout": "rust/crates/query/src/operators/group_table_step.rs",
+    "proof::group_table_step::batch_positions_match": "rust/crates/query/src/operators/group_table_step.rs",
+    "proof::group_table_step::column_kind_compatible": "rust/crates/query/src/operators/group_table_step.rs",
+    "proof::group_table_step::has_any_nulls": "rust/crates/query/src/operators/group_table_step.rs",
+    "proof::group_table_step::retained_with_overhead": "rust/crates/query/src/operators/group_table_step.rs",
+    "proof::group_table_step::group_keys_header_bytes": "rust/crates/query/src/operators/group_table_step.rs",
+    "proof::reduction_step::is_filtered_execution": "rust/crates/query/src/operators/reduction_step.rs",
+    "proof::reduction_step::with_digits_matches": "rust/crates/query/src/operators/reduction_step.rs",
+    "proof::reduction_step::retained_charge_bytes": "rust/crates/query/src/operators/reduction_step.rs",
+    "proof::reduction_step::fraction_charge_action": "rust/crates/query/src/operators/reduction_step.rs",
+    "proof::reduction_step::float_square_overflows": "rust/crates/query/src/operators/reduction_step.rs",
+    "proof::reduction_step::integer_square_fits_i64": "rust/crates/query/src/operators/reduction_step.rs",
+    "proof::reduction_step::scale_duration_value": "rust/crates/query/src/operators/reduction_step.rs",
+    "proof::reduction_step::numeric_sum_admitted": "rust/crates/query/src/operators/reduction_step.rs",
+    "proof::reduction_step::average_has_rows": "rust/crates/query/src/operators/reduction_step.rs",
+    "proof::reduction_step::variance_divisor": "rust/crates/query/src/operators/reduction_step.rs",
+    "proof::reduction_step::percentile_request_valid": "rust/crates/query/src/operators/reduction_step.rs",
+    "proof::reduction_step::continuous_index_max": "rust/crates/query/src/operators/reduction_step.rs",
+    "proof::reduction_step::judge_sum_factory": "rust/crates/query/src/operators/reduction_step.rs",
+    "proof::vectorized_agg_step::flat_pair_bytes": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::flat_plus_extra_bytes": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::ensure_growth_needed": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::text_emit_nullability": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::text_emit_total_valid": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::text_emit_charge_bytes": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::fraction_growth": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::f64_answer_row": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::global_parallel_eligible": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::grouped_parallel_eligible": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::per_worker_spill_cap": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::worker_group_id_sequential": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::grouped_spill_exceeds_allowance": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::merge_reservation_bytes": "rust/crates/query/src/operators/vectorized_agg_step.rs",
     "proof::partition_step::text_row_admitted": "rust/crates/query-scan/src/partition_step.rs",
     "proof::partition_step::file_descriptors_bytes": "rust/crates/query-scan/src/partition_step.rs",
     "proof::partition_step::doubled_capacity_bytes": "rust/crates/query-scan/src/partition_step.rs",
@@ -548,14 +548,14 @@
       "defect": "Rejects exact i32::MAX offset.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "find": "    if end <= i32::MAX as usize {\n        Some(end as i32)\n    } else {\n        None\n    }",
           "replace": "    if end < i32::MAX as usize {\n        Some(end as i32)\n    } else {\n        None\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "function": "text_offset_end",
           "category": "postcondition not satisfied"
         }
@@ -565,14 +565,14 @@
       "defect": "Matches hashed slot on hash equality alone without comparing bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "find": "    cell_hash == key_hash && bytes_equal\n}",
           "replace": "    cell_hash == key_hash\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "function": "hashed_key_matches",
           "category": "postcondition not satisfied"
         }
@@ -582,14 +582,14 @@
       "defect": "Maps None to slot 1 colliding with Some(true).",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "find": "        None => 2,",
           "replace": "        None => 1,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "function": "bool_group_slot",
           "category": "postcondition not satisfied"
         }
@@ -599,14 +599,14 @@
       "defect": "Returns Stored instead of StoredAndGrow when crowded.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "find": "        SlotStoreOutcome::StoredAndGrow",
           "replace": "        SlotStoreOutcome::Stored"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "function": "slot_store_outcome",
           "category": "postcondition not satisfied"
         }
@@ -616,14 +616,14 @@
       "defect": "Uses single cell size instead of doubling slots.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "find": "    let doubled_cell = match cell_option_size.checked_mul(2) {",
           "replace": "    let doubled_cell = match cell_option_size.checked_mul(1) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "function": "doubled_slots_bytes",
           "category": "postcondition not satisfied"
         }
@@ -633,14 +633,14 @@
       "defect": "Admits Binary in flat KeyStore.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "find": "        FlatKeyTag::Binary => false,",
           "replace": "        FlatKeyTag::Binary => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "function": "key_store_supported",
           "category": "postcondition not satisfied"
         }
@@ -650,14 +650,14 @@
       "defect": "Falls into single-column layouts even when width != 1.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "find": "    if width != 1 {\n        return GroupLayoutKind::Rows;\n    }",
           "replace": "    if width == 0 {\n        return GroupLayoutKind::Rows;\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "function": "choose_group_layout",
           "category": "postcondition not satisfied"
         }
@@ -667,14 +667,14 @@
       "defect": "Allows more batch positions than key kinds.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "find": "    positions_len == kinds_len\n}",
           "replace": "    positions_len >= kinds_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "function": "batch_positions_match",
           "category": "postcondition not satisfied"
         }
@@ -684,14 +684,14 @@
       "defect": "Admits incompatible declared column kind.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "find": "    !has_declared || kinds_equal\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "function": "column_kind_compatible",
           "category": "postcondition not satisfied"
         }
@@ -701,14 +701,14 @@
       "defect": "Treats single null as zero nulls.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "find": "    null_count > 0\n}",
           "replace": "    null_count > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "function": "has_any_nulls",
           "category": "postcondition not satisfied"
         }
@@ -718,14 +718,14 @@
       "defect": "Drops 256-byte overhead in retained_with_overhead.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "find": "    if inner <= usize::MAX - 256 {\n        inner + 256",
           "replace": "    if inner <= usize::MAX - 256 {\n        inner"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "function": "retained_with_overhead",
           "category": "postcondition not satisfied"
         }
@@ -735,14 +735,14 @@
       "defect": "Omits 256-byte header overhead in group_keys_header_bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "find": "    if cols <= usize::MAX - 256 {\n        cols + 256",
           "replace": "    if cols <= usize::MAX - 256 {\n        cols"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
           "function": "group_keys_header_bytes",
           "category": "postcondition not satisfied"
         }
@@ -752,14 +752,14 @@
       "defect": "Applies FILTER outside Execution mode.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "find": "    is_execution_mode && has_filter\n}",
           "replace": "    has_filter\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "function": "is_filtered_execution",
           "category": "postcondition not satisfied"
         }
@@ -769,14 +769,14 @@
       "defect": "Ignores bit-width equality on decimal SUM.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "find": "    output_scale == declared_scale && output_width == declared_width\n}",
           "replace": "    output_scale == declared_scale\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "function": "with_digits_matches",
           "category": "postcondition not satisfied"
         }
@@ -786,14 +786,14 @@
       "defect": "Returns value_bytes without header_bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "find": "    value_bytes.checked_add(header_bytes)\n}",
           "replace": "    Some(value_bytes)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "function": "retained_charge_bytes",
           "category": "postcondition not satisfied"
         }
@@ -803,14 +803,14 @@
       "defect": "Reserves memory even when retained_bytes == 0.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "find": "    if retained_bytes == 0 || has_reservation {",
           "replace": "    if has_reservation {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "function": "fraction_charge_action",
           "category": "postcondition not satisfied"
         }
@@ -820,14 +820,14 @@
       "defect": "Flags overflow even when input was already non-finite.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "find": "    value_finite && !square_finite\n}",
           "replace": "    !square_finite\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "function": "float_square_overflows",
           "category": "postcondition not satisfied"
         }
@@ -837,14 +837,14 @@
       "defect": "Rejects exact i64::MAX square.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "find": "    if square <= i64::MAX as u128 {",
           "replace": "    if square < i64::MAX as u128 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "function": "integer_square_fits_i64",
           "category": "postcondition not satisfied"
         }
@@ -854,14 +854,14 @@
       "defect": "Returns unscaled duration value.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "find": "    (value as i128) * (ratio as i128)\n}",
           "replace": "    value as i128\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "function": "scale_duration_value",
           "category": "postcondition not satisfied"
         }
@@ -871,14 +871,14 @@
       "defect": "Admits float input into integer SUM output.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "find": "        NumericOutTag::Int32Or64 => is_integer_input,",
           "replace": "        NumericOutTag::Int32Or64 => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "function": "numeric_sum_admitted",
           "category": "postcondition not satisfied"
         }
@@ -888,14 +888,14 @@
       "defect": "Treats zero count as having rows.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "find": "    count != 0\n}",
           "replace": "    count >= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "function": "average_has_rows",
           "category": "postcondition not satisfied"
         }
@@ -905,14 +905,14 @@
       "defect": "Uses population divisor count for sample variance.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "find": "    if sample {\n        count - 1\n    } else {\n        count\n    }",
           "replace": "    if sample {\n        count\n    } else {\n        count\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "function": "variance_divisor",
           "category": "postcondition not satisfied"
         }
@@ -922,14 +922,14 @@
       "defect": "Admits percentile fraction outside [0.0, 1.0].",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "find": "    count > 0 && fraction_in_unit\n}",
           "replace": "    count > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "function": "percentile_request_valid",
           "category": "postcondition not satisfied"
         }
@@ -939,14 +939,14 @@
       "defect": "Returns count instead of count - 1.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "find": "    count - 1\n}",
           "replace": "    count\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "function": "continuous_index_max",
           "category": "postcondition not satisfied"
         }
@@ -956,14 +956,14 @@
       "defect": "Admits Integer -> SmallInt SUM instead of SmallIntUnsupported.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "find": "        (SumInputClass::Integer, SumOutputClass::SmallInt) => {\n            SumFactoryVerdict::SmallIntUnsupported\n        }",
           "replace": "        (SumInputClass::Integer, SumOutputClass::SmallInt) => {\n            SumFactoryVerdict::Admit\n        }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "file": "rust/crates/query/src/operators/reduction_step.rs",
           "function": "judge_sum_factory",
           "category": "postcondition not satisfied"
         }
@@ -973,14 +973,14 @@
       "defect": "Returns count instead of count * elem_bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "    count.checked_mul(elem_bytes)\n}",
           "replace": "    Some(count)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "flat_pair_bytes",
           "category": "postcondition not satisfied"
         }
@@ -990,14 +990,14 @@
       "defect": "Drops extra_bytes in flat_plus_extra_bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "    base.checked_add(extra_bytes)\n}",
           "replace": "    Some(base)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "flat_plus_extra_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1007,14 +1007,14 @@
       "defect": "Returns target instead of target - current.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "        Some(target - current)",
           "replace": "        Some(target)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "ensure_growth_needed",
           "category": "postcondition not satisfied"
         }
@@ -1024,14 +1024,14 @@
       "defect": "Marks partially null text column NonNull.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "        TextNullability::Nullable",
           "replace": "        TextNullability::NonNull"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "text_emit_nullability",
           "category": "postcondition not satisfied"
         }
@@ -1041,14 +1041,14 @@
       "defect": "Rejects exact i32::MAX total UTF-8 bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "    total_bytes <= i32::MAX as usize\n}",
           "replace": "    total_bytes < i32::MAX as usize\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "text_emit_total_valid",
           "category": "postcondition not satisfied"
         }
@@ -1058,14 +1058,14 @@
       "defect": "Drops 512-byte charge overhead in text_emit_charge_bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "    match s2.checked_add(512) {",
           "replace": "    match s2.checked_add(0) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "text_emit_charge_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1075,14 +1075,14 @@
       "defect": "Returns after instead of after - before.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "    if after > before {\n        after - before\n    } else {\n        0\n    }",
           "replace": "    if after > before {\n        after\n    } else {\n        0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "fraction_growth",
           "category": "postcondition not satisfied"
         }
@@ -1092,14 +1092,14 @@
       "defect": "Returns 0 for empty f64 group instead of usize::MAX.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "    if is_valid {\n        0\n    } else {\n        usize::MAX\n    }",
           "replace": "    if is_valid {\n        0\n    } else {\n        0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "f64_answer_row",
           "category": "postcondition not satisfied"
         }
@@ -1109,14 +1109,14 @@
       "defect": "Ignores all_suit check for global parallel aggregation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "    targets_nonempty && should_parallelize && all_arrow && all_suit\n}",
           "replace": "    targets_nonempty && should_parallelize && all_arrow\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "global_parallel_eligible",
           "category": "postcondition not satisfied"
         }
@@ -1126,14 +1126,14 @@
       "defect": "Allows grouped parallel aggregation with Some(0) spill allowance.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "    let spill_ok = match spill_allowance {\n        Some(0) => false,\n        _ => true,\n    };",
           "replace": "    let spill_ok = true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "grouped_parallel_eligible",
           "category": "postcondition not satisfied"
         }
@@ -1143,14 +1143,14 @@
       "defect": "Returns full allowance instead of allowance / 2.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "        Some(a) => Some(a / 2),",
           "replace": "        Some(a) => Some(a),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "per_worker_spill_cap",
           "category": "postcondition not satisfied"
         }
@@ -1160,14 +1160,14 @@
       "defect": "Admits skipped local group id.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "    lgid == existing_len\n}",
           "replace": "    lgid >= existing_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "worker_group_id_sequential",
           "category": "postcondition not satisfied"
         }
@@ -1177,14 +1177,14 @@
       "defect": "Ignores key_bytes in grouped spill check.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "    let est_new = match groups_bytes.checked_add(key_bytes) {",
           "replace": "    let est_new = match groups_bytes.checked_add(0) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "grouped_spill_exceeds_allowance",
           "category": "postcondition not satisfied"
         }
@@ -1194,14 +1194,14 @@
       "defect": "Omits tie_bytes from merge reservation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "find": "    match s1.checked_add(tie_bytes) {",
           "replace": "    match s1.checked_add(0) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
           "function": "merge_reservation_bytes",
           "category": "postcondition not satisfied"
         }

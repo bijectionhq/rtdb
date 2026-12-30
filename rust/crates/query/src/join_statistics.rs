@@ -179,7 +179,7 @@ fn an_empty_partition_adds_no_rows_rather_than_hiding_the_others() {
     assert!(partition_rows([(Some(-1), 0)]).is_err(), "corrupt negative row counts propagate instead of returning Unknown");
 }
 
-impl rtdb_query_operators::join_filters::JoinProbe for crate::QueryContext {
+impl crate::operators::join_filters::JoinProbe for crate::QueryContext {
     fn default_database(&self) -> &str { &self.catalog.default_database }
 
     fn table_rows(&self, table: &QualifiedTable) -> Option<u64> {

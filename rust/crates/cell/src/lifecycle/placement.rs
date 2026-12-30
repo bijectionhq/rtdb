@@ -58,7 +58,7 @@ impl DatabaseCreate {
     /// account is the node's word, because it proved itself to the node alone.
     pub async fn admit(self, desk: &LifecycleDesk, pool: Pool, node: NodeId, order: &ReceiptKey, now: i64) -> Result<LifecycleOutcome> {
         if !placement_step::names_database(self.database.0.as_u128()) {
-            return Err(Anomaly::from_code(rtdb_head_look::errors::DATABASE_ID, "A database needs a nonzero database ID"));
+            return Err(Anomaly::from_code(rtdb_cell_records::head_look::errors::DATABASE_ID, "A database needs a nonzero database ID"));
         }
         let principal = rtdb_trust::actor::administrator_principal(&self.actor);
         if matches!(self.actor, PrincipalIdentity::CapabilityKey { .. }) || order.principal != principal {

@@ -1,20 +1,20 @@
 {
   "summary": "How SQL operators read the dates of a stream of batches. Two inputs are read as projected as soon as one of them is, in either order. Cross products and UNNEST pages check their row, column and ordinal storage bounds. A large batch can bypass gathering only if no earlier rows are buffered. Arrow result pages check width, retain nonempty backing and reject overflow in schema, page and scratch sizes.",
   "caller_sources": [
-    "rust/crates/query/src/operators.rs",
-    "rust/crates/query-operators/src/batch_join.rs",
-    "rust/crates/query-operators/src/batches.rs",
-    "rust/crates/query-operators/src/column_table.rs",
-    "rust/crates/query-operators/src/keys/selection.rs",
-    "rust/crates/query-operators/src/list_collection.rs",
-    "rust/crates/query-operators/src/cross.rs",
-    "rust/crates/query-operators/src/cursors.rs",
-    "rust/crates/query-operators/src/expressions.rs",
-    "rust/crates/query-operators/src/literals.rs",
-    "rust/crates/query-operators/src/materialized.rs",
-    "rust/crates/query-operators/src/record.rs",
-    "rust/crates/query-operators/src/result.rs",
-    "rust/crates/query-operators/src/unnest.rs"
+    "rust/crates/query/src/open_columns.rs",
+    "rust/crates/query/src/operators/batch_join.rs",
+    "rust/crates/query/src/operators/batches.rs",
+    "rust/crates/query/src/operators/column_table.rs",
+    "rust/crates/query/src/operators/keys/selection.rs",
+    "rust/crates/query/src/operators/list_collection.rs",
+    "rust/crates/query/src/operators/cross.rs",
+    "rust/crates/query/src/operators/cursors.rs",
+    "rust/crates/query/src/operators/expressions.rs",
+    "rust/crates/query/src/operators/literals.rs",
+    "rust/crates/query/src/operators/materialized.rs",
+    "rust/crates/query/src/operators/record.rs",
+    "rust/crates/query/src/operators/result.rs",
+    "rust/crates/query/src/operators/unnest.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -22,158 +22,158 @@
   "required_functions": {
     "proof::laws::record_shape": "verification/verus/batch_shape/laws.rs",
     "proof::laws::gathered_cost": "verification/verus/batch_shape/laws.rs",
-    "proof::record_step::one_field_each": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::opening_charge": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::is_carried": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::direct": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::gathered": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::borrowed_charge": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::owned_charge": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::row_count": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::one_field_each": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::opening_charge": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::is_carried": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::direct": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::gathered": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::borrowed_charge": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::owned_charge": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::row_count": "rust/crates/query/src/operators/record_step.rs",
     "proof::laws::replay_product": "verification/verus/batch_shape/laws.rs",
     "proof::laws::product_witness": "verification/verus/batch_shape/laws.rs",
     "proof::laws::product_stride": "verification/verus/batch_shape/laws.rs",
-    "proof::cross_step::left_failure": "rust/crates/query-operators/src/cross_step.rs",
-    "proof::cross_step::right_failure": "rust/crates/query-operators/src/cross_step.rs",
-    "proof::cross_step::pair": "rust/crates/query-operators/src/cross_step.rs",
-    "proof::cross_step::delivered": "rust/crates/query-operators/src/cross_step.rs",
-    "proof::cross_step::left_expansion": "rust/crates/query-operators/src/cross_step.rs",
-    "proof::cross_step::right_expansion": "rust/crates/query-operators/src/cross_step.rs",
-    "proof::cross_step::expansions": "rust/crates/query-operators/src/cross_step.rs",
-    "proof::cross_step::product_layout": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::left_failure": "rust/crates/query/src/operators/cross_step.rs",
+    "proof::cross_step::right_failure": "rust/crates/query/src/operators/cross_step.rs",
+    "proof::cross_step::pair": "rust/crates/query/src/operators/cross_step.rs",
+    "proof::cross_step::delivered": "rust/crates/query/src/operators/cross_step.rs",
+    "proof::cross_step::left_expansion": "rust/crates/query/src/operators/cross_step.rs",
+    "proof::cross_step::right_expansion": "rust/crates/query/src/operators/cross_step.rs",
+    "proof::cross_step::expansions": "rust/crates/query/src/operators/cross_step.rs",
+    "proof::cross_step::product_layout": "rust/crates/query/src/operators/cross_step.rs",
     "proof::laws::packed_child": "verification/verus/batch_shape/laws.rs",
     "proof::laws::streaming_refusal": "verification/verus/batch_shape/laws.rs",
     "proof::laws::selected_run": "verification/verus/batch_shape/laws.rs",
-    "proof::selection_step::compact_views": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
-    "proof::selection_step::share_span": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
-    "proof::selection_step::compact_first": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
-    "proof::selection_step::extend_charge": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
-    "proof::selection_step::gather_positions": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
-    "proof::selection_step::positions_bytes": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
-    "proof::selection_step::projected_width": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
-    "proof::selection_step::retained_bytes": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
-    "proof::selection_step::retry_after": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
-    "proof::selection_step::source_column": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
-    "proof::funding::needs_page_backing": "rust/crates/query-operators/src/result/funding.rs",
-    "proof::funding::width_matches": "rust/crates/query-operators/src/result/funding.rs",
-    "proof::funding::schema_bound": "rust/crates/query-operators/src/result/funding.rs",
-    "proof::funding::schema_bytes": "rust/crates/query-operators/src/result/funding.rs",
-    "proof::funding::page_bytes": "rust/crates/query-operators/src/result/funding.rs",
-    "proof::funding::conform_scratch": "rust/crates/query-operators/src/result/funding.rs",
-    "proof::batch_shape::record_charge": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::record_header": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::record_layout": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::excess_backing": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::estimate_distinct": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::spill_distinct": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::BatchShape::admits_dates": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::BatchShape::merge": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::product_rows": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::joined_width": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::unnest_run": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::child_growth": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::begin_replay": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::binding_step": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::replay_binding": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::route_page": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::bound_source": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::primary_only": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::projection_order": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::cross_pair": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::gather_inventory": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::gather_extent": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::retain_page": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::replay_page": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::key_span": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::key_inventory": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::selection_step::custody_step": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
-    "proof::selection_step::view_step": "rust/crates/query-operators/src/keys/selection/selection_step.rs"
+    "proof::selection_step::compact_views": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
+    "proof::selection_step::share_span": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
+    "proof::selection_step::compact_first": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
+    "proof::selection_step::extend_charge": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
+    "proof::selection_step::gather_positions": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
+    "proof::selection_step::positions_bytes": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
+    "proof::selection_step::projected_width": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
+    "proof::selection_step::retained_bytes": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
+    "proof::selection_step::retry_after": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
+    "proof::selection_step::source_column": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
+    "proof::funding::needs_page_backing": "rust/crates/query/src/operators/result/funding.rs",
+    "proof::funding::width_matches": "rust/crates/query/src/operators/result/funding.rs",
+    "proof::funding::schema_bound": "rust/crates/query/src/operators/result/funding.rs",
+    "proof::funding::schema_bytes": "rust/crates/query/src/operators/result/funding.rs",
+    "proof::funding::page_bytes": "rust/crates/query/src/operators/result/funding.rs",
+    "proof::funding::conform_scratch": "rust/crates/query/src/operators/result/funding.rs",
+    "proof::batch_shape::record_charge": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::record_header": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::record_layout": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::excess_backing": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::estimate_distinct": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::spill_distinct": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::BatchShape::admits_dates": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::BatchShape::merge": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::product_rows": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::joined_width": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::unnest_run": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::child_growth": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::unnest_width": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::full": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::begin_replay": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::binding_step": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::replay_binding": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::route_page": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::bound_source": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::primary_only": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::projection_order": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::coalesce": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::cross_pair": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::gather_inventory": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::gather_extent": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::retain_page": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::replay_page": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::ordinal_bytes": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::key_span": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::key_inventory": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::batch_shape::key_scratch": "rust/crates/query/src/operators/batch_shape.rs",
+    "proof::selection_step::custody_step": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
+    "proof::selection_step::view_step": "rust/crates/query/src/operators/keys/selection/selection_step.rs"
   },
   "controls": {
     "batch_shape_direct_record_step": {
       "defect": "Drops a direct column.",
-      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "    Some((vector, None))\n", "replace": "    None\n"}],
-      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "direct", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/record_step.rs", "find": "    Some((vector, None))\n", "replace": "    None\n"}],
+      "expect": [{"file": "rust/crates/query/src/operators/record_step.rs", "function": "direct", "category": "postcondition not satisfied"}]
     },
     "batch_shape_gathered_record_step": {
       "defect": "Drops the storage that a gathered column borrows from.",
-      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "    (vector, Some(scratch))\n", "replace": "    (vector, None)\n"}],
-      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "gathered", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/record_step.rs", "find": "    (vector, Some(scratch))\n", "replace": "    (vector, None)\n"}],
+      "expect": [{"file": "rust/crates/query/src/operators/record_step.rs", "function": "gathered", "category": "postcondition not satisfied"}]
     },
     "allow_extra_columns": {
       "defect": "Accept columns without corresponding fields.",
-      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "    columns == fields\n}", "replace": "    columns >= fields\n}"}],
-      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "one_field_each", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/record_step.rs", "find": "    columns == fields\n}", "replace": "    columns >= fields\n}"}],
+      "expect": [{"file": "rust/crates/query/src/operators/record_step.rs", "function": "one_field_each", "category": "postcondition not satisfied"}]
     },
     "header_without_schema": {
       "defect": "Charge the record header without its schema.",
-      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "record_header(schema)", "replace": "record_header(0)"}],
-      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "opening_charge", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/record_step.rs", "find": "record_header(schema)", "replace": "record_header(0)"}],
+      "expect": [{"file": "rust/crates/query/src/operators/record_step.rs", "function": "opening_charge", "category": "postcondition not satisfied"}]
     },
     "carry_any_description": {
       "defect": "Carry every described layout, including unstable layouts.",
-      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "record_layout(description)", "replace": "description.is_some()"}],
-      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "is_carried", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/record_step.rs", "find": "record_layout(description)", "replace": "description.is_some()"}],
+      "expect": [{"file": "rust/crates/query/src/operators/record_step.rs", "function": "is_carried", "category": "postcondition not satisfied"}]
     },
     "free_borrowed_field": {
       "defect": "Skip the field charge on a borrowed array.",
-      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "record_charge(field, RecordCharge::Borrowed(scratch))", "replace": "record_charge(0, RecordCharge::Borrowed(scratch))"}],
-      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "borrowed_charge", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/record_step.rs", "find": "record_charge(field, RecordCharge::Borrowed(scratch))", "replace": "record_charge(0, RecordCharge::Borrowed(scratch))"}],
+      "expect": [{"file": "rust/crates/query/src/operators/record_step.rs", "function": "borrowed_charge", "category": "postcondition not satisfied"}]
     },
     "free_owned_field": {
       "defect": "Charge only the owned array and omit its field.",
-      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "record_charge(field, RecordCharge::Owned(array))", "replace": "record_charge(0, RecordCharge::Owned(array))"}],
-      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "owned_charge", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/record_step.rs", "find": "record_charge(field, RecordCharge::Owned(array))", "replace": "record_charge(0, RecordCharge::Owned(array))"}],
+      "expect": [{"file": "rust/crates/query/src/operators/record_step.rs", "function": "owned_charge", "category": "postcondition not satisfied"}]
     },
     "empty_record_length": {
       "defect": "Report every record as empty.",
-      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "    Some(rows)\n}", "replace": "    Some(0)\n}"}],
-      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "row_count", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/record_step.rs", "find": "    Some(rows)\n}", "replace": "    Some(0)\n}"}],
+      "expect": [{"file": "rust/crates/query/src/operators/record_step.rs", "function": "row_count", "category": "postcondition not satisfied"}]
     },
     "propagate_without_right": {
       "defect": "Propagate a left failure even when the right stream is exhausted.",
-      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "None => Failure::Empty,", "replace": "None => Failure::Propagate,"}],
-      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "left_failure", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/cross_step.rs", "find": "None => Failure::Empty,", "replace": "None => Failure::Propagate,"}],
+      "expect": [{"file": "rust/crates/query/src/operators/cross_step.rs", "function": "left_failure", "category": "postcondition not satisfied"}]
     },
     "propagate_without_left": {
       "defect": "Propagate the right error when the buffered left input is empty.",
-      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "    if any_left { Err(error) } else { Ok(()) }\n}", "replace": "    Err(error)\n}"}],
-      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "right_failure", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/cross_step.rs", "find": "    if any_left { Err(error) } else { Ok(()) }\n}", "replace": "    Err(error)\n}"}],
+      "expect": [{"file": "rust/crates/query/src/operators/cross_step.rs", "function": "right_failure", "category": "postcondition not satisfied"}]
     },
     "skip_first_pair": {
       "defect": "Drop a complete pair when the successor page is one.",
-      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "    match (left, right) {\n        (Some((l, next)), Some(r)) => Some((l, r, next)),", "replace": "    match (left, right) {\n        (Some((l, next)), Some(r)) => if next == 1 { None } else { Some((l, r, next)) },"}],
-      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "pair", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/cross_step.rs", "find": "    match (left, right) {\n        (Some((l, next)), Some(r)) => Some((l, r, next)),", "replace": "    match (left, right) {\n        (Some((l, next)), Some(r)) => if next == 1 { None } else { Some((l, r, next)) },"}],
+      "expect": [{"file": "rust/crates/query/src/operators/cross_step.rs", "function": "pair", "category": "postcondition not satisfied"}]
     },
     "restart_delivery_at_one": {
       "defect": "Resume every successful page at page one.",
-      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "    match result {\n        Ok(page) => Ok((page, next)),", "replace": "    match result {\n        Ok(page) => Ok((page, 1)),"}],
-      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "delivered", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/cross_step.rs", "find": "    match result {\n        Ok(page) => Ok((page, next)),", "replace": "    match result {\n        Ok(page) => Ok((page, 1)),"}],
+      "expect": [{"file": "rust/crates/query/src/operators/cross_step.rs", "function": "delivered", "category": "postcondition not satisfied"}]
     },
     "repeat_each_once": {
       "defect": "Emit each left row once regardless of stride.",
-      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "    Expansion::Each(stride)\n}", "replace": "    Expansion::Each(1)\n}"}],
-      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "left_expansion", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/cross_step.rs", "find": "    Expansion::Each(stride)\n}", "replace": "    Expansion::Each(1)\n}"}],
+      "expect": [{"file": "rust/crates/query/src/operators/cross_step.rs", "function": "left_expansion", "category": "postcondition not satisfied"}]
     },
     "repeat_page_once": {
       "defect": "Repeat the right page only once regardless of stride.",
-      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "    Expansion::Page(stride)\n}", "replace": "    Expansion::Page(1)\n}"}],
-      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "right_expansion", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/cross_step.rs", "find": "    Expansion::Page(stride)\n}", "replace": "    Expansion::Page(1)\n}"}],
+      "expect": [{"file": "rust/crates/query/src/operators/cross_step.rs", "function": "right_expansion", "category": "postcondition not satisfied"}]
     },
     "expand_both_by_row": {
       "defect": "Repeat both inputs by row in a left-major product.",
-      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "(left_expansion(stride), right_expansion(stride))", "replace": "(left_expansion(stride), left_expansion(stride))"}],
-      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "expansions", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/cross_step.rs", "find": "(left_expansion(stride), right_expansion(stride))", "replace": "(left_expansion(stride), left_expansion(stride))"}],
+      "expect": [{"file": "rust/crates/query/src/operators/cross_step.rs", "function": "expansions", "category": "postcondition not satisfied"}]
     },
     "omit_unit_stride": {
       "defect": "Drop a populated product with stride one.",
-      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "if populated { Some(expansions(stride)) } else { None }", "replace": "if populated && stride != 1 { Some(expansions(stride)) } else { None }"}],
-      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "product_layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/cross_step.rs", "find": "if populated { Some(expansions(stride)) } else { None }", "replace": "if populated && stride != 1 { Some(expansions(stride)) } else { None }"}],
+      "expect": [{"file": "rust/crates/query/src/operators/cross_step.rs", "function": "product_layout", "category": "postcondition not satisfied"}]
     },
     "record_counts_columns_as_rows": {
       "defect": "A zero-column record loses the supplied row count.",
@@ -222,158 +222,158 @@
     },
     "unnest_drops_empty_outer": {
       "defect": "An empty outer list loses its parent row.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"None if outer => Some(UnnestRun::Pad),","replace":"None if outer => Some(UnnestRun::Skip),"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"unnest_run","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"None if outer => Some(UnnestRun::Pad),","replace":"None if outer => Some(UnnestRun::Skip),"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"unnest_run","category":"postcondition not satisfied"}]
     },
     "unnest_uses_zero_based_source": {
       "defect": "A populated list points at the previous child instead of its own page.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"Some(number) => Some(UnnestRun::Append(number, page)),","replace":"Some(_) => Some(UnnestRun::Append(count, page)),"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"unnest_run","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"Some(number) => Some(UnnestRun::Append(number, page)),","replace":"Some(_) => Some(UnnestRun::Append(count, page)),"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"unnest_run","category":"postcondition not satisfied"}]
     },
     "unnest_reserves_total_as_increment": {
       "defect": "The vector requests the total replacement capacity as an additional count.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"Some(charge) => Some((next - capacity, charge)),","replace":"Some(charge) => Some((next, charge)),"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"child_growth","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"Some(charge) => Some((next - capacity, charge)),","replace":"Some(charge) => Some((next, charge)),"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"child_growth","category":"postcondition not satisfied"}]
     },
     "unnest_omits_inventory_header": {
       "defect": "The reservation covers the child slots without the inventory header.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"Some(charge) => Some((next - capacity, charge)),","replace":"Some(_) => Some((next - capacity, bytes)),"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"child_growth","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"Some(charge) => Some((next - capacity, charge)),","replace":"Some(_) => Some((next - capacity, bytes)),"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"child_growth","category":"postcondition not satisfied"}]
     },
     "projection_reads_unordered_input": {
       "defect": "A projection consults an input cutoff without order evidence.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"ProjectionOrder::Unproven => None,","replace":"ProjectionOrder::Unproven => Some(input),"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"bound_source","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"ProjectionOrder::Unproven => None,","replace":"ProjectionOrder::Unproven => Some(input),"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"bound_source","category":"postcondition not satisfied"}]
     },
     "projection_keeps_source_iid": {
       "defect": "A projected alias gains the source row identity as a tie breaker.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"    (key, None, direction)\n}","replace":"    (key, _iid, direction)\n}"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"primary_only","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"    (key, None, direction)\n}","replace":"    (key, _iid, direction)\n}"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"primary_only","category":"postcondition not satisfied"}]
     },
     "projection_inverts_permission": {
       "defect": "A lost order receives the primary bound.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"if survives { ProjectionOrder::Primary }","replace":"if !survives { ProjectionOrder::Primary }"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"projection_order","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"if survives { ProjectionOrder::Primary }","replace":"if !survives { ProjectionOrder::Primary }"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"projection_order","category":"postcondition not satisfied"}]
     },
     "replay_reads_shadowed_parent": {
       "defect": "An inner name match is ignored when the outer scope is present.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"if name == wanted { return BindingStep::Check(binding); }","replace":"if name == wanted && parent.is_none() { return BindingStep::Check(binding); }"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"binding_step","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"if name == wanted { return BindingStep::Check(binding); }","replace":"if name == wanted && parent.is_none() { return BindingStep::Check(binding); }"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"binding_step","category":"postcondition not satisfied"}]
     },
     "replay_accepts_foreign_definition": {
       "defect": "The nearest matching name replays a different relation.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"    if same_plan { Ok(binding) } else { Err(mismatch) }\n}","replace":"    Ok(binding)\n}"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"replay_binding","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"    if same_plan { Ok(binding) } else { Err(mismatch) }\n}","replace":"    Ok(binding)\n}"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"replay_binding","category":"postcondition not satisfied"}]
     },
     "replay_discards_input": {
       "defect": "The first reader loses the unopened input before starting the write.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"ReplayState::Unopened(input) => Some(input),","replace":"ReplayState::Unopened(_) => None,"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"begin_replay","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"ReplayState::Unopened(input) => Some(input),","replace":"ReplayState::Unopened(_) => None,"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"begin_replay","category":"postcondition not satisfied"}]
     },
     "replay_loses_settled_answer": {
       "defect": "A later reader overwrites a settled replay or its original failure with cancellation.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"ReplayState::Settled(answer) => {\n            *state = ReplayState::Settled(answer);\n            None\n        }","replace":"ReplayState::Settled(_) => None,"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"begin_replay","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"ReplayState::Settled(answer) => {\n            *state = ReplayState::Settled(answer);\n            None\n        }","replace":"ReplayState::Settled(_) => None,"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"begin_replay","category":"postcondition not satisfied"}]
     },
     "replay_reuses_previous_charge": {
       "defect": "The buffered prefix forgets the charge of its newest page.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"Some(next) => ReplayPage::Buffer(page, next),","replace":"Some(next) => ReplayPage::Buffer(page, held),"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"route_page","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"Some(next) => ReplayPage::Buffer(page, next),","replace":"Some(next) => ReplayPage::Buffer(page, held),"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"route_page","category":"postcondition not satisfied"}]
     },
     "replay_buffers_crossing_page": {
       "defect": "The page crossing the replay budget stays in memory.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"None => ReplayPage::Spill(page),","replace":"None => ReplayPage::Buffer(page, held),"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"route_page","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"None => ReplayPage::Spill(page),","replace":"None => ReplayPage::Buffer(page, held),"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"route_page","category":"postcondition not satisfied"}]
     },
     "key_discounts_large_buffer": {
       "defect": "A small owner reservation masks a large retained Arrow buffer.",
-      "mutate": [{"file":"rust/crates/query-operators/src/keys/selection/selection_step.rs","find":"if charged > largest { charged } else { largest }","replace":"if charged > largest { charged } else { charged }"}],
-      "expect": [{"file":"rust/crates/query-operators/src/keys/selection/selection_step.rs","function":"compact_views","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/keys/selection/selection_step.rs","find":"if charged > largest { charged } else { largest }","replace":"if charged > largest { charged } else { charged }"}],
+      "expect": [{"file":"rust/crates/query/src/operators/keys/selection/selection_step.rs","function":"compact_views","category":"postcondition not satisfied"}]
     },
     "key_shares_suffix_descriptor": {
       "defect": "A suffix borrows the full array and drops the offset.",
-      "mutate": [{"file":"rust/crates/query-operators/src/keys/selection/selection_step.rs","find":"Some(rows == available)","replace":"Some(end == available)"}],
-      "expect": [{"file":"rust/crates/query-operators/src/keys/selection/selection_step.rs","function":"share_span","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/keys/selection/selection_step.rs","find":"Some(rows == available)","replace":"Some(end == available)"}],
+      "expect": [{"file":"rust/crates/query/src/operators/keys/selection/selection_step.rs","function":"share_span","category":"postcondition not satisfied"}]
     },
     "key_mismatched_slice_length": {
       "defect": "A selected source with the wrong number of rows enters a key page.",
-      "mutate": [{"file":"rust/crates/query-operators/src/keys/selection/selection_step.rs","find":" || end - start != rows { return None; }","replace":" { return None; }"}],
-      "expect": [{"file":"rust/crates/query-operators/src/keys/selection/selection_step.rs","function":"share_span","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/keys/selection/selection_step.rs","find":" || end - start != rows { return None; }","replace":" { return None; }"}],
+      "expect": [{"file":"rust/crates/query/src/operators/keys/selection/selection_step.rs","function":"share_span","category":"postcondition not satisfied"}]
     },
     "borrowed_record_loses_fragment": {
       "defect": "A borrowed fragment drops its scratch lease while the record is still live.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"RecordCharge::Borrowed(scratch) => Some((field, scratch)),\n        RecordCharge::Owned(array) => match","replace":"RecordCharge::Borrowed(scratch) => Some((field, None)),\n        RecordCharge::Owned(array) => match"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"record_charge","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"RecordCharge::Borrowed(scratch) => Some((field, scratch)),\n        RecordCharge::Owned(array) => match","replace":"RecordCharge::Borrowed(scratch) => Some((field, None)),\n        RecordCharge::Owned(array) => match"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"record_charge","category":"postcondition not satisfied"}]
     },
     "record_header_drops_schema": {
       "defect": "Record allocation omits the schema charge.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"schema.checked_add(8192)","replace":"Some(8192)"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"record_header","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"schema.checked_add(8192)","replace":"Some(8192)"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"record_header","category":"postcondition not satisfied"}]
     },
     "record_accepts_bottom": {
       "defect": "A logical type with no values stands for a physical input column.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"Some((bottom, stable)) => !bottom && stable,","replace":"Some((bottom, stable)) => stable,"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"record_layout","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/batch_shape.rs","find":"Some((bottom, stable)) => !bottom && stable,","replace":"Some((bottom, stable)) => stable,"}],
+      "expect": [{"file":"rust/crates/query/src/operators/batch_shape.rs","function":"record_layout","category":"postcondition not satisfied"}]
     },
     "cross_poll_too_early": {
       "defect": "Read the next right page before the current page met the entire left input.",
-      "mutate": [{"file": "rust/crates/query-operators/src/batch_shape.rs", "find": "let advance = !current || at == pages.len();", "replace": "let advance = !current || at <= pages.len();"}],
-      "expect": [{"file": "rust/crates/query-operators/src/batch_shape.rs", "function": "cross_pair", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/batch_shape.rs", "find": "let advance = !current || at == pages.len();", "replace": "let advance = !current || at <= pages.len();"}],
+      "expect": [{"file": "rust/crates/query/src/operators/batch_shape.rs", "function": "cross_pair", "category": "postcondition not satisfied"}]
     },
     "cross_forgets_restart": {
       "defect": "A new right page tries to resume at the end of the left input.",
-      "mutate": [{"file": "rust/crates/query-operators/src/batch_shape.rs", "find": "replay_page(pages, if advance { 0 } else { at })", "replace": "replay_page(pages, at)"}],
-      "expect": [{"file": "rust/crates/query-operators/src/batch_shape.rs", "function": "cross_pair", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/batch_shape.rs", "find": "replay_page(pages, if advance { 0 } else { at })", "replace": "replay_page(pages, at)"}],
+      "expect": [{"file": "rust/crates/query/src/operators/batch_shape.rs", "function": "cross_pair", "category": "postcondition not satisfied"}]
     },
     "compact_equal_size": {
       "defect": "Try compact gathering even when it would not reduce the row count.",
-      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "    picked < available", "replace": "    picked <= available"}],
-      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "compact_first", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "find": "    picked < available", "replace": "    picked <= available"}],
+      "expect": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "function": "compact_first", "category": "postcondition not satisfied"}]
     },
     "slice_descriptor_missing": {
       "defect": "Charge the shared array descriptor and omit the sliced one.",
-      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "if whole { 0 } else { descriptor }", "replace": "if whole { descriptor } else { 0 }"}],
-      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "extend_charge", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "find": "if whole { 0 } else { descriptor }", "replace": "if whole { descriptor } else { 0 }"}],
+      "expect": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "function": "extend_charge", "category": "postcondition not satisfied"}]
     },
     "gather_dense_input": {
       "defect": "Gather the first columns instead of the requested projection.",
-      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "Some(order) => order,", "replace": "Some(order) => dense,"}],
-      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "gather_positions", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "find": "Some(order) => order,", "replace": "Some(order) => dense,"}],
+      "expect": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "function": "gather_positions", "category": "postcondition not satisfied"}]
     },
     "position_charge_is_width": {
       "defect": "Reserve a byte per position regardless of the index size.",
-      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "width.checked_mul(entry)", "replace": "Some(width)"}],
-      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "positions_bytes", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "find": "width.checked_mul(entry)", "replace": "Some(width)"}],
+      "expect": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "function": "positions_bytes", "category": "postcondition not satisfied"}]
     },
     "projection_takes_source_width": {
       "defect": "A projection with repeated positions gets truncated at the source width.",
-      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "Some(order) => order.len(),", "replace": "Some(order) => columns,"}],
-      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "projected_width", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "find": "Some(order) => order.len(),", "replace": "Some(order) => columns,"}],
+      "expect": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "function": "projected_width", "category": "postcondition not satisfied"}]
     },
     "charge_compacted_descriptors": {
       "defect": "Keep charging descriptors after replacing all borrowed views with compact arrays.",
-      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "if compacted { Some(metadata) } else { metadata.checked_add(descriptors) }", "replace": "metadata.checked_add(descriptors)"}],
-      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "retained_bytes", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "find": "if compacted { Some(metadata) } else { metadata.checked_add(descriptors) }", "replace": "metadata.checked_add(descriptors)"}],
+      "expect": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "function": "retained_bytes", "category": "postcondition not satisfied"}]
     },
     "retry_every_refusal": {
       "defect": "Lose a non-memory failure by retrying with retained sources.",
-      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "if exhausted { Ok(()) } else { Err(error) }", "replace": "Ok(())"}],
-      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "retry_after", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "find": "if exhausted { Ok(()) } else { Err(error) }", "replace": "Ok(())"}],
+      "expect": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "function": "retry_after", "category": "postcondition not satisfied"}]
     },
     "slice_at_output_position": {
       "defect": "Borrow the column at the output position even when a projection names a different source.",
-      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "            order[at]", "replace": "            at"}],
-      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "source_column", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "find": "            order[at]", "replace": "            at"}],
+      "expect": [{"file": "rust/crates/query/src/operators/keys/selection/selection_step.rs", "function": "source_column", "category": "postcondition not satisfied"}]
     },
     "release_borrowed_page": {
       "defect": "Drop a reservation with borrowed buffers and no local bytes.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "file": "rust/crates/query/src/operators/result/funding.rs",
         "find": "bytes != 0 || backing != 0",
         "replace": "bytes != 0 || backing > 1"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "file": "rust/crates/query/src/operators/result/funding.rs",
         "function": "needs_page_backing",
         "category": "postcondition not satisfied"
       }]
@@ -381,12 +381,12 @@
     "short_output_row": {
       "defect": "Allow an output batch that omits a declared field.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "file": "rust/crates/query/src/operators/result/funding.rs",
         "find": "columns == declared",
         "replace": "columns <= declared"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "file": "rust/crates/query/src/operators/result/funding.rs",
         "function": "width_matches",
         "category": "postcondition not satisfied"
       }]
@@ -394,12 +394,12 @@
     "uncharged_field_name": {
       "defect": "Reserve schema copies for the logical type alone.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "file": "rust/crates/query/src/operators/result/funding.rs",
         "find": "logical.checked_add(name)",
         "replace": "logical.checked_add(0)"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "file": "rust/crates/query/src/operators/result/funding.rs",
         "function": "schema_bound",
         "category": "postcondition not satisfied"
       }]
@@ -407,12 +407,12 @@
     "settle_only_last_field": {
       "defect": "Release the schema storage of every previous field.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "file": "rust/crates/query/src/operators/result/funding.rs",
         "find": "Some(charge) => prior.checked_add(charge),",
         "replace": "Some(charge) => Some(charge),"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "file": "rust/crates/query/src/operators/result/funding.rs",
         "function": "schema_bytes",
         "category": "postcondition not satisfied"
       }]
@@ -420,12 +420,12 @@
     "page_omits_header": {
       "defect": "An empty projection retains no budget for its batch.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "file": "rust/crates/query/src/operators/result/funding.rs",
         "find": "columns.checked_add(header)",
         "replace": "Some(columns)"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "file": "rust/crates/query/src/operators/result/funding.rs",
         "function": "page_bytes",
         "category": "postcondition not satisfied"
       }]
@@ -433,12 +433,12 @@
     "short_conformance_reservation": {
       "defect": "Reserve only three copies of the output layout.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "file": "rust/crates/query/src/operators/result/funding.rs",
         "find": "layout.checked_mul(4)",
         "replace": "layout.checked_mul(3)"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "file": "rust/crates/query/src/operators/result/funding.rs",
         "function": "conform_scratch",
         "category": "postcondition not satisfied"
       }]
@@ -446,12 +446,12 @@
     "gather_omits_incoming": {
       "defect": "Cover only the source pages buffered before this one arrived.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "find": "Some(count) => count.checked_mul(entry)",
         "replace": "Some(_) => held.checked_mul(entry)"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "function": "gather_inventory",
         "category": "postcondition not satisfied"
       }]
@@ -459,12 +459,12 @@
     "gather_overfills": {
       "defect": "Stop only when the incoming page alone reaches the threshold.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "find": "Some(rows) => Some((rows, full(rows)))",
         "replace": "Some(rows) => Some((rows, full(incoming)))"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "function": "gather_extent",
         "category": "postcondition not satisfied"
       }]
@@ -472,12 +472,12 @@
     "replay_drops_header": {
       "defect": "Retain a page without charging the descriptor.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "find": "held.bytes.saturating_add(page.bytes).saturating_add(header)",
         "replace": "held.bytes.saturating_add(page.bytes)"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "function": "retain_page",
         "category": "postcondition not satisfied"
       }]
@@ -485,12 +485,12 @@
     "replay_spills_at_row_limit": {
       "defect": "Spill at exactly the row limit even with memory left.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "find": "if rows > limit.rows || bytes > limit.bytes",
         "replace": "if rows >= limit.rows || bytes > limit.bytes"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "function": "retain_page",
         "category": "postcondition not satisfied"
       }]
@@ -498,12 +498,12 @@
     "replay_stalls": {
       "defect": "Return the current position as the successor after reading a page.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "find": "Some((&pages[at], at + 1))",
         "replace": "Some((&pages[at], at))"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "function": "replay_page",
         "category": "postcondition not satisfied"
       }]
@@ -511,12 +511,12 @@
     "compact_at_cutoff": {
       "defect": "Compact a slice whose backing is exactly the allowed size.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "find": "backing > visible.saturating_add(visible)",
         "replace": "backing >= visible.saturating_add(visible)"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "function": "excess_backing",
         "category": "postcondition not satisfied"
       }]
@@ -524,12 +524,12 @@
     "distinct_late_estimate": {
       "defect": "Skip the layout charge on an initial batch of exactly 128 rows.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
-        "find": "crate::batches_step::estimate_needed(seen, rows)",
-        "replace": "crate::batches_step::estimate_needed(seen, rows - 1)"
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
+        "find": "super::batches_step::estimate_needed(seen, rows)",
+        "replace": "super::batches_step::estimate_needed(seen, rows - 1)"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "function": "estimate_distinct",
         "category": "postcondition not satisfied"
       }]
@@ -537,12 +537,12 @@
     "distinct_overflow_spill": {
       "defect": "Spill even with an unlimited budget when the key charge overflows.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
-        "find": "crate::batches_step::spill_required(batch, keys, limit)",
-        "replace": "seen > usize::MAX / 192 || crate::batches_step::spill_required(batch, keys, limit)"
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
+        "find": "super::batches_step::spill_required(batch, keys, limit)",
+        "replace": "seen > usize::MAX / 192 || super::batches_step::spill_required(batch, keys, limit)"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "file": "rust/crates/query/src/operators/batch_shape.rs",
         "function": "spill_distinct",
         "category": "postcondition not satisfied"
       }]
@@ -551,14 +551,14 @@
       "defect": "Exactly one hundred rows fail to fill a batch.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "find": "{ rows >= 100 }",
           "replace": "{ rows > 100 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "function": "full",
           "category": "postcondition not satisfied"
         }
@@ -568,14 +568,14 @@
       "defect": "A large batch overtakes an earlier buffered row.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "find": "if buffered == 0 && full(len)",
           "replace": "if full(len)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "function": "coalesce",
           "category": "postcondition not satisfied"
         }
@@ -585,14 +585,14 @@
       "defect": "Forwarding a second batch forgets the first batch.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "find": "Coalesce::Forward(seen.saturating_add(len))",
           "replace": "Coalesce::Forward(len)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "function": "coalesce",
           "category": "postcondition not satisfied"
         }
@@ -602,14 +602,14 @@
       "defect": "The rows of two inputs together are read as the first input is.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "find": "            (Self::Native, Self::Native) => Self::Native,",
           "replace": "            (Self::Native, _) => Self::Native,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "function": "merge",
           "category": "postcondition not satisfied"
         }
@@ -619,14 +619,14 @@
       "defect": "The dates of a native batch are read as those of a projected one.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "find": "matches!(self, Self::Projected)",
           "replace": "matches!(self, Self::Native)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "function": "admits_dates",
           "category": "postcondition not satisfied"
         }
@@ -636,14 +636,14 @@
       "defect": "Discard the largest supported page.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "find": "Some(rows) if (rows as u128) <= 2_147_483_647",
           "replace": "Some(rows) if (rows as u128) < 2_147_483_647"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "function": "product_rows",
           "category": "postcondition not satisfied"
         }
@@ -653,14 +653,14 @@
       "defect": "Drop dependent columns.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "find": "parent.checked_add(dependent)",
           "replace": "Some(parent)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "function": "joined_width",
           "category": "postcondition not satisfied"
         }
@@ -670,14 +670,14 @@
       "defect": "Drop the ordinal column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "find": "joined_width(parent, if ordinality { 2 } else { 1 })",
           "replace": "joined_width(parent, 1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "function": "unnest_width",
           "category": "postcondition not satisfied"
         }
@@ -687,14 +687,14 @@
       "defect": "Omit the fixed allocation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "find": "Some(named) => named.checked_add(512)",
           "replace": "Some(named) => Some(named)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "function": "ordinal_bytes",
           "category": "postcondition not satisfied"
         }
@@ -704,14 +704,14 @@
       "defect": "Borrow a contiguous run from another page.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "find": "page == 0 && span.end <= rows => Some(span)",
           "replace": "span.end <= rows => Some(span)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "function": "key_span",
           "category": "postcondition not satisfied"
         }
@@ -721,14 +721,14 @@
       "defect": "Charge only the retained inventory before making temporary views.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "find": "Some(peak) => Some((base, peak))",
           "replace": "Some(peak) => Some((base, base))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "function": "key_inventory",
           "category": "postcondition not satisfied"
         }
@@ -738,14 +738,14 @@
       "defect": "Forget the logical type while extending a reservation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "find": "Some(copies) => copies.checked_add(logical)",
           "replace": "Some(copies) => Some(copies)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "file": "rust/crates/query/src/operators/batch_shape.rs",
           "function": "key_scratch",
           "category": "postcondition not satisfied"
         }
@@ -755,14 +755,14 @@
       "defect": "A selection uses batch custody even when the source supplies a lease.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "file": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
           "find": "Some(lease) => lease,\n        None => batch,",
           "replace": "Some(_) => batch,\n        None => batch,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "file": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
           "function": "custody_step",
           "category": "postcondition not satisfied"
         }
@@ -772,14 +772,14 @@
       "defect": "A whole view attributes the shared value to the slice callback.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "file": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
           "find": "whole ==> call_ensures(share, (), out),",
           "replace": "whole ==> call_ensures(slice, (), out),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "file": "rust/crates/query/src/operators/keys/selection/selection_step.rs",
           "function": "view_step",
           "category": "postcondition not satisfied"
         }

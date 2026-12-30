@@ -5,9 +5,9 @@ extern crate self as rtdb_scalar;
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 
-#[path = "../../../rust/crates/query-operators/src/sort/bound_cutoff.rs"]
+#[path = "../../../rust/crates/query/src/operators/sort/bound_cutoff.rs"]
 mod production;
-#[path = "../../../rust/crates/query-operators/src/sort/flat_order_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/sort/flat_order_step.rs"]
 mod flat_order_step;
 
 mod laws;

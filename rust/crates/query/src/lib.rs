@@ -65,7 +65,9 @@ mod definition_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod definition_search_step;
 #[cfg(feature = "persisted")]
-mod operators;
+mod open_columns;
+#[cfg(feature = "persisted")]
+pub mod operators;
 #[cfg(feature = "persisted")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod limit_bounds;

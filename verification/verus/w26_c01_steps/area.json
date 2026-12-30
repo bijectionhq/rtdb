@@ -3,8 +3,8 @@
   "caller_sources": [
     "rust/crates/telemetry/src/metrics/step.rs",
     "rust/crates/fold-persisted/src/census/live.rs",
-    "rust/crates/query-operators/src/record.rs",
-    "rust/crates/query-operators/src/result.rs",
+    "rust/crates/query/src/operators/record.rs",
+    "rust/crates/query/src/operators/result.rs",
     "rust/crates/value/src/epoch_timestamp.rs"
   ],
   "flags": [
@@ -31,14 +31,14 @@
     "proof::live_step::initial_clocks": "rust/crates/fold-persisted/src/census/live_step.rs",
     "proof::live_step::summary_fields": "rust/crates/fold-persisted/src/census/live_step.rs",
     "proof::live_step::genesis": "rust/crates/fold-persisted/src/census/live_step.rs",
-    "proof::record_step::one_field_each": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::opening_charge": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::is_carried": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::direct": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::gathered": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::borrowed_charge": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::owned_charge": "rust/crates/query-operators/src/record_step.rs",
-    "proof::record_step::row_count": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::one_field_each": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::opening_charge": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::is_carried": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::direct": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::gathered": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::borrowed_charge": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::owned_charge": "rust/crates/query/src/operators/record_step.rs",
+    "proof::record_step::row_count": "rust/crates/query/src/operators/record_step.rs",
     "proof::epoch_timestamp_step::within_second": "rust/crates/value/src/epoch_timestamp_step.rs",
     "proof::epoch_timestamp_step::whole_micros": "rust/crates/value/src/epoch_timestamp_step.rs",
     "proof::epoch_timestamp_step::bucket_start": "rust/crates/value/src/epoch_timestamp_step.rs",
@@ -368,14 +368,14 @@
       "defect": "Accepts a missing column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "find": "    columns == fields\n",
           "replace": "    columns <= fields\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "function": "one_field_each",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +385,14 @@
       "defect": "Omits the record header.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "find": "record_header(schema)",
           "replace": "Some(schema)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "function": "opening_charge",
           "category": "postcondition not satisfied"
         }
@@ -402,14 +402,14 @@
       "defect": "Reverses physical layout admission.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "find": "record_layout(description)",
           "replace": "!record_layout(description)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "function": "is_carried",
           "category": "postcondition not satisfied"
         }
@@ -419,14 +419,14 @@
       "defect": "Drops a direct column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "find": "    Some((vector, None))",
           "replace": "    None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "function": "direct",
           "category": "postcondition not satisfied"
         }
@@ -436,14 +436,14 @@
       "defect": "Discards the gathered column's scratch.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "find": "    (vector, Some(scratch))",
           "replace": "    (vector, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "function": "gathered",
           "category": "postcondition not satisfied"
         }
@@ -453,14 +453,14 @@
       "defect": "Drops the borrowed reservation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "find": "record_charge(field, RecordCharge::Borrowed(scratch))",
           "replace": "record_charge(field, RecordCharge::Borrowed(None))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "function": "borrowed_charge",
           "category": "postcondition not satisfied"
         }
@@ -470,14 +470,14 @@
       "defect": "Omits owned array bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "find": "record_charge(field, RecordCharge::Owned(array))",
           "replace": "record_charge(field, RecordCharge::Owned(0))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "function": "owned_charge",
           "category": "postcondition not satisfied"
         }
@@ -487,14 +487,14 @@
       "defect": "Drops the explicit record length.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "find": "    Some(rows)\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/record_step.rs",
+          "file": "rust/crates/query/src/operators/record_step.rs",
           "function": "row_count",
           "category": "postcondition not satisfied"
         }

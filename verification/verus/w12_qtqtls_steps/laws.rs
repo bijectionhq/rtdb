@@ -2,7 +2,7 @@
 //! `rtdb-query` (`context`),
 //! `rtdb-lang` (`functions/collection`, `value_ops`, `catalog`),
 //! `rtdb-sql` (`bind`),
-//! `rtdb-query-operators` (`expression_execution`).
+//! `rtdb_query::operators` (`expression_execution`).
 
 use crate::bind_step;
 use crate::cancellation;

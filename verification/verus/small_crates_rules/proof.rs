@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/head-look/src/look_step.rs"]
+#[path = "../../../rust/crates/cell-records/src/head_look/look_step.rs"]
 mod look_step;
 #[path = "../../../rust/crates/seal/src/frame_step.rs"]
 mod frame_step;

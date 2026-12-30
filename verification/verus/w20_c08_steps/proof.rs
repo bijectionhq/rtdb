@@ -12,7 +12,7 @@ mod turns_step;
 mod metadata_step;
 #[path = "../../../rust/crates/format/src/trie/published/version.rs"]
 mod version;
-#[path = "../../../rust/crates/query-operators/src/unnest/unnest_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/unnest/unnest_step.rs"]
 mod unnest_step;
 
 mod laws;

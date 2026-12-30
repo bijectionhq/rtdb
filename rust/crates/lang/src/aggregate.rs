@@ -1,6 +1,6 @@
 //! Single aggregate definition (`AggregateDef`) (Pass I §3.2, I06-37, I06-40).
 //!
-//! Each aggregate has one `output_type(input, grouping, filtered)` called once at bind. `rtdb-query-operators` reduces
+//! Each aggregate has one `output_type(input, grouping, filtered)` called once at bind. `rtdb_query::operators` reduces
 //! the rows. Aliases are catalog names only; incomparable `MIN`/`MAX` is rejected at bind time.
 
 #[path = "aggregate_step.rs"]

@@ -1,8 +1,8 @@
 {
-  "summary": "Pure Verus-verified state machines and decision steps carved out of index-witness (witness), query-operators (spill), lineage (lineage/fork_fence), cell (executor, control), cell-records (records/names), and eval (parameters).",
+  "summary": "Pure Verus-verified state machines and decision steps carved out of index-witness (witness), query::operators (spill), lineage (lineage/fork_fence), cell (executor, control), cell-records (records/names), and eval (parameters).",
   "caller_sources": [
     "rust/crates/index-witness/src/witness.rs",
-    "rust/crates/query-operators/src/spill.rs",
+    "rust/crates/query/src/operators/spill.rs",
     "rust/crates/unit-store/src/lineage/fork_fence.rs",
     "rust/crates/cell/src/maintenance/executor.rs",
     "rust/crates/cell/src/control.rs",
@@ -30,19 +30,19 @@
     "proof::witness_step::clock_boundary_due": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::clock_effective_time": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::clock_before_commit": "rust/crates/index-witness/src/witness/witness_step.rs",
-    "proof::spill_step::frame_slots_needed": "rust/crates/query-operators/src/spill_step.rs",
-    "proof::spill_step::spanned_join_frame_len": "rust/crates/query-operators/src/spill_step.rs",
-    "proof::spill_step::join_encode_scratch_bound": "rust/crates/query-operators/src/spill_step.rs",
-    "proof::spill_step::arrow_spill_scratch_bound": "rust/crates/query-operators/src/spill_step.rs",
-    "proof::spill_step::frame_read_reservation_bound": "rust/crates/query-operators/src/spill_step.rs",
-    "proof::spill_step::arrow_frame_admissible": "rust/crates/query-operators/src/spill_step.rs",
-    "proof::spill_step::marker_frame_length_valid": "rust/crates/query-operators/src/spill_step.rs",
-    "proof::spill_step::classify_page_marker": "rust/crates/query-operators/src/spill_step.rs",
-    "proof::spill_step::record_header_offset": "rust/crates/query-operators/src/spill_step.rs",
-    "proof::spill_step::record_body_valid": "rust/crates/query-operators/src/spill_step.rs",
-    "proof::spill_step::record_retained_extra": "rust/crates/query-operators/src/spill_step.rs",
-    "proof::spill_step::fragment_arrow_absent": "rust/crates/query-operators/src/spill_step.rs",
-    "proof::spill_step::reassemble_start_action": "rust/crates/query-operators/src/spill_step.rs",
+    "proof::spill_step::frame_slots_needed": "rust/crates/query/src/operators/spill_step.rs",
+    "proof::spill_step::spanned_join_frame_len": "rust/crates/query/src/operators/spill_step.rs",
+    "proof::spill_step::join_encode_scratch_bound": "rust/crates/query/src/operators/spill_step.rs",
+    "proof::spill_step::arrow_spill_scratch_bound": "rust/crates/query/src/operators/spill_step.rs",
+    "proof::spill_step::frame_read_reservation_bound": "rust/crates/query/src/operators/spill_step.rs",
+    "proof::spill_step::arrow_frame_admissible": "rust/crates/query/src/operators/spill_step.rs",
+    "proof::spill_step::marker_frame_length_valid": "rust/crates/query/src/operators/spill_step.rs",
+    "proof::spill_step::classify_page_marker": "rust/crates/query/src/operators/spill_step.rs",
+    "proof::spill_step::record_header_offset": "rust/crates/query/src/operators/spill_step.rs",
+    "proof::spill_step::record_body_valid": "rust/crates/query/src/operators/spill_step.rs",
+    "proof::spill_step::record_retained_extra": "rust/crates/query/src/operators/spill_step.rs",
+    "proof::spill_step::fragment_arrow_absent": "rust/crates/query/src/operators/spill_step.rs",
+    "proof::spill_step::reassemble_start_action": "rust/crates/query/src/operators/spill_step.rs",
     "proof::fork_fence_step::instance_is_of_hold": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
     "proof::fork_fence_step::instance_units_sound": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
     "proof::fork_fence_step::waiter_create_matches": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
@@ -382,14 +382,14 @@
       "defect": "Frame slot count returns 1 even when a marker is present.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "find": "    if has_marker { 2 } else { 1 }\n}",
           "replace": "    let _ = has_marker; 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "function": "frame_slots_needed",
           "category": "postcondition not satisfied"
         }
@@ -399,14 +399,14 @@
       "defect": "Spanned join frame length omits 8-byte header.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "find": "    let with_meta = match 8u64.checked_add(metadata_len as u64) {",
           "replace": "    let with_meta = match 0u64.checked_add(metadata_len as u64) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "function": "spanned_join_frame_len",
           "category": "postcondition not satisfied"
         }
@@ -416,14 +416,14 @@
       "defect": "Join encode scratch bound uses factor 4 instead of 6.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "find": "    let body = match array_bytes.checked_mul(6) {\n        Some(v) => v,\n        None => return None,\n    };\n    body.checked_add(schema_bytes)",
           "replace": "    let body = match array_bytes.checked_mul(4) {\n        Some(v) => v,\n        None => return None,\n    };\n    body.checked_add(schema_bytes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "function": "join_encode_scratch_bound",
           "category": "postcondition not satisfied"
         }
@@ -433,14 +433,14 @@
       "defect": "Arrow spill scratch bound omits 8192 overhead.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "find": "    sum.checked_add(8192)\n}",
           "replace": "    sum.checked_add(0)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "function": "arrow_spill_scratch_bound",
           "category": "postcondition not satisfied"
         }
@@ -450,14 +450,14 @@
       "defect": "Frame read reservation bound omits 4096 overhead.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "find": "    scaled.checked_add(4096)\n}",
           "replace": "    scaled.checked_add(0)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "function": "frame_read_reservation_bound",
           "category": "postcondition not satisfied"
         }
@@ -467,14 +467,14 @@
       "defect": "Arrow frame admissibility ignores trailing bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "find": "    (allow_empty || num_rows > 0) && !has_more_batches && !trailing_nonempty\n}",
           "replace": "    (allow_empty || num_rows > 0) && !has_more_batches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "function": "arrow_frame_admissible",
           "category": "postcondition not satisfied"
         }
@@ -484,14 +484,14 @@
       "defect": "Marker frame length accepts length <= 1.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "find": "    length == 1\n}",
           "replace": "    length <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "function": "marker_frame_length_valid",
           "category": "postcondition not satisfied"
         }
@@ -501,14 +501,14 @@
       "defect": "Page marker classification maps byte 2 to ArrowRecord.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "find": "    } else if first_byte == 2 {\n        SpillPageMarker::Fragments",
           "replace": "    } else if first_byte == 2 {\n        SpillPageMarker::ArrowRecord"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "function": "classify_page_marker",
           "category": "postcondition not satisfied"
         }
@@ -518,14 +518,14 @@
       "defect": "Record header offset omits frame_len bound check.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "find": "    if offset <= frame_len {\n        Some(offset)\n    } else {\n        None\n    }",
           "replace": "    let _ = frame_len;\n    Some(offset)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "function": "record_header_offset",
           "category": "postcondition not satisfied"
         }
@@ -535,14 +535,14 @@
       "defect": "Record body check ignores compression flag.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "find": "    !has_compression && declared_len >= 0 && (declared_len as u64) == (actual_len as u64)\n}",
           "replace": "    declared_len >= 0 && (declared_len as u64) == (actual_len as u64)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "function": "record_body_valid",
           "category": "postcondition not satisfied"
         }
@@ -552,14 +552,14 @@
       "defect": "Retained extra reservation omits fixed 512 bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "find": "    let with_fixed = match funded_retained.checked_add(512) {",
           "replace": "    let with_fixed = match funded_retained.checked_add(0) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "function": "record_retained_extra",
           "category": "postcondition not satisfied"
         }
@@ -569,14 +569,14 @@
       "defect": "Fragment absent check treats Nothing logical type as absent.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "find": "    is_null_type && nullable && !is_nothing_logical\n}",
           "replace": "    is_null_type && nullable\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "function": "fragment_arrow_absent",
           "category": "postcondition not satisfied"
         }
@@ -586,14 +586,14 @@
       "defect": "Reassemble start ignores short width check.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "find": "    } else if any_short_width {\n        ReassembleStart::ShortWidth",
           "replace": "    } else if any_short_width {\n        ReassembleStart::MultiSource"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/spill_step.rs",
+          "file": "rust/crates/query/src/operators/spill_step.rs",
           "function": "reassemble_start_action",
           "category": "postcondition not satisfied"
         }

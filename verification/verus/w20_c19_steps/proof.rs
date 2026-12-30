@@ -5,7 +5,7 @@ mod fork_filter_step;
 mod members_step;
 #[path = "../../../rust/crates/index-section/src/section/front_step.rs"]
 mod front_step;
-#[path = "../../../rust/crates/query-operators/src/sort/sort_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/sort/sort_step.rs"]
 mod sort_step;
 
 #[path = "../../../rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs"]

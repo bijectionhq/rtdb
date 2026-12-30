@@ -27,7 +27,7 @@ mod floors_w41_step;
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::durable_roots::{ColdRoot, StoredRoots};
-use rtdb_seal_history::ChainEnd;
+use rtdb_cell_records::seal_history::ChainEnd;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_lineage::{Birth, Parent};
 use rtdb_unit_store::lineage;

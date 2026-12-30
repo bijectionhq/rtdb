@@ -4,7 +4,7 @@
     "rust/crates/reclaim/src/disposal.rs",
     "rust/crates/cell/src/lifecycle/ledger_loss.rs",
     "rust/crates/telemetry/src/tracing.rs",
-    "rust/crates/query-operators/src/list_collection.rs",
+    "rust/crates/query/src/operators/list_collection.rs",
     "rust/crates/reclaim/src/unit_evidence.rs",
     "rust/crates/adapter-services/src/protocol/database.rs"
   ],
@@ -33,18 +33,18 @@
     "proof::tracing_step::rejected_count": "rust/crates/telemetry/src/tracing_step.rs",
     "proof::tracing_step::delivery_counts": "rust/crates/telemetry/src/tracing_step.rs",
     "proof::tracing_step::warning_only": "rust/crates/telemetry/src/tracing_step.rs",
-    "proof::list_collection_step::add_charge": "rust/crates/query-operators/src/list_collection_step.rs",
-    "proof::list_collection_step::field_charge": "rust/crates/query-operators/src/list_collection_step.rs",
-    "proof::list_collection_step::span_charge": "rust/crates/query-operators/src/list_collection_step.rs",
-    "proof::list_collection_step::list_charge": "rust/crates/query-operators/src/list_collection_step.rs",
-    "proof::list_collection_step::span_fits": "rust/crates/query-operators/src/list_collection_step.rs",
-    "proof::list_collection_step::view_layout": "rust/crates/query-operators/src/list_collection_step.rs",
-    "proof::list_collection_step::whole_array": "rust/crates/query-operators/src/list_collection_step.rs",
-    "proof::list_collection_step::requires_compaction": "rust/crates/query-operators/src/list_collection_step.rs",
-    "proof::list_collection_step::backing_bytes": "rust/crates/query-operators/src/list_collection_step.rs",
-    "proof::list_collection_step::share_source": "rust/crates/query-operators/src/list_collection_step.rs",
-    "proof::list_collection_step::share_child": "rust/crates/query-operators/src/list_collection_step.rs",
-    "proof::list_collection_step::nullable": "rust/crates/query-operators/src/list_collection_step.rs",
+    "proof::list_collection_step::add_charge": "rust/crates/query/src/operators/list_collection_step.rs",
+    "proof::list_collection_step::field_charge": "rust/crates/query/src/operators/list_collection_step.rs",
+    "proof::list_collection_step::span_charge": "rust/crates/query/src/operators/list_collection_step.rs",
+    "proof::list_collection_step::list_charge": "rust/crates/query/src/operators/list_collection_step.rs",
+    "proof::list_collection_step::span_fits": "rust/crates/query/src/operators/list_collection_step.rs",
+    "proof::list_collection_step::view_layout": "rust/crates/query/src/operators/list_collection_step.rs",
+    "proof::list_collection_step::whole_array": "rust/crates/query/src/operators/list_collection_step.rs",
+    "proof::list_collection_step::requires_compaction": "rust/crates/query/src/operators/list_collection_step.rs",
+    "proof::list_collection_step::backing_bytes": "rust/crates/query/src/operators/list_collection_step.rs",
+    "proof::list_collection_step::share_source": "rust/crates/query/src/operators/list_collection_step.rs",
+    "proof::list_collection_step::share_child": "rust/crates/query/src/operators/list_collection_step.rs",
+    "proof::list_collection_step::nullable": "rust/crates/query/src/operators/list_collection_step.rs",
     "proof::disposal_step::initial_readers": "rust/crates/reclaim/src/disposal_step.rs",
     "proof::disposal_step::initial_incident": "rust/crates/reclaim/src/disposal_step.rs",
     "proof::disposal_step::initial_range": "rust/crates/reclaim/src/disposal_step.rs",
@@ -421,14 +421,14 @@
       "defect": "Drops the extra reservation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "find": "    if extra > usize::MAX - base { None } else { Some(base + extra) }\n",
           "replace": "    if extra > usize::MAX - base { None } else { Some(base) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "function": "add_charge",
           "category": "postcondition not satisfied"
         }
@@ -438,14 +438,14 @@
       "defect": "Charges the unexpanded field size.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "find": "    if size > usize::MAX / 8 { None } else { Some(size * 8) }\n",
           "replace": "    if size > usize::MAX / 8 { None } else { Some(size) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "function": "field_charge",
           "category": "postcondition not satisfied"
         }
@@ -455,14 +455,14 @@
       "defect": "Shortens the view reservation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "find": "    match field_charge(size) {\n        Some(bytes) => add_charge(bytes, 512),\n        None => None,\n    }\n",
           "replace": "    match field_charge(size) {\n        Some(bytes) => add_charge(bytes, 511),\n        None => None,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "function": "span_charge",
           "category": "postcondition not satisfied"
         }
@@ -472,14 +472,14 @@
       "defect": "Omits the fixed list allocation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "find": "    if rows > usize::MAX / 32 { return None; }\n    let Some(field) = field_charge(field_size) else { return None };\n    let Some(total) = add_charge(rows * 32, field) else { return None };\n    add_charge(total, 4096)\n",
           "replace": "    if rows > usize::MAX / 32 { return None; }\n    let Some(field) = field_charge(field_size) else { return None };\n    let Some(total) = add_charge(rows * 32, field) else { return None };\n    add_charge(total, 0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "function": "list_charge",
           "category": "postcondition not satisfied"
         }
@@ -489,14 +489,14 @@
       "defect": "Refuses a span through the last row.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "find": "    end <= length && same_type\n",
           "replace": "    end < length && same_type\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "function": "span_fits",
           "category": "postcondition not satisfied"
         }
@@ -506,14 +506,14 @@
       "defect": "Allows a null layout to be retained.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "find": "    interleaves && !null_type\n",
           "replace": "    interleaves || !null_type\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "function": "view_layout",
           "category": "postcondition not satisfied"
         }
@@ -523,14 +523,14 @@
       "defect": "Retains a whole array for a partial view.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "find": "    rows == length\n",
           "replace": "    rows != length\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "function": "whole_array",
           "category": "postcondition not satisfied"
         }
@@ -540,14 +540,14 @@
       "defect": "Retains one scalar null slot.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "find": "    scalar && nulls != 0\n",
           "replace": "    scalar && nulls > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "function": "requires_compaction",
           "category": "postcondition not satisfied"
         }
@@ -557,14 +557,14 @@
       "defect": "Uses the lesser estimate for backing.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "find": "    if buffers > charged { buffers } else { charged }\n",
           "replace": "    if buffers > charged { charged } else { buffers }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "function": "backing_bytes",
           "category": "postcondition not satisfied"
         }
@@ -574,14 +574,14 @@
       "defect": "Shares a source of the wrong length.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "find": "    length == rows && has_backing\n",
           "replace": "    length == rows || has_backing\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "function": "share_source",
           "category": "postcondition not satisfied"
         }
@@ -591,14 +591,14 @@
       "defect": "Shares a child with a null slot.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "find": " fn share_child(scalar: bool, null_type: bool, nulls: usize) -> bool {\n    scalar && !null_type && nulls == 0\n}",
           "replace": " fn share_child(scalar: bool, null_type: bool, nulls: usize) -> bool {\n    scalar && !null_type && nulls <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "function": "share_child",
           "category": "postcondition not satisfied"
         }
@@ -608,14 +608,14 @@
       "defect": "Loses declared nullability when every list is present.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "find": "    declared || nulls != 0\n",
           "replace": "    declared && nulls != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "file": "rust/crates/query/src/operators/list_collection_step.rs",
           "function": "nullable",
           "category": "postcondition not satisfied"
         }

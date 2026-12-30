@@ -4,7 +4,7 @@
     "rust/crates/format/src/run_index.rs",
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/scan.rs",
-    "rust/crates/query-operators/src/join_filters.rs",
+    "rust/crates/query/src/operators/join_filters.rs",
     "rust/crates/query/src/scan.rs",
     "rust/crates/format/src/metadata.rs",
     "rust/crates/format/src/iid_prefix.rs",

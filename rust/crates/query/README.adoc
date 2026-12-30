@@ -19,6 +19,12 @@ Physical unsigned metadata bounds retain pages conservatively because signed rei
 
 == Ownership and calls
 
+The `persisted` feature includes `rtdb_query::operators`, which owns compiled operator templates, funded batch operators and spill cursors.
+Prepared queries use its emitted schemas and admission caches.
+Joins use shared columnar keys with operator-owned lookup, filters and spill replay.
+The executor opens these operators in `open_columns`.
+Scan planning and visibility stay in `rtdb-query-scan`, which cannot link the executor's blob provider port directly.
+
 `CatalogSnapshot` is a passive immutable value containing the database names, table OIDs, schemas, partition snapshots, and storage handles used by a preparation or execution.
 A transaction catalog accepts exactly one database and exactly its resolving partition, following `core/src/main/kotlin/xtdb/api/tx/OpenTx.kt`.
 Normal query catalogs may contain several databases and partitions.

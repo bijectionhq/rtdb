@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for runtime schema types, kept database ends, certificate admission, row keys, ingress relays and declared-loss reads.",
   "caller_sources": [
-    "rust/crates/query-operators/src/runtime_schema.rs",
+    "rust/crates/query/src/operators/runtime_schema.rs",
     "rust/crates/cell-registers/src/records/ended.rs",
     "rust/crates/identity/src/certificate.rs",
     "rust/crates/tx-derive/src/record_effect.rs",
@@ -17,29 +17,29 @@
     "silent"
   ],
   "required_functions": {
-    "proof::schema_step::declare_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::finish_emission_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::dependent_output_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::checked_call_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::call_type_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::like_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::dependent_scopes": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::check_inputs_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::output_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::null_extend": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::projection_fields": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::parameter_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::outer_scope": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::binary_plan": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::keeps_declared": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::declares": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::with_parameter": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::scan_field_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::node_shape": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::unary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::binary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::operand_check": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::source_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::declare_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::finish_emission_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::dependent_output_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::checked_call_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::call_type_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::like_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::dependent_scopes": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::check_inputs_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::output_type": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::null_extend": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::projection_fields": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::parameter_type": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::outer_scope": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::binary_plan": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::keeps_declared": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::declares": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::with_parameter": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::scan_field_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::node_shape": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::unary_rule": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::binary_rule": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::operand_check": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::source_rule": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
     "proof::ended_step::hearing": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
     "proof::ended_step::member_byte": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
     "proof::ended_step::part_word": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
@@ -72,36 +72,36 @@
     "proof::laws::a_reader_ends_with_its_cut": "verification/verus/w19_c06_steps/laws.rs",
     "proof::laws::a_later_cut_never_ends_its_reader_earlier": "verification/verus/w19_c06_steps/laws.rs",
     "proof::laws::a_shorter_period_can_be_counted": "verification/verus/w19_c06_steps/laws.rs",
-    "proof::schema_step::emitted_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::equality_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::call_result_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::value_type_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::merge_declaration": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::resolved_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::emit_child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::after_filter_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::join_schema_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::emit_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::aggregate_input_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::case_branch_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::emit_aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::between_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
+    "proof::schema_step::emitted_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::child_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::aggregate_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::equality_pair_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::call_result_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::value_type_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::merge_declaration": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::resolved_type": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::emit_child_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::after_filter_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::join_schema_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::emit_pair_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::aggregate_input_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::case_branch_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::emit_aggregate_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+    "proof::schema_step::between_step": "rust/crates/query/src/operators/runtime_schema/schema_step.rs"
   },
   "controls": {
     "runtime_declaration_skips_last_slot": {
       "defect": "Ignore uses of the last declared parameter.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "if index < slots.len() {",
           "replace": "if index < slots.len() && index + 1 < slots.len() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "declare_step",
           "category": "postcondition not satisfied"
         }
@@ -111,14 +111,14 @@
       "defect": "Keep the output schema as a leaf after rejecting an excessive physical input count.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "None => Err(invalid()),",
           "replace": "None => Ok((schema, EmittedNode::Leaf)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "finish_emission_step",
           "category": "postcondition not satisfied"
         }
@@ -128,14 +128,14 @@
       "defect": "Retain the input schema instead of the dependent output after successful typing.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "Ok((child, schema))",
           "replace": "Ok((child, input))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "dependent_output_step",
           "category": "postcondition not satisfied"
         }
@@ -145,14 +145,14 @@
       "defect": "Resolve the result type without checking equality operands.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "if let Some((left, right)) = pair { check(left, right)?; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "checked_call_step",
           "category": "postcondition not satisfied"
         }
@@ -162,14 +162,14 @@
       "defect": "Reverse the input schemas after checking the join predicate.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "    result(left, right)\n",
           "replace": "    result(right, left)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "join_schema_step",
           "category": "postcondition not satisfied"
         }
@@ -179,14 +179,14 @@
       "defect": "Skip aggregate ordering or the mark comparison after a successful filter check.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "if let Some(expr) = filter { check(expr)?; }",
           "replace": "if let Some(expr) = filter { return check(expr); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "after_filter_step",
           "category": "postcondition not satisfied"
         }
@@ -241,14 +241,14 @@
       "defect": "Sends COALESCE to ordinary overload selection even though it has its own typing rule.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "if coalesce { return CallRule::Coalesce; }",
           "replace": "if coalesce { return CallRule::Ordinary; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "call_type_step",
           "category": "postcondition not satisfied"
         }
@@ -258,14 +258,14 @@
       "defect": "The right schema takes the place of the left schema.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "Ok((left, right))",
           "replace": "Ok((right, left))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "emit_pair_step",
           "category": "postcondition not satisfied"
         }
@@ -275,14 +275,14 @@
       "defect": "A successful emission returns the schema but loses the corresponding runtime child.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "children.push(runtime);\n    Ok(schema)",
           "replace": "Ok(schema)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "emit_child_step",
           "category": "postcondition not satisfied"
         }
@@ -292,14 +292,14 @@
       "defect": "Arrow output loses its declared field type.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "if arrow { return ScanField::Declared; }",
           "replace": "if arrow { return ScanField::Execution; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "scan_field_step",
           "category": "postcondition not satisfied"
         }
@@ -307,43 +307,43 @@
     },
     "runtime_checks_only_first_input": {
       "defect": "A successful first input hides a type refusal in a later input.",
-      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"while at < items.len() {","replace":"while at < items.len() && at == 0 {"}],
-      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"check_inputs_step","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","find":"while at < items.len() {","replace":"while at < items.len() && at == 0 {"}],
+      "expect": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","function":"check_inputs_step","category":"postcondition not satisfied"}]
     },
     "dependent_scope_omits_input": {
       "defect": "A dependent query sees the parent of its own input at depth zero.",
-      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"    scopes.push(input);\n    scopes","replace":"    scopes"}],
-      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"dependent_scopes","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","find":"    scopes.push(input);\n    scopes","replace":"    scopes"}],
+      "expect": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","function":"dependent_scopes","category":"postcondition not satisfied"}]
     },
     "projection_retains_stale_type": {
       "defect": "A changed expression keeps its declared type.",
-      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"if agrees { declared } else { infer() }","replace":"declared"}],
-      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"output_type","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","find":"if agrees { declared } else { infer() }","replace":"declared"}],
+      "expect": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","function":"output_type","category":"postcondition not satisfied"}]
     },
     "runtime_omits_padding": {
       "defect": "The field for a padded row cannot represent NULL.",
-      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"if nullable { widen(ty) } else { ty }","replace":"ty"}],
-      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"null_extend","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","find":"if nullable { widen(ty) } else { ty }","replace":"ty"}],
+      "expect": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","function":"null_extend","category":"postcondition not satisfied"}]
     },
     "extend_discards_computed_fields": {
       "defect": "EXTEND carries the input and drops every computed field.",
-      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"    prefix.append(&mut fields);\n    prefix","replace":"    prefix"}],
-      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"projection_fields","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","find":"    prefix.append(&mut fields);\n    prefix","replace":"    prefix"}],
+      "expect": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","function":"projection_fields","category":"postcondition not satisfied"}]
     },
     "runtime_parameter_untyped_overrides_binding": {
       "defect": "An untyped use masks an actual parameter binding with NULL.",
-      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"Some(actual) => actual,","replace":"Some(actual) => null,"}],
-      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"parameter_type","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","find":"Some(actual) => actual,","replace":"Some(actual) => null,"}],
+      "expect": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","function":"parameter_type","category":"postcondition not satisfied"}]
     },
     "runtime_scope_reversed": {
       "defect": "A correlated column resolves depth zero in the oldest scope.",
-      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"scopes[scopes.len() - 1 - depth]","replace":"scopes[depth]"}],
-      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"outer_scope","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","find":"scopes[scopes.len() - 1 - depth]","replace":"scopes[depth]"}],
+      "expect": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","function":"outer_scope","category":"postcondition not satisfied"}]
     },
     "runtime_plan_ignores_changed_right": {
       "defect": "The plan is reused after the right operand changes type.",
-      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"if left && right() { Some(expr) }","replace":"if left { Some(expr) }"}],
-      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"binary_plan","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","find":"if left && right() { Some(expr) }","replace":"if left { Some(expr) }"}],
+      "expect": [{"file":"rust/crates/query/src/operators/runtime_schema/schema_step.rs","function":"binary_plan","category":"postcondition not satisfied"}]
     },
     "ingress_no_verb_needs_a_witness": {
       "defect": "The contract declares that even queries need no witness.",
@@ -485,14 +485,14 @@
       "defect": "Takes a NULL parameter for a value that every declared type holds, and refuses the others.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "    !is_null || nullable\n",
           "replace": "    nullable\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "keeps_declared",
           "category": "postcondition not satisfied"
         }
@@ -502,14 +502,14 @@
       "defect": "Lets a parameter that an Apply binds declare the type of an outer one.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "    !local && !untyped\n",
           "replace": "    !untyped\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "declares",
           "category": "postcondition not satisfied"
         }
@@ -519,14 +519,14 @@
       "defect": "Reserves nothing for a parameter type.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "Some(bytes + more)",
           "replace": "Some(bytes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "with_parameter",
           "category": "postcondition not satisfied"
         }
@@ -536,14 +536,14 @@
       "defect": "Gives NULL for a column that a user table lacks.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "if system && !present() { ScanField::Null }",
           "replace": "if !system || !present() { ScanField::Null }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "scan_field_step",
           "category": "postcondition not satisfied"
         }
@@ -553,14 +553,14 @@
       "defect": "Loses the types of an aggregation.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "1 => if aggregate { Some(NodeShape::Aggregate) } else { Some(NodeShape::Unary) },",
           "replace": "1 => Some(NodeShape::Unary),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "node_shape",
           "category": "postcondition not satisfied"
         }
@@ -570,14 +570,14 @@
       "defect": "Gives NULL over an operand that was planned as NULL.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "} else if !planned && null && !reads_null {",
           "replace": "} else if null && !reads_null {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "unary_rule",
           "category": "postcondition not satisfied"
         }
@@ -587,14 +587,14 @@
       "defect": "Gives NULL for an operator that says something of a NULL.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "} else if null && !reads_null {",
           "replace": "} else if null {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "binary_rule",
           "category": "postcondition not satisfied"
         }
@@ -604,14 +604,14 @@
       "defect": "Lets operands be equated that have no common type.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "        OperandCheck::Equated\n",
           "replace": "        OperandCheck::Free\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "operand_check",
           "category": "postcondition not satisfied"
         }
@@ -621,14 +621,14 @@
       "defect": "Takes a source that is no text.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "    } else if text {\n",
           "replace": "    } else if !text {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "source_rule",
           "category": "postcondition not satisfied"
         }
@@ -910,14 +910,14 @@
       "defect": "Exchanges the LIKE and ILIKE signatures.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "if insensitive { ilike } else { like }",
           "replace": "if insensitive { like } else { ilike }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "like_step",
           "category": "postcondition not satisfied"
         }
@@ -927,14 +927,14 @@
       "defect": "A binary operator receives its children in reverse order.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "Some(EmittedNode::Binary(left, right))",
           "replace": "Some(EmittedNode::Binary(right, left))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "emitted_step",
           "category": "postcondition not satisfied"
         }
@@ -944,14 +944,14 @@
       "defect": "The second input selects the left child.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "(EmittedNode::Binary(_, right), 1) => Some(right),",
           "replace": "(EmittedNode::Binary(left, _), 1) => Some(left),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "child_step",
           "category": "postcondition not satisfied"
         }
@@ -961,14 +961,14 @@
       "defect": "An aggregate loses its output type list during schema reconstruction.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "EmittedNode::Aggregate { types, .. } => Some(types),",
           "replace": "EmittedNode::Aggregate { .. } => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "aggregate_step",
           "category": "postcondition not satisfied"
         }
@@ -978,14 +978,14 @@
       "defect": "Every binary call requires comparable operands even when the operator is not equality.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "if equality && types.len() == 2 { Some((&types[0], &types[1])) } else { None }",
           "replace": "if types.len() == 2 { Some((&types[0], &types[1])) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "equality_pair_step",
           "category": "postcondition not satisfied"
         }
@@ -995,14 +995,14 @@
       "defect": "Eager overload resolution calls the inference callback even when the declared type applies.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "if agrees { Ok(declared()) } else { infer() }",
           "replace": "let inferred = infer();\n    if agrees { Ok(declared()) } else { inferred }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "call_result_step",
           "category": "precondition not satisfied"
         }
@@ -1012,14 +1012,14 @@
       "defect": "Inference runs even when a compatible declaration supplies the value type.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "    match declared {\n        Some((ty, nullable)) if keeps_declared(is_null, nullable) => keep(ty),\n        _ => infer(),\n    }",
           "replace": "    let inferred = infer();\n    match declared {\n        Some((ty, nullable)) if keeps_declared(is_null, nullable) => keep(ty),\n        _ => inferred,\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "value_type_step",
           "category": "precondition not satisfied"
         }
@@ -1029,14 +1029,14 @@
       "defect": "A repeated parameter keeps the prior type without joining the next use.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "Some(prior) => join(prior, next),",
           "replace": "Some(prior) => prior,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "merge_declaration",
           "category": "postcondition not satisfied"
         }
@@ -1046,14 +1046,14 @@
       "defect": "The fallback runs even when a field type was resolved.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "    match resolved {\n        Some(found) => found,\n        None => fallback(),\n    }",
           "replace": "    let missing = fallback();\n    match resolved {\n        Some(found) => found,\n        None => missing,\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "resolved_type",
           "category": "precondition not satisfied"
         }
@@ -1063,14 +1063,14 @@
       "defect": "A successful argument takes the type reserved for a missing argument.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "Some(result) => result?,",
           "replace": "Some(result) => { result?; empty },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "aggregate_input_step",
           "category": "postcondition not satisfied"
         }
@@ -1080,14 +1080,14 @@
       "defect": "A CASE branch evaluates its value even when the operand comparison fails.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "if let Some(ty) = operand { compare(ty)?; }\n    value()",
           "replace": "let result = value();\n    if let Some(ty) = operand { compare(ty)?; }\n    result"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "case_branch_step",
           "category": "precondition not satisfied"
         }
@@ -1097,14 +1097,14 @@
       "defect": "Successful schema emission clears the aggregate types it just produced.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "*types = Some(emitted);",
           "replace": "*types = None;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "emit_aggregate_step",
           "category": "postcondition not satisfied"
         }
@@ -1114,14 +1114,14 @@
       "defect": "BETWEEN accepts an incompatible upper bound after the lower bound passes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "compare(operand, high)",
           "replace": "Ok(())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "function": "between_step",
           "category": "postcondition not satisfied"
         }

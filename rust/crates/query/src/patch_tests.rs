@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{BatchCursor, ColumnBatch};
 use rtdb_plan::{ColumnId, Field, PatchEndpoint, Schema};
-use rtdb_query_operators::{expression_execution::OuterRows, patch::BatchPatchGaps};
+use crate::operators::{expression_execution::OuterRows, patch::BatchPatchGaps};
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::{logical::{LogicalType, ScalarType, TimeUnit}, value::Value}};
 use tokio_util::sync::CancellationToken;

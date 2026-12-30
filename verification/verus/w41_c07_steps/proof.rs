@@ -6,7 +6,7 @@ pub mod key_state;
 mod lineage_secrets_w41_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/node_heads/node_heads_w41_step.rs"]
 mod node_heads_w41_step;
-#[path = "../../../rust/crates/query/src/operators/operators_w41_step.rs"]
+#[path = "../../../rust/crates/query/src/open_columns/operators_w41_step.rs"]
 mod operators_w41_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/predecessor/predecessor_w41_step.rs"]
 mod predecessor_w41_step;

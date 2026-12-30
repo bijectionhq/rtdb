@@ -16,7 +16,7 @@ mod physical_step;
 mod projection_step;
 pub use projection_step::WindowKeyLayout;
 
-#[path = "../../../rust/crates/query-operators/src/flat_keys/binding.rs"]
+#[path = "../../../rust/crates/query/src/operators/flat_keys/binding.rs"]
 pub mod binding;
 
 #[path = "../../../rust/crates/storage-encoding/src/logical/time_unit.rs"]
@@ -43,15 +43,15 @@ pub mod column_type;
 #[path = "../../../rust/crates/storage-encoding/src/logical/scalar_table.rs"]
 pub mod scalar_table;
 
-#[path = "../../../rust/crates/query-operators/src/key_kind.rs"]
+#[path = "../../../rust/crates/query/src/operators/key_kind.rs"]
 pub mod key_kind;
 
 mod laws;
 
-#[path = "../../../rust/crates/query-operators/src/sort/kind.rs"]
+#[path = "../../../rust/crates/query/src/operators/sort/kind.rs"]
 mod sort_kind;
 
-#[path = "../../../rust/crates/query-operators/src/window/order/layout_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/window/order/layout_step.rs"]
 mod layout_step;
 
 fn main() {}

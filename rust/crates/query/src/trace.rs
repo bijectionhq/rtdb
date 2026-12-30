@@ -6,7 +6,7 @@ mod cursor_metrics;
 
 pub(crate) use self::cursor_metrics::CursorPull;
 use self::cursor_metrics::CursorTiming;
-use rtdb_query_operators::trace::OperatorCounter;
+use crate::operators::trace::OperatorCounter;
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
@@ -18,7 +18,7 @@ use crate::{QueryContext, analysis::AnalysisNode, context::operator_evidence_ena
 pub(crate) struct QueryTrace {
     span: Box<dyn TraceSpan>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    spill: Arc<rtdb_query_operators::spill::SpillRegion>,
+    spill: Arc<crate::operators::spill::SpillRegion>,
 }
 impl QueryTrace {
     /// A span names no statement text: its literals are row values, and an exported span outlives every erasure.
@@ -161,9 +161,9 @@ mod tests {
     use rtdb_eval::parameters::BoundParameters;
     use rtdb_columnar::BoxBatchCursor;
     use crate::execution::Execution;
-    use rtdb_query_operators::expression_execution::OuterRows;
-    use crate::operators::build_columns;
-    use rtdb_query_operators::EmittedRelation;
+    use crate::operators::expression_execution::OuterRows;
+    use crate::open_columns::build_columns;
+    use crate::operators::EmittedRelation;
     use super::{CursorTrace, QueryTrace, operator_trace};
     use crate::context::operator_evidence_enabled;
 

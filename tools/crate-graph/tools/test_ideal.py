@@ -321,11 +321,10 @@ class Architecture(unittest.TestCase):
         contracts = {
             'cell-records': set(),
             'cell-registers': {'cell-records'},
-            'seal-history': set(),
             'cell-membership': {'cell-records', 'cell-registers'},
             'cell-ingress': {'cell-records'},
             'cell-custody': {'cell-membership', 'cell-registers'},
-            'cell': {'cell-records', 'cell-registers', 'seal-history', 'cell-membership'},
+            'cell': {'cell-records', 'cell-registers', 'cell-membership'},
         }
         for owner, leaves in contracts.items():
             for leaf in contracts.keys() - {owner}:
@@ -340,7 +339,7 @@ class Architecture(unittest.TestCase):
     def test_roots_and_leaves_have_incoming_restrictions(self):
         for name in ('deploy', 'deploy-config', 'host', 'iam'):
             self.assertTrue(ideal.permits('rtdb-cli', f'rtdb-{name}', 'normal'), name)
-        for name in ('adapter-api', 'adapter-server', 'cell', 'cell-records', 'engine', 'head-look', 'identity', 'net', 'wire'):
+        for name in ('adapter-api', 'adapter-server', 'cell', 'cell-records', 'engine', 'identity', 'net', 'wire'):
             self.assertFalse(ideal.permits('rtdb-cli', f'rtdb-{name}', 'normal'), name)
         self.assertTrue(ideal.permits('rtdb-acceptance', 'rtdb-host', 'dev'))
         self.assertFalse(ideal.permits('rtdb-pgwire', 'rtdb-host', 'dev'))
@@ -391,7 +390,7 @@ class Architecture(unittest.TestCase):
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-query', 'normal'), name)
         for name in ('tx', 'writer', 'database', 'embedded', 'adapter-services'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-query', 'normal'), name)
-        for name in ('sql', 'query-operators'):
+        for name in ('sql', 'query-scan'):
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-query', 'normal'), name)
 
     def test_postgresql_codec_only_uses_foundation_and_value_libraries(self):
@@ -446,7 +445,7 @@ class Architecture(unittest.TestCase):
         for name in ('domain', 'frame-evidence', 'history', 'index', 'storage-encoding', 'read', 'value'):
             self.assertTrue(ideal.permits(facade, f'rtdb-{name}', 'normal'), name)
         for kind in ('normal', 'build', 'dev'):
-            for name in ('budget', 'plan', 'query-operators', 'query', 'sql', 'store', 'database',
+            for name in ('budget', 'plan', 'query', 'sql', 'store', 'database',
                          'writer', 'client', 'wire'):
                 self.assertFalse(ideal.permits(facade, f'rtdb-{name}', kind), (name, kind))
         for name in ('read', 'query', 'sql', 'sql-indexes', 'session', 'store', 'adapter-api'):
@@ -592,6 +591,9 @@ class Architecture(unittest.TestCase):
 
     def test_internal_modules_cannot_borrow_their_owners_dependencies(self):
         cases = {
+            ('query', 'operators'): ['rtdb-blob', 'rtdb-catalog', 'rtdb-query-scan', 'rtdb-unit-store'],
+            ('cell-records', 'head_look'): ['rtdb-register-schema'],
+            ('cell-records', 'seal_history'): ['rtdb-domain', 'rtdb-history', 'rtdb-store'],
             ('pgwire', 'codec'): ['rtdb-net', 'rtdb-session', 'rtdb-scratch', 'tokio'],
             ('grpc', 'flight'): ['rtdb-auth', 'rtdb-database', 'rtdb-grpc-transport', 'rtdb-net'],
             ('sql-syntax', 'ident'): ['rtdb-budget', 'rtdb-schema-vocab', 'rtdb-value', 'stacker'],
@@ -880,8 +882,8 @@ class Architecture(unittest.TestCase):
             ('rtdb-read-token', 'rtdb-index'),
             ('rtdb-resolve', 'rtdb-database'),
             ('rtdb-s3', 'rtdb-identity-records'),
-            ('rtdb-seal-history', 'rtdb-history'),
-            ('rtdb-seal-history', 'rtdb-store'),
+            ('rtdb-cell-records', 'rtdb-history'),
+            ('rtdb-cell-records', 'rtdb-store'),
             ('rtdb-served', 'rtdb-effects'),
             ('rtdb-token-issuer', 'rtdb-store'),
             ('rtdb-token-issuer', 'rtdb-unit-store'),
@@ -907,7 +909,6 @@ class Architecture(unittest.TestCase):
             ('rtdb-adapter-feeds', 'rtdb-plan'),
             ('rtdb-client-api', 'rtdb-budget'),
             ('rtdb-client-api', 'rtdb-plan'),
-            ('rtdb-client-api', 'rtdb-query-operators'),
             ('rtdb-client-api', 'rtdb-query'),
             ('rtdb-cell-custody', 'rtdb-cell'),
             ('rtdb-cell-custody', 'rtdb-cell-ingress'),

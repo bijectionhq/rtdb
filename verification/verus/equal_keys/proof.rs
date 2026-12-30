@@ -30,7 +30,7 @@ mod local_time;
 mod key;
 #[path = "../../../rust/crates/storage-encoding/src/order/settled.rs"]
 mod settled;
-#[path = "../../../rust/crates/query-operators/src/keys/number_word.rs"]
+#[path = "../../../rust/crates/query/src/operators/keys/number_word.rs"]
 mod number_word;
 mod instant_text { pub use crate::instant::Instant; }
 

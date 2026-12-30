@@ -10,12 +10,12 @@
     "laws"
   ],
   "required_functions": {
-    "proof::flat_order_step::word_decides": "rust/crates/query-operators/src/sort/flat_order_step.rs",
-    "proof::flat_order_step::prefix": "rust/crates/query-operators/src/sort/flat_order_step.rs",
-    "proof::production::consults": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
-    "proof::production::iid_tie": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
-    "proof::production::iid_precedes": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
-    "proof::production::precedes": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+    "proof::flat_order_step::word_decides": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+    "proof::flat_order_step::prefix": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+    "proof::production::consults": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
+    "proof::production::iid_tie": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
+    "proof::production::iid_precedes": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
+    "proof::production::precedes": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
     "proof::laws::an_equal_key_without_a_bound_iid_never_stops": "verification/verus/bound_cutoff/laws.rs",
     "proof::laws::an_equal_key_without_a_tie_column_never_stops": "verification/verus/bound_cutoff/laws.rs",
     "proof::laws::a_strictly_earlier_iid_stops_on_an_equal_key": "verification/verus/bound_cutoff/laws.rs",
@@ -81,8 +81,8 @@
     "descending_iids_follow_ascending_order": {
       "defect": "The cutoff and its contract both compare descending identifiers in ascending order, so the cutoff can pass an unread row.",
       "mutate": [
-        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "if descending { row > bound } else { bound > row }", "replace": "bound > row"},
-        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "if descending { bound < row } else { row < bound }", "replace": "row < bound"}
+        {"file": "rust/crates/query/src/operators/sort/bound_cutoff.rs", "find": "if descending { row > bound } else { bound > row }", "replace": "bound > row"},
+        {"file": "rust/crates/query/src/operators/sort/bound_cutoff.rs", "find": "if descending { bound < row } else { row < bound }", "replace": "row < bound"}
       ],
       "expect": [
         {"file": "verification/verus/bound_cutoff/laws.rs", "function": "a_strictly_earlier_iid_stops_on_an_equal_key", "category": "assertion failed"},
@@ -93,24 +93,24 @@
     "a_later_key_ends_the_run": {
       "defect": "The cutoff and its contract both stop even though the remaining input can improve the prefix.",
       "mutate": [
-        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "\n        Order::Greater => false,", "replace": "\n        Order::Greater => true,"},
-        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "\n            Order::Greater => false,", "replace": "\n            Order::Greater => true,"}
+        {"file": "rust/crates/query/src/operators/sort/bound_cutoff.rs", "find": "\n        Order::Greater => false,", "replace": "\n        Order::Greater => true,"},
+        {"file": "rust/crates/query/src/operators/sort/bound_cutoff.rs", "find": "\n            Order::Greater => false,", "replace": "\n            Order::Greater => true,"}
       ],
       "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "a_later_key_never_stops", "category": "assertion failed"}]
     },
     "an_earlier_key_keeps_reading": {
       "defect": "The cutoff and its contract both keep reading when the cutoff key already precedes the bound.",
       "mutate": [
-        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "\n        Order::Less => true,", "replace": "\n        Order::Less => false,"},
-        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "\n            Order::Less => true,", "replace": "\n            Order::Less => false,"}
+        {"file": "rust/crates/query/src/operators/sort/bound_cutoff.rs", "find": "\n        Order::Less => true,", "replace": "\n        Order::Less => false,"},
+        {"file": "rust/crates/query/src/operators/sort/bound_cutoff.rs", "find": "\n            Order::Less => true,", "replace": "\n            Order::Less => false,"}
       ],
       "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "an_earlier_key_always_stops", "category": "assertion failed"}]
     },
     "an_incomparable_key_consults_the_bound": {
       "defect": "Matching sort directions suffice to consult the bound even for an incomparable key.",
       "mutate": [
-        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "directions_agree && comparable && limit >= 1", "replace": "directions_agree && limit >= 1"},
-        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "directions_agree && comparable && 1 <= limit", "replace": "directions_agree && 1 <= limit"}
+        {"file": "rust/crates/query/src/operators/sort/bound_cutoff.rs", "find": "directions_agree && comparable && limit >= 1", "replace": "directions_agree && limit >= 1"},
+        {"file": "rust/crates/query/src/operators/sort/bound_cutoff.rs", "find": "directions_agree && comparable && 1 <= limit", "replace": "directions_agree && 1 <= limit"}
       ],
       "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "a_misdirected_or_incomparable_key_never_consults", "category": "assertion failed"}]
     },
@@ -118,14 +118,14 @@
       "defect": "The eighth byte of a complete word repeats the seventh.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "find": "        return full;",
           "replace": "        return [bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[6]];"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "function": "prefix",
           "category": "postcondition not satisfied"
         }
@@ -135,14 +135,14 @@
       "defect": "Equal text prefixes are treated as equal full keys.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "find": "    !variable_bytes && !fixed_bytes\n",
           "replace": "    !fixed_bytes\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
           "function": "word_decides",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "A bound without an `_iid` is treated as later than every row at its key.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "find": "None => false,\n                Some(bound) => iid_precedes",
           "replace": "None => true,\n                Some(bound) => iid_precedes"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "function": "precedes",
           "category": "postcondition not satisfied"
         }
@@ -169,12 +169,12 @@
       "defect": "The decision and its contract both stop on a key tie with a bound that has no `_iid`.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "find": "None => false,\n                Some(bound) => iid_precedes",
           "replace": "None => true,\n                Some(bound) => iid_precedes"
         },
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "find": "None => false,\n                    Some(bound) => iid_before",
           "replace": "None => true,\n                    Some(bound) => iid_before"
         }
@@ -191,14 +191,14 @@
       "defect": "A cutoff row whose `_iid` equals the bound's is treated as strictly earlier.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "find": "else { bound > row }",
           "replace": "else { bound >= row }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "function": "iid_precedes",
           "category": "postcondition not satisfied"
         }
@@ -208,14 +208,14 @@
       "defect": "A key tie stops the run when the sort has no `_iid` tie column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "find": "match row_iid {\n            None => false,",
           "replace": "match row_iid {\n            None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "function": "precedes",
           "category": "postcondition not satisfied"
         }
@@ -225,12 +225,12 @@
       "defect": "The decision and its contract both stop on a key tie without a tie column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "find": "match row_iid {\n            None => false,",
           "replace": "match row_iid {\n            None => true,"
         },
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "find": "match row_iid {\n                None => false,",
           "replace": "match row_iid {\n                None => true,"
         }
@@ -247,14 +247,14 @@
       "defect": "The run consults a cutoff row it does not hold.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "find": "limit >= 1 && limit <= ordered",
           "replace": "limit >= 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "function": "consults",
           "category": "postcondition not satisfied"
         }
@@ -264,12 +264,12 @@
       "defect": "The decision and its contract both consult a run shorter than the limit.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "find": "limit >= 1 && limit <= ordered",
           "replace": "limit >= 1"
         },
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "find": "1 <= limit && limit <= ordered",
           "replace": "1 <= limit"
         }
@@ -286,14 +286,14 @@
       "defect": "An `_iid` tie column in the opposite direction breaks key ties.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "find": "iid_column && key_descending == tie_descending",
           "replace": "iid_column"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "function": "iid_tie",
           "category": "postcondition not satisfied"
         }
@@ -303,12 +303,12 @@
       "defect": "The decision and its contract both accept a misdirected `_iid` tie column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "find": "iid_column && key_descending == tie_descending",
           "replace": "iid_column"
         },
         {
-          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "file": "rust/crates/query/src/operators/sort/bound_cutoff.rs",
           "find": "key_descending == tie_descending && iid_column",
           "replace": "iid_column"
         }

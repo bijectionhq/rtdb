@@ -97,7 +97,7 @@
     },
     {
       "paths": [
-        "rust/crates/query-operators/src/spill.rs"
+        "rust/crates/query/src/operators/spill.rs"
       ],
       "require": {
         "a join record that is spilled holds only its rows": "let\\s+clear\\s+=\\s+rtdb_columnar::rows_only_within\\(batch,\\s+memory\\)\\?;\\s+let\\s+batch\\s+=\\s+clear\\.as_ref\\(\\)\\.map_or\\(batch,\\s+\\|\\(clear,\\s+_\\)\\|\\s+clear\\);\\s+let\\s+overflow",

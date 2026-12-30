@@ -9,8 +9,8 @@
     "rust/crates/adapter-api/src/typed/submit_stream.rs",
     "rust/crates/adapter-api/src/status/retired_wire.rs",
     "rust/crates/fold-persisted/src/census.rs",
-    "rust/crates/query-operators/src/keys/equality.rs",
-    "rust/crates/query-operators/src/keys/mod.rs"
+    "rust/crates/query/src/operators/keys/equality.rs",
+    "rust/crates/query/src/operators/keys/mod.rs"
   ],
   "flags": [
     "--edition",
@@ -63,19 +63,19 @@
     "proof::census_step::enters_index": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::census_step::key_weight": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::census_step::counts_table": "rust/crates/fold-persisted/src/census/census_step.rs",
-    "proof::equality_step::scramble": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::stir": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::with_cell": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::combine_cell_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::with_byte": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::with_bytes": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::truth_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::signed_count": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::uri_word": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::skipped_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::member_count": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::is_first": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
-    "proof::equality_step::pair_at": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+    "proof::equality_step::scramble": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::stir": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::with_cell": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::combine_cell_hash": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::with_byte": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::with_bytes": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::truth_hash": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::signed_count": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::uri_word": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::skipped_hash": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::member_count": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::is_first": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
+    "proof::equality_step::pair_at": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
     "proof::laws::pair_in_order": "verification/verus/w17_c05_steps/laws.rs",
     "proof::laws::a_longer_book_never_measures_less": "verification/verus/w17_c05_steps/laws.rs",
     "proof::laws::a_run_of_digits_has_one_end": "verification/verus/w17_c05_steps/laws.rs",
@@ -825,14 +825,14 @@
       "defect": "Discard the sign bit of every negative cell hash before mixing it.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "find": "(wide + 0x1_0000_0000) as u32",
           "replace": "(wide + 0x8000_0000) as u32"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "function": "combine_cell_hash",
           "category": "postcondition not satisfied"
         }
@@ -842,14 +842,14 @@
       "defect": "Leaves the turn of the bits of a cell out.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "find": "    cell.wrapping_mul(0xcc9e_2d51u32).rotate_left(15)\n",
           "replace": "    cell.wrapping_mul(0xcc9e_2d51u32)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "function": "scramble",
           "category": "postcondition not satisfied"
         }
@@ -859,14 +859,14 @@
       "defect": "Leaves the last addend of a round out.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "find": "pub(crate) fn stir(hash: u32) -> u32 {\n    hash.rotate_left(13).wrapping_mul(5u32).wrapping_add(0xe654_6b64u32)\n",
           "replace": "pub(crate) fn stir(hash: u32) -> u32 {\n    hash.rotate_left(13).wrapping_mul(5u32)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "function": "stir",
           "category": "postcondition not satisfied"
         }
@@ -876,14 +876,14 @@
       "defect": "Forgets the cells before the last one.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "find": "    stir(hash ^ scramble(cell))\n",
           "replace": "    stir(scramble(cell))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "function": "with_cell",
           "category": "postcondition not satisfied"
         }
@@ -893,14 +893,14 @@
       "defect": "Takes a byte in without the prime of the hash.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "find": "pub(crate) fn with_byte(state: u32, byte: u8) -> u32 {\n    (state ^ (byte as u32)).wrapping_mul(0x0100_0193u32)\n",
           "replace": "pub(crate) fn with_byte(state: u32, byte: u8) -> u32 {\n    state ^ (byte as u32)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "function": "with_byte",
           "category": "postcondition not satisfied"
         }
@@ -910,14 +910,14 @@
       "defect": "Answers the state before the bytes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "find": "    held\n}",
           "replace": "    state\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "function": "with_bytes",
           "category": "postcondition not satisfied"
         }
@@ -927,14 +927,14 @@
       "defect": "Gives both truth values one hash.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "find": "    if truth { 17 } else { 19 }\n",
           "replace": "    if truth { 17 } else { 17 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "function": "truth_hash",
           "category": "postcondition not satisfied"
         }
@@ -944,14 +944,14 @@
       "defect": "Read the upper 64 bits instead of the signed lower 64 bits.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "find": "    count as i64\n}",
           "replace": "    (count >> 64) as i64\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "function": "signed_count",
           "category": "postcondition not satisfied"
         }
@@ -961,14 +961,14 @@
       "defect": "Give an unparseable URI the hash of a true Boolean.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "find": "match parsed { Ok(word) => word, Err(_) => 0 }",
           "replace": "match parsed { Ok(word) => word, Err(_) => 17 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "function": "uri_word",
           "category": "postcondition not satisfied"
         }
@@ -978,14 +978,14 @@
       "defect": "Hashes a skipped time as the instant that it resolves to.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "find": "    placed ^ 0x5a1f_93d7u32\n",
           "replace": "    placed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "function": "skipped_hash",
           "category": "postcondition not satisfied"
         }
@@ -995,14 +995,14 @@
       "defect": "Leaves the value of an entry out of its hash.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "find": "pub(crate) fn member_count(holds: Holds) -> usize {\n    match holds {\n        Holds::Pair => 2,\n",
           "replace": "pub(crate) fn member_count(holds: Holds) -> usize {\n    match holds {\n        Holds::Pair => 1,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "function": "member_count",
           "category": "postcondition not satisfied"
         }
@@ -1012,14 +1012,14 @@
       "defect": "Read the key or name twice, ignoring the paired value.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "find": "if is_first(at) { first } else { second }",
           "replace": "if is_first(at) { first } else { first }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "function": "pair_at",
           "category": "postcondition not satisfied"
         }
@@ -1046,14 +1046,14 @@
       "defect": "Reads the key of an entry twice and its value never.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "find": "    at == 0\n}",
           "replace": "    at <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "file": "rust/crates/query/src/operators/keys/equality/equality_step.rs",
           "function": "is_first",
           "category": "postcondition not satisfied"
         }

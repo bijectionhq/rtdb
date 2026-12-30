@@ -1,5 +1,5 @@
 // The slice bounds rule: what the slicing readers (columnar `funded::check_slice` and its retained selections,
-// `interleave`, query-scan projections, query-operators fixed-size list unnesting, format IPC blocks) rely on.
+// `interleave`, query-scan projections, query::operators fixed-size list unnesting, format IPC blocks) rely on.
 use crate::slice_bound::within;
 use vstd::prelude::*;
 

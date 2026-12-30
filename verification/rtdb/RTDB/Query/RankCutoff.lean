@@ -100,7 +100,7 @@ theorem keeping_first_rows_preserves_top_k {Row : Type} (keep : Row → Bool)
       simp [keepsFirst, ih rest keepsRest]
 
 /-!
-The early-stop decision of a sorted run (`query-operators/src/sort/bound_cutoff.rs`).
+The early-stop decision of a sorted run (`query/src/operators/sort/bound_cutoff.rs`).
 A run may stop once its `limit`-th ordered row, the cutoff row, strictly precedes the order
 bound of the remaining input. The cutoff row's first key is compared with the bound's key in
 the bound's direction (`Ordering`, the Rust `Comparison`); a key tie is broken only by a

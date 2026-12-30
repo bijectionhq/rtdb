@@ -17,7 +17,7 @@ mod visit_step;
 mod merge_step;
 #[path = "../../../rust/crates/query/src/definition_step.rs"]
 mod definition_step;
-#[path = "../../../rust/crates/query-operators/src/cross_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/cross_step.rs"]
 mod cross_step;
 
 #[path = "../../../rust/crates/fold-persisted/src/head/rewritten_step.rs"]

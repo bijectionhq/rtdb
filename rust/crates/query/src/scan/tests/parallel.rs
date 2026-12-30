@@ -109,7 +109,7 @@ async fn check_parallel_scan(refuse_parallel_once: bool) {
     field.id = ColumnId(1);
     let equality = rtdb_plan::Expr::binary(rtdb_plan::BinaryOp::Eq, field.expression(), scan.columns[0].expression());
     let build = Schema::new(vec![field]).unwrap();
-    let mut filters = rtdb_query_operators::join_filters::PushdownBuilder::new(
+    let mut filters = crate::operators::join_filters::PushdownBuilder::new(
         Some(&equality), &build, probe.schema(), &probe, 2, true, execution.context.as_ref(),
     ).unwrap();
     let keys = rtdb_columnar::ColumnBatch::from_rows(&[vec![Value::I64(1)], vec![Value::I64(2)]], &memory).unwrap();

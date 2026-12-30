@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/query-operators/src/compiled_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/compiled_step.rs"]
 mod compiled_step;
 #[path = "../../../rust/crates/cell/src/agent/key_watch_step.rs"]
 mod key_watch_step;
@@ -8,7 +8,7 @@ mod key_watch_step;
 mod group_counts_step;
 #[path = "../../../rust/crates/lang/src/arrow_kernel_step.rs"]
 mod arrow_kernel_step;
-#[path = "../../../rust/crates/query-operators/src/list_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/list_step.rs"]
 mod list_step;
 
 mod laws;

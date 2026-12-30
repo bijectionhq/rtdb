@@ -1,16 +1,16 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/query-operators/src/batch_shape.rs"]
+#[path = "../../../rust/crates/query/src/operators/batch_shape.rs"]
 mod batch_shape;
-#[path = "../../../rust/crates/query-operators/src/keys/selection/selection_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/keys/selection/selection_step.rs"]
 mod selection_step;
-#[path = "../../../rust/crates/query-operators/src/batches_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/batches_step.rs"]
 mod batches_step;
-#[path = "../../../rust/crates/query-operators/src/cross_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/cross_step.rs"]
 mod cross_step;
-#[path = "../../../rust/crates/query-operators/src/record_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/record_step.rs"]
 mod record_step;
-#[path = "../../../rust/crates/query-operators/src/result/funding.rs"]
+#[path = "../../../rust/crates/query/src/operators/result/funding.rs"]
 mod funding;
 
 mod laws;

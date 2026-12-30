@@ -178,7 +178,7 @@ impl PointRead<'_> {
         let execution = self.gatherer.execution;
         let Some(predicate) = rtdb_plan::tested_in_order(scan.predicates.iter().cloned()) else { return Ok(batch); };
         let schema = Schema::new(scan.columns.clone())?;
-        let selection = rtdb_query_operators::expressions::predicate_selection(&batch, &predicate, &schema, &execution.expressions())?;
+        let selection = crate::operators::expressions::predicate_selection(&batch, &predicate, &schema, &execution.expressions())?;
         batch.select_predicate(&selection, &execution.context.memory)
     }
 }

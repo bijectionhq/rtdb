@@ -3,8 +3,8 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/live/state/staged.rs",
     "rust/crates/iam/src/lib.rs",
-    "rust/crates/query-operators/src/expressions.rs",
-    "rust/crates/query-operators/src/expressions/lists.rs",
+    "rust/crates/query/src/operators/expressions.rs",
+    "rust/crates/query/src/operators/expressions/lists.rs",
     "rust/crates/erasure/src/domain_collection.rs",
     "rust/crates/telemetry/src/logging.rs",
     "rust/crates/deploy/src/deployment.rs"
@@ -41,22 +41,22 @@
     "proof::iam_step::lacks_pool": "rust/crates/iam/src/iam_step.rs",
     "proof::iam_step::section_pool": "rust/crates/iam/src/iam_step.rs",
     "proof::iam_step::stands_alone": "rust/crates/iam/src/iam_step.rs",
-    "proof::expressions_step::list_arithmetic": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::list_offset": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::numeric_list_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::numeric_source": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::reads_in_place": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::record_fits": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::child_stands": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::field_stands": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::record_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::field_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::slot_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::queue_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::stage_span": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::one_window": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::window_end": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::expressions_step::answers_whole": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::list_arithmetic": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::list_offset": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::numeric_list_bytes": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::numeric_source": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::reads_in_place": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::record_fits": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::child_stands": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::field_stands": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::record_bytes": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::field_bytes": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::slot_bytes": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::queue_bytes": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::stage_span": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::one_window": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::window_end": "rust/crates/query/src/operators/expressions/expressions_step.rs",
+    "proof::expressions_step::answers_whole": "rust/crates/query/src/operators/expressions/expressions_step.rs",
     "proof::collection_step::retains_root": "rust/crates/erasure/src/domain_collection/collection_step.rs",
     "proof::logging_step::is_incident": "rust/crates/telemetry/src/logging/logging_step.rs",
     "proof::logging_step::is_written": "rust/crates/telemetry/src/logging/logging_step.rs",
@@ -94,7 +94,7 @@
     "proof::laws::the_alphabets_grow": "verification/verus/w15_c03_steps/laws.rs",
     "proof::laws::an_account_names_a_container": "verification/verus/w15_c03_steps/laws.rs",
     "proof::laws::a_component_is_spelled_as_a_bucket": "verification/verus/w15_c03_steps/laws.rs",
-    "proof::expressions_step::constructor_step": "rust/crates/query-operators/src/expressions/expressions_step.rs"
+    "proof::expressions_step::constructor_step": "rust/crates/query/src/operators/expressions/expressions_step.rs"
   },
   "controls": {
     "w15_c03_index_accepts_deletes": {
@@ -579,36 +579,36 @@
     },
     "list_comparison_is_arithmetic": {
       "defect": "A comparison producing booleans is sent to the numeric packer.",
-      "mutate": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","find":"BinaryOp::Divide | BinaryOp::Modulo)","replace":"BinaryOp::Divide | BinaryOp::Modulo | BinaryOp::Eq)"}],
-      "expect": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","function":"list_arithmetic","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/expressions/expressions_step.rs","find":"BinaryOp::Divide | BinaryOp::Modulo)","replace":"BinaryOp::Divide | BinaryOp::Modulo | BinaryOp::Eq)"}],
+      "expect": [{"file":"rust/crates/query/src/operators/expressions/expressions_step.rs","function":"list_arithmetic","category":"postcondition not satisfied"}]
     },
     "list_offset_excludes_the_final_cell": {
       "defect": "The last representable signed offset is refused.",
-      "mutate": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","find":"Some(end) if end <= i32::MAX as usize","replace":"Some(end) if end < i32::MAX as usize"}],
-      "expect": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","function":"list_offset","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/expressions/expressions_step.rs","find":"Some(end) if end <= i32::MAX as usize","replace":"Some(end) if end < i32::MAX as usize"}],
+      "expect": [{"file":"rust/crates/query/src/operators/expressions/expressions_step.rs","function":"list_offset","category":"postcondition not satisfied"}]
     },
     "numeric_list_forgets_offsets": {
       "defect": "The allocation excludes the row offsets.",
-      "mutate": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","find":"Some(offsets) => header.checked_add(offsets),","replace":"Some(offsets) => Some(header),"}],
-      "expect": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","function":"numeric_list_bytes","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/expressions/expressions_step.rs","find":"Some(offsets) => header.checked_add(offsets),","replace":"Some(offsets) => Some(header),"}],
+      "expect": [{"file":"rust/crates/query/src/operators/expressions/expressions_step.rs","function":"numeric_list_bytes","category":"postcondition not satisfied"}]
     },
     "numeric_list_ignores_packing_support": {
       "defect": "The physical field cannot be packed despite its logical type.",
-      "mutate": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","find":"numeric && stable && packed,","replace":"numeric && stable,"}],
-      "expect": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","function":"numeric_source","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/query/src/operators/expressions/expressions_step.rs","find":"numeric && stable && packed,","replace":"numeric && stable,"}],
+      "expect": [{"file":"rust/crates/query/src/operators/expressions/expressions_step.rs","function":"numeric_source","category":"postcondition not satisfied"}]
     },
     "w15_c03_expressions_reads_in_place": {
       "defect": "Shares a column that has no values.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "find": "    (same || wrapped) && !nothing && stable\n",
           "replace": "    (same || wrapped) && stable\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "function": "reads_in_place",
           "category": "postcondition not satisfied"
         }
@@ -618,14 +618,14 @@
       "defect": "Builds a nullable record without its nulls.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "find": "    !nullable && fields == columns\n",
           "replace": "    fields == columns\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "function": "record_fits",
           "category": "postcondition not satisfied"
         }
@@ -635,14 +635,14 @@
       "defect": "Puts a column with other metadata into a record.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "find": "    same_type && stable && same_storage && same_metadata\n",
           "replace": "    same_type && stable && same_storage\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "function": "child_stands",
           "category": "postcondition not satisfied"
         }
@@ -652,14 +652,14 @@
       "defect": "Shares a field with nulls as a column that admits none.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "find": "    copyable && same_storage && same_metadata && (nullable || (record_nulls == 0 && field_nulls == 0))\n",
           "replace": "    copyable && same_storage && same_metadata && (nullable || record_nulls == 0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "function": "field_stands",
           "category": "postcondition not satisfied"
         }
@@ -669,14 +669,14 @@
       "defect": "Leaves the columns out of the charge of a record.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "find": "    match described.checked_add(children) {",
           "replace": "    match described.checked_add(0) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "function": "record_bytes",
           "category": "postcondition not satisfied"
         }
@@ -686,14 +686,14 @@
       "defect": "Does not charge the last bits of the validity.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "find": "{ whole } else { whole + 1 };",
           "replace": "{ whole } else { whole };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "function": "field_bytes",
           "category": "postcondition not satisfied"
         }
@@ -703,14 +703,14 @@
       "defect": "Charges the slots without what describes them.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "find": "        Some(bytes) => bytes.checked_add(256),",
           "replace": "        Some(bytes) => bytes.checked_add(0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "function": "slot_bytes",
           "category": "postcondition not satisfied"
         }
@@ -720,14 +720,14 @@
       "defect": "Queues without a charge what no budget can hold.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "find": "        None => usize::MAX,",
           "replace": "        None => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "function": "queue_bytes",
           "category": "postcondition not satisfied"
         }
@@ -737,14 +737,14 @@
       "defect": "Reports to stages that nobody measures.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "find": "{ to } else { measured };",
           "replace": "{ to } else { to };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "function": "stage_span",
           "category": "postcondition not satisfied"
         }
@@ -754,14 +754,14 @@
       "defect": "Copies the candidates that one window holds.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "find": "    candidates <= most\n",
           "replace": "    candidates < most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "function": "one_window",
           "category": "postcondition not satisfied"
         }
@@ -771,14 +771,14 @@
       "defect": "Leaves out the last window.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "find": "{ candidates } else { start + most }",
           "replace": "{ start } else { start + most }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "function": "window_end",
           "category": "postcondition not satisfied"
         }
@@ -788,14 +788,14 @@
       "defect": "Drops the rows that have no candidate.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "find": "    kept == candidates && groups == rows\n",
           "replace": "    kept == candidates\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "function": "answers_whole",
           "category": "postcondition not satisfied"
         }
@@ -1247,14 +1247,14 @@
       "defect": "An empty constructor succeeds before any arguments are inspected.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "find": "if end == 0 || literals() { return false; }",
           "replace": "if end == 0 { return true; }\n    if literals() { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "file": "rust/crates/query/src/operators/expressions/expressions_step.rs",
           "function": "constructor_step",
           "category": "postcondition not satisfied"
         }

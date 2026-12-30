@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/lang/src/functions/arithmetic.rs",
     "rust/crates/lang/src/functions/arithmetic/execution.rs",
-    "rust/crates/query-operators/src/reduction.rs",
+    "rust/crates/query/src/operators/reduction.rs",
     "rust/crates/scalar/src/arithmetic.rs"
   ],
   "flags": [

@@ -1,5 +1,5 @@
 //! Cross-step invariants over the pure decision modules carved from query (`snapshot`),
-//! query-operators (`keys::batch`, `batch_join`), lang (`functions::arithmetic`),
+//! query::operators (`keys::batch`, `batch_join`), lang (`functions::arithmetic`),
 //! and plan (`catalog`, `rules::decorrelate`).
 
 use crate::arithmetic_step;

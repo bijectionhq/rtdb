@@ -31,7 +31,7 @@ Live, speculative and sealed point reads carry this maximum even when the row is
 Read preserves the maximum collected before a refusal, in-band or in the typed gRPC status, independently of optional work reporting.
 An empty read set has an explicit zero maximum.
 
-Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-embedded`, `rtdb-engine-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
+Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-embedded`, `rtdb-engine-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-session`.
 
 ## Query dependencies
 

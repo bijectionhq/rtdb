@@ -1,7 +1,7 @@
 {
-  "summary": "Pure decision steps carved from the six small RTDB crates: log archive coverage, the exit code of a head-look birth report, delivery deadline/handoff guards, seal frame and record header bounds, crypto key/envelope validation, and pool-feed classification, verifier, and time-scan rules.",
+  "summary": "Pure decision steps carved from the six RTDB modules: log archive coverage, the exit code of a birth report from the head, delivery deadline/handoff guards, seal frame and record header bounds, crypto key/envelope validation, and pool-feed classification, verifier, and time-scan rules.",
   "caller_sources": [
-    "rust/crates/head-look/src/lib.rs",
+    "rust/crates/cell-records/src/head_look/mod.rs",
     "rust/crates/seal/src/frames.rs",
     "rust/crates/seal/src/record.rs",
     "rust/crates/crypto/src/sign.rs",
@@ -13,7 +13,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::look_step::birth_exit_code": "rust/crates/head-look/src/look_step.rs",
+    "proof::look_step::birth_exit_code": "rust/crates/cell-records/src/head_look/look_step.rs",
     "proof::frame_step::column_code": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::code_is_page": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::counts_valid": "rust/crates/seal/src/frame_step.rs",
@@ -54,14 +54,14 @@
       "defect": "An unsigned birth exits with code zero.",
       "mutate": [
         {
-          "file": "rust/crates/head-look/src/look_step.rs",
+          "file": "rust/crates/cell-records/src/head_look/look_step.rs",
           "find": "BirthKind::Unsigned => 10,",
           "replace": "BirthKind::Unsigned => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/head-look/src/look_step.rs",
+          "file": "rust/crates/cell-records/src/head_look/look_step.rs",
           "function": "birth_exit_code",
           "category": "postcondition not satisfied"
         }

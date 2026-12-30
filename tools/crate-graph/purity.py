@@ -497,8 +497,8 @@ def selftest():
         ),
         (
             'deciding crate allowing a hashed lookup with a reason',
-            'rtdb-query-operators',
-            'rust/crates/query-operators/src/keys/batch.rs',
+            'rtdb-query',
+            'rust/crates/query/src/operators/keys/batch.rs',
             '#![allow(clippy::disallowed_types, reason = "never walked")]\nuse std::collections::HashMap;\n',
             cg.PROD,
             (),

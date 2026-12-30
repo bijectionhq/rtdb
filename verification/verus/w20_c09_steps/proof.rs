@@ -6,9 +6,9 @@ extern crate self as rtdb_value;
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
 
-#[path = "../../../rust/crates/query-operators/src/sort/top_rows.rs"]
+#[path = "../../../rust/crates/query/src/operators/sort/top_rows.rs"]
 mod top_rows;
-#[path = "../../../rust/crates/query-operators/src/sort/top_k/top_k_step.rs"]
+#[path = "../../../rust/crates/query/src/operators/sort/top_k/top_k_step.rs"]
 mod top_k_step;
 
 #[path = "../../../rust/crates/storage-encoding/src/exact_sum/sum_step.rs"]

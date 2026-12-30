@@ -41,7 +41,7 @@ PLANNING = ("rtdb-lang", "rtdb-plan", "rtdb-sql", "rtdb-xtql")
 CLIENT_TYPES = ("rtdb-bounds", "rtdb-changes", "rtdb-client-api", "rtdb-read", "rtdb-series", "rtdb-submit", "rtdb-typed-plan")
 FORMAT_FREE = (
     "rtdb-fold-contract", "rtdb-unit-contract",
-    "rtdb-format-keys", "rtdb-schema-vocab", "rtdb-log", "rtdb-unit-store", "rtdb-head-look",
+    "rtdb-format-keys", "rtdb-schema-vocab", "rtdb-log", "rtdb-unit-store", "rtdb-cell-records",
     "rtdb-pool-feed", "rtdb-reclaim-ledger", "rtdb-erase-ledger", "rtdb-token-issuer",
     "rtdb-cell-registers", "rtdb-cell-membership", "rtdb-sql-indexes",
     "rtdb-writer-index", "rtdb-writer-retention", "rtdb-identity-records", "rtdb-s3", "rtdb-iam",
@@ -53,7 +53,7 @@ TLS_OPT_IN = (
 ARROW_OPT_IN = CLIENT_TYPES + PLANNING + FORMAT_FREE + ("rtdb-operator-client",)
 TLS = {"rtdb-identity", "rtdb-net", "rustls", "tokio-rustls", "rustls-webpki"}
 CODECS = {"lz4_flex", "zstd", "zstd-sys"}
-RELATIONAL_ENGINE = {"rtdb-eval", "rtdb-lang", "rtdb-plan", "rtdb-query-operators"}
+RELATIONAL_ENGINE = {"rtdb-eval", "rtdb-lang", "rtdb-plan"}
 INDEX_SECTION_FREE = (
     "rtdb-history", "rtdb-frame-evidence", "rtdb-log", "rtdb-local-log", "rtdb-dr-recovery",
     "rtdb-pool-feed", "rtdb-served", "rtdb-cell-membership", "rtdb-cell-registers",
@@ -195,6 +195,8 @@ def problems(meta):
         if root not in packages:
             continue
         links = closure(packages, root, root_features=())
+        if RELATIONAL_ENGINE <= excluded and ("rtdb-query", "persisted") in links.requests:
+            found.append(f"{root} enables rtdb-query/persisted by default")
         for package in sorted(links.reached):
             if package in excluded or (root in ARROW_OPT_IN and (package.startswith("arrow-") or package == "rtdb-columnar")):
                 found.append(f"{root} links {package} by default")
@@ -206,6 +208,8 @@ def problems(meta):
             found.append("rtdb-host directly links rtdb-crypto by default")
     if "rtdb-host-config" in packages:
         servers = closure(packages, "rtdb-host-config", root_features=("servers",))
+        if ("rtdb-query", "persisted") in servers.requests:
+            found.append("rtdb-host-config/servers enables rtdb-query/persisted")
         for package in sorted(servers.reached & RELATIONAL_ENGINE):
             found.append(f"rtdb-host-config/servers links {package}")
     for package in sorted(packages):

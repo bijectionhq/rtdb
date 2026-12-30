@@ -1,20 +1,20 @@
 {
   "summary": "The sort of a block's rows and of ordinals by their keys gives every row once, in the order of the keys, and rows of equal keys keep their order. That the keys stand in one total order is a premise.",
   "caller_sources": [
-    "rust/crates/query-operators/src/sort/mod.rs",
-    "rust/crates/query-operators/src/sort/batches.rs"
+    "rust/crates/query/src/operators/sort/mod.rs",
+    "rust/crates/query/src/operators/sort/batches.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::stable::chained": "rust/crates/query-operators/src/sort/stable.rs",
-    "proof::stable::kept": "rust/crates/query-operators/src/sort/stable.rs",
-    "proof::stable::merge_takes": "rust/crates/query-operators/src/sort/stable.rs",
-    "proof::stable::merge_ends": "rust/crates/query-operators/src/sort/stable.rs",
-    "proof::stable::stable_order": "rust/crates/query-operators/src/sort/stable.rs",
-    "proof::stable::sort": "rust/crates/query-operators/src/sort/stable.rs",
-    "proof::stable::merge": "rust/crates/query-operators/src/sort/stable.rs",
+    "proof::stable::chained": "rust/crates/query/src/operators/sort/stable.rs",
+    "proof::stable::kept": "rust/crates/query/src/operators/sort/stable.rs",
+    "proof::stable::merge_takes": "rust/crates/query/src/operators/sort/stable.rs",
+    "proof::stable::merge_ends": "rust/crates/query/src/operators/sort/stable.rs",
+    "proof::stable::stable_order": "rust/crates/query/src/operators/sort/stable.rs",
+    "proof::stable::sort": "rust/crates/query/src/operators/sort/stable.rs",
+    "proof::stable::merge": "rust/crates/query/src/operators/sort/stable.rs",
     "proof::laws::rows_are_sorted_and_stable": "verification/verus/stable_order/laws.rs",
     "proof::laws::every_row_comes_out_once": "verification/verus/stable_order/laws.rs"
   },
@@ -23,14 +23,14 @@
       "defect": "A row that stands before another one is said to have the lower place, whatever their keys.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "find": "ensures leads(later, a, c),",
           "replace": "ensures leads(later, a, c), a < c,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "function": "chained",
           "category": "postcondition not satisfied"
         }
@@ -40,14 +40,14 @@
       "defect": "The row behind the run is said to be in its order.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "find": "ensures placed(later, now, from, to),\n{\n    assert forall|i: int, j: int|",
           "replace": "ensures placed(later, now, from, to + 1),\n{\n    assert forall|i: int, j: int|"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "function": "kept",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "The left row is taken without a look at whether it stands after the right one.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "find": "        !takes_right && right < to ==> !later(runs[left], runs[right]),\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "function": "merge_takes",
           "category": "assertion failed"
         }
@@ -74,14 +74,14 @@
       "defect": "What is left of the right run is taken for ordered when the merge ends.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "find": "requires placed(later, runs, mid, to), merging(",
           "replace": "requires merging("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "function": "merge_ends",
           "category": "assertion failed"
         }
@@ -125,14 +125,14 @@
       "defect": "two rows are not sorted",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "find": "if to - from < 2 ",
           "replace": "if to - from < 3 "
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "function": "sort",
           "category": "postcondition not satisfied"
         }
@@ -142,14 +142,14 @@
       "defect": "the two runs at the start are not merged",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "find": "    let mut at = from;\n",
           "replace": "    if from == 0 { return Ok(state); }\n    let mut at = from;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "function": "merge",
           "category": "postcondition not satisfied"
         }
@@ -159,14 +159,14 @@
       "defect": "The merge takes the row of the right run unless its key stands after that of the left one, so rows of equal keys change their order.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "find": "compare(state, scratch[left], rows[right]) {\n                Ok((next, stands)) => { state = next; stands }",
           "replace": "compare(state, rows[right], scratch[left]) {\n                Ok((next, stands)) => { state = next; !stands }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "function": "merge",
           "category": "precondition not satisfied"
         }
@@ -176,14 +176,14 @@
       "defect": "The merge ends when the right run is read, so rows of the left run are lost.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "find": "    while left < mid {",
           "replace": "    while left < mid && right < to {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "function": "merge",
           "category": "precondition not satisfied"
         }
@@ -193,14 +193,14 @@
       "defect": "The right half is sorted without its first row.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "find": "sort(rows, scratch, mid, to, state, compare)",
           "replace": "sort(rows, scratch, mid + 1, to, state, compare)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "function": "sort",
           "category": "precondition not satisfied"
         }
@@ -210,14 +210,14 @@
       "defect": "Two rows stay in input order whatever their keys.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "find": "if len < 2 { return Ok(rows); }",
           "replace": "if len < 3 { return Ok(rows); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "file": "rust/crates/query/src/operators/sort/stable.rs",
           "function": "stable_order",
           "category": "postcondition not satisfied"
         }

@@ -13,13 +13,13 @@ use rtdb_observe::{ExecutionError, ExecutionTimer};
 use {rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType}, value::Value}, rtdb_value::error::{Anomaly, Result}};
 use rtdb_domain::claim::footprint::ClaimFootprint;
 
-use rtdb_query_operators::expression_execution::cancelled;
+use crate::operators::expression_execution::cancelled;
 use crate::{QueryBinding, QueryContext, cursor_step, execution::Execution, invalid, trace::CursorTrace};
-use rtdb_query_operators::result::{ResultArrowSchema, cached_column_batch, check_output_width};
+use crate::operators::result::{ResultArrowSchema, cached_column_batch, check_output_width};
 use rtdb_eval::parameters::BoundParameters;
-use rtdb_query_operators::CompiledQuery;
+use crate::operators::CompiledQuery;
 use crate::join_statistics::{JoinStatistics, RecordStatistics};
-use rtdb_query_operators::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
+use crate::operators::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
 
 #[derive(Clone)]
 pub struct PreparedQuery { physical: Arc<PhysicalNode>, settings: Arc<rtdb_plan::QuerySettings>, output: QueryOutput, required_parameter_count: usize, _plan_reservation: Option<Arc<MemoryReservation>>,
@@ -122,7 +122,7 @@ impl PreparedQuery {
     fn for_execution(&self, context: &QueryContext, parameters: rtdb_eval::Parameters<'_>) -> Result<&Self> {
         let Some(assumed) = &self.assumed else { return Ok(self) };
         if matches!(self.output, QueryOutput::Plan(_))
-            || rtdb_query_operators::expression_execution::constants_have_values(context, parameters, &assumed.constants)?
+            || crate::operators::expression_execution::constants_have_values(context, parameters, &assumed.constants)?
         {
             return Ok(self);
         }
@@ -488,7 +488,7 @@ impl PreparedQuery {
         let cancellation = context.cancellation.clone();
         let owner = context.owner_cancellation.clone();
         owner.run_until_cancelled(cancellation.run_until_cancelled(async {
-            let Some(input) = crate::operators::build_columns(Arc::clone(&operators), execution).await? else {
+            let Some(input) = crate::open_columns::build_columns(Arc::clone(&operators), execution).await? else {
                 return Err(invalid(crate::errors::COLUMN_PLAN, "Query could not open as Arrow"));
             };
             let row_batches = self.compiled.row_batches(operators.physical());
@@ -647,7 +647,7 @@ async fn open_execution_with_text_scores(
     mut context: Arc<QueryContext>, parameters: Arc<BoundParameters>, relation: &Relation,
     analysis: Option<Arc<crate::analysis::AnalysisNode>>,
 ) -> Result<(Arc<QueryContext>, Execution)> {
-    let outer = rtdb_query_operators::expression_execution::OuterRows::empty(&context.memory)?;
+    let outer = crate::operators::expression_execution::OuterRows::empty(&context.memory)?;
     let mut execution = Execution { context: Arc::clone(&context), parameters, outer, bindings: None, analysis };
     if crate::text_score_admission::has_search_score(relation)
         && let Some(bindings) = crate::text_score_admission::open_boxed(relation, &execution).await?
@@ -839,7 +839,7 @@ fn project_bound_columns(
         .collect::<Result<Vec<_>>>()?;
     let bound_params = BoundParameters::from_arrow(arguments.clone(), 0, types, &context.memory)?;
     let scope = rtdb_budget::allocation::AllocationScope::new(&context.memory)?;
-    let cancellation = rtdb_query_operators::expression_execution::TokenCancellation {
+    let cancellation = crate::operators::expression_execution::TokenCancellation {
         query: &context.cancellation,
         owner: &context.owner_cancellation,
     };

@@ -1,6 +1,6 @@
 //! Cross-step invariants over the pure state-machine decision modules carved from
 //! `rtdb-read` and `rtdb-query` (`query/spatial`, `judge/bounds`),
-//! `rtdb-query-operators` (`group_table`, `reduction`, `vectorized_agg`), and
+//! `rtdb_query::operators` (`group_table`, `reduction`, `vectorized_agg`), and
 //! `rtdb-query-scan` (`partition`).
 
 use crate::bounds_step;

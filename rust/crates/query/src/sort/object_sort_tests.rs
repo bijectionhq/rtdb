@@ -1,6 +1,6 @@
-use rtdb_query_operators::BatchInput;
+use crate::operators::BatchInput;
 use super::*;
-use rtdb_query_operators::sort::{BatchSort, sort_ordinals};
+use crate::operators::sort::{BatchSort, sort_ordinals};
 use rtdb_storage_encoding::value::Value;
 use std::collections::BTreeMap;
 use rtdb_budget::memory::MemoryBudget;
@@ -60,7 +60,7 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
     use rtdb_plan::{ColumnId, Field};
     use rtdb_storage_encoding::logical::ScalarType;
     use rtdb_eval::parameters::BoundParameters;
-    use rtdb_query_operators::expression_execution::OuterRows;
+    use crate::operators::expression_execution::OuterRows;
     use rtdb_columnar::{BatchCursor, Column, ColumnBatch};
 
     struct Batches(VecDeque<ColumnBatch>);
@@ -147,7 +147,7 @@ async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
     use std::collections::VecDeque;
     use {
         rtdb_columnar::{BatchCursor, Column, ColumnBatch},
-        rtdb_query_operators::expression_execution::OuterRows,
+        crate::operators::expression_execution::OuterRows,
         rtdb_eval::parameters::BoundParameters,
     };
 
@@ -208,7 +208,7 @@ async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
 
 mod limited {
     use super::*;
-use rtdb_query_operators::sort::{BatchSort, sort_ordinals};
+use crate::operators::sort::{BatchSort, sort_ordinals};
 use rtdb_storage_encoding::value::Value;
     use std::collections::VecDeque;
     use async_trait::async_trait;
@@ -216,7 +216,7 @@ use rtdb_storage_encoding::value::Value;
     use rtdb_storage_encoding::logical::ScalarType;
     use {
         rtdb_columnar::{BatchCursor, Column, ColumnBatch},
-        rtdb_query_operators::expression_execution::OuterRows,
+        crate::operators::expression_execution::OuterRows,
         rtdb_eval::parameters::BoundParameters,
     };
 

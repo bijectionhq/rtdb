@@ -1120,7 +1120,7 @@ fn timestamp(value: Timestamp) -> Value { Value::instant(value.0, TimeUnit::Micr
 fn size(left: usize, right: usize) -> Result<usize> { rtdb_storage_encoding::byte_sum::ByteSum::of(left).plus(right).bytes_or(oversized) }
 fn oversized() -> Anomaly { invalid("Control allocation size overflow") }
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TRANSACTION_OPTION, message) }
-fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "Control execution was cancelled") }
+fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_query::operators::errors::QUERY_CANCELLED, "Control execution was cancelled") }
 /// How far the write of a control statement may be when it is stopped: only a COMMIT hands one to a writer. EXECUTE and COPY
 /// answer what the frontend runs next, and that has its own end.
 fn stopped_write(statement: &ControlStatement) -> WriteState {

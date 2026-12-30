@@ -2,7 +2,7 @@
   "summary": "Pure decisions for expiry sweeps, query work and plan receipts, grouped aggregates, ordered claims, arena chunks and refused opens.",
   "caller_sources": [
     "rust/crates/budget/src/arena.rs",
-    "rust/crates/query-operators/src/grouped.rs",
+    "rust/crates/query/src/operators/grouped.rs",
     "rust/crates/sql-indexes/src/ordered.rs",
     "rust/crates/writer/src/pipeline/expiry/owner.rs",
     "rust/crates/cell/src/lifecycle/seats/refused_open.rs",
@@ -28,15 +28,15 @@
     "proof::arena_step::retry_size": "rust/crates/budget/src/arena/arena_step.rs",
     "proof::arena_step::chunk_after": "rust/crates/budget/src/arena/arena_step.rs",
     "proof::arena_step::counted": "rust/crates/budget/src/arena/arena_step.rs",
-    "proof::grouped_step::bytes_of": "rust/crates/query-operators/src/grouped/grouped_step.rs",
-    "proof::grouped_step::bytes_with_one_more": "rust/crates/query-operators/src/grouped/grouped_step.rs",
-    "proof::grouped_step::missing": "rust/crates/query-operators/src/grouped/grouped_step.rs",
-    "proof::grouped_step::settles_column": "rust/crates/query-operators/src/grouped/grouped_step.rs",
-    "proof::grouped_step::is_inline": "rust/crates/query-operators/src/grouped/grouped_step.rs",
-    "proof::grouped_step::in_place": "rust/crates/query-operators/src/grouped/grouped_step.rs",
-    "proof::grouped_step::leading_rows": "rust/crates/query-operators/src/grouped/grouped_step.rs",
-    "proof::grouped_step::truth_of": "rust/crates/query-operators/src/grouped/grouped_step.rs",
-    "proof::grouped_step::counted": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+    "proof::grouped_step::bytes_of": "rust/crates/query/src/operators/grouped/grouped_step.rs",
+    "proof::grouped_step::bytes_with_one_more": "rust/crates/query/src/operators/grouped/grouped_step.rs",
+    "proof::grouped_step::missing": "rust/crates/query/src/operators/grouped/grouped_step.rs",
+    "proof::grouped_step::settles_column": "rust/crates/query/src/operators/grouped/grouped_step.rs",
+    "proof::grouped_step::is_inline": "rust/crates/query/src/operators/grouped/grouped_step.rs",
+    "proof::grouped_step::in_place": "rust/crates/query/src/operators/grouped/grouped_step.rs",
+    "proof::grouped_step::leading_rows": "rust/crates/query/src/operators/grouped/grouped_step.rs",
+    "proof::grouped_step::truth_of": "rust/crates/query/src/operators/grouped/grouped_step.rs",
+    "proof::grouped_step::counted": "rust/crates/query/src/operators/grouped/grouped_step.rs",
     "proof::ordered_step::columns_fit": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
     "proof::ordered_step::is_not_stored": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
     "proof::ordered_step::undeclared": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
@@ -606,14 +606,14 @@
       "defect": "Reserves nothing for the entries.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "find": "Some(bytes) => Some(bytes),",
           "replace": "Some(_) => Some(0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "function": "bytes_of",
           "category": "postcondition not satisfied"
         }
@@ -623,14 +623,14 @@
       "defect": "Leaves no room for the entry that comes.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "find": "{ None } else { bytes_of(held + 1, entry) }",
           "replace": "{ None } else { bytes_of(held, entry) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "function": "bytes_with_one_more",
           "category": "postcondition not satisfied"
         }
@@ -640,14 +640,14 @@
       "defect": "Adds the states that are there already.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "find": "{ Some(wanted - held) } else { None }",
           "replace": "{ Some(wanted) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "function": "missing",
           "category": "postcondition not satisfied"
         }
@@ -657,14 +657,14 @@
       "defect": "Skips the checks that each cell needs.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "find": "    stored >= rows && !by_cell\n",
           "replace": "    stored >= rows\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "function": "settles_column",
           "category": "postcondition not satisfied"
         }
@@ -674,14 +674,14 @@
       "defect": "Reserves for a number on the stack.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "find": "pub(super) fn is_inline(direct: bool, scalar: Option<bool>) -> bool {\n    direct && match scalar {\n        Some(scalar) => scalar,\n        None => true,\n    }\n}",
           "replace": "pub(super) fn is_inline(direct: bool, scalar: Option<bool>) -> bool {\n    direct && match scalar {\n        Some(scalar) => scalar,\n        None => false,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "function": "is_inline",
           "category": "postcondition not satisfied"
         }
@@ -691,14 +691,14 @@
       "defect": "Compares a null.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "find": "if null { InPlace::Null } else { InPlace::Compared }",
           "replace": "if null { InPlace::Compared } else { InPlace::Compared }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "function": "in_place",
           "category": "postcondition not satisfied"
         }
@@ -708,14 +708,14 @@
       "defect": "Gives group zero a row that is not there.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "find": "        None => 0,\n",
           "replace": "        None => 1,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "function": "leading_rows",
           "category": "postcondition not satisfied"
         }
@@ -725,14 +725,14 @@
       "defect": "Passes over a value of another type.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "find": "        None => Truth::Refused,\n",
           "replace": "        None => Truth::Passed,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "function": "truth_of",
           "category": "postcondition not satisfied"
         }
@@ -742,14 +742,14 @@
       "defect": "Stops at the largest count.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "find": "{ i64::MIN } else { count + 1 }",
           "replace": "{ i64::MAX } else { count + 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "file": "rust/crates/query/src/operators/grouped/grouped_step.rs",
           "function": "counted",
           "category": "postcondition not satisfied"
         }

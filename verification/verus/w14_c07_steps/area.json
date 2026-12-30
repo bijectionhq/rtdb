@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/certificate.rs",
     "rust/crates/adapter-api/src/typed/changes.rs",
-    "rust/crates/query-operators/src/vectorized_filter.rs",
+    "rust/crates/query/src/operators/vectorized_filter.rs",
     "rust/crates/maintenance/src/merge.rs",
     "rust/crates/storage-encoding/src/sql_time.rs",
     "rust/crates/host/src/process.rs",
@@ -48,21 +48,21 @@
     "proof::certificate_step::event_follows": "rust/crates/adapter-api/src/certificate_step.rs",
     "proof::certificate_step::event_window_admitted": "rust/crates/adapter-api/src/certificate_step.rs",
     "proof::certificate_step::owner_evidence_bare": "rust/crates/adapter-api/src/certificate_step.rs",
-    "proof::vectorized_filter_step::parallel_stages": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::constant_bitmaps": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::column_bitmaps": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::pair_bitmaps": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::member_bitmaps": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::gains_known": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::flat_layout": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::typed_column": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::kinds_compare": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::has_nulls": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::answer_unknown": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::few_members": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::selection_drops": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::morsel_ends": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-    "proof::vectorized_filter_step::member_sides": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::parallel_stages": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::constant_bitmaps": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::column_bitmaps": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::pair_bitmaps": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::member_bitmaps": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::gains_known": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::flat_layout": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::typed_column": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::kinds_compare": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::has_nulls": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::answer_unknown": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::few_members": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::selection_drops": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::morsel_ends": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::member_sides": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
     "proof::merge_step::limits_positive": "rust/crates/maintenance/src/merge_step.rs",
     "proof::merge_step::prunes_blind": "rust/crates/maintenance/src/merge_step.rs",
     "proof::merge_step::gives_up_retention": "rust/crates/maintenance/src/merge_step.rs",
@@ -1007,14 +1007,14 @@
       "defect": "Spawns workers for a filter without a stage.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    stages > 0 && large\n}",
           "replace": "    large\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "parallel_stages",
           "category": "postcondition not satisfied"
         }
@@ -1024,14 +1024,14 @@
       "defect": "Charges an unknown constant for one bitmap.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    if known { 1 } else { 2 }\n}",
           "replace": "    if known { 1 } else { 1 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "constant_bitmaps",
           "category": "postcondition not satisfied"
         }
@@ -1041,14 +1041,14 @@
       "defect": "Does not charge the bitmap of a column with nulls.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    if nulls { 2 } else { 1 }\n}",
           "replace": "    if nulls { 1 } else { 1 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "column_bitmaps",
           "category": "postcondition not satisfied"
         }
@@ -1058,14 +1058,14 @@
       "defect": "Does not charge the booleans of the right side.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "if right_bools { nulls + 1 } else { nulls }",
           "replace": "if right_bools { nulls } else { nulls }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "pair_bitmaps",
           "category": "postcondition not satisfied"
         }
@@ -1075,14 +1075,14 @@
       "defect": "Does not charge the rows that a null member leaves unknown.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    if null_member || nulls { 2 } else { 1 }\n}",
           "replace": "    if nulls { 2 } else { 1 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "member_bitmaps",
           "category": "postcondition not satisfied"
         }
@@ -1092,14 +1092,14 @@
       "defect": "Charges a join of two definite sides for known rows.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    left_definite && !right_definite\n}",
           "replace": "    left_definite\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "gains_known",
           "category": "postcondition not satisfied"
         }
@@ -1109,14 +1109,14 @@
       "defect": "Reads the storage of an extension type as plain cells.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    whole && same_type && metadata == 0\n}",
           "replace": "    whole && same_type\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "flat_layout",
           "category": "postcondition not satisfied"
         }
@@ -1126,14 +1126,14 @@
       "defect": "Reads a page column that has no type.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    !declared_nothing && !stored_nothing\n}",
           "replace": "    !declared_nothing\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "typed_column",
           "category": "postcondition not satisfied"
         }
@@ -1143,14 +1143,14 @@
       "defect": "Refuses an absent column that has no kind.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    !left || !right || same\n}",
           "replace": "    !right || same\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "kinds_compare",
           "category": "postcondition not satisfied"
         }
@@ -1160,14 +1160,14 @@
       "defect": "Drops the only null of a column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    nulls > 0\n}",
           "replace": "    nulls > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "has_nulls",
           "category": "postcondition not satisfied"
         }
@@ -1177,14 +1177,14 @@
       "defect": "Compares the cells of an absent column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    null_literal || absent\n}",
           "replace": "    null_literal\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "answer_unknown",
           "category": "postcondition not satisfied"
         }
@@ -1194,14 +1194,14 @@
       "defect": "Hashes a list of eight members.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    members <= 8\n}",
           "replace": "    members < 8\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "few_members",
           "category": "postcondition not satisfied"
         }
@@ -1211,14 +1211,14 @@
       "defect": "Gathers a batch again when a stage keeps every row.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    kept < rows\n}",
           "replace": "    kept <= rows\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "selection_drops",
           "category": "postcondition not satisfied"
         }
@@ -1228,14 +1228,14 @@
       "defect": "Drops a morsel that has one row left.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    kept == 0\n}",
           "replace": "    kept <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "morsel_ends",
           "category": "postcondition not satisfied"
         }
@@ -1245,14 +1245,14 @@
       "defect": "Forgets an earlier member of the list.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "find": "    (on_true || value, on_false || !value)\n}",
           "replace": "    (value, on_false || !value)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
           "function": "member_sides",
           "category": "postcondition not satisfied"
         }

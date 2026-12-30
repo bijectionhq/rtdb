@@ -1,7 +1,7 @@
 //! A deterministic 64-bit hash of bytes, by which the catalog derives its object ids.
 //!
 //! No value of a query is hashed here: [`crate::value::Value::identify`] tells values apart, and the hash of a key table
-//! follows its equality (`rtdb_query_operators`).
+//! follows its equality (`rtdb_query::operators`).
 
 #[path = "hash_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

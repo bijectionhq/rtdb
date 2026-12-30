@@ -11,7 +11,7 @@ use rtdb_cell_registers::{
 use rtdb_domain::placement::DbRef;
 use rtdb_log::{CommittedPacket, StorageRefusal};
 use rtdb_reclaim_ledger::receipt_seals::{self, KeptRestore};
-use rtdb_seal_history::{ChainEnd, HistoryError, RestoreChainPage};
+use rtdb_cell_records::seal_history::{ChainEnd, HistoryError, RestoreChainPage};
 use rtdb_storage_encoding::{coord::{DatabaseId, Lsn, Version}, restore_interval::{RestoreMark, UndoneSpan}};
 use rtdb_store::register::{Cell, Db, Pool};
 

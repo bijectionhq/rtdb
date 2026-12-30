@@ -1,16 +1,16 @@
 {
   "summary": "Two numbers that = puts together have one word in the hash of a key, whichever of a join, a group or a DISTINCT reads it: an integer and the double equal to it, both zeros, every NaN (NumberWord against is_numeral, equal_numbers_have_one_word). A flat key that decides alone, without a second look at the value, separates what = separates: integers, booleans, and instants of one unit; texts and binary values by settled_keys. That a decimal and an integer beyond i64 reach the word as the double nearest to their value is trusted to num-rational and the cast, and tested.",
   "caller_sources": [
-    "rust/crates/query-operators/src/keys/equality.rs",
-    "rust/crates/query-operators/src/flat_keys.rs"
+    "rust/crates/query/src/operators/keys/equality.rs",
+    "rust/crates/query/src/operators/flat_keys.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::number_word::NumberWord::integer": "rust/crates/query-operators/src/keys/number_word.rs",
-    "proof::number_word::NumberWord::double": "rust/crates/query-operators/src/keys/number_word.rs",
-    "proof::number_word::NumberWord::read": "rust/crates/query-operators/src/keys/number_word.rs",
+    "proof::number_word::NumberWord::integer": "rust/crates/query/src/operators/keys/number_word.rs",
+    "proof::number_word::NumberWord::double": "rust/crates/query/src/operators/keys/number_word.rs",
+    "proof::number_word::NumberWord::read": "rust/crates/query/src/operators/keys/number_word.rs",
     "proof::float_bits::numeric": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::numeric_classes": "rust/crates/scalar/src/float_bits.rs",
     "proof::scalar_order::integral": "rust/crates/scalar/src/scalar_order.rs",
@@ -122,14 +122,14 @@
       "defect": "Every integer is read as zero.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "file": "rust/crates/query/src/operators/keys/number_word.rs",
           "find": "Self(Numeral::Integer(value)) }",
           "replace": "Self(Numeral::Integer(0)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "file": "rust/crates/query/src/operators/keys/number_word.rs",
           "function": "integer",
           "category": "postcondition not satisfied"
         }
@@ -139,14 +139,14 @@
       "defect": "A double is read by its raw bits, so the two zeros are apart.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "file": "rust/crates/query/src/operators/keys/number_word.rs",
           "find": "Self(numeral(bits)) }",
           "replace": "Self(Numeral::Double(bits)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "file": "rust/crates/query/src/operators/keys/number_word.rs",
           "function": "double",
           "category": "postcondition not satisfied"
         }
@@ -156,14 +156,14 @@
       "defect": "The word is read as another number.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "file": "rust/crates/query/src/operators/keys/number_word.rs",
           "find": "    pub(super) fn read(self) -> Numeral { self.0 }",
           "replace": "    pub(super) fn read(self) -> Numeral { Numeral::Integer(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "file": "rust/crates/query/src/operators/keys/number_word.rs",
           "function": "read",
           "category": "postcondition not satisfied"
         }
