@@ -35,7 +35,8 @@
     "proof::laws::a_place_is_in_one_span": "verification/verus/polygon_regions/laws.rs",
     "proof::laws::rings_that_start_apart_are_apart": "verification/verus/polygon_regions/laws.rs",
     "proof::laws::a_hole_that_starts_inside_is_inside": "verification/verus/polygon_regions/laws.rs",
-    "proof::laws::one_point_of_each_ring_tells_all": "verification/verus/polygon_regions/laws.rs"
+    "proof::laws::one_point_of_each_ring_tells_all": "verification/verus/polygon_regions/laws.rs",
+    "proof::laws::a_later_span_is_above": "verification/verus/polygon_regions/laws.rs"
   },
   "controls": {
     "union_boundary_becomes_interior": {
@@ -460,6 +461,23 @@
         {
           "file": "datum/geometry/src/regions.rs",
           "function": "merged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_next_span_is_above": {
+      "defect": "A later span is said to be the next one.",
+      "mutate": [
+        {
+          "file": "verification/verus/polygon_regions/laws.rs",
+          "find": "    ensures above(fractions[spans[k].0 as int], fractions[spans[i].1 as int]),\n",
+          "replace": "    ensures above(fractions[spans[k].0 as int], fractions[spans[i].1 as int]), k == i + 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/polygon_regions/laws.rs",
+          "function": "a_later_span_is_above",
           "category": "postcondition not satisfied"
         }
       ]

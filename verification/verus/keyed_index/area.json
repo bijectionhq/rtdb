@@ -9574,6 +9574,108 @@
       "defect": "The order of two different ids is reversed.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/iid_order.rs", "find": "self.0.cmp(&other.0)", "replace": "other.0.cmp(&self.0)"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/iid_order.rs", "function": "cmp", "category": "postcondition not satisfied"}]
+    },
+    "an_owned_key_has_no_name": {
+      "defect": "A stored key is said to have an owned name, and none is given.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "        proof fn covers(key: T) { assert(<T as Stored<T>>::stored(key) == key); }\n",
+          "replace": "        proof fn covers(key: T) {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_borrowed_key_has_no_name": {
+      "defect": "A stored key is said to have a borrowed name, and none is given.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "        proof fn covers(key: T) { assert(<&T as Stored<T>>::stored(&key) == key); }\n",
+          "replace": "        proof fn covers(key: T) {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_key_has_no_name": {
+      "defect": "A stored pair is said to have a partly borrowed name, and none is given.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "            assert(<(A, &T) as Stored<(A, T)>>::stored((key.0, &key.1)) == key);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "all_owned_names_are_one": {
+      "defect": "Any two owned names are said to be one.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "        proof fn same_name(left: T, right: T) {}\n",
+          "replace": "        proof fn same_name(left: T, right: T)\n            ensures left == right,\n        {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "same_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "all_borrowed_names_are_one": {
+      "defect": "Any two borrowed names are said to be one.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "        proof fn covers(key: T) { assert(<&T as Stored<T>>::stored(&key) == key); }\n        proof fn same_name(left: Self, right: Self) {}\n",
+          "replace": "        proof fn covers(key: T) { assert(<&T as Stored<T>>::stored(&key) == key); }\n        proof fn same_name(left: Self, right: Self)\n            ensures left == right,\n        {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "same_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "all_pair_names_are_one": {
+      "defect": "Any two partly borrowed names are said to be one.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "            assert(<(A, &T) as Stored<(A, T)>>::stored((key.0, &key.1)) == key);\n        }\n        proof fn same_name(left: Self, right: Self) {}\n",
+          "replace": "            assert(<(A, &T) as Stored<(A, T)>>::stored((key.0, &key.1)) == key);\n        }\n        proof fn same_name(left: Self, right: Self)\n            ensures left == right,\n        {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "same_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

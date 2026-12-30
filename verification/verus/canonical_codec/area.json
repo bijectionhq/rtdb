@@ -691,6 +691,193 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "nothing_is_followed_by_nothing": {
+      "defect": "No byte is said to follow an empty value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "    proof fn exact(&self, _other: &Self, _rest: Seq<u8>, _tail: Seq<u8>) {}\n",
+          "replace": "    proof fn exact(&self, _other: &Self, _rest: Seq<u8>, _tail: Seq<u8>)\n        ensures _rest.len() == 0,\n    {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_truth_value_is_told_without_its_tag": {
+      "defect": "Two truth values are said to agree though their tags are not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "        tagged_same(if *self { 1u8 } else { 0u8 }, if *other { 1u8 } else { 0u8 }, rest, tail);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u16_is_told_without_its_bits": {
+      "defect": "Two u16 values are said to agree though their two bytes are not joined.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "        assert(a == b) by (bit_vector) requires (a >> 8u16) as u8 == (b >> 8u16) as u8, a as u8 == b as u8;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u32_is_told_without_its_bytes": {
+      "defect": "Two u32 values are said to agree though their bytes are not read back.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "        half_binds(*self, *other);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u64_is_told_without_its_end": {
+      "defect": "Two u64 values are said to agree though the end of the word is not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "        big_endian::ends(*self, *other, rest, tail);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_signed_number_is_told_without_its_word": {
+      "defect": "Two signed numbers are said to agree though their words are not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "        (a as u64).exact(&(b as u64), rest, tail);\n        assert(a == b) by (bit_vector) requires a as u64 == b as u64;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u128_is_told_by_its_high_word": {
+      "defect": "Two u128 values are said to agree by their high words alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "        (a as u64).exact(&(b as u64), rest, tail);\n        assert(a == b) by (bit_vector)\n            requires (a >> 64u128) as u64 == (b >> 64u128) as u64, a as u64 == b as u64;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_array_is_told_without_its_bytes": {
+      "defect": "Two arrays are said to agree though their bytes are not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "        big_endian::heads(self@, other@, rest, tail);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_borrowed_field_is_told_without_the_field": {
+      "defect": "Two borrowed fields are said to agree though the fields are not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "        (**self).exact(&**other, rest, tail);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_is_told_by_its_length": {
+      "defect": "Two lists are said to agree by their lengths alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "        list_exact(self@, other@, rest, tail);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_is_told_by_its_first_field": {
+      "defect": "Two pairs are said to agree by their first fields alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "        self.1.exact(&other.1, rest, tail);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

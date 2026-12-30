@@ -253,6 +253,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "only_the_first_leaf_is_left": {
+      "defect": "A page over leaves is said to leave only the cell zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/page_note.rs",
+          "find": "    proof fn the_first_left_is_owed(&self, first: u64, item: Item) {}\n",
+          "replace": "    proof fn the_first_left_is_owed(&self, first: u64, item: Item)\n        ensures first == 0,\n    {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/page_note.rs",
+          "function": "the_first_left_is_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_candidate_left_is_not_met_from_its_place": {
+      "defect": "The candidate that a page left is said to be owed though it is not looked for from its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/page_note.rs",
+          "find": "        assert(stands(self.runs@, self.reverse, Some(at), i, at.0, tail, key));\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/page_note.rs",
+          "function": "the_first_left_is_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

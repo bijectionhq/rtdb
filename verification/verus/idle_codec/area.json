@@ -375,6 +375,57 @@
           "category": "possible arithmetic underflow/overflow"
         }
       ]
+    },
+    "a_listed_field_is_told_by_its_count": {
+      "defect": "Two counted lists are said to agree by their counts alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "        list_exact(self@, other@, rest, tail);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_text_is_told_by_its_length": {
+      "defect": "Two texts are said to agree by their lengths alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "        big_endian::heads(self@, other@, rest, tail);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rounds_are_told_without_the_asked_one": {
+      "defect": "Two lists of rounds are said to agree though the round that was asked is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "        self.last().exact(&other.last(), rest, tail);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

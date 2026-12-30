@@ -1063,6 +1063,176 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "u64_splits_reads_the_first_field_twice": {
+      "defect": "The split of two u64 fields reads the first one twice and never the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "lemma_number_read(number_key(number), b, after_b);",
+          "replace": "lemma_number_read(number_key(number), a, after_a);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "splits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "u64_field_is_its_key_alone": {
+      "defect": "A u64 field is said to be its key byte alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "        lemma_number_read(number_key(number), b, after_b);\n    }\n\n    proof fn stands(self, number: u8) {}\n",
+          "replace": "        lemma_number_read(number_key(number), b, after_b);\n    }\n\n    proof fn stands(self, number: u8)\n        ensures self.image(number).len() == 1,\n    {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "u32_splits_reads_the_first_field_twice": {
+      "defect": "The split of two u32 fields reads the first one twice and never the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "lemma_number_read(number_key(number), b as u64, after_b);",
+          "replace": "lemma_number_read(number_key(number), a as u64, after_a);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "splits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "u32_field_is_its_key_alone": {
+      "defect": "A u32 field is said to be its key byte alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "        lemma_number_read(number_key(number), b as u64, after_b);\n    }\n\n    proof fn stands(self, number: u8) {}\n",
+          "replace": "        lemma_number_read(number_key(number), b as u64, after_b);\n    }\n\n    proof fn stands(self, number: u8)\n        ensures self.image(number).len() == 1,\n    {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "i64_splits_reads_the_first_field_twice": {
+      "defect": "The split of two i64 fields reads the first one twice and never the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "lemma_signed_read(number_key(number), b, after_b);",
+          "replace": "lemma_signed_read(number_key(number), a, after_a);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "splits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "i64_field_is_its_key_alone": {
+      "defect": "A i64 field is said to be its key byte alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "        lemma_signed_read(number_key(number), b, after_b);\n    }\n\n    proof fn stands(self, number: u8) {}\n",
+          "replace": "        lemma_signed_read(number_key(number), b, after_b);\n    }\n\n    proof fn stands(self, number: u8)\n        ensures self.image(number).len() == 1,\n    {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bool_splits_reads_the_first_field_twice": {
+      "defect": "The split of two bool fields reads the first one twice and never the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "lemma_number_read(number_key(number), truth(b), after_b);",
+          "replace": "lemma_number_read(number_key(number), truth(a), after_a);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "splits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bool_field_is_its_key_alone": {
+      "defect": "A bool field is said to be its key byte alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "        lemma_number_read(number_key(number), truth(b), after_b);\n    }\n\n    proof fn stands(self, number: u8) {}\n",
+          "replace": "        lemma_number_read(number_key(number), truth(b), after_b);\n    }\n\n    proof fn stands(self, number: u8)\n        ensures self.image(number).len() == 1,\n    {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "array_field_is_its_key_alone": {
+      "defect": "An array field is said to be its key byte alone, without its length.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "        assert(a =~= b);\n    }\n\n    proof fn stands(self, number: u8) {}\n",
+          "replace": "        assert(a =~= b);\n    }\n\n    proof fn stands(self, number: u8)\n        ensures self.image(number).len() == 1,\n    {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "array_splits_reads_no_second_field": {
+      "defect": "The split of two array fields reads the first one twice and never the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "        lemma_fixed_read(bytes_key(number), b@, after_b);\n        assert(a =~= b);\n",
+          "replace": "        lemma_fixed_read(bytes_key(number), a@, after_a);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "splits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

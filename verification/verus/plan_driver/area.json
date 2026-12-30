@@ -16,7 +16,8 @@
     "proof::dropped::same_end": "verification/verus/plan_driver/dropped.rs",
     "proof::dropped::a_change_stands_once": "verification/verus/plan_driver/dropped.rs",
     "proof::lent::lent": "rust/crates/run-plan/src/lent.rs",
-    "proof::lent::Lent::step": "rust/crates/run-plan/src/lent.rs"
+    "proof::lent::Lent::step": "rust/crates/run-plan/src/lent.rs",
+    "proof::dropped::follows_through": "verification/verus/plan_driver/dropped.rs"
   },
   "controls": {
     "dropped_runs_are_not_compared": {
@@ -154,6 +155,74 @@
         {
           "file": "rust/crates/run-plan/src/lent.rs",
           "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_flow_starts_recorded": {
+      "defect": "A flow is said to start with its change recorded.",
+      "mutate": [
+        {
+          "file": "verification/verus/plan_driver/dropped.rs",
+          "find": "    proof fn starts(state: (bool, Register)) {}\n",
+          "replace": "    proof fn starts(state: (bool, Register))\n        ensures state.0,\n    {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/plan_driver/dropped.rs",
+          "function": "starts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dropped_runs_leave_one_register": {
+      "defect": "Two states that show the same are said to hold the same register.",
+      "mutate": [
+        {
+          "file": "verification/verus/plan_driver/dropped.rs",
+          "find": "    proof fn shows_the_same(now: (bool, Register), clean: (bool, Register)) {}\n",
+          "replace": "    proof fn shows_the_same(now: (bool, Register), clean: (bool, Register))\n        ensures now.1 == clean.1,\n    {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/plan_driver/dropped.rs",
+          "function": "shows_the_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_plan_ends_with_its_question": {
+      "defect": "A plan that asks once ends with its own question in place of the answer.",
+      "mutate": [
+        {
+          "file": "verification/verus/plan_driver/laws.rs",
+          "find": "Next::Done(answer)",
+          "replace": "Next::Done(self.asked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/plan_driver/laws.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_run_was_dropped": {
+      "defect": "No run of a history is said to have been dropped.",
+      "mutate": [
+        {
+          "file": "verification/verus/plan_driver/dropped.rs",
+          "find": "        F::follows(after::<F>(events, now), after::<F>(undropped(events), clean)),\n    decreases events.len(),\n",
+          "replace": "        F::follows(after::<F>(events, now), after::<F>(undropped(events), clean)),\n        undropped(events).len() == events.len(),\n    decreases events.len(),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/plan_driver/dropped.rs",
+          "function": "follows_through",
           "category": "postcondition not satisfied"
         }
       ]
