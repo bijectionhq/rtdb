@@ -40,7 +40,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-copy-export-actor`](shells/authz-copy-export-actor.json) | 4 | 0 | - | `trust` |
 | [`authz-copy-export-authority`](shells/authz-copy-export-authority.json) | 4 | 0 | - | `trust` |
 | [`authz-copy-publication`](shells/authz-copy-publication.json) | 2 | 0 | - | `cell`, `trust` |
-| [`authz-deny-by-default`](shells/authz-deny-by-default.json) | 73 | 4 | - | `adapter-services`, `auth`, `cell-records`, `cell-registers`, `cell`, `crypto`, `database`, `domain`, `ffi-core`, `flight-sql`, `history`, `host`, `observe`, `query`, `session`, `sql`, `trust` |
+| [`authz-deny-by-default`](shells/authz-deny-by-default.json) | 77 | 4 | - | `adapter-services`, `auth`, `cell-records`, `cell-registers`, `cell`, `crypto`, `database`, `domain`, `ffi-core`, `flight-sql`, `history`, `host-config`, `host`, `observe`, `query`, `session`, `sql`, `trust` |
 | [`authz-embedded-work-classes`](shells/authz-embedded-work-classes.json) | 9 | 0 | - | `ffi-core`, `session` |
 | [`authz-erasure`](shells/authz-erasure.json) | 19 | 0 | - | `adapter-services`, `cell`, `session`, `sql`, `trust` |
 | [`authz-event-custody`](shells/authz-event-custody.json) | 9 | 0 | - | `fold-persisted`, `format`, `maintenance` |
@@ -78,7 +78,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`cell-published-audience`](shells/cell-published-audience.json) | 4 | 0 | - | `adapter-services`, `cell` |
 | [`certificate-role`](shells/certificate-role.json) | 9 | 0 | - | `cell-registers`, `host`, `identity` |
 | [`certified-read-index`](shells/certified-read-index.json) | 25 | 0 | - | `adapter-services`, `cell-membership`, `cell`, `database`, `host`, `writer` |
-| [`change-feed`](shells/change-feed.json) | 99 | 0 | - | `adapter-api`, `adapter-feeds`, `adapter-services`, `changes`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `writer` |
+| [`change-feed`](shells/change-feed.json) | 101 | 0 | - | `adapter-api`, `adapter-feeds`, `adapter-services`, `changes`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `writer` |
 | [`change-scan`](shells/change-scan.json) | 2 | 2 | - | `query` |
 | [`checkpoint-made`](shells/checkpoint-made.json) | 19 | 7 | - | `cell`, `fold-persisted`, `log`, `writer`, every crate |
 | [`child-floor-is-birth`](shells/child-floor-is-birth.json) | 2 | 0 | - | `fold-persisted` |
@@ -349,7 +349,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`scoped-feed-frontier`](shells/scoped-feed-frontier.json) | 7 | 0 | - | `adapter-services`, `host`, `native-api` |
 | [`scoped-progress`](shells/scoped-progress.json) | 8 | 0 | - | `adapter-services`, `native-api`, `session` |
 | [`scoped-text-corpus`](shells/scoped-text-corpus.json) | 11 | 0 | - | `host`, `query`, `read`, `text-epochs`, `tx` |
-| [`seal-evidence`](shells/seal-evidence.json) | 127 | 2 | - | `adapter-api`, `adapter-services`, `cell-custody`, `cell-registers`, `cell`, `erasure`, `frame-evidence`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `submit`, `tx-contract`, `tx`, `unit-store`, `value`, `writer`, every crate |
+| [`seal-evidence`](shells/seal-evidence.json) | 137 | 2 | - | `adapter-api`, `adapter-services`, `cell-custody`, `cell-registers`, `cell`, `erasure`, `frame-evidence`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `submit`, `tx-contract`, `tx`, `unit-store`, `value`, `writer`, every crate |
 | [`sealed-changes`](shells/sealed-changes.json) | 78 | 4 | - | `adapter-feeds`, `adapter-services`, `catalog`, `cell`, `changes`, `flush-cut`, `fold-persisted`, `format`, `host`, `maintenance`, `query`, `writer` |
 | [`search-declaration`](shells/search-declaration.json) | 10 | 0 | - | `text` |
 | [`seat-candidates`](shells/seat-candidates.json) | 1 | 0 | - | `cell-membership` |
@@ -4322,3 +4322,19 @@ It asks what became of its claims, reads the tip, and keeps that tip only where 
 | `control-writer` · writer recovery consumes each exclusive operation before asking for the next | RETIRED with `Resolution` and its loop, and the shell with its only law. `group-commit` holds that recovery settles the opening writer before it adopts a generation, that a pending settlement blocks recovery, and that the seat removes a claim only after a decisive settlement. `append-witness` holds the whole order of the recovery, with the check of the seat before and after the replay. |
 | `funded-clock-range` · recovery keeps the fresh head against the acknowledged end and the recovered installation (Verus cursor::kept) | REBOUND to `Tip::recovers`, which takes the furthest landed claim in the place of the installation. The law now also holds that a tip below either end stops the writer for good. |
 | `funded-clock-range` · a replay resumes the sequencer above the decided versions and the next log position above both | REBOUND to the serving head that `serve_recovered` names once. |
+
+## Segment boundaries, parked heads and fork parents on the scoped log
+
+The backend of the log owns segment rolls, and a fork reads its parent through a reader.
+So a writer owes no record at a roll, and no fork compares two seals of one terminal batch.
+
+| Prior law | What enforces it now |
+| --- | --- |
+| `group-commit` · the first record of a continuing segment is its boundary cut or a fork's genesis | RETIRED with `SegmentStart` and `require_segment_start`. `boundary-basis` holds that only a writer at an unwritten birth root appends a genesis, that a fork's genesis matches its registered cut, and that a boundary cut follows its named end on replay. `n1-idle-floor` holds that a genesis is alone in its batch. |
+| `seal-evidence` · a parked fence answer verifies against trusted keeper identities offline | REPLACED. A parked head is shown with the writer's seal or with none, and one backed by a fence is refused. The new rule holds that the head stands at the end of its log and that the batch of a shown seal ends there. `batch_end` verifies that seal, under the rule beside it. The offline check of a fence stays in `frame-evidence`, under its own rule. |
+| `seal-evidence` · a fork authenticates both terminal batches when their commit claims differ | RETIRED with the parked seal of a fork's parent. `database-runtime` holds which reader a fork opens its parent through. |
+
+## Refusals of session admission
+
+`request_result` and `context_result` choose the refusal that a caller hears, and the two laws on their callers follow them.
+Each function has a rule of its own: `authz-deny-by-default` holds that only a read-only refusal is told as it is, and `change-feed` that a refused read context keeps its reason.

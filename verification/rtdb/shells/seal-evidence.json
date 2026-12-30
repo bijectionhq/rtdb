@@ -353,8 +353,15 @@
         "rust/crates/adapter-services/src/protocol/seal_evidence.rs"
       ],
       "require": {
-        "a parked fence answer verifies against trusted keeper identities offline": "let\\s+checkpoint\\s+=\\s+parked_fence\\(head\\)\\?;\\s+checkpoint\\.verify_evidence\\(verifier\\)\\.map_err\\(\\|_\\|\\s+SealRefused::BadSignature\\)\\?;",
         "batch coverage without a frame requires an Exact seal": "if !seal_evidence_step::batch_admissible\\(sealed\\.kind\\(\\) == proto::SealKind::Exact, genesis\\.len\\(\\), MAX_GENESIS_BYTES\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*let batch = WriterSegment::decode\\(database\\.0, segment, genesis\\)\\.and_then\\(\\|writer\\| writer\\.verify\\(seal\\)\\)\\.map_err\\(Invalid::anomaly\\)\\?;\\s*Ok\\(Lsn\\(batch\\.end\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-services/src/verbs/directory.rs"
+      ],
+      "require": {
+        "a parked head is shown only at the end of its log, and a seal shown with it ends its batch there": "fn parked_head\\(head: &ConsistentHead<'_>, parked: &proto::ParkedHead\\) -> Result<\\(\\), Status> \\{\\s*use proto::parked_head::Evidence;\\s*if !directory_step::parked_fits\\(parked\\.opaque_root_digest\\.len\\(\\), parked\\.through, head\\.at\\) \\{ return Err\\(invalid_head\\(\\)\\); \\}\\s*match &parked\\.evidence \\{\\s*Some\\(Evidence::Exact\\(sealed\\)\\) => match seal_evidence::batch_end\\(&head\\.database, sealed\\) \\{\\s*Ok\\(end\\) if end\\.0 == parked\\.through => Ok\\(\\(\\)\\),\\s*Ok\\(_\\) \\| Err\\(_\\) => Err\\(invalid_head\\(\\)\\),\\s*\\},\\s*Some\\(Evidence::FenceBacked\\(_\\)\\) => Err\\(invalid_head\\(\\)\\),\\s*None => Ok\\(\\(\\)\\),\\s*\\}\\s*\\}"
       }
     },
     {
@@ -445,14 +452,6 @@
       ],
       "require": {
         "a tip that states versions is a committed frame at the head": "pub async fn committed_tip\\(&self\\) -> Result<Option<CommittedPacket>> \\{\\s*self\\.applied_packet\\(self\\.database\\.require_prefix\\(\\)\\?\\.head\\)\\.await\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fork.rs"
-      ],
-      "require": {
-        "a fork authenticates both terminal batches when their commit claims differ": "(?s)let genesis = &exact\\.genesis;\\s+if genesis != &asked\\.genesis.*?if exact\\.holds\\(at\\)\\s+&& exact\\.reseals\\(&asked\\)\\s+&& VerifiedSeal::verify\\(genesis, &asked\\)\\.is_ok\\(\\)\\s+&& \\(exact == asked \\|\\| VerifiedSeal::verify\\(genesis, &exact\\)\\.is_ok\\(\\)\\)\\)"
       }
     },
     {

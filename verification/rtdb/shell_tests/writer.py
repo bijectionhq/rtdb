@@ -2386,13 +2386,6 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 
-    def test_a_second_opening_of_a_birth_makes_the_checks_of_the_first(self):
-        for law, original, mutant in (
-            ("the first record of a continuing segment is its boundary cut or a fork's genesis",
-             "matches!(first.genesis, Some(rtdb_tx::log_entry::GenesisAppend::Forked))", "first.genesis.is_some()"),
-        ):
-            self.check_rejected_replacements("group-commit", law, original, (mutant,))
-
     def test_an_unwritten_fork_checks_the_named_parent_publication(self):
         for original, mutant in (
             ("if seat_step::at_opening_root(lease.through.0, opened.0) {", "if false {"),

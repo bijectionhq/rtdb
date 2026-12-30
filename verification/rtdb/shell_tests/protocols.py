@@ -1120,6 +1120,13 @@ class ProtocolsShellTests(ShellCase):
             ("batch coverage without a frame requires an Exact seal",
              "WriterSegment::decode(database.0, segment, genesis).and_then(|writer| writer.verify(seal))",
              "WriterSegment::decode(database.0, segment, genesis).and_then(|writer| writer.read(seal))"),
+            ("a parked head is shown only at the end of its log, and a seal shown with it ends its batch there",
+             "directory_step::parked_fits(parked.opaque_root_digest.len(), parked.through, head.at)",
+             "directory_step::parked_fits(parked.opaque_root_digest.len(), parked.through, parked.through)"),
+            ("a parked head is shown only at the end of its log, and a seal shown with it ends its batch there",
+             "Ok(end) if end.0 == parked.through => Ok(()),", "Ok(_) => Ok(()),"),
+            ("a parked head is shown only at the end of its log, and a seal shown with it ends its batch there",
+             "Some(Evidence::FenceBacked(_)) => Err(invalid_head()),", "Some(Evidence::FenceBacked(_)) => Ok(()),"),
             ("the terminal receipt returns the verified evidence from its create-only register",
              "if evidence.digest() != expected_digest {", "if false {"),
         ):
@@ -1315,8 +1322,6 @@ class ProtocolsShellTests(ShellCase):
             ("a signed tip reaches a version only by the line its own batch's frame states",
              "let version = |at| line.version(at).map_err(|_| Invalid::Malformed);\n        Ok((version(HomeLsn(seal.last.0))?, version(HomeLsn(seal.commit.0))?))",
              "let version = |at| line.version(at).map_err(|_| Invalid::Malformed);\n        Ok((version(HomeLsn(seal.last.0))?, version(HomeLsn(seal.last.0))?))"),
-            ("a fork authenticates both terminal batches when their commit claims differ",
-             "&& (exact == asked || VerifiedSeal::verify(genesis, &exact).is_ok())", ""),
             ("the restore opening follows the admitted acknowledgement and its published packet",
              "seat.admits_answer(&verified).await", "true"),
             ("the restore opening follows the admitted acknowledgement and its published packet",
@@ -2076,11 +2081,13 @@ class ProtocolsShellTests(ShellCase):
         law = "the unscoped feed opens its read context and reconfirms the attachment before reading"
         self.check_rejected_replacements(
             "change-feed", law,
-            ")).await).map_err(|refusal| refusal.unwrap_or_else(interrupted))?;\n        self.check_still_attached()?;",
-            (")).await).map_err(|refusal| refusal.unwrap_or_else(interrupted))?;",),
+            ")).await, interrupted)?;\n        self.check_still_attached()?;",
+            (")).await, interrupted)?;",),
         )
         self.check_rejected_replacements(
-            "change-feed", law, "refusal.unwrap_or_else(interrupted)", ("interrupted()",),
+            "change-feed", "a refused feed context keeps its own reason and only a cancelled wait is an interruption",
+            "Ok(context) => Ok(context),\n        Err(Some(reason)) => Err(reason),",
+            ("Ok(context) => Ok(context),\n        Err(Some(_)) => Err(interrupted()),",),
         )
         self.check_rejected_replacements(
             "change-feed", "feed context admission distinguishes cancellation from a refused read",
