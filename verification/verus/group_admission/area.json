@@ -167,6 +167,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_last_member_decides": {
+      "defect": "Let the last member of a group decide for all of it.",
+      "mutate": [
+        {
+          "file": "verification/verus/group_admission/laws.rs",
+          "find": "ensures refused(kept.push(next)) == (refused(kept) || !next),",
+          "replace": "ensures refused(kept.push(next)) == (refused(kept) || !next), refused(kept.push(next)) == !next,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/group_admission/laws.rs",
+          "function": "one_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

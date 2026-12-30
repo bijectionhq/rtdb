@@ -698,6 +698,40 @@
       "defect": "A field of the right width is read as zero bytes.",
       "mutate": [{"file": "rust/crates/value/src/record_field.rs", "find": "    Some(field)\n", "replace": "    Some([0u8; N])\n"}],
       "expect": [{"file": "rust/crates/value/src/record_field.rs", "function": "fixed", "category": "postcondition not satisfied"}]
+    },
+    "law_no_image_is_retired": {
+      "defect": "Claim that equal fields never belong to a retired counter.",
+      "mutate": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "find": "requires image_fields(a) == image_fields(b),\n    ensures a == b,",
+          "replace": "requires image_fields(a) == image_fields(b),\n    ensures a == b, !(a is Retired),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "function": "same_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_zero_has_its_own_bytes": {
+      "defect": "Tell the bytes of zero from the bytes of zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "find": "requires amount > 0,\n    ensures signed_bytes::bytes(amount as i128).len() == 16,",
+          "replace": "requires amount >= 0,\n    ensures signed_bytes::bytes(amount as i128).len() == 16,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "function": "positive_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

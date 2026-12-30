@@ -109,6 +109,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_effect_leaves_the_state": {
+      "defect": "Claim that an applied effect leaves the state as it was.",
+      "mutate": [
+        {
+          "file": "verification/verus/apply_before_observe/proof.rs",
+          "find": "ensures apply.ensures((states[index], effects[index]), Ok(states[index + 1])),",
+          "replace": "ensures apply.ensures((states[index], effects[index]), Ok(states[index + 1])), states[index] == states[index + 1],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/apply_before_observe/proof.rs",
+          "function": "trace_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

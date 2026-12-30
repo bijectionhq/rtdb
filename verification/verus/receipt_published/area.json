@@ -272,6 +272,40 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "law_no_receipt_repeats": {
+      "defect": "Claim that a list never holds a value twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_published/laws.rs",
+          "find": "ensures all.contains(x) <==> times(all, x) > 0,",
+          "replace": "ensures all.contains(x) <==> times(all, x) > 0, times(all, x) <= 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_published/laws.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_first_is_not_counted": {
+      "defect": "Leave the first value out of the count.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_published/laws.rs",
+          "find": "ensures times(all, x) == times(others(all), x) + (if all[0] == x { 1nat } else { 0nat }),",
+          "replace": "ensures times(all, x) == times(others(all), x) + (if all[0] == x { 1nat } else { 0nat }), times(all, x) == times(others(all), x),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_published/laws.rs",
+          "function": "without_the_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

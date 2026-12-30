@@ -1434,6 +1434,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_every_table_has_an_old_row": {
+      "defect": "Claim that every table has a live row at the cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "find": "ensures e.live(cut) == low(t, cut),",
+          "replace": "ensures e.live(cut) == low(t, cut), low(t, cut),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_every_cut_is_clear": {
+      "defect": "Claim that no table has a live row at any cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "find": "(forall|i: int| 0 <= i < h.tables.len() ==> !low(#[trigger] h.tables[i], cut)),",
+          "replace": "(forall|i: int| 0 <= i < h.tables.len() ==> !low(#[trigger] h.tables[i], cut)), clear(tables, tables.len() as int, cut),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "cleared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_reopened_rows_are_all_live": {
+      "defect": "Claim that every written row is live after a reopen.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "find": "requires kept(t, wrote), !low(t, cut), opened(t, next, wrote, cut),\n    ensures kept(next, wrote),",
+          "replace": "requires kept(t, wrote), !low(t, cut), opened(t, next, wrote, cut),\n    ensures kept(next, wrote), forall|p: nat| #[trigger] wrote.contains(p) ==> next.live.contains(p),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "reopened",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

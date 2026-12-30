@@ -423,6 +423,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_equal_bits_are_disjoint": {
+      "defect": "Claim that a bit shares nothing with itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "find": "        a != b ==> a & b == 0,\n",
+          "replace": "        a & b == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "function": "disjoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

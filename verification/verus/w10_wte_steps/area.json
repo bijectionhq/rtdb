@@ -1725,6 +1725,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_one_row_is_several": {
+      "defect": "Count one owed row as more than one.",
+      "mutate": [
+        {
+          "file": "verification/verus/w10_wte_steps/laws.rs",
+          "find": "requires owed_count > 1,\n    ensures !(owed_count == 0 || owed_count == 1),",
+          "replace": "requires owed_count >= 1,\n    ensures !(owed_count == 0 || owed_count == 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w10_wte_steps/laws.rs",
+          "function": "entry_rows_owed_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

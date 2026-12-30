@@ -311,6 +311,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_same_ledger_costs_more": {
+      "defect": "Charge more for a ledger of the same size.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_limits/laws.rs",
+          "find": "ensures charged(subjects) <= charged(more),",
+          "replace": "ensures charged(subjects) < charged(more),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_limits/laws.rs",
+          "function": "a_ledger_that_grows_costs_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -377,6 +377,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_word_has_no_dot": {
+      "defect": "Claim that a plain word has no dot.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_key/laws.rs",
+          "find": "ensures forall|i: int| 0 <= i < word.len() ==> #[trigger] word[i] != 47,",
+          "replace": "ensures forall|i: int| 0 <= i < word.len() ==> #[trigger] word[i] != 47 && word[i] != 46,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_key/laws.rs",
+          "function": "a_word_has_no_slash",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

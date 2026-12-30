@@ -72,6 +72,23 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "law_both_readers_end_together": {
+      "defect": "Claim that the reader of more images ends at the same one.",
+      "mutate": [
+        {
+          "file": "verification/verus/woken_reader/laws.rs",
+          "find": "(other matches Some(found) && found <= at),\n{\n    if let Some(at) = one {\n        let i = choose|i: int| 0 <= i < left.len()",
+          "replace": "(other matches Some(found) && found == at),\n{\n    if let Some(at) = one {\n        let i = choose|i: int| 0 <= i < left.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/woken_reader/laws.rs",
+          "function": "an_image_of_both_ends_both",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

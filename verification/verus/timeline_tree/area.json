@@ -1037,6 +1037,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "law_quiet_span_holds_nothing": {
+      "defect": "Claim that a span without points holds no quantity.",
+      "mutate": [
+        {
+          "file": "verification/verus/timeline_tree/laws.rs",
+          "find": "ensures quantity(run, t) == quantity(run, u),",
+          "replace": "ensures quantity(run, t) == quantity(run, u), quantity(run, t) == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/timeline_tree/laws.rs",
+          "function": "nothing_moves_between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_every_instant_steps": {
+      "defect": "Step at an instant past the last point.",
+      "mutate": [
+        {
+          "file": "verification/verus/timeline_tree/laws.rs",
+          "find": "ensures step(run, t) == if run.len() > 0 && run.last().at.0 == t { run.last().change as int } else { 0 },",
+          "replace": "ensures step(run, t) == if run.len() > 0 && run.last().at.0 == t { run.last().change as int } else { 0 }, run.len() > 0 ==> step(run, t) != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/timeline_tree/laws.rs",
+          "function": "the_last_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

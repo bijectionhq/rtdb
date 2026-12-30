@@ -84,6 +84,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_powers_add": {
+      "defect": "Add two powers where the exponents add.",
+      "mutate": [
+        {
+          "file": "verification/verus/variance_places/laws.rs",
+          "find": "ensures two(left + right) == two(left) * two(right),",
+          "replace": "ensures two(left + right) == two(left) * two(right), two(left + right) == two(left) + two(right),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/variance_places/laws.rs",
+          "function": "two_adds",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

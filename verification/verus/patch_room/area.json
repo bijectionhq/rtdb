@@ -80,6 +80,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_padding_grows_with_every_byte": {
+      "defect": "Claim that each extra byte takes more padded room.",
+      "mutate": [
+        {
+          "file": "verification/verus/patch_room/laws.rs",
+          "find": "0 <= padded(less) <= padded(more),",
+          "replace": "0 <= padded(less) < padded(more),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/patch_room/laws.rs",
+          "function": "a_shorter_buffer_takes_no_more_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

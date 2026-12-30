@@ -132,6 +132,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_slice_after_edit_leaves_a_gap": {
+      "defect": "Claim that no slice begins where the edit ends.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_slices/laws.rs",
+          "find": "part.end <= i < slices.len() ==> hi <= (#[trigger] slices[i]).0,",
+          "replace": "part.end <= i < slices.len() ==> hi < (#[trigger] slices[i]).0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_slices/laws.rs",
+          "function": "beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_edit_keeps_slice_count": {
+      "defect": "Claim that an edit never removes or splits a slice.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_slices/laws.rs",
+          "find": "    ensures\n        separate(after(slices, part)),",
+          "replace": "    ensures\n        separate(after(slices, part)), after(slices, part).len() == slices.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_slices/laws.rs",
+          "function": "leaves",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

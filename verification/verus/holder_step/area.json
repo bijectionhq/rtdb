@@ -101,6 +101,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_reach_past_the_ancestor": {
+      "defect": "Reach one ancestor beyond the one that was shown.",
+      "mutate": [
+        {
+          "file": "verification/verus/holder_step/laws.rs",
+          "find": "    ensures\n        reaches(rows, p, j),",
+          "replace": "    ensures\n        reaches(rows, p, j), reaches(rows, p, i + 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/holder_step/laws.rs",
+          "function": "nearer",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

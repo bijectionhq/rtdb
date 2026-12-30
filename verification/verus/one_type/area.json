@@ -148,6 +148,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "law_refuse_unread_prefix": {
+      "defect": "Refuse a whole column without a refused prefix.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_type/laws.rs",
+          "find": "0 <= count <= cells.len(), !one_column(said(cells.take(count))),",
+          "replace": "0 <= count <= cells.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_type/laws.rs",
+          "function": "a_refusal_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

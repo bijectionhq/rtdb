@@ -309,6 +309,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_total_two_below_target": {
+      "defect": "Put the total of small files two bytes below the target.",
+      "mutate": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "find": "ensures total(sizes) < sizes.len() * target,",
+          "replace": "ensures total(sizes) + 1 < sizes.len() * target,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "function": "total_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

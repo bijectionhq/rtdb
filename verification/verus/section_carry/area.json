@@ -163,6 +163,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_release_always_frees_bytes": {
+      "defect": "Claim that the release of an empty run frees bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_carry/laws.rs",
+          "find": "ensures held_sum(held.update(place, 0)) == held_sum(held) - held[place],",
+          "replace": "ensures held_sum(held.update(place, 0)) == held_sum(held) - held[place], held_sum(held.update(place, 0)) < held_sum(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_carry/laws.rs",
+          "function": "a_released_run_lowers_the_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

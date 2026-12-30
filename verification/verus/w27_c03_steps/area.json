@@ -334,6 +334,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_scaling_is_strict": {
+      "defect": "Order equal counts strictly once each is scaled.",
+      "mutate": [
+        {
+          "file": "verification/verus/w27_c03_steps/laws.rs",
+          "find": "ensures a * unit <= b * unit,",
+          "replace": "ensures a * unit < b * unit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w27_c03_steps/laws.rs",
+          "function": "no_less",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

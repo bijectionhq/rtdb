@@ -1424,6 +1424,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_every_time_is_recorded": {
+      "defect": "Record the time that stands for none.",
+      "mutate": [
+        {
+          "file": "verification/verus/w16_c03_steps/laws.rs",
+          "find": "read_step::recorded(one) == read_step::recorded(other) ==> one == other,",
+          "replace": "read_step::recorded(one) == read_step::recorded(other) ==> one == other, read_step::recorded(system_time) is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w16_c03_steps/laws.rs",
+          "function": "a_frontier_keeps_the_recorded_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_minting_keeps_every_horizon": {
+      "defect": "Mint a negative horizon as it is.",
+      "mutate": [
+        {
+          "file": "verification/verus/w16_c03_steps/laws.rs",
+          "find": "minted_step::minted(minted_step::minted(horizon)) == minted_step::minted(horizon),",
+          "replace": "minted_step::minted(minted_step::minted(horizon)) == minted_step::minted(horizon), minted_step::minted(horizon) == horizon,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w16_c03_steps/laws.rs",
+          "function": "a_minted_horizon_is_a_recorded_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_certificate_stands_at_any_time": {
+      "defect": "Let a certificate stand after its end.",
+      "mutate": [
+        {
+          "file": "verification/verus/w16_c03_steps/laws.rs",
+          "find": "requires earlier <= now, net_step::stands(usable, now, end),",
+          "replace": "requires net_step::stands(usable, now, end),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w16_c03_steps/laws.rs",
+          "function": "a_standing_certificate_stood_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_last_placeholder_decides": {
+      "defect": "Forget a higher placeholder that was met first.",
+      "mutate": [
+        {
+          "file": "verification/verus/w16_c03_steps/laws.rs",
+          "find": "ast_step::is_place(ast_step::needs(ast_step::needs(found, one), other)),",
+          "replace": "ast_step::is_place(ast_step::needs(ast_step::needs(found, one), other)), ast_step::needs(ast_step::needs(found, one), other) == ast_step::needs(found, other),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w16_c03_steps/laws.rs",
+          "function": "parameters_ignore_the_order_of_placeholders",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

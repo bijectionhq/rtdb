@@ -133,6 +133,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_gap_between_slices": {
+      "defect": "Leave an identity between neighbouring slices.",
+      "mutate": [
+        {
+          "file": "verification/verus/id_slices/laws.rs",
+          "find": "ensures slices[i].1 < slices[j].0,",
+          "replace": "ensures slices[i].1 + 1 < slices[j].0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/id_slices/laws.rs",
+          "function": "later_begins_behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_last_slice_never_holds": {
+      "defect": "Claim that the last slice searched never holds the identity.",
+      "mutate": [
+        {
+          "file": "verification/verus/id_slices/laws.rs",
+          "find": "ensures 0 <= i < count, holds(slices[i], id),",
+          "replace": "ensures 0 <= i < count - 1, holds(slices[i], id),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/id_slices/laws.rs",
+          "function": "found",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

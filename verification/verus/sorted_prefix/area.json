@@ -203,6 +203,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_last_key_is_not_compared": {
+      "defect": "Leave the last key of the prefix out of the premise.",
+      "mutate": [
+        {
+          "file": "verification/verus/sorted_prefix/laws.rs",
+          "find": "requires forall|at: int| 0 <= at < to ==> #[trigger] keys(at) == others(at),",
+          "replace": "requires forall|at: int| 0 <= at < to - 1 ==> #[trigger] keys(at) == others(at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sorted_prefix/laws.rs",
+          "function": "equal_keys_compare_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

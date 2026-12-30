@@ -67,6 +67,23 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "law_reach_past_the_ancestor": {
+      "defect": "Reach one ancestor beyond the one that was shown.",
+      "mutate": [
+        {
+          "file": "verification/verus/position_holder/laws.rs",
+          "find": "ensures reaches(rows, p, j),",
+          "replace": "ensures reaches(rows, p, j), reaches(rows, p, i + 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/position_holder/laws.rs",
+          "function": "nearer",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

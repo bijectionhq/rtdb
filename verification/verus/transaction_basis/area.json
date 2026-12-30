@@ -585,6 +585,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_last_request_may_hear": {
+      "defect": "Let the last request before this one hear of the lost snapshot.",
+      "mutate": [
+        {
+          "file": "verification/verus/transaction_basis/laws.rs",
+          "find": "forall |i: int| 0 <= i < at ==> !(heard(failed[i], #[trigger] asks[i]) is Overtaken),\n    ensures failed[at] == Some(FailedBy::Snapshot),",
+          "replace": "forall |i: int| 0 <= i < at - 1 ==> !(heard(failed[i], #[trigger] asks[i]) is Overtaken),\n    ensures failed[at] == Some(FailedBy::Snapshot),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/transaction_basis/laws.rs",
+          "function": "an_untold_failure_waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
