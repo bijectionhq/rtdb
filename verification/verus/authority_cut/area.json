@@ -18,6 +18,23 @@
     "proof::laws::only_a_begun_plan_becomes_active": "verification/verus/authority_cut/laws.rs"
   },
   "controls": {
+    "a_foreign_plan_is_treated_as_ours": {
+      "defect": "Activation treats a different closing plan as the one that began this cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/authority_cut/laws.rs",
+          "find": "activating(Some(HeldCut::Closing { same_plan: false }), ())",
+          "replace": "activating(Some(HeldCut::Closing { same_plan: true }), ())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/authority_cut/laws.rs",
+          "function": "only_a_begun_plan_becomes_active",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "another_plan_begins_over_the_first": {
       "defect": "A plan is written over another one.",
       "mutate": [

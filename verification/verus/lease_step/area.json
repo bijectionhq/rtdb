@@ -17,6 +17,57 @@
     "proof::laws::no_opened_key_is_used_a_term_after_its_opener_is_destroyed": "verification/verus/lease_step/laws.rs"
   },
   "controls": {
+    "expiry_uses_the_start_of_time": {
+      "defect": "The later check reads the clock at zero, reviving a lease that already ended.",
+      "mutate": [
+        {
+          "file": "verification/verus/lease_step/laws.rs",
+          "find": "is_running(later, until)",
+          "replace": "is_running(0, until)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lease_step/laws.rs",
+          "function": "an_ended_lease_stays_ended",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "use_checks_the_original_read_time": {
+      "defect": "The check tests the time of the original read even when the key is used a full term after retirement.",
+      "mutate": [
+        {
+          "file": "verification/verus/lease_step/laws.rs",
+          "find": "is_running(now, started + term)",
+          "replace": "is_running(started, started + term)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lease_step/laws.rs",
+          "function": "no_use_comes_a_term_after_the_retirement",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_child_supplies_both_deadlines": {
+      "defect": "The child supplies its own deadline in place of its opener’s deadline.",
+      "mutate": [
+        {
+          "file": "verification/verus/lease_step/laws.rs",
+          "find": "ends_by(own, opener, own, opener)",
+          "replace": "ends_by(own, own, own, opener)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lease_step/laws.rs",
+          "function": "no_opened_key_is_used_a_term_after_its_opener_is_destroyed",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "same_tick_retries": {
       "defect": "A waiter arriving on the failure tick starts another renewal.",
       "mutate": [

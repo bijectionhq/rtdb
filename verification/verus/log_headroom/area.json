@@ -20,6 +20,57 @@
     "proof::log_budget::LogAppend::owed": "rust/crates/writer/src/pipeline/log_budget.rs"
   },
   "controls": {
+    "control_uses_the_flush_ceiling": {
+      "defect": "Control work receives the flush ceiling and can exceed the settlement ceiling.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_headroom/laws.rs",
+          "find": "let control = limit(total, Rung::Control);",
+          "replace": "let control = limit(total, Rung::Flush);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_headroom/laws.rs",
+          "function": "the_ceilings_rise",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_flush_is_charged_as_client_work": {
+      "defect": "A flush following a full client group cannot use the reserved headroom.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_headroom/laws.rs",
+          "find": "stock(Some(total), next, owed, Rung::Flush)",
+          "replace": "stock(Some(total), next, owed, Rung::Client)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_headroom/laws.rs",
+          "function": "a_client_group_leaves_a_flush_its_room",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "owed_work_is_presented_as_a_client_append": {
+      "defect": "The caller classifies owed work as a client request and subjects it to the evidence limit.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_headroom/laws.rs",
+          "find": "budget.taking(Some(bytes), None, append)",
+          "replace": "budget.taking(Some(bytes), None, LogAppend::Client)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_headroom/laws.rs",
+          "function": "owed_work_is_not_held_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "owed_work_takes_the_reserve_of_settlement": {
       "defect": "Control work may fill the headroom kept for releases of holds.",
       "mutate": [

@@ -12,6 +12,40 @@
     "proof::laws::an_absence_under_the_lease_is_a_loss": "verification/verus/blob_lease/laws.rs"
   },
   "controls": {
+    "deletion_grants_an_extra_tick": {
+      "defect": "The reader adds a tick to the remaining lease after a permitted deletion.",
+      "mutate": [
+        {
+          "file": "verification/verus/blob_lease/laws.rs",
+          "find": "admits(left)",
+          "replace": "admits(left + 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/blob_lease/laws.rs",
+          "function": "a_permitted_deletion_is_no_loss",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_final_tick_is_discarded": {
+      "defect": "The reader rounds the remaining time down to pairs of ticks, losing the last tick.",
+      "mutate": [
+        {
+          "file": "verification/verus/blob_lease/laws.rs",
+          "find": "admits((deadline - now) as u128)",
+          "replace": "admits(((deadline - now) / 2) as u128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/blob_lease/laws.rs",
+          "function": "an_absence_under_the_lease_is_a_loss",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_lease_runs_at_its_cutoff": {
       "defect": "A request starts at the instant at which the lease ends, and a file deleted then is reported as lost.",
       "mutate": [

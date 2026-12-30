@@ -19,6 +19,40 @@
     "proof::laws::a_group_ends": "verification/verus/group_budget/laws.rs"
   },
   "controls": {
+    "intake_forgets_prior_admissions": {
+      "defect": "The caller asks for a full burst again while earlier writes still occupy places.",
+      "mutate": [
+        {
+          "file": "verification/verus/group_budget/laws.rs",
+          "find": "intake.limit(admitted)",
+          "replace": "intake.limit(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/group_budget/laws.rs",
+          "function": "the_places_of_a_burst_are_never_overfilled",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_write_is_already_charged": {
+      "defect": "A fresh burst counts its first write before asking how many places are open.",
+      "mutate": [
+        {
+          "file": "verification/verus/group_budget/laws.rs",
+          "find": "Intake::over(capacity, rounds).limit(0)",
+          "replace": "Intake::over(capacity, rounds).limit(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/group_budget/laws.rs",
+          "function": "a_burst_starts",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_held_place_is_given_again": {
       "defect": "A write takes the place of one that is not published yet.",
       "mutate": [

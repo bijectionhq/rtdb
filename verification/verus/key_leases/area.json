@@ -29,6 +29,74 @@
     "proof::laws::no_scope_is_every_scope": "verification/verus/key_leases/laws.rs"
   },
   "controls": {
+    "the_merge_omits_incoming_leases": {
+      "defect": "The merge reads the held leases twice and drops new claims.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_leases/laws.rs",
+          "find": "merged(held, incoming, then, micros)",
+          "replace": "merged(held, held, then, micros)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_leases/laws.rs",
+          "function": "a_merge_frees_no_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_single_erase_checks_no_leases": {
+      "defect": "The per-erase check overlooks the unbounded lease seen by the global check.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_leases/laws.rs",
+          "find": "let erase = erase_waits(rows, reflected_at, bound, past);",
+          "replace": "let erase = erase_waits::<D, P>(&[], reflected_at, bound, past);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_leases/laws.rs",
+          "function": "a_lease_without_a_place_holds_every_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_latest_deadline_ignores_the_rows": {
+      "defect": "The receipt takes its last deadline from an empty collection while the erase still checks live leases.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_leases/laws.rs",
+          "find": "latest(rows, micros)",
+          "replace": "latest::<D, M>(&[], micros)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_leases/laws.rs",
+          "function": "after_the_latest_deadline_nothing_is_held",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unnamed_scope_is_left_empty": {
+      "defect": "The caller uses the empty list directly and loses the unbounded claim.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_leases/laws.rs",
+          "find": "let scopes = LeaseScope::covering(named);",
+          "replace": "let scopes = named;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_leases/laws.rs",
+          "function": "no_scope_is_every_scope",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_use_without_a_scope_holds_nothing": {
       "defect": "A destroyed key whose caller names no scope is recorded with none.",
       "mutate": [

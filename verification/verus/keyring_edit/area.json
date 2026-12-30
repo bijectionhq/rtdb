@@ -21,6 +21,57 @@
     "proof::laws::ordinals_are_ordered": "verification/verus/keyring_edit/laws.rs"
   },
   "controls": {
+    "a_repeat_is_presented_as_new": {
+      "defect": "The caller forgets the existing reservation on a retry.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyring_edit/laws.rs",
+          "find": "name_step(Some(true))",
+          "replace": "name_step(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyring_edit/laws.rs",
+          "function": "a_repeated_reservation_keeps_its_ordinal",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_landed_edit_is_presented_as_pending": {
+      "defect": "The caller loses evidence that the edit already landed.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyring_edit/laws.rs",
+          "find": "successor_step(true, same_base)",
+          "replace": "successor_step(false, same_base)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyring_edit/laws.rs",
+          "function": "a_landed_edit_is_kept",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_moved_leaf_is_presented_as_unchanged": {
+      "defect": "The caller reports a matching base after another edit moved the leaf.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyring_edit/laws.rs",
+          "find": "successor_step(false, false)",
+          "replace": "successor_step(false, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyring_edit/laws.rs",
+          "function": "a_moved_leaf_takes_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_patch_follows_another_database": {
       "defect": "A page follows the successor of a different database.",
       "mutate": [

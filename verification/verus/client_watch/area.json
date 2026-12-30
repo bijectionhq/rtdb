@@ -33,6 +33,57 @@
     "proof::laws::drained_lane": "verification/verus/client_watch/laws.rs"
   },
   "controls": {
+    "the_join_reverses_the_cuts": {
+      "defect": "Admission checks the waiter and registration positions in reverse order, allowing a join that skips news.",
+      "mutate": [
+        {
+          "file": "verification/verus/client_watch/laws.rs",
+          "find": "watch_admission_spec(known, start, cut)",
+          "replace": "watch_admission_spec(known, cut, start)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/client_watch/laws.rs",
+          "function": "joined_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_role_reverses_current_and_leaving": {
+      "defect": "The handoff derives the registration role with the current and leaving flags exchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/client_watch/laws.rs",
+          "find": "(registration_role_spec(leaving, current) is Current)",
+          "replace": "(registration_role_spec(current, leaving) is Current)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/client_watch/laws.rs",
+          "function": "move_and_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_alone_means_retiring": {
+      "defect": "Release uses emptiness as the retirement flag, so a lane that still accepts registrations appears drained.",
+      "mutate": [
+        {
+          "file": "verification/verus/client_watch/laws.rs",
+          "find": "lane_after_release_spec(empty, retiring)",
+          "replace": "lane_after_release_spec(empty, empty)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/client_watch/laws.rs",
+          "function": "drained_lane",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "watch_session_reclaimable_broken": {
       "defect": "Reclaims a session with outstanding handles.",
       "mutate": [
