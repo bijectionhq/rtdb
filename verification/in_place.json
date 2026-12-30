@@ -174637,6 +174637,18 @@
         "rtdb_storage_encoding::keyed::oracle::pair_index_views": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::pair_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::pair_replay": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::matches_map_image": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::matches_set_image": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::snapshot_reads": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::snapshot_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::snapshot_take_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::same_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::snapshot_holds": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::snapshot_enter": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::snapshot_leave": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::snapshot_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scan_visits": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::snapshot_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_after_max": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::borrowed_tag_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -185656,6 +185668,90 @@
           "find": "records == ((second.1, flips), (first.1, flips))",
           "replace": "records == ((second.1, false), (first.1, false))",
           "defect": "Treat a replay as two no-ops when a repeated key changes parity twice."
+        },
+        "keyed_oracle_matches_map_image_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::matches_map_image",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "walk.len() == model.len() && ordered_map_failure(walk, model).is_none()",
+          "replace": "walk.len() <= model.len() && ordered_map_failure(walk, model).is_none()",
+          "defect": "Accept a truncated map walk."
+        },
+        "keyed_oracle_matches_set_image_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::matches_set_image",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "walk.len() == model.len() && ordered_set_failure(walk, model).is_none()",
+          "replace": "walk.len() == model.len() && ordered_set_failure(walk, walk).is_none()",
+          "defect": "Check ordering but lose the expected members."
+        },
+        "keyed_oracle_snapshot_reads_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_reads",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(prefix_lookup(expected, tree, shared, borrowed), expected)",
+          "replace": "(prefix_lookup(expected, tree, shared, shared), expected)",
+          "defect": "Substitute the owned lookup for the borrowed lookup."
+        },
+        "keyed_oracle_snapshot_write_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_write",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_map_image(&written, live) && same_rows(before, saved)",
+          "replace": "matches_map_image(&written, live) && same_rows(before, before)",
+          "defect": "Overlook a mutation of the saved map during insertion."
+        },
+        "keyed_oracle_snapshot_take_rows_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_take_rows",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "taken == prior && matches_map_image(&kept, live)",
+          "replace": "taken.is_some() == prior.is_some() && matches_map_image(&kept, live)",
+          "defect": "Accept a different displaced payload at the removed key."
+        },
+        "keyed_oracle_same_rows_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::same_rows",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if left.len() != right.len() { return false; }\n    let mut at = 0;",
+          "replace": "if left.len() != right.len() { return left.is_empty(); }\n    let mut at = 0;",
+          "defect": "Ignore extra observations when the expected walk is empty."
+        },
+        "keyed_oracle_snapshot_holds_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_holds",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "owned == present && borrowed == present && shared == present",
+          "replace": "owned == present && borrowed == present && shared == !present",
+          "defect": "Invert the persistent set observation."
+        },
+        "keyed_oracle_snapshot_enter_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_enter",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "changed != contains(before, item) && matches_set_image(&entered, live)",
+          "replace": "changed == contains(before, item) && matches_set_image(&entered, live)",
+          "defect": "Report a repeated insertion as a fresh member."
+        },
+        "keyed_oracle_snapshot_leave_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_leave",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_set_image(&remaining, live) && matches_set_image(before, saved)",
+          "replace": "matches_set_image(&remaining, live) && matches_set_image(&remaining, saved)",
+          "defect": "Apply removal to the saved group as well as the live one."
+        },
+        "keyed_oracle_snapshot_empty_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_empty",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "size == items.len() && owned == items.is_empty() && borrowed == items.is_empty()",
+          "replace": "size == items.len() && owned == items.is_empty() && borrowed == items.is_empty() && size > 0",
+          "defect": "Reject a newly created empty group."
+        },
+        "keyed_oracle_scan_visits_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scan_visits",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "assert(visits@ == visited_rows(rows@, at as nat, after, through, stop));\n        }\n    }\n    visits",
+          "replace": "assert(visits@ == visited_rows(rows@, at as nat, after, through, stop));\n        }\n    }\n    if stop.is_none() { Vec::new() } else { visits }",
+          "defect": "Discard the rejected prefix when no row passes the filter."
+        },
+        "keyed_oracle_snapshot_scan_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_scan",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "found == best && same_rows(&expected, visits)",
+          "replace": "found == best && expected.len() == visits.len()",
+          "defect": "Accept a trace with the right length but different rows."
         },
         "keyed_oracle_ordered_guard_reply_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply",

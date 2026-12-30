@@ -2241,8 +2241,9 @@ mod tests {
         assert!(!oracle::sparse_members_done((None, None, None), (None, None), (None, Some(1))));
         let cuts = oracle::slot_cuts();
         for rows in oracle::slot_cases() {
-            let tree: BTreeMap<_, _> = oracle::slot_keys().into_iter()
+            let model: Vec<_> = oracle::slot_keys().into_iter()
                 .filter_map(|key| oracle::ordered_seed(rows, key)).collect();
+            let tree: BTreeMap<_, _> = model.iter().copied().collect();
             assert!(oracle::slot_map_state(&tree, rows, tree.len()));
             check_sparse_rows(rows, || tree.iter().map(oracle::copy_row));
             assert_eq!(oracle::read_value(&tree, 2), oracle::slot_value(rows, 2));
@@ -2256,7 +2257,16 @@ mod tests {
                                 oracle::passes_filter(*v, odd)
                             }))
                         };
-                        let first = |cut| scan(&tree, cut);
+                        let first = |cut: Option<u32>| {
+                            let visits = std::cell::RefCell::new(Vec::new());
+                            let hit = tree.first_where(cut.as_ref(), through.as_ref(), |k, v| {
+                                visits.borrow_mut().push((*k, *v));
+                                oracle::passes_filter(*v, odd)
+                            });
+                            let observed = oracle::copy_hit(hit);
+                            assert!(oracle::snapshot_scan(&model, cut, through, odd, observed, &visits.into_inner()).0);
+                            observed
+                        };
                         let one = first(after);
                         let second_cut = oracle::resume_key(after, one);
                         let two = first(second_cut);
@@ -3369,6 +3379,88 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn borrowed_writes_and_owned_takes_preserve_the_entire_saved_map() {
+        let walk = |map: &SharedMap<u32, u32>| map.iter().map(oracle::copy_row).collect::<Vec<_>>();
+        for rows in oracle::slot_cases() {
+            let model: Vec<_> = oracle::slot_keys().into_iter()
+                .filter_map(|key| oracle::ordered_seed(rows, key)).collect();
+            let tree: BTreeMap<_, _> = model.iter().copied().collect();
+            let saved: SharedMap<u32, u32> = model.iter().copied().collect();
+            for key in [0, 1, 2, u32::MAX] {
+                assert!(oracle::snapshot_reads(
+                    &model, key, Tables::get(&tree, &key).copied(),
+                    Tables::get(&saved, &key).copied(), Tables::get(&saved, &&key).copied(),
+                ).0);
+                let mut live = saved.clone();
+                let taken = Rows::take(&mut live, &key);
+                assert!(oracle::snapshot_take_rows(&model, key, taken, &walk(&live), &walk(&saved)).0);
+                for value in [0, 7, u32::MAX] {
+                    let mut live = saved.clone();
+                    Edited::set(&mut live, &key, value);
+                    let written = walk(&live);
+                    assert!(oracle::snapshot_write(&model, key, value, &written, &walk(&saved)));
+                    let fork = live.clone();
+                    let taken = Rows::take(&mut live, &key);
+                    assert!(oracle::snapshot_take_rows(&written, key, taken, &walk(&live), &walk(&fork)).0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn borrowed_set_edits_preserve_siblings_and_the_saved_group() {
+        let walk = |set: &imbl::OrdSet<u32>| set.iter().copied().collect::<Vec<_>>();
+        let ordered = |set: &BTreeSet<u32>| set.iter().copied().collect::<Vec<_>>();
+        let check_empty = |set: &imbl::OrdSet<u32>| {
+            assert!(oracle::snapshot_empty(
+                &walk(set), set.len(), EmptyGroup::<u32>::is_none(set), EmptyGroup::<&u32>::is_none(set),
+            ));
+        };
+        for rows in oracle::slot_cases() {
+            let model: Vec<_> = oracle::slot_keys().into_iter().filter(|&k| oracle::slot_present(rows, k)).collect();
+            let tree: BTreeSet<_> = model.iter().copied().collect();
+            let mut saved = <imbl::OrdSet<u32> as EmptyGroup<&u32>>::none();
+            check_empty(&saved);
+            assert!(oracle::vacant_group(
+                EmptyGroup::<&u32>::is_none(&saved), saved.len(),
+                saved.iter().next().copied(), saved.iter().next_back().copied(),
+            ));
+            for &item in &model { saved.enter(&item); }
+            for item in [0, 1, 2, u32::MAX] {
+                assert!(oracle::snapshot_holds(&model, item, tree.holds(&item), tree.holds(&&item), saved.contains(&item)));
+                let (mut local, mut shared) = (tree.clone(), saved.clone());
+                let added = local.enter(&item);
+                let inserted = shared.enter(&item);
+                assert!(oracle::snapshot_enter(&model, item, added, &ordered(&local), &ordered(&tree)));
+                assert!(oracle::snapshot_enter(&model, item, inserted, &walk(&shared), &walk(&saved)));
+                check_empty(&shared);
+                let (mut local, mut shared) = (tree.clone(), saved.clone());
+                let removed = local.leave(&&item);
+                let taken = shared.leave(&&item);
+                assert!(oracle::snapshot_leave(&model, item, removed, &ordered(&local), &ordered(&tree)));
+                assert!(oracle::snapshot_leave(&model, item, taken, &walk(&shared), &walk(&saved)));
+                check_empty(&shared);
+            }
+        }
+    }
+
+    #[test]
+    fn snapshot_checks_reject_stale_loans_damaged_siblings_and_excess_visits() {
+        let rows = [(0, 8), (1, 7), (2, 9)];
+        assert!(!oracle::snapshot_reads(&rows, 1, Some(7), Some(7), None).0);
+        assert!(!oracle::snapshot_write(&rows, 1, 0, &[(0, 8), (1, 0), (2, 8)], &rows));
+        assert!(!oracle::snapshot_write(&rows, 1, 7, &rows, &[(0, 8), (1, 7), (2, 0)]));
+        assert!(!oracle::snapshot_take_rows(&rows, 1, Some(8), &[(0, 8), (2, 9)], &rows).0);
+        assert!(!oracle::snapshot_holds(&[1], 1, true, false, true));
+        assert!(!oracle::snapshot_enter(&[0, 2], 1, true, &[0, 1], &[0, 2]));
+        assert!(!oracle::snapshot_leave(&[0, 2], 2, true, &[0], &[0]));
+        assert!(!oracle::snapshot_empty(&[], 0, true, false));
+        assert!(!oracle::snapshot_scan(&rows, None, None, true, Some((1, 7)), &rows).0);
+        assert!(!oracle::snapshot_scan(&rows, None, None, true, Some((1, 7)), &[(1, 7)]).0);
+        assert!(!oracle::snapshot_scan(&rows, None, None, true, Some((1, 7)), &[(0, 9), (1, 7)]).0);
     }
 
     #[test]

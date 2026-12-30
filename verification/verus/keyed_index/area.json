@@ -635,6 +635,18 @@
     "proof::keyed::oracle::pair_index_views": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::pair_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::pair_replay": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::matches_map_image": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::matches_set_image": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::snapshot_reads": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::snapshot_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::snapshot_take_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::same_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::snapshot_holds": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::snapshot_enter": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::snapshot_leave": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::snapshot_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::scan_visits": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::snapshot_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::ordered_guard_reply": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_after_max": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::borrowed_tag_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -5464,6 +5476,66 @@
       "defect": "Treat a replay as two no-ops when a repeated key changes parity twice.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "records == ((second.1, flips), (first.1, flips))", "replace": "records == ((second.1, false), (first.1, false))"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "pair_replay", "category": "postcondition not satisfied"}]
+    },
+    "matches_map_image_fault": {
+      "defect": "Accept a truncated map walk.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "walk.len() == model.len() && ordered_map_failure(walk, model).is_none()", "replace": "walk.len() <= model.len() && ordered_map_failure(walk, model).is_none()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "matches_map_image", "category": "postcondition not satisfied"}]
+    },
+    "matches_set_image_fault": {
+      "defect": "Check ordering but lose the expected members.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "walk.len() == model.len() && ordered_set_failure(walk, model).is_none()", "replace": "walk.len() == model.len() && ordered_set_failure(walk, walk).is_none()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "matches_set_image", "category": "postcondition not satisfied"}]
+    },
+    "snapshot_reads_fault": {
+      "defect": "Substitute the owned lookup for the borrowed lookup.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(prefix_lookup(expected, tree, shared, borrowed), expected)", "replace": "(prefix_lookup(expected, tree, shared, shared), expected)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "snapshot_reads", "category": "postcondition not satisfied"}]
+    },
+    "snapshot_write_fault": {
+      "defect": "Overlook a mutation of the saved map during insertion.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_map_image(&written, live) && same_rows(before, saved)", "replace": "matches_map_image(&written, live) && same_rows(before, before)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "snapshot_write", "category": "postcondition not satisfied"}]
+    },
+    "snapshot_take_rows_fault": {
+      "defect": "Accept a different displaced payload at the removed key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "taken == prior && matches_map_image(&kept, live)", "replace": "taken.is_some() == prior.is_some() && matches_map_image(&kept, live)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "snapshot_take_rows", "category": "postcondition not satisfied"}]
+    },
+    "same_rows_fault": {
+      "defect": "Ignore extra observations when the expected walk is empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if left.len() != right.len() { return false; }\n    let mut at = 0;", "replace": "if left.len() != right.len() { return left.is_empty(); }\n    let mut at = 0;"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "same_rows", "category": "postcondition not satisfied"}]
+    },
+    "snapshot_holds_fault": {
+      "defect": "Invert the persistent set observation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "owned == present && borrowed == present && shared == present", "replace": "owned == present && borrowed == present && shared == !present"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "snapshot_holds", "category": "postcondition not satisfied"}]
+    },
+    "snapshot_enter_fault": {
+      "defect": "Report a repeated insertion as a fresh member.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "changed != contains(before, item) && matches_set_image(&entered, live)", "replace": "changed == contains(before, item) && matches_set_image(&entered, live)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "snapshot_enter", "category": "postcondition not satisfied"}]
+    },
+    "snapshot_leave_fault": {
+      "defect": "Apply removal to the saved group as well as the live one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_set_image(&remaining, live) && matches_set_image(before, saved)", "replace": "matches_set_image(&remaining, live) && matches_set_image(&remaining, saved)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "snapshot_leave", "category": "postcondition not satisfied"}]
+    },
+    "snapshot_empty_fault": {
+      "defect": "Reject a newly created empty group.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "size == items.len() && owned == items.is_empty() && borrowed == items.is_empty()", "replace": "size == items.len() && owned == items.is_empty() && borrowed == items.is_empty() && size > 0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "snapshot_empty", "category": "postcondition not satisfied"}]
+    },
+    "scan_visits_fault": {
+      "defect": "Discard the rejected prefix when no row passes the filter.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "assert(visits@ == visited_rows(rows@, at as nat, after, through, stop));\n        }\n    }\n    visits", "replace": "assert(visits@ == visited_rows(rows@, at as nat, after, through, stop));\n        }\n    }\n    if stop.is_none() { Vec::new() } else { visits }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "scan_visits", "category": "postcondition not satisfied"}]
+    },
+    "snapshot_scan_fault": {
+      "defect": "Accept a trace with the right length but different rows.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "found == best && same_rows(&expected, visits)", "replace": "found == best && expected.len() == visits.len()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "snapshot_scan", "category": "postcondition not satisfied"}]
     },
     "ordered_guard_reply_fault": {
       "defect": "Report a displacement for a refused edit.",

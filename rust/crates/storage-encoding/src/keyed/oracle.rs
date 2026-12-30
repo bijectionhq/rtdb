@@ -13003,3 +13003,177 @@ pub(super) fn pair_replay(first: IndexEdit, second: IndexEdit, records: (IndexRe
     let flips = odd_payload(second.1).is_some() != odd_payload(first.1).is_some();
     records == ((second.1, flips), (first.1, flips))
 }
+
+// These checks take raw observations so they need no Tables, Members or EmptyGroup premises.
+// A strictly ordered walk of the model's length cannot skip a row or repeat a key.
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn map_image(model: Seq<(u32, u32)>, walk: Seq<(u32, u32)>) -> bool {
+        walk.len() == model.len()
+            && forall|i: int| 0 <= i < walk.len() ==> #[trigger] ordered_map_slot(walk, model, i)
+    }
+
+    pub(super) open spec fn set_image(model: Seq<u32>, walk: Seq<u32>) -> bool {
+        walk.len() == model.len()
+            && forall|i: int| 0 <= i < walk.len() ==> #[trigger] ordered_set_slot(walk, model, i)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == map_image(model@, walk@),
+))]
+fn matches_map_image(model: &[(u32, u32)], walk: &[(u32, u32)]) -> bool {
+    walk.len() == model.len() && ordered_map_failure(walk, model).is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == set_image(model@, walk@),
+))]
+fn matches_set_image(model: &[u32], walk: &[u32]) -> bool {
+    walk.len() == model.len() && ordered_set_failure(walk, model).is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures first_value(rows@, key, out.1),
+        out.0 == (tree == out.1 && shared == out.1 && borrowed == out.1),
+))]
+pub(super) fn snapshot_reads(
+    rows: &[(u32, u32)], key: u32, tree: Option<u32>, shared: Option<u32>, borrowed: Option<u32>,
+) -> (bool, Option<u32>) {
+    let expected = get(rows, key);
+    (prefix_lookup(expected, tree, shared, borrowed), expected)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map_image(other_entries(before@, before@.len(), key).push((key, value)), live@)
+        && saved@ == before@),
+))]
+pub(super) fn snapshot_write(
+    before: &[(u32, u32)], key: u32, value: u32, live: &[(u32, u32)], saved: &[(u32, u32)],
+) -> bool {
+    let written = put(before, key, Some(value));
+    matches_map_image(&written, live) && same_rows(before, saved)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures first_value(before@, key, out.1),
+        out.0 == (taken == out.1 && map_image(other_entries(before@, before@.len(), key), live@)
+            && saved@ == before@),
+))]
+pub(super) fn snapshot_take_rows(
+    before: &[(u32, u32)], key: u32, taken: Option<u32>, live: &[(u32, u32)], saved: &[(u32, u32)],
+) -> (bool, Option<u32>) {
+    let prior = get(before, key);
+    let kept = filter_entries(before, key);
+    (taken == prior && matches_map_image(&kept, live) && same_rows(before, saved), prior)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (left@ == right@),
+))]
+fn same_rows(left: &[(u32, u32)], right: &[(u32, u32)]) -> bool {
+    if left.len() != right.len() { return false; }
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant at <= left@.len(), left@.len() == right@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] left@[i] == right@[i],
+        decreases left@.len() - at,
+    ))]
+    while at < left.len() {
+        if left[at] != right[at] { return false; }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(left@ =~= right@); }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (owned == items@.contains(item) && borrowed == owned && shared == owned),
+))]
+pub(super) fn snapshot_holds(items: &[u32], item: u32, owned: bool, borrowed: bool, shared: bool) -> bool {
+    let present = contains(items, item);
+    owned == present && borrowed == present && shared == present
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (changed == !before@.contains(item)
+        && set_image(other_items(before@, before@.len(), item).push(item), live@)
+        && set_image(before@, saved@)),
+))]
+pub(super) fn snapshot_enter(before: &[u32], item: u32, changed: bool, live: &[u32], saved: &[u32]) -> bool {
+    let mut entered = filter_items(before, item);
+    entered.push(item);
+    changed != contains(before, item) && matches_set_image(&entered, live) && matches_set_image(before, saved)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (changed == before@.contains(item)
+        && set_image(other_items(before@, before@.len(), item), live@)
+        && set_image(before@, saved@)),
+))]
+pub(super) fn snapshot_leave(before: &[u32], item: u32, changed: bool, live: &[u32], saved: &[u32]) -> bool {
+    let remaining = filter_items(before, item);
+    changed == contains(before, item) && matches_set_image(&remaining, live) && matches_set_image(before, saved)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == items@.len() && owned == (items@.len() == 0) && borrowed == owned),
+))]
+pub(super) fn snapshot_empty(items: &[u32], size: usize, owned: bool, borrowed: bool) -> bool {
+    size == items.len() && owned == items.is_empty() && borrowed == items.is_empty()
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn visited_rows(
+        rows: Seq<(u32, u32)>, n: nat, after: Option<u32>, through: Option<u32>, stop: SlotHit,
+    ) -> Seq<(u32, u32)>
+        recommends n <= rows.len(),
+        decreases n,
+    {
+        if n == 0 { Seq::empty() } else {
+            let prior = visited_rows(rows, (n - 1) as nat, after, through, stop);
+            let row = rows[n - 1];
+            if eligible(row, after, through, false) && (stop is Some ==> row.0 <= stop->Some_0.0) {
+                prior.push(row)
+            } else { prior }
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == visited_rows(rows@, rows@.len(), after, through, stop),
+))]
+fn scan_visits(rows: &[(u32, u32)], after: Option<u32>, through: Option<u32>, stop: SlotHit) -> Vec<(u32, u32)> {
+    let mut visits = Vec::new();
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant at <= rows@.len(), visits@ == visited_rows(rows@, at as nat, after, through, stop),
+        decreases rows@.len() - at,
+    ))]
+    while at < rows.len() {
+        let row = rows[at];
+        let reached = match stop { Some((last, _)) => row.0 <= last, None => true };
+        if reached && in_range(row.0, after, through) { visits.push(row); }
+        at += 1;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal_with_fuel(visited_rows, 2);
+            assert(visits@ == visited_rows(rows@, at as nat, after, through, stop));
+        }
+    }
+    visits
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures minimum(rows@, rows@.len() as int, after, through, odd, out.1),
+        out.0 == (found == out.1 && visits@ == visited_rows(rows@, rows@.len(), after, through, out.1)),
+))]
+pub(super) fn snapshot_scan(
+    rows: &[(u32, u32)], after: Option<u32>, through: Option<u32>, odd: bool, found: SlotHit, visits: &[(u32, u32)],
+) -> (bool, SlotHit) {
+    let best = first(rows, after, through, odd);
+    let expected = scan_visits(rows, after, through, best);
+    (found == best && same_rows(&expected, visits), best)
+}
