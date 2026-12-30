@@ -13,6 +13,40 @@
     "proof::choices::made_stays": "rust/crates/query/src/sections/index_seek/choices.rs"
   },
   "controls": {
+    "duplicate_prefixes_allowed": {
+      "defect": "Two identical prefixes at different positions can produce the same choice.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/choices.rs",
+          "find": "requires distinct(from), 0 <= at < from.len(), made(choice, from, width, at, value as int),",
+          "replace": "requires 0 <= at < from.len(), made(choice, from, width, at, value as int),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/choices.rs",
+          "function": "a_later_choice_is_new",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "cursor_can_retreat": {
+      "defect": "The value cursor can move backwards within one prefix while retaining every earlier choice.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/choices.rs",
+          "find": "at < next_at || at == next_at && value <= next_value,",
+          "replace": "at <= next_at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/choices.rs",
+          "function": "made_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_last_value_is_missed": {
       "defect": "The last value of a column with several is left out.",
       "mutate": [

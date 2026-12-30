@@ -17,6 +17,40 @@
     "proof::production::power_below_one": "rust/crates/storage-encoding/src/percentile.rs"
   },
   "controls": {
+    "power_overflows_one_bit_early": {
+      "defect": "The power at shift 127 is treated as too large for a u128.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
+          "find": "shift >= 128,\n    ensures\n        pow2(shift) > u128::MAX,",
+          "replace": "shift >= 127,\n    ensures\n        pow2(shift) > u128::MAX,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
+          "function": "beyond_u128",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "power_fits_one_bit_too_far": {
+      "defect": "The power at shift 128 is treated as representable in a u128.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
+          "find": "shift < 128,\n    ensures\n        1 <= pow2(shift) <= u128::MAX,",
+          "replace": "shift <= 128,\n    ensures\n        1 <= pow2(shift) <= u128::MAX,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
+          "function": "within_u128",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "normal_power_halved": {
       "defect": "The normal power of two is built with a 51-bit fraction offset, so PERCENTILE_CONT weighs the rest of a row at a meaningless value.",
       "mutate": [

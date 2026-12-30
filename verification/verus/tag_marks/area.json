@@ -19,6 +19,74 @@
     "proof::laws::a_repeated_tag_adds_no_mark": "verification/verus/tag_marks/laws.rs"
   },
   "controls": {
+    "intersection_covers_both": {
+      "defect": "Intersection is claimed to retain every bit from both inputs.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tag_marks.rs",
+          "find": "assert((a | b) & a == a && (a | b) & b == b) by (bit_vector);",
+          "replace": "assert((a | b) & a == a && (a | b) & b == b && (a & b) & a == a && (a & b) & b == b) by (bit_vector);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tag_marks.rs",
+          "function": "unions_are_lawful",
+          "category": "`bit_vector` assertion not satisfied"
+        }
+      ]
+    },
+    "mark_can_shift_past_word": {
+      "defect": "A shift by the word width is allowed in the nonzero mark proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tag_marks.rs",
+          "find": "by (bit_vector) requires place < 64u64;",
+          "replace": "by (bit_vector) requires place <= 64u64;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tag_marks.rs",
+          "function": "a_mark_is_set",
+          "category": "`bit_vector` assertion not satisfied"
+        }
+      ]
+    },
+    "equal_positions_replace_equal_tags": {
+      "defect": "A page and query are assumed to share a tag solely because its positions agree.",
+      "mutate": [
+        {
+          "file": "verification/verus/tag_marks/laws.rs",
+          "find": "page@[in_page@] == query@[in_query@],",
+          "replace": "in_page@ == in_query@,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tag_marks/laws.rs",
+          "function": "a_shared_tag_is_never_missed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "first_occurrence_adds_no_mark": {
+      "defect": "The first occurrence of a tag is also claimed to leave the marks unchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/tag_marks/laws.rs",
+          "find": "mark(tag@[0])) == join(unions(), held, mark(tag@[0])),",
+          "replace": "mark(tag@[0])) == held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tag_marks/laws.rs",
+          "function": "a_repeated_tag_adds_no_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_new_mark_replaces_the_rest": {
       "defect": "A tag's mark takes the place of the marks before it.",
       "mutate": [

@@ -18,6 +18,91 @@
     "proof::laws::an_erase_stands_alone": "verification/verus/one_step/laws.rs"
   },
   "controls": {
+    "replay_starts_without_known_bound": {
+      "defect": "Replay assumes the head already reflects the known bound without requiring it.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_step/laws.rs",
+          "find": "        folds.told(state, known) == state,\n        0 < log.len() == changes.len() == bounds.len(),",
+          "replace": "        0 < log.len() == changes.len() == bounds.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_step/laws.rs",
+          "function": "a_plain_replay",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "commit_ignores_frame_count": {
+      "defect": "The commit law accepts a log with missing frame bounds.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_step/laws.rs",
+          "find": "        group.holds(changes),\n        log.len() == changes.len() == bounds.len(),",
+          "replace": "        group.holds(changes),\n        log.len() == changes.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_step/laws.rs",
+          "function": "a_commit_is_its_replay",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "unchanged_key_needs_a_write": {
+      "defect": "The conflict check demands a touching write even for an unchanged key.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_step/laws.rs",
+          "find": "value(after(table, group.rows@), key) != value(table, key),",
+          "replace": "value(after(table, group.rows@), key) == value(table, key),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_step/laws.rs",
+          "function": "a_changed_key_is_seen",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "last_write_index_past_end": {
+      "defect": "The witness for a change made by the last write points past the sequence.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_step/laws.rs",
+          "find": "            writes.len() - 1\n        }",
+          "replace": "            writes.len() as int\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_step/laws.rs",
+          "function": "the_write_that_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plain_pair_refused": {
+      "defect": "The exclusion of an erase from a group is extended to a pair of plain records.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_step/laws.rs",
+          "find": "    requires !first.is_plain() || !second.is_plain(),\n{\n    let ghost changes = seq![first];",
+          "replace": "{\n    let ghost changes = seq![first];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_step/laws.rs",
+          "function": "an_erase_stands_alone",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_write_of_a_group_is_left_out": {
       "defect": "A group installs the metadata of a record without its rows, so the change of one client is lost.",
       "mutate": [

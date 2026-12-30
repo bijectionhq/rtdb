@@ -13,6 +13,57 @@
     "proof::laws::word_bytes_injective": "verification/verus/bit_laws/laws.rs"
   },
   "controls": {
+    "zigzag_64_reads_the_second_bit": {
+      "defect": "The 64-bit decoder takes the sign from the second bit of the code.",
+      "mutate": [
+        {
+          "file": "verification/verus/bit_laws/laws.rs",
+          "find": "n == (code >> 1u64) ^ (if code & 1 == 1",
+          "replace": "n == (code >> 1u64) ^ (if code & 2 == 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bit_laws/laws.rs",
+          "function": "zigzag_64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zigzag_128_loses_a_payload_bit": {
+      "defect": "The 128-bit decoder drops the lowest payload bit along with the sign.",
+      "mutate": [
+        {
+          "file": "verification/verus/bit_laws/laws.rs",
+          "find": "n == (code >> 1u128) ^ (if code & 1 == 1",
+          "replace": "n == (code >> 2u128) ^ (if code & 1 == 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bit_laws/laws.rs",
+          "function": "zigzag_128",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "word_ignores_low_byte": {
+      "defect": "The bit-vector proof infers word equality from only the seven high bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/bit_laws/laws.rs",
+          "find": "            (a >> 8u64) as u8 == (b >> 8u64) as u8,\n            a as u8 == b as u8;",
+          "replace": "            (a >> 8u64) as u8 == (b >> 8u64) as u8;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bit_laws/laws.rs",
+          "function": "word_bytes_injective",
+          "category": "`bit_vector` assertion not satisfied"
+        }
+      ]
+    },
     "short_group": {
       "defect": "A group keeps six bits of its number instead of seven.",
       "mutate": [

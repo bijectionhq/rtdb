@@ -21,6 +21,74 @@
     "proof::laws::a_statement_of_another_domain_is_refused": "verification/verus/signed_envelope/laws.rs"
   },
   "controls": {
+    "header_length_identifies_domain": {
+      "defect": "Equal header lengths are taken to identify the algorithm and domain.",
+      "mutate": [
+        {
+          "file": "verification/verus/signed_envelope/laws.rs",
+          "find": "header_form(algorithm, domain) == header_form(algorithm2, domain2),",
+          "replace": "header_form(algorithm, domain).len() == header_form(algorithm2, domain2).len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/signed_envelope/laws.rs",
+          "function": "one_header",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "envelope_length_identifies_parts": {
+      "defect": "Equal envelope lengths are taken to identify all three parts.",
+      "mutate": [
+        {
+          "file": "verification/verus/signed_envelope/laws.rs",
+          "find": "envelope_form(h, Some(p), s) == envelope_form(h2, Some(p2), s2),",
+          "replace": "envelope_form(h, Some(p), s).len() == envelope_form(h2, Some(p2), s2).len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/signed_envelope/laws.rs",
+          "function": "one_envelope",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "payload_omitted_from_comparison": {
+      "defect": "The comparison uses the first payload on both sides while claiming to identify the second.",
+      "mutate": [
+        {
+          "file": "verification/verus/signed_envelope/laws.rs",
+          "find": "signed_form(h, p) == signed_form(h2, p2),",
+          "replace": "signed_form(h, p) == signed_form(h2, p),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/signed_envelope/laws.rs",
+          "function": "a_signature_covers_one_statement",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "matching_statement_refused": {
+      "defect": "The refusal law also rejects a matching domain and algorithm.",
+      "mutate": [
+        {
+          "file": "verification/verus/signed_envelope/laws.rs",
+          "find": "        other@ != algorithm || other_domain@ != domain.spec_bytes(),\n        domain.spec_bytes().len() <= u64::MAX, other_domain@.len() <= u64::MAX,",
+          "replace": "        domain.spec_bytes().len() <= u64::MAX, other_domain@.len() <= u64::MAX,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/signed_envelope/laws.rs",
+          "function": "a_statement_of_another_domain_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_algorithm_is_left_out": {
       "defect": "Every header names Ed25519.",
       "mutate": [

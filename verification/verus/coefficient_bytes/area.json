@@ -26,6 +26,40 @@
     "proof::laws::opposites_cancel": "verification/verus/coefficient_bytes/laws.rs"
   },
   "controls": {
+    "third_limb_read_from_fourth": {
+      "defect": "The third limb is read from the final eight bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "assert(bytes.subrange(16, 24) =~= c);",
+          "replace": "assert(bytes.subrange(24, 32) =~= c);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "function": "limbs_are_read_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sign_clear_means_positive": {
+      "defect": "Every coefficient with a clear sign bit is claimed to be strictly positive, excluding zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "== (written(words, 4) < 0),",
+          "replace": "== (written(words, 4) < 0), words[3] < 0x8000_0000_0000_0000 ==> written(words, 4) > 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "function": "the_top_bit_is_the_sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "coefficient_adds_left_twice": {
       "defect": "Addition uses the left operand twice.",
       "mutate": [
