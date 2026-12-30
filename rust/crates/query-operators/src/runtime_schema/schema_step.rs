@@ -614,8 +614,8 @@ pub(super) fn with_parameter(bytes: usize, retained: usize) -> Option<usize> {
     if bytes > usize::MAX - more { None } else { Some(bytes + more) }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum ScanField { Declared, Null, Execution }
 
 /// Arrow output preserves every declared field.

@@ -182,8 +182,8 @@ pub(super) fn measure_cell(
     }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Packing {
     Null,
     Utf8,
@@ -519,8 +519,8 @@ pub(super) fn singleton<R>(rows: usize, plain: bool, valid: bool, same_type: boo
 }
 
 /// Offset overflow declines the whole gather before its allocation is considered.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Gather {
     Decline,
     Overflow,

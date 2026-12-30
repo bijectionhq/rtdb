@@ -100,8 +100,8 @@ pub(super) fn numbers_rows(rows: usize) -> bool {
     rows <= u32::MAX as usize
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Page { Empty, Select, Fallback }
 
 /// No slot or arrival is consumed by an empty page or an unrepresentable page.
@@ -202,8 +202,8 @@ pub(super) fn is_full(kept: usize, limit: usize) -> bool {
     kept == limit
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum BatchFate { Retain, Recycle, Discard }
 
 /// A rejected batch returns a borrowed slot but never manufactures a new spare slot.

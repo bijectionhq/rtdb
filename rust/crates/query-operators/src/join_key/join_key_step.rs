@@ -83,8 +83,8 @@ pub(crate) fn hash_bytes(rows: usize) -> Option<usize> {
     rows.checked_mul(4)
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum HashPage<'a> {
     Empty,
     ByRow,
@@ -125,8 +125,8 @@ pub(super) fn id_after(id: u32) -> Option<u32> {
     id.checked_add(1)
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum KeyColumn {
     Existing(u32),
     Fresh(u32),
@@ -185,8 +185,8 @@ pub(super) fn split_programs<T>(programs: &[T], width: usize) -> Option<(&[T], &
     if width > programs.len() { None } else { Some(programs.split_at(width)) }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum ColumnCheck { Advance, Complete, Mismatch }
 
 /// Rebinding may change types but cannot permute, add or drop an input column.
@@ -213,8 +213,8 @@ pub(super) fn comparisons<T>(mut keys: Vec<T>, theta: Option<T>) -> Vec<T> {
     keys
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum KeyFailure<E> { Defer(E), Abort(E) }
 
 /// Only row-local errors can be masked by a failed comparison on the other keys.

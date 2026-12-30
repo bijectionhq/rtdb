@@ -167,8 +167,8 @@ pub(super) fn page_eligible(same_seed: bool, needs_resolution: bool) -> bool {
     same_seed && !needs_resolution
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum PageProbe<T> {
     Absent,
     Unconstrained,
@@ -211,8 +211,8 @@ pub(super) fn bloom_compatible(build_uri: bool, probe_uri: bool) -> bool {
     !build_uri || !probe_uri
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum FilterPlan<T> {
     Iids(usize),
     Sorted(T, usize),

@@ -95,9 +95,8 @@ fn borrowed_and_owned_records_retain_different_storage() {
 }
 
 /// How SQL operators read dates from a stream of batches.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BatchShape {
     Native,
     Projected,
@@ -173,8 +172,8 @@ pub(crate) fn gather_extent(buffered: usize, incoming: usize) -> Option<(usize, 
     }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum BindingStep<B, P> {
     Check(B),
     Search(P),
@@ -202,8 +201,8 @@ pub(crate) fn replay_binding<B, E>(binding: B, same_plan: bool, mismatch: E) -> 
     if same_plan { Ok(binding) } else { Err(mismatch) }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ReplayState<I, T, E> {
     Unopened(I),
     Settled(Result<T, E>),
@@ -259,8 +258,8 @@ pub(crate) fn retain_page(held: ReplaySize, page: ReplaySize, header: usize, lim
     if rows > limit.rows || bytes > limit.bytes { None } else { Some(ReplaySize { rows, bytes }) }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ReplayPage<T> {
     Buffer(T, ReplaySize),
     Spill(T),
@@ -422,8 +421,8 @@ pub(crate) fn joined_width(parent: usize, dependent: usize) -> Option<usize> {
 }
 
 /// Only a populated child needs a one-based index.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum UnnestRun<T> {
     Skip,
     Pad,

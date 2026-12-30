@@ -65,8 +65,8 @@ pub(crate) fn child_span<T>(owner: T, start: usize, end: usize) -> Option<(T, us
     if start < end { Some((owner, start, end - start)) } else { None }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Expansion<T> { Emit(T), Skip, Evaluate }
 
 /// An empty expansion is final for this page. Only an unavailable path needs row evaluation.
@@ -157,8 +157,8 @@ pub(crate) fn side_budget(limit: usize) -> usize {
 }
 
 /// An active run owns the two key indices. Its continuation exists only on disk.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SetState<I, R, P> {
     Inputs(I),
     Run { run: R, remaining: Option<P> },
