@@ -21,6 +21,91 @@
     "proof::laws::two_sections_read_back": "verification/verus/directory_sections/laws.rs"
   },
   "controls": {
+    "reader_drops_section_flags": {
+      "defect": "The reader discards the flags that distinguish third-format directories.",
+      "mutate": [
+        {
+          "file": "verification/verus/directory_sections/laws.rs",
+          "find": "stated(format_of(sections), flags)",
+          "replace": "stated(format_of(sections), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/directory_sections/laws.rs",
+          "function": "the_written_sections_are_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "audit_reserves_the_flag_byte": {
+      "defect": "The writer reserves a flag byte according to the audit bit instead of the presence of zone maps.",
+      "mutate": [
+        {
+          "file": "verification/verus/directory_sections/laws.rs",
+          "find": "section_flags(offset, sections.zone_maps)",
+          "replace": "section_flags(offset, sections.audit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/directory_sections/laws.rs",
+          "function": "section_boundary",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "second_section_reuses_first_width": {
+      "defect": "The reader consumes the second section at the first section’s entry width.",
+      "mutate": [
+        {
+          "file": "verification/verus/directory_sections/laws.rs",
+          "find": "entries(&mut rest, pages, second_width)",
+          "replace": "entries(&mut rest, pages, first_width)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/directory_sections/laws.rs",
+          "function": "two_sections_read_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "page_count_is_a_valid_index": {
+      "defect": "The directory accepts the first page beyond the published range.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory_step.rs",
+          "find": "    page < pages\n}",
+          "replace": "    page <= pages\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory_step.rs",
+          "function": "published_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flags_do_not_advance_the_cursor": {
+      "defect": "The directory leaves the cursor on the flag byte when zone maps are present.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory_step.rs",
+          "find": "if has_maps { total.checked_add(1) } else { Some(total) }",
+          "replace": "Some(total)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory_step.rs",
+          "function": "section_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_audit_inserts_an_unframed_byte": {
       "defect": "The writer prefixes a second-format audit with a byte that the reader treats as salt.",
       "mutate": [{"file":"rust/crates/format/src/page_directory/sections.rs","find":"if sections.zone_maps { Some(flags_of(sections)) }","replace":"if sections.zone_maps || sections.audit { Some(flags_of(sections)) }"}],

@@ -15,11 +15,32 @@
     "proof::packed_cells::PackedCells::with_capacity": "rust/crates/format/src/packed_cells.rs",
     "proof::packed_cells::PackedCells::push": "rust/crates/format/src/packed_cells.rs",
     "proof::packed_cells::PackedCells::len": "rust/crates/format/src/packed_cells.rs",
+    "proof::packed_cells::PackedCells::is_empty": "rust/crates/format/src/packed_cells.rs",
     "proof::packed_cells::PackedCells::get": "rust/crates/format/src/packed_cells.rs",
+    "proof::packed_cells::PackedCells::data": "rust/crates/format/src/packed_cells.rs",
+    "proof::packed_cells::PackedCells::offsets": "rust/crates/format/src/packed_cells.rs",
+    "proof::packed_cells::PackedCells::into_parts": "rust/crates/format/src/packed_cells.rs",
     "proof::laws::two_cells_read_back": "verification/verus/packed_cells/laws.rs",
     "proof::laws::a_moved_cut_moves_a_byte": "verification/verus/packed_cells/laws.rs"
   },
   "controls": {
+    "second_cell_repeats_first": {
+      "defect": "The reader uses the first offset pair for both cells.",
+      "mutate": [
+        {
+          "file": "verification/verus/packed_cells/laws.rs",
+          "find": "let b = cells.get(1);",
+          "replace": "let b = cells.get(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/packed_cells/laws.rs",
+          "function": "two_cells_read_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "new_cells_have_no_first_offset": {
       "defect": "A new list of cells has no first offset.",
       "mutate": [

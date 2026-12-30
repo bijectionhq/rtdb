@@ -22,6 +22,23 @@
     "proof::topology::Misread::reason": "rust/crates/format/src/run_index/topology.rs"
   },
   "controls": {
+    "index_counts_pages_as_nodes": {
+      "defect": "The reader expects one node per page regardless of the index shape.",
+      "mutate": [
+        {
+          "file": "verification/verus/run_topology/laws.rs",
+          "find": "read(input, count, pages, true, start)",
+          "replace": "read(input, pages, pages, true, start)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_topology/laws.rs",
+          "function": "a_read_index_hides_no_page",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_second_parent_is_accepted": {
       "defect": "A child that has a parent already is given to another.",
       "mutate": [

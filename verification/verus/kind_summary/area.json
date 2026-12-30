@@ -27,6 +27,40 @@
     "proof::laws::absent_only_where_proved": "verification/verus/kind_summary/laws.rs"
   },
   "controls": {
+    "matching_page_swaps_endpoints": {
+      "defect": "The page skip applies each comparison to the opposite endpoint.",
+      "mutate": [
+        {
+          "file": "verification/verus/kind_summary/laws.rs",
+          "find": "overlaps(Held::Within(upper, lower))",
+          "replace": "overlaps(Held::Within(lower, upper))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kind_summary/laws.rs",
+          "function": "matching_values_keep_the_page",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unknown_lower_erases_upper": {
+      "defect": "An incomparable lower bound causes the reader to discard the upper bound too.",
+      "mutate": [
+        {
+          "file": "verification/verus/kind_summary/laws.rs",
+          "find": "overlaps(Held::Within(edge, Limit::Excluded(None)))",
+          "replace": "overlaps(Held::Within(Limit::Unbounded, Limit::Excluded(None)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kind_summary/laws.rs",
+          "function": "incomparable_ends_do_not_separate",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_unbounded_kind_is_absent": {
       "defect": "A page with no recorded bounds is skipped.",
       "mutate": [

@@ -21,6 +21,74 @@
     "proof::laws::a_moved_leaf_answers_the_same": "verification/verus/element_place/laws.rs"
   },
   "controls": {
+    "set_uses_last_child": {
+      "defect": "The set lookup substitutes the last child for the requested child.",
+      "mutate": [
+        {
+          "file": "verification/verus/element_place/laws.rs",
+          "find": "element_place(position, base, last, None, Some(child))",
+          "replace": "element_place(position, base, last, None, Some(last))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/element_place/laws.rs",
+          "function": "a_right_place_is_found",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "misplaced_summary_ignores_prefix": {
+      "defect": "The lookup validates displaced places against a leaf beginning at zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/element_place/laws.rs",
+          "find": "element_place(position, base, last, list, set)",
+          "replace": "element_place(position, 0, last, list, set)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/element_place/laws.rs",
+          "function": "a_moved_place_answers_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "mixed_column_uses_list_alone": {
+      "defect": "The lookup ignores the set summary when both kinds occur.",
+      "mutate": [
+        {
+          "file": "verification/verus/element_place/laws.rs",
+          "find": "element_place(position, base, last, Some(list), Some(set))",
+          "replace": "element_place(position, base, last, Some(list), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/element_place/laws.rs",
+          "function": "two_kinds_answer_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "moved_leaf_keeps_old_child": {
+      "defect": "The new leaf uses the original file place for its child.",
+      "mutate": [
+        {
+          "file": "verification/verus/element_place/laws.rs",
+          "find": "element_place(position, to as usize, moved_last, Some(moved), None)",
+          "replace": "element_place(position, to as usize, moved_last, Some(child), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/element_place/laws.rs",
+          "function": "a_moved_leaf_answers_the_same",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "summary_before_the_leaf": {
       "defect": "The place before the leaf is read as its first column.",
       "mutate": [{"file":"rust/crates/format/src/element_place.rs","find":"if index < 0 { None } else { Some(index as usize) }","replace":"if index < 0 { Some(0) } else { Some(index as usize) }"}],

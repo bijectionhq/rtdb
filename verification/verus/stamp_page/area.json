@@ -14,12 +14,116 @@
     "proof::code_frame::one_reading_of_codes": "rust/crates/format/src/series_pack/code_frame.rs",
     "proof::code_frame::pack": "rust/crates/format/src/series_pack/code_frame.rs",
     "proof::code_frame::unpack": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::code_frame::Packed::codes": "rust/crates/format/src/series_pack/code_frame.rs",
     "proof::directory::Entry::stands": "rust/crates/format/src/dod/directory.rs",
+    "proof::directory::holds": "rust/crates/format/src/dod/directory.rs",
     "proof::page::write_page": "rust/crates/format/src/dod/page.rs",
     "proof::page::read_written": "rust/crates/format/src/dod/page.rs",
     "proof::page::read_page": "rust/crates/format/src/dod/page.rs"
   },
   "controls": {
+    "entry_ignores_offset": {
+      "defect": "An entry can stand at another page’s offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "self.first <= self.max && self.offset == at && (!ordered || follows)",
+          "replace": "self.first <= self.max && (!ordered || follows)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maximum_need_not_occur": {
+      "defect": "The reader accepts an upper bound that no timestamp reaches.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "    reached\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pair_loses_delta": {
+      "defect": "A two-row page records zero distance between distinct timestamps.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "if rows.len() == 2 { return (delta, codes, 0); }",
+          "replace": "if rows.len() == 2 { return (0, codes, 0); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "function": "code_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "singleton_loses_first_timestamp": {
+      "defect": "A single timestamp decodes as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "if count < 2 { return rows; }",
+          "replace": "if count < 2 { return [0i64; ROWS]; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "function": "rows_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unpacked_codes_are_zero": {
+      "defect": "The decoder discards the codes it unpacked at nonzero width.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "        codes\n    }\n}",
+          "replace": "        [0u64; ROWS]\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "function": "codes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reader_counts_tail_bytes_as_rows": {
+      "defect": "The page reader takes its row count from the length of the following bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/stamp_page/proof.rs",
+          "find": "page::read_page(&mut input, &entry, rows.len(), ordered)",
+          "replace": "page::read_page(&mut input, &entry, tail.len(), ordered)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stamp_page/proof.rs",
+          "function": "stamp_readback",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_later_page_points_to_the_start": {
       "defect": "The entry of a later page points to the first code of the stream.",
       "mutate": [{"file":"rust/crates/format/src/dod/page.rs","find":"offset: data.len() as u64","replace":"offset: 0"}],

@@ -20,6 +20,40 @@
     "proof::entry::Unsound::reason": "rust/crates/format/src/zone_map/entry.rs"
   },
   "controls": {
+    "reader_requires_an_epoch": {
+      "defect": "The reader refuses a sound summary without an erasure epoch.",
+      "mutate": [
+        {
+          "file": "verification/verus/zone_map_entry/laws.rs",
+          "find": "match read_entry(bytes) {",
+          "replace": "let result = if page.all_erased_before_epoch.is_none() { Err(crate::entry::Unsound::Flags) } else { read_entry(bytes) };\n    match result {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/zone_map_entry/laws.rs",
+          "function": "a_stored_summary_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "summary_keeps_a_prefix_byte": {
+      "defect": "The writer leaves a stray byte before the summary.",
+      "mutate": [
+        {
+          "file": "verification/verus/zone_map_entry/laws.rs",
+          "find": "write_entry(&mut out, page);",
+          "replace": "out.push(0u8);\n    write_entry(&mut out, page);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/zone_map_entry/laws.rs",
+          "function": "a_sound_summary_is_stored",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_unknown_flag_is_sound": {
       "defect": "A flag that no build knows is accepted.",
       "mutate": [

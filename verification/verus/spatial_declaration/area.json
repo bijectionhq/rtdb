@@ -19,6 +19,74 @@
     "proof::frame::Misread::reason": "rust/crates/format-keys/src/spatial_index_spec/frame.rs"
   },
   "controls": {
+    "partition_forgets_new_slot": {
+      "defect": "The width check counts only the existing partition columns.",
+      "mutate": [
+        {
+          "file": "verification/verus/spatial_declaration/laws.rs",
+          "find": "partition_width(prior + 1)",
+          "replace": "partition_width(prior)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/spatial_declaration/laws.rs",
+          "function": "extending_a_partition_needs_a_slot_and_a_new_stored_name",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reader_refuses_empty_name": {
+      "defect": "The reader rejects a zero-length encoding name that the writer accepts.",
+      "mutate": [
+        {
+          "file": "verification/verus/spatial_declaration/laws.rs",
+          "find": "match read(bytes.as_slice()) {",
+          "replace": "let result = if name.is_empty() { Err(crate::frame::Misread::Length) } else { read(bytes.as_slice()) };\n        match result {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/spatial_declaration/laws.rs",
+          "function": "a_name_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "writer_frames_the_frame": {
+      "defect": "The writer wraps the entire declaration again instead of writing the decoded name.",
+      "mutate": [
+        {
+          "file": "verification/verus/spatial_declaration/laws.rs",
+          "find": "match write(name) {",
+          "replace": "match write(bytes) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/spatial_declaration/laws.rs",
+          "function": "accepted_bytes_write_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reader_ignores_suffix": {
+      "defect": "The reader checks only the declared prefix and ignores the trailing input.",
+      "mutate": [
+        {
+          "file": "verification/verus/spatial_declaration/laws.rs",
+          "find": "if let Ok(found) = read(longer) {",
+          "replace": "if let Ok(found) = read(&longer[..name.len() + 2]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/spatial_declaration/laws.rs",
+          "function": "a_suffix_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "seventeenth_partition_column": {
       "defect": "A seventeenth partition key is admitted.",
       "mutate": [{"file":"rust/crates/format-keys/src/spatial_index_spec/frame.rs","find":"    columns <= 16\n","replace":"    columns <= 17\n"}],
