@@ -68,6 +68,33 @@ fn failed_children_leave_the_same_input_next() {
     assert_eq!(children, [2, 5]);
 }
 
+/// A pair keeps physical order and only asks for the right schema after the left succeeds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires first is Ok ==> call_requires(second, ()),
+    ensures match first {
+        Err(error) => out == Err::<(S, S), E>(error),
+        Ok(left) => match out {
+            Ok((a, b)) => a == left && call_ensures(second, (), Ok::<S, E>(b)),
+            Err(error) => call_ensures(second, (), Err::<S, E>(error)),
+        },
+    },
+))]
+pub(super) fn emit_pair_step<S, E, F: FnOnce() -> Result<S, E>>(
+    first: Result<S, E>, second: F,
+) -> Result<(S, S), E> {
+    let left = first?;
+    let right = second()?;
+    Ok((left, right))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn paired_schemas_stop_at_the_first_refusal_and_preserve_both_positions() {
+    assert_eq!(emit_pair_step(Err::<u8, _>(3), || panic!()), Err(3));
+    assert_eq!(emit_pair_step(Ok(5), || Err(7)), Err(7));
+    assert_eq!(emit_pair_step(Ok(5), || Ok::<_, u8>(9)), Ok((5, 9)));
+}
+
 /// Retain the types paired with the emitted schema only after the aggregate succeeds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires input matches Ok(schema) ==> call_requires(emit, (schema,)),

@@ -44,6 +44,7 @@
     "proof::literals_step::plan_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_ready_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_result": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::materialization_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::try_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::probe_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::value_bytes": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -269,6 +270,23 @@
       "defect": "A partly present column is replaced by nulls.",
       "mutate": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","find":"Some(bytes) if all_null(rows, nulls) => Gather::Null(bytes),","replace":"Some(bytes) if !all_null(rows, nulls) => Gather::Null(bytes),"}],
       "expect": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","function":"plan_gather","category":"postcondition not satisfied"}]
+    },
+    "values_refuses_memory_fallback": {
+      "defect": "A memory refusal prevents column preparation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "match gather_result(attempt)? {",
+          "replace": "let page = match attempt { Ok(page) => page, Err((error, _)) => return Err(error) }; match page {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "materialization_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "values_retry_swallows_refusal": {
       "defect": "A non-memory failure retries and loses its original refusal.",

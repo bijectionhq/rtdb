@@ -649,6 +649,50 @@ pub(super) fn gather_result<T, E>(attempt: Result<Option<T>, (E, bool)>) -> Resu
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Materialization<T, P> {
+    Gathered(T),
+    Pending(P),
+}
+
+/// Allocate column scratch only for a declined gather or a memory refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires match attempt {
+        Ok(None) | Err((_, true)) => call_requires(prepare, ()),
+        Ok(Some(_)) | Err((_, false)) => true,
+    },
+    ensures match attempt {
+        Ok(Some(page)) => out == Ok::<Materialization<T, P>, E>(Materialization::Gathered(page)),
+        Err((error, false)) => out == Err::<Materialization<T, P>, E>(error),
+        Ok(None) | Err((_, true)) => match out {
+            Ok(Materialization::Pending(columns)) => call_ensures(prepare, (), Ok::<P, E>(columns)),
+            Ok(Materialization::Gathered(_)) => false,
+            Err(error) => call_ensures(prepare, (), Err::<P, E>(error)),
+        },
+    },
+))]
+pub(super) fn materialization_step<T, P, E, F: FnOnce() -> Result<P, E>>(
+    attempt: Result<Option<T>, (E, bool)>, prepare: F,
+) -> Result<Materialization<T, P>, E> {
+    match gather_result(attempt)? {
+        Some(page) => Ok(Materialization::Gathered(page)),
+        None => Ok(Materialization::Pending(prepare()?)),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_declined_or_memory_limited_gathers_prepare_columns() {
+    use Materialization::{Gathered, Pending};
+    let skip = || -> Result<u8, u8> { panic!() };
+    assert!(matches!(materialization_step(Ok(Some(3)), skip), Ok(Gathered(3))));
+    assert!(matches!(materialization_step::<u8, _, _, _>(Err((5, false)), skip), Err(5)));
+    for attempt in [Ok(None::<u8>), Err((7, true))] {
+        assert!(matches!(materialization_step(attempt, || Ok(9)), Ok(Pending(9))));
+        assert!(matches!(materialization_step(attempt, || Err::<u8, _>(11)), Err(11)));
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (nulls > 0),
 ))]

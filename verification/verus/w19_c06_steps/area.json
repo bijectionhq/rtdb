@@ -77,6 +77,7 @@
     "proof::schema_step::merge_declaration": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::resolved_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::emit_child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::emit_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::aggregate_input_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::case_branch_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::emit_aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -141,6 +142,23 @@
         {
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
           "function": "call_type_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "runtime_pair_swaps_schemas": {
+      "defect": "The right schema takes the place of the left schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "Ok((left, right))",
+          "replace": "Ok((right, left))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "emit_pair_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -131079,6 +131079,7 @@
         "rtdb_query_operators::literals::literals_step::gather_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::gather_ready_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::gather_result": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::materialization_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::gather_row": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::table_inventory_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::inventory": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -131275,6 +131276,7 @@
         "rtdb_query_operators::runtime_schema::schema_step::dependent_scopes": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::emit_aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::emit_child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::emit_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::emitted_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::equality_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::keeps_declared": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -133798,6 +133800,12 @@
           "find": "*types = Some(emitted);",
           "replace": "if types.is_some() { *types = Some(emitted); }"
         },
+        "runtime_pair_swaps_schemas": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::emit_pair_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "Ok((left, right))",
+          "replace": "Ok((right, left))"
+        },
         "runtime_reuses_first_input": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::emit_child_step",
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -134355,6 +134363,12 @@
           "find": "if compatible { prepare() } else { Ok(false) }",
           "replace": "if compatible { Ok(true) } else { Ok(false) }",
           "defect": "A compatible layout bypasses expression preparation and hides its errors."
+        },
+        "values_refuses_memory_fallback": {
+          "function": "rtdb_query_operators::literals::literals_step::materialization_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "match gather_result(attempt)? {",
+          "replace": "let page = match attempt { Ok(page) => page, Err((error, _)) => return Err(error) }; match page {"
         },
         "values_retry_discards_page": {
           "function": "rtdb_query_operators::literals::literals_step::gather_result",

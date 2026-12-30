@@ -16,7 +16,7 @@ use rtdb_columnar::{ColumnBatch, pack_scalar_values, scalar_result_type, size_er
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod literals_step;
-use literals_step::{ColumnInput, MeasureLimit, Packing};
+use literals_step::{ColumnInput, Materialization, MeasureLimit, Packing};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::FundedArrowCell;
 
@@ -67,15 +67,16 @@ pub async fn materialize_columns(
         invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow")
     })? else { return Ok(None); };
     let _inventory = execution.context.memory().reserve(bytes)?;
-    let gathered = literals_step::probe_step(rows.len(), width, || {
-        let attempt = materialize_bound_rows(rows, width, execution).map_err(|error| {
+    let attempt = literals_step::probe_step(rows.len(), width, || {
+        materialize_bound_rows(rows, width, execution).map_err(|error| {
             let exhausted = error.is_memory_exhausted();
             (error, exhausted)
-        });
-        literals_step::gather_result(attempt)
-    })?;
-    if gathered.is_some() { return Ok(gathered); }
-    let mut columns = pending_columns(rows, width, execution)?;
+        })
+    });
+    let mut columns = match literals_step::materialization_step(attempt, || pending_columns(rows, width, execution))? {
+        Materialization::Gathered(page) => return Ok(Some(page)),
+        Materialization::Pending(columns) => columns,
+    };
     fill_columns(rows, execution, &mut columns).await?;
     finish_columns(rows, execution, columns).map(Some)
 }
@@ -291,14 +292,11 @@ fn prepared_rows(rows: &[Vec<Expr>], execution: &ExpressionExecution) -> Result<
     literals_step::probe_rows_step(rows, |index, row| {
         execution.context.check_cancelled_at(index)?;
         let scope = execution.scope()?;
-        for expression in row {
+        literals_step::probe_rows_step(row, |_, expression| {
             let invocation = execution.prepare_expression(expression, &input, &scope)?;
             let Expr::Parameter { index, .. } = expression else { return Ok(false); };
-            if !literals_step::parameter_type_step(execution.parameters.types(), *index, |ty| invocation.result_type() == ty) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+            Ok(literals_step::parameter_type_step(execution.parameters.types(), *index, |ty| invocation.result_type() == ty))
+        })
     })
 }
 
