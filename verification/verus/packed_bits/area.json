@@ -44,6 +44,11 @@
     "proof::filter_frame::bits_for": "rust/crates/format-keys/src/trie/filter_frame.rs"
   },
   "controls": {
+    "tail_skips_its_lowest_bit": {
+      "defect": "Skip a set bit at the first retained position.",
+      "mutate": [{"file": "rust/crates/scalar/src/packed_bits.rs", "find": "    ensures kept <= j < 64, (word >> j) & 1u64 == 1u64,\n", "replace": "    ensures kept <= j < 64, (word >> j) & 1u64 == 1u64, kept < j,\n"}],
+      "expect": [{"file": "rust/crates/scalar/src/packed_bits.rs", "function": "bit_of_the_tail", "category": "postcondition not satisfied"}]
+    },
     "count_filter_bits_as_bytes": {
       "defect": "Allocate a byte for every bit of a filter word.",
       "mutate": [{"file": "rust/crates/format-keys/src/trie/filter_frame.rs", "find": "ensures each_has(entries(words), 8), laid_out(words).len() == 8 * words.len(),", "replace": "ensures each_has(entries(words), 8), laid_out(words).len() == 8 * words.len(), laid_out(words).len() == 64 * words.len(),"}],

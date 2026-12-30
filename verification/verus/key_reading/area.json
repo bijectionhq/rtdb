@@ -51,6 +51,16 @@
     "proof::value::scalar": "rust/crates/storage-encoding/src/index_key/value.rs"
   },
   "controls": {
+    "signed_key_drops_sign": {
+      "defect": "Require the decoded signed key to be nonnegative.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/fields.rs", "find": "        number_of(big_endian::bytes(signed_spec(number)) + rest) == number,\n", "replace": "        number_of(big_endian::bytes(signed_spec(number)) + rest) == number, number_of(big_endian::bytes(signed_spec(number)) + rest) >= 0,\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/fields.rs", "function": "number_read", "category": "postcondition not satisfied"}]
+    },
+    "first_byte_decides_the_word": {
+      "defect": "Clear every marker when just the first byte is nonzero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "find": "    ensures marks(little(b)) == 0 <==> whole(b),\n", "replace": "    ensures marks(little(b)) == 0 <==> whole(b), b[0] != 0 ==> marks(little(b)) == 0,\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "function": "marked_words", "category": "postcondition not satisfied"}]
+    },
     "short_word_prefix": {
       "defect": "Leave the final byte of a word in the unread suffix.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/fields.rs", "find": "    assert(data.skip(8) =~= rest);\n", "replace": "    assert(data.skip(7) =~= rest);\n"}],

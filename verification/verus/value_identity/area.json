@@ -35,6 +35,16 @@
     "proof::laws::map_entry_keeps_both_halves": "verification/verus/value_identity/laws.rs"
   },
   "controls": {
+    "head_consumes_following_bytes": {
+      "defect": "Require the first encoded head to exhaust the input.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/identity.rs", "find": "    ensures a == b, x == y,\n", "replace": "    ensures a == b, x == y, x.len() == 0,\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/identity.rs", "function": "a_head_ends", "category": "postcondition not satisfied"}]
+    },
+    "equal_length_identifies_value": {
+      "defect": "Conflate distinct values with equally long encodings.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "find": "    ensures (codes(heads(a)) == codes(heads(b))) == (a == b),\n", "replace": "    ensures (codes(heads(a)) == codes(heads(b))) == (a == b), codes(heads(a)).len() == codes(heads(b)).len() ==> a == b,\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "function": "bytes_name_a_value", "category": "postcondition not satisfied"}]
+    },
     "the_longer_list_ties": {
       "defect": "A list ties with a longer one that begins with it.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/tree.rs", "find": "Ok(integers(many as i128, more as i128))", "replace": "{ let _ = more; Ok(Order::Equal) }"}],

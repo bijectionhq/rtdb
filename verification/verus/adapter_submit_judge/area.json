@@ -224,6 +224,21 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "scope_length_decides_identity": {
+      "defect": "Treat any two scopes of equal arity as the same encoded scope.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/scope.rs", "find": "        ensures (scope_of(a) == scope_of(b)) == (a == b),\n", "replace": "        ensures (scope_of(a) == scope_of(b)) == (a == b), a.len() == b.len() ==> scope_of(a) == scope_of(b),\n"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/scope.rs", "function": "scope_injects", "category": "postcondition not satisfied"}]
+    },
+    "held_version_requires_elapsed_time": {
+      "defect": "Exclude a version held at the commit instant itself.",
+      "mutate": [{"file": "rust/crates/read/src/filter/instants.rs", "find": "    ensures meets(from, to, present, until),\n", "replace": "    ensures meets(from, to, present, until), present < commit,\n"}],
+      "expect": [{"file": "rust/crates/read/src/filter/instants.rs", "function": "held_versions_meet", "category": "postcondition not satisfied"}]
+    },
+    "final_level_forgets_exposure": {
+      "defect": "Compute the final level from the group balance alone.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "find": "            exposure + balance(history(ops, group), history(ops, group).len() as int) == level(ops, group, exposure, ops.len() as int),\n", "replace": "            exposure + balance(history(ops, group), history(ops, group).len() as int) == level(ops, group, exposure, ops.len() as int), balance(history(ops, group), history(ops, group).len() as int) == level(ops, group, exposure, ops.len() as int),\n"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "function": "crossing_is_overrun", "category": "postcondition not satisfied"}]
+    },
     "a_word_never_ends_a_scope": {
       "defect": "Promise that bytes always follow a word.",
       "mutate": [{"file": "rust/crates/bounds/src/bound/scope.rs", "find": "        requires word(a) + x == word(b) + y,\n        ensures a == b, x == y,\n", "replace": "        requires word(a) + x == word(b) + y,\n        ensures a == b, x == y, x.len() > 0,\n"}],

@@ -23,6 +23,11 @@
     "proof::a_segment_also_fits_a_root": "verification/verus/operator_names/proof.rs"
   },
   "controls": {
+    "name_run_must_be_nonempty": {
+      "defect": "Exclude a delimiter at the start of the run.",
+      "mutate": [{"file": "rust/crates/domain/src/names/syntax.rs", "find": "    ensures end == stop,\n", "replace": "    ensures end == stop, from < end,\n"}],
+      "expect": [{"file": "rust/crates/domain/src/names/syntax.rs", "function": "one_run", "category": "postcondition not satisfied"}]
+    },
     "every_identifier_is_a_commit": {
       "defect": "Take an account id for a full commit.",
       "mutate": [{"file": "verification/verus/operator_names/proof.rs", "find": "ensures syntax::segment(bytes),", "replace": "ensures syntax::full_commit(bytes),"}],

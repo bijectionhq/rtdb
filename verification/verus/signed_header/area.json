@@ -112,6 +112,11 @@
     "proof::line_place::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs"
   },
   "controls": {
+    "import_requires_positive_version": {
+      "defect": "Disallow a loss imported at version zero.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth.rs", "find": "    ensures one == other,\n", "replace": "    ensures one == other, version > 0,\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth.rs", "function": "one_import", "category": "postcondition not satisfied"}]
+    },
     "a_fork_loses_its_audience": {
       "defect": "A fork tells an audience digest of zeros.",
       "mutate": [{"file": "rust/crates/history/src/identity/birth.rs", "find": "pub fn terms(self) -> BirthTerms { self.terms }", "replace": "pub fn terms(self) -> BirthTerms { BirthTerms { audience: AudienceDigest::new([0; 32]), ..self.terms } }"}],

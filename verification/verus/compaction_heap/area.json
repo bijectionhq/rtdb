@@ -43,6 +43,11 @@
     "proof::laws::every_remaining_head_is_at_or_after_the_minimum": "verification/verus/compaction_heap/laws.rs"
   },
   "controls": {
+    "ordered_heap_requires_a_head": {
+      "defect": "Exclude a heap with no pending rows.",
+      "mutate": [{"file": "rust/crates/maintenance/src/merge/row_heap.rs", "find": "        ensures minimum(heads, pages),\n", "replace": "        ensures minimum(heads, pages), heads.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/maintenance/src/merge/row_heap.rs", "function": "heap_has_minimum", "category": "postcondition not satisfied"}]
+    },
     "the_later_child_rises": {
       "defect": "The later of two children is moved up.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "if precedes(right_key, child_key) {", "replace": "if precedes(child_key, right_key) {"}],

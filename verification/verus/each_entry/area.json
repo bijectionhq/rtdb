@@ -21,6 +21,11 @@
     "proof::laws::the_step_is_asked_once_for_each_entry": "verification/verus/each_entry/laws.rs"
   },
   "controls": {
+    "walk_requires_an_entry": {
+      "defect": "Exclude a walk of an empty map.",
+      "mutate": [{"file": "rust/crates/fold-core/src/each_step.rs", "find": "    ensures entries_of(all, map),\n", "replace": "    ensures entries_of(all, map), all.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/fold-core/src/each_step.rs", "function": "a_walk_has_each_entry", "category": "postcondition not satisfied"}]
+    },
     "a_step_that_was_not_taken_leads_on": {
       "defect": "A walk is extended by an item that the step never took.",
       "mutate": [

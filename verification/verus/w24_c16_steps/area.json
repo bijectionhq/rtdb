@@ -82,6 +82,21 @@
     "proof::laws::framing_preserves_the_signed_body": "verification/verus/w24_c16_steps/laws.rs"
   },
   "controls": {
+    "row_requires_an_id_byte": {
+      "defect": "Exclude a row key with an empty ID.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/row_key/key.rs", "find": "    ensures prefix == other, id == second,\n", "replace": "    ensures prefix == other, id == second, id.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/row_key/key.rs", "function": "one_row", "category": "postcondition not satisfied"}]
+    },
+    "prefix_requires_a_suffix": {
+      "defect": "Require an extra byte after every matching row prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/row_key/range.rs", "find": "    ensures extends(key, row_key_spec(prefix, Seq::empty())) <==> is_at(key, prefix),\n", "replace": "    ensures extends(key, row_key_spec(prefix, Seq::empty())) <==> is_at(key, prefix), is_at(key, prefix) ==> key.len() > row_key_spec(prefix, Seq::empty()).len(),\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/row_key/range.rs", "function": "begins", "category": "postcondition not satisfied"}]
+    },
+    "range_already_selected": {
+      "defect": "Require the new prefix to have been selected by an earlier range.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/row_key/range.rs", "find": "    ensures forall|name: Seq<u8>| #[trigger] selected(ranges, at + 1, name) == (selected(ranges, at, name) || name == prefix),\n", "replace": "    ensures forall|name: Seq<u8>| #[trigger] selected(ranges, at + 1, name) == (selected(ranges, at, name) || name == prefix), selected(ranges, at, prefix),\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/row_key/range.rs", "function": "one_more_range", "category": "postcondition not satisfied"}]
+    },
     "empty_prefix_excluded": {
       "defect": "The ordered set excludes the empty byte prefix.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/row_key/range.rs", "find": "        assert(name.deep_view() =~= name@);", "replace": "        assert(name.deep_view() =~= name@);\n        assert(name.deep_view().len() > 0);"}],

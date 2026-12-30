@@ -31,6 +31,16 @@
     "proof::laws::what_no_page_judged_is_found": "verification/verus/witness_recheck/laws.rs"
   },
   "controls": {
+    "timely_root_has_left_child": {
+      "defect": "Exclude a leaf from the timely trees.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "find": "    ensures timely(tree->0.left), timely(tree->0.right), has(tree, tree->0.entry),\n", "replace": "    ensures timely(tree->0.left), timely(tree->0.right), has(tree, tree->0.entry), tree->0.left is Some,\n"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "function": "parts", "category": "postcondition not satisfied"}]
+    },
+    "earliest_time_is_nonnegative": {
+      "defect": "Exclude a witness deadline before the epoch.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "find": "        tree->0.most is Some,\n", "replace": "        tree->0.most is Some, *tree->0.most->0 >= 0,\n"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "function": "the_root_keeps_the_earliest", "category": "postcondition not satisfied"}]
+    },
     "a_witness_to_judge_again_is_not_told": {
       "defect": "Leave out a witness that has to be judged again.",
       "mutate": [{"file": "verification/verus/witness_recheck/laws.rs", "find": "assert(told(found, old));", "replace": "assert(!told(found, old));"}],

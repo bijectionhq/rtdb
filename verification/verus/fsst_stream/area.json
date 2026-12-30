@@ -21,6 +21,11 @@
     "proof::laws::token_reads_back": "verification/verus/fsst_stream/laws.rs"
   },
   "controls": {
+    "canonical_symbols_fill_the_word": {
+      "defect": "Require a canonical symbol to use its entire byte array.",
+      "mutate": [{"file": "rust/crates/format/src/fsst/stream.rs", "find": "        ensures *self == *other,\n", "replace": "        ensures *self == *other, self.len as int == WIDTH as int,\n"}],
+      "expect": [{"file": "rust/crates/format/src/fsst/stream.rs", "function": "one_key", "category": "postcondition not satisfied"}]
+    },
     "lookup_leaves_one_byte": {
       "defect": "Leave one byte unread after probing the complete trained symbol.",
       "mutate": [{"file": "verification/verus/fsst_stream/laws.rs", "find": "assert(trained == probe && rest@.len() == 0);", "replace": "assert(trained == probe && rest@.len() == 1);"}],

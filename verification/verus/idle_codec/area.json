@@ -42,6 +42,11 @@
     "proof::laws::a_longer_beacon_is_refused": "verification/verus/idle_codec/laws.rs"
   },
   "controls": {
+    "count_consumes_the_suffix": {
+      "defect": "Assume a decoded count leaves no trailing bytes.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs", "find": "    ensures a == b, rest == tail,\n", "replace": "    ensures a == b, rest == tail, rest.len() == 0,\n"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs", "function": "counted_exact", "category": "postcondition not satisfied"}]
+    },
     "sealed_beacon_refused": {
       "defect": "Reject a beacon freshly sealed from its own body.",
       "mutate": [{"file": "verification/verus/idle_codec/laws.rs", "find": "assert(read is Ok);", "replace": "assert(read is Err);"}],

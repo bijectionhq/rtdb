@@ -52,6 +52,11 @@
     "proof::row_history::sought_rows": "rust/crates/query/src/judge/row_history.rs"
   },
   "controls": {
+    "whole_version_is_always_visible": {
+      "defect": "Ignore a newer version that shadows a whole version.",
+      "mutate": [{"file": "rust/crates/index/src/derive/row_changes.rs", "find": "    ensures stands(history, version, at) == on_top(history, history.len() as int, version, at),\n", "replace": "    ensures stands(history, version, at) == on_top(history, history.len() as int, version, at), stands(history, version, at),\n"}],
+      "expect": [{"file": "rust/crates/index/src/derive/row_changes.rs", "function": "a_whole_version_stands_on_top", "category": "postcondition not satisfied"}]
+    },
     "extend_unmet_through_end": {
       "defect": "Carry visibility to the excluded upper endpoint of the basis slice.",
       "mutate": [{"file": "rust/crates/index/src/derive/moves.rs", "find": "        unmet_shows(basis, edits, count - 1, i, at);\n", "replace": "        unmet_shows(basis, edits, count - 1, i, basis[i].1 as int);\n"}],

@@ -227,6 +227,26 @@
     "proof::recorded::origin_sized": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
+    "field_consumes_rest": {
+      "defect": "Consume the trailing fields while decoding the first digest.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/receipts/body.rs", "find": "    ensures take(field(tag, value) + rest, tag) == Some((value, rest)),\n", "replace": "    ensures take(field(tag, value) + rest, tag) == Some((value, rest)), take(field(tag, value) + rest, tag) == Some((value, Seq::empty())),\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/receipts/body.rs", "function": "prepend_field", "category": "postcondition not satisfied"}]
+    },
+    "prefix_loses_answer": {
+      "defect": "Drop the answer after writing the receipt prefix.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/recorded.rs", "find": "            (number(24, varint::encoded_signed(stamp.time)) + answer)),\n", "replace": "            (number(24, varint::encoded_signed(stamp.time)) + answer)), prefix(stamp) + answer == prefix(stamp),\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/recorded.rs", "function": "prefix_parts", "category": "postcondition not satisfied"}]
+    },
+    "answer_omits_optional_fields": {
+      "defect": "Encode only the decision and omit erasure and adapter evidence.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/answer.rs", "find": "        (erased(f.erasure) + carried(f.adapter)),\n", "replace": "        (erased(f.erasure) + carried(f.adapter)), bytes(f) == submessage::bytes(34, decision_bytes(f.outcome)),\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/answer.rs", "function": "parts", "category": "postcondition not satisfied"}]
+    },
+    "answer_fits_in_prefix": {
+      "defect": "Charge no bytes for the answer in the origin size.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/recorded.rs", "find": "        varint::bytes(varint::encoded_signed(stamp.time)).len(), answer),\n", "replace": "        varint::bytes(varint::encoded_signed(stamp.time)).len(), answer), prefix(stamp).len() + answer == prefix(stamp).len(),\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/recorded.rs", "function": "origin_sized", "category": "postcondition not satisfied"}]
+    },
     "replay_conflicting_commitment": {
       "defect": "Replay the recorded answer only when the commitments disagree.",
       "mutate": [{"file": "rust/crates/query/src/judge/judge_step.rs", "find": "            if same_commitment(retained, requested) {", "replace": "            if !same_commitment(retained, requested) {"}],

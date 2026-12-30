@@ -34,6 +34,21 @@
     "proof::block_shape::Unfit::reason": "rust/crates/format/src/timeseries/block_shape.rs"
   },
   "controls": {
+    "block_requires_rows": {
+      "defect": "Exclude an empty timestamp block.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/block_shape.rs", "find": "    ensures header_in(written_header(header, after)) == Some((header, after)),\n", "replace": "    ensures header_in(written_header(header, after)) == Some((header, after)), timestamps.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/block_shape.rs", "function": "its_header_reads_back", "category": "postcondition not satisfied"}]
+    },
+    "stored_header_loses_payload": {
+      "defect": "Discard the payload after the stored header.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/block_frame.rs", "find": "    ensures header_in(written_header(header, tail)) == Some((header, tail)),\n", "replace": "    ensures header_in(written_header(header, tail)) == Some((header, tail)), header_in(written_header(header, tail)) == Some((header, Seq::empty())),\n"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/block_frame.rs", "function": "a_stored_header_reads_back", "category": "postcondition not satisfied"}]
+    },
+    "stored_header_requires_distinct_times": {
+      "defect": "Exclude a decoded header with equal first and last times.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/block_frame.rs", "find": "    ensures header_in(input) matches Some((header, tail)) ==> proper_header(header) && written_header(header, tail) == input,\n", "replace": "    ensures header_in(input) matches Some((header, tail)) ==> proper_header(header) && written_header(header, tail) == input, header_in(input) matches Some((h, rest)) ==> h.first < h.last,\n"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/block_frame.rs", "function": "a_header_has_one_stored_form", "category": "postcondition not satisfied"}]
+    },
     "column_consumes_tail": {
       "defect": "Let a single column consume the bytes following its payload.",
       "mutate": [{"file": "verification/verus/ts_column/laws.rs", "find": "read(written(column, tail)) == Some((column, tail))", "replace": "read(written(column, tail)) == Some((column, Seq::empty()))"}],

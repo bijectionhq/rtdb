@@ -39,6 +39,11 @@
     "proof::lex_native::compare": "rust/crates/scalar/src/lex_native.rs"
   },
   "controls": {
+    "span_ends_always_agree": {
+      "defect": "Require two arbitrary spans to share their upper endpoint.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/span.rs", "find": "    ensures nested(left, right, key),\n", "replace": "    ensures nested(left, right, key), left.1@ == right.1@,\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/span.rs", "function": "ends_nest", "category": "postcondition not satisfied"}]
+    },
     "a_walk_stops_at_any_key": {
       "defect": "Stop a walk at a key that still lies in the span.",
       "mutate": [{"file": "verification/verus/key_span/laws.rs", "find": "requires lex::before(key@, later@), !ends_above(span.high(), key@),", "replace": "requires lex::before(key@, later@),"}],

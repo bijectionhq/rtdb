@@ -30,6 +30,16 @@
     "proof::laws::an_edge_out_of_order_is_refused": "verification/verus/lineage_body/laws.rs"
   },
   "controls": {
+    "equal_bodies_are_whole": {
+      "defect": "Treat equality of bodies as sufficient for a valid manifest.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/body/stored.rs", "find": "    ensures one.whole() == other.whole(),\n", "replace": "    ensures one.whole() == other.whole(), one.whole(),\n"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/body/stored.rs", "function": "same_edges", "category": "postcondition not satisfied"}]
+    },
+    "matching_bodies_require_edges": {
+      "defect": "Rule out equal bodies with empty edge lists.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/body/stored.rs", "find": "        one.write == other.write, one.edges@.len() == other.edges@.len(),\n", "replace": "        one.write == other.write, one.edges@.len() == other.edges@.len(), one.edges@.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/body/stored.rs", "function": "same_fields", "category": "postcondition not satisfied"}]
+    },
     "an_edge_is_behind_itself": {
       "defect": "Take one edge for two that are out of order.",
       "mutate": [
