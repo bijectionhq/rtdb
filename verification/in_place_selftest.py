@@ -465,6 +465,34 @@ impl From<u16> for Pair { fn from(n: u16) -> Self { Pair(n as u8) } }
 """)
         self.assertEqual(in_place.places(self.root, CRATE, {"required": {"rtdb_small::rule::Pair::from": FILE}}), {})
 
+    def test_proof_methods_with_the_same_name_are_located_by_owner(self):
+        (self.root / FILE).write_text("""verus! {
+struct Branch {}
+struct Point {}
+impl Branch { proof fn read_back(self) {} }
+impl Point { proof fn read_back(self) {} }
+}
+""")
+        branch = "rtdb_small::rule::Branch::read_back"
+        point = "rtdb_small::rule::Point::read_back"
+        self.entry = {"required": {branch: FILE, point: FILE}}
+        self.stamp()
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], ({(FILE, 4), (FILE, 5)}, 0))
+        functions = in_place.records(self.kept)[CRATE]["functions"]
+        self.assertEqual(functions[FILE], {"4": branch, "5": point})
+        self.stamp().assert_not_called()
+
+    def test_two_proofs_with_the_same_owner_and_name_have_no_location(self):
+        (self.root / FILE).write_text("""verus! {
+struct Branch {}
+impl First for Branch { proof fn read_back(self) {} }
+impl Second for Branch { proof fn read_back(self) {} }
+}
+""")
+        entry = {"required": {"rtdb_small::rule::Branch::read_back": FILE}}
+        current = in_place.Snapshot(self.root, CRATE)
+        self.assertEqual(in_place.places(self.root, CRATE, entry, current), {})
+
     def test_storage_encoding_gates_record_only_shipped_functions_in_the_cargo_proof(self):
         with (self.root / CRATE / "Cargo.toml").open("a") as cargo:
             cargo.write('[features]\narrow = ["owned", "dep:arrow-array"]\nowned = []\nverus = ["value/verus"]\n')

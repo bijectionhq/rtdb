@@ -1849,13 +1849,15 @@ def places(root: Path, crate: str, entry: dict, current: Snapshot | None = None)
         named = lines_of(whole.files[file], lambda function: whole.name(file, *whole.binding(function)), features)
         if current:
             index = current.indexes[module_path_of(crate, file)]
-            live = declaration_lines(whole.files[file])
-            for key, kind in index.kinds.items():
-                path, leaf = function_id(key)
-                if kind in ("proof", "broadcast_proof") and path == file and leaf in live:
-                    owner = key.partition("::")[2].rpartition("::")[0]
+            source = whole.files[file]
+            proofs = defaultdict(list)
+            for owner, fn, _ in function_items(source.words, source.pairs, 0, len(source.words)):
+                leaf = source.word(fn + 1)
+                key = "::".join(filter(None, (file, owner, leaf)))
+                if index.kinds.get(key) in ("proof", "broadcast_proof"):
                     if name := whole.name(file, owner, leaf):
-                        named[name] = live[leaf]
+                        proofs[name].append(source.line(source.tokens[fn].start))
+            named.update({name: rows[0] for name, rows in proofs.items() if len(rows) == 1})
         kept = {str(line): name for name, line in sorted(named.items(), key=lambda row: row[1])
                 if entry["required"].get(name) == file}
         if kept:
