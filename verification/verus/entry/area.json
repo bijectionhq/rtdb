@@ -14,6 +14,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::transaction_step::select_transaction": "rust/crates/tx-derive/src/log_entry/transaction_step.rs",
+    "proof::transaction_step::open_local": "rust/crates/tx-derive/src/log_entry/transaction_step.rs",
     "proof::gate": "verification/verus/entry/proof.rs",
     "proof::schema::Framed::from_parts": "rust/crates/storage-encoding/src/schema/frame.rs",
     "proof::schema::Framed::family": "rust/crates/storage-encoding/src/schema/frame.rs",
@@ -91,6 +93,16 @@
     "proof::submessage::sized": "rust/crates/storage-encoding/src/submessage.rs"
   },
   "controls": {
+    "entry_drops_application_batch": {
+      "defect": "An application batch is lost even though it owns the frame.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/log_entry/transaction_step.rs", "find": "Some(batch) => Ok(Some(batch)),", "replace": "Some(_) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/log_entry/transaction_step.rs", "function": "select_transaction", "category": "postcondition not satisfied"}]
+    },
+    "entry_swallows_local_error": {
+      "defect": "A payload that fails to open is reported as absent.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/log_entry/transaction_step.rs", "find": "Err(error) => Err(error),", "replace": "Err(_) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/log_entry/transaction_step.rs", "function": "open_local", "category": "postcondition not satisfied"}]
+    },
     "double_terminator": {
       "defect": "Emit the terminal varint byte twice.",
       "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "out.push(value as u8);", "replace": "out.push(value as u8);\n    out.push(value as u8);"}],

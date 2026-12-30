@@ -30,7 +30,7 @@ pub use super::canonical::RecordedRequest;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod recorded_step;
-use recorded_step as step;
+use recorded_step::{self as step, precomputed_fields};
 
 const NATIVE_COMMITMENT: &[u8] = b"rtdb.tx/native-request/v1\0";
 
@@ -201,15 +201,6 @@ fn answered_arm(kept: Option<proto::recorded_submission::Kept>) -> (Answered, pr
         Some(Kept::FullPrimary(arm)) => (Answered::Full, arm),
         None => (Answered::Refused, proto::RequestArm::default()),
     }
-}
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec(out => ensures
-    out.0 == premises,
-    out.1 == (if kept { None } else { Some(primary) }),
-))]
-fn precomputed_fields(kept: bool, premises: Option<Digest>, primary: Digest) -> (Option<Digest>, Option<Digest>) {
-    if kept { (premises, None) } else { (premises, Some(primary)) }
 }
 
 impl Recorded {

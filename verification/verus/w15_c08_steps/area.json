@@ -64,6 +64,7 @@
     "proof::fields_step::feed_name": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
     "proof::recorded_step::arm_fields": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::intent_stands": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
+    "proof::recorded_step::precomputed_fields": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
     "proof::columnar_step::rows_after": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
     "proof::columnar_step::next_row": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
     "proof::columnar_step::rows_held": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
@@ -996,6 +997,23 @@
         {
           "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "function": "decimal_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_arm_loses_premises": {
+      "defect": "Retaining the primary arm discards the commitment to its guards.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
+          "find": "if kept { (premises, None) }",
+          "replace": "if kept { (None, None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
+          "function": "precomputed_fields",
           "category": "postcondition not satisfied"
         }
       ]

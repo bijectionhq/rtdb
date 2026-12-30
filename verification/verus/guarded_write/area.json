@@ -1,12 +1,18 @@
 {
   "summary": "What the writer binds to an admitted request, and what the effects of a request do. Each binding changes its own part of the typed submission and leaves every other part of the request as it was; a request without a typed submission takes none, or is refused where the writer relies on the binding. A request only validates where it has no submission and neither branch has an effect. A branch erases exactly where one of its row effects is an erase, of a placed table too, and writes where it has any other effect.",
   "caller_sources": [
+    "rust/crates/tx-derive/src/publication/admission.rs",
     "rust/crates/tx-derive/src/model.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::admission_step::publishes": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+    "proof::admission_step::agree_incarnation": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+    "proof::admission_step::unchanged_key": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+    "proof::admission_step::absent_key": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+    "proof::admission_step::strongest": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
     "proof::effects::RowEffect::table": "rust/crates/tx-derive/src/model/effects.rs",
     "proof::effects::RowEffect::does": "rust/crates/tx-derive/src/model/effects.rs",
     "proof::effects::RowEffect::is_erase": "rust/crates/tx-derive/src/model/effects.rs",
@@ -37,6 +43,31 @@
     "proof::submission::GuardedWrite::with_expected_incarnation": "rust/crates/tx-derive/src/model/submission.rs"
   },
   "controls": {
+    "publication_checks_intent_instead_of_manifest": {
+      "defect": "A publication intent alone admits staged premises.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "submission.publication_manifest.is_some()", "replace": "submission.publication_intent.is_some()"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "function": "publishes", "category": "postcondition not satisfied"}]
+    },
+    "publication_ignores_database_identity": {
+      "defect": "Two databases with the same marker can share a publication.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "!existing.database.same(expected.database) || existing.marker.0 != expected.marker.0", "replace": "existing.marker.0 != expected.marker.0"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "function": "agree_incarnation", "category": "postcondition not satisfied"}]
+    },
+    "publication_uses_prefix_end": {
+      "defect": "An unchanged guard is cached under the prefix end instead of its lower bound.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "Some((predicate, since)) } else { None }", "replace": "Some((predicate, through)) } else { None }"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "function": "unchanged_key", "category": "postcondition not satisfied"}]
+    },
+    "publication_reuses_pinned_absence": {
+      "defect": "Reuse is restricted to pinned predicates.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "if pinned { None } else { Some(predicate) }", "replace": "if pinned { Some(predicate) } else { None }"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "function": "absent_key", "category": "postcondition not satisfied"}]
+    },
+    "publication_overwrites_equal_mask": {
+      "defect": "Equal coverage replaces the original mask.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "if transact_step::proves_more(offered.0, held.0)", "replace": "if offered.0 >= held.0"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "function": "strongest", "category": "postcondition not satisfied"}]
+    },
     "law_default_writes": {
       "defect": "Require write rights for an empty branch.",
       "mutate": [{"file": "verification/verus/guarded_write/laws.rs", "find": "assert(!used.writes && !used.erases);", "replace": "assert(used.writes && !used.erases);"}],

@@ -24,6 +24,8 @@ mod placement;
 mod validation;
 #[path = "../../../rust/crates/fold-persisted/src/catalog_image/pages/head.rs"]
 mod head_pages;
+#[path = "../../../rust/crates/tx-derive/src/log_entry/transaction_step.rs"]
+mod transaction_step;
 mod checkpoint;
 
 use placement::{Entry, admitted, admitted_join, admitted_side, concatenated, lookup, on_side};
