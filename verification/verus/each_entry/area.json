@@ -166,6 +166,23 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "nothing_leads_anywhere": {
+      "defect": "Claims that a walk of no items ends at any state.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "find": "    ensures led(step, start, start, Seq::<T>::empty()),\n",
+          "replace": "    ensures led(step, start, start, Seq::<T>::empty()),\n        forall|end: A| #[trigger] led(step, start, end, Seq::<T>::empty()),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "function": "nothing_led",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

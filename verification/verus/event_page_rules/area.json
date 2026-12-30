@@ -222,6 +222,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_plain_form_has_no_put": {
+      "defect": "Claims that a form without a redaction has two legs, although a put adds one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "            &&& legs.len() == count(put, redacted)\n",
+          "replace": "            &&& legs.len() == count(put, redacted)\n            &&& !redacted ==> legs.len() == 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "function": "the_forms",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

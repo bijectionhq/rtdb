@@ -443,6 +443,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_later_instant_covers_an_earlier": {
+      "defect": "Claims that an instant fires no later than one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/attachment/due/first_step.rs",
+          "find": "    ensures lawful(toward_firing()),\n",
+          "replace": "    ensures lawful(toward_firing()),\n        no_later(Some(1i64), Some(0i64)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/attachment/due/first_step.rs",
+          "function": "toward_firing_is_lawful",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

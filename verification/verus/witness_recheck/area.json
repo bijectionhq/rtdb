@@ -309,6 +309,23 @@
       "defect": "The numeric comparison groups the first two IDs together.",
       "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs", "find": "ensures obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(),", "replace": "ensures obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(), same(0u64, 1u64),"}],
       "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs", "function": "numbers_are_plain", "category": "postcondition not satisfied"}]
+    },
+    "an_earlier_time_ranks_below": {
+      "defect": "Ranks an earlier time below a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "    ensures lawful::<i64, Earlier>(Earlier),\n",
+          "replace": "    ensures lawful::<i64, Earlier>(Earlier),\n        Earlier.rank(0i64, 1i64) == Ordering::Less,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "function": "earlier_is_lawful",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

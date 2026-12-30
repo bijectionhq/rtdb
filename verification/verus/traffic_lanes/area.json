@@ -418,6 +418,23 @@
       "defect": "The lanes claim to be sound whatever they count.",
       "mutate": [{"file": "rust/crates/budget/src/traffic_lane/lanes.rs", "find": "ensures self.counted() ==> self.sound(),", "replace": "ensures self.sound(),"}],
       "expect": [{"file": "rust/crates/budget/src/traffic_lane/lanes.rs", "function": "counts_make_it_sound", "category": "postcondition not satisfied"}]
+    },
+    "the_bulk_lane_is_never_full": {
+      "defect": "Claims that the bulk lane always has room.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "    proof fn counts_add_up(self)\n        requires self.sound(),\n        ensures self.counted(),\n",
+          "replace": "    proof fn counts_add_up(self)\n        requires self.sound(),\n        ensures self.counted(),\n            self.uses(TrafficLane::Bulk) < self.bounds().most(TrafficLane::Bulk),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "function": "counts_add_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -1279,6 +1279,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "no_conflict_is_cloned": {
+      "defect": "Claims that no conflict is cloned.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "    ensures one_kind(kind, copy),",
+          "replace": "    ensures one_kind(kind, copy), !(kind is Conflict),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "function": "a_clone_is_of_one_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_third_is_a_conflict": {
+      "defect": "Claims that no two kinds are one with a conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "    ensures one_kind(left, right),",
+          "replace": "    ensures one_kind(left, right), !(third is Conflict),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "function": "one_kind_of_a_third",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

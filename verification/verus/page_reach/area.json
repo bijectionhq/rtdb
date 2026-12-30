@@ -3406,6 +3406,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "no_family_name_is_longer_than_a_lease": {
+      "defect": "Claims that no family has a name longer than `leases`.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/space.rs",
+          "find": "                path::name(self.label()),\n",
+          "replace": "                path::name(self.label()),\n                self.label().len() <= 6,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/space.rs",
+          "function": "spelling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeated_candidate_grows_the_set": {
+      "defect": "Claims that the set grows although it held the candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/catalog_candidates.rs",
+          "find": "            btree_set_inv(after), after@.len() <= before@.len() + 1,\n",
+          "replace": "            btree_set_inv(after), after@.len() <= before@.len() + 1,\n            after@.len() == before@.len() + 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/catalog_candidates.rs",
+          "function": "include",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

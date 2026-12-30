@@ -1574,6 +1574,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_fork_bears_a_zero_identity": {
+      "defect": "Claims that the child of each fork begins with a zero byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "        requires self.bears(child), self.bears(other),\n        ensures child == other,",
+          "replace": "        requires self.bears(child), self.bears(other),\n        ensures child == other, child.0[0] == 0u8,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "function": "bears_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_fork_comes_from_a_branch": {
+      "defect": "Claims that the origin of each fork is a branch, although an import has another.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "        requires self.comes_from(origin), self.comes_from(other),\n        ensures origin == other,",
+          "replace": "        requires self.comes_from(origin), self.comes_from(other),\n        ensures origin == other, origin is Branch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "function": "comes_from_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

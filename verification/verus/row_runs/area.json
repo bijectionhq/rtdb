@@ -425,6 +425,23 @@
       "defect": "A run is covered when only one of its two conditions holds.",
       "mutate": [{"file": "rust/crates/columnar/src/spans_step.rs", "find": "    reaches && source.is_some()\n", "replace": "    reaches || source.is_some()\n"}],
       "expect": [{"file": "rust/crates/columnar/src/spans_step.rs", "function": "covered", "category": "postcondition not satisfied"}]
+    },
+    "reserved_room_counts_as_runs": {
+      "defect": "Counts the room that was reserved as runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "    /// Reserving room for runs leaves the row sequence empty.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out.well(),",
+          "replace": "    /// Reserving room for runs leaves the row sequence empty.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out.well(), out.size() == runs,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "with_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

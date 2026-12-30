@@ -188,6 +188,23 @@
       "defect": "The union with a third sketch claims to be the union of the first two.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/hll/register_step.rs", "find": "ensures union(union(a, b), c) == union(a, union(b, c)),", "replace": "ensures union(union(a, b), c) == union(a, union(b, c)), union(union(a, b), c) == union(a, b),"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/hll/register_step.rs", "function": "unions_group", "category": "postcondition not satisfied"}]
+    },
+    "no_sketch_has_one_register": {
+      "defect": "Claims that no sketch has exactly one register.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/hll/registers.rs",
+          "find": "    requires 1u32 << a == 1u32 << b, a <= 20, b <= 20,\n    ensures a == b,",
+          "replace": "    requires 1u32 << a == 1u32 << b, a <= 20, b <= 20,\n    ensures a == b, a > 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/hll/registers.rs",
+          "function": "one_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

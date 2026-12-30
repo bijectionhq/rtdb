@@ -456,6 +456,40 @@
       "defect": "Two trees with different numbers of members agree.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/tree.rs", "find": "if many != right.count() { return Some(false); }", "replace": "if many != right.count() { return Some(true); }"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/tree.rs", "function": "agree", "category": "postcondition not satisfied"}]
+    },
+    "no_row_is_empty": {
+      "defect": "Claims that no row of values is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/identity.rs",
+          "find": "        codes(a) == codes(b),\n    ensures a == b,",
+          "replace": "        codes(a) == codes(b),\n    ensures a == b, a.len() > 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/identity.rs",
+          "function": "heads_bind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_day_has_parts": {
+      "defect": "Claims that the parts of a head are never those of a day.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/identity.rs",
+          "find": "    requires tag_of(a) == tag_of(b), words_of(a) == words_of(b), content_of(a) == content_of(b),\n    ensures a == b,",
+          "replace": "    requires tag_of(a) == tag_of(b), words_of(a) == words_of(b), content_of(a) == content_of(b),\n    ensures a == b, !(a is DateDay),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/identity.rs",
+          "function": "parts_bind",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

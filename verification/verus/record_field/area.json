@@ -45,6 +45,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_chain_orders_neighbours_only": {
+      "defect": "Claims that two ordered items of a chain are neighbours.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/record_field.rs",
+          "find": "    ensures order(items[i], items[j]), items[i] != items[j],",
+          "replace": "    ensures order(items[i], items[j]), items[i] != items[j], j == i + 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/record_field.rs",
+          "function": "a_chain_repeats_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

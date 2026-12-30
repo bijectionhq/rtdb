@@ -568,6 +568,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "one_probe_admits_every_high_word": {
+      "defect": "Claims that a filter which admits one identity admits any other with its low word.",
+      "mutate": [
+        {
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
+          "find": "    ensures admits(after, low, high),",
+          "replace": "    ensures admits(after, low, high), forall|other: u64| #[trigger] admits(after, low, other),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
+          "function": "same_filter",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

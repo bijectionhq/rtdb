@@ -327,6 +327,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "no_rows_hold_a_principal": {
+      "defect": "Claims that a principal is revoked before any row is folded.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "impl<At: Copy> Default for RevocationRows<At> {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n        out.stands(),",
+          "replace": "impl<At: Copy> Default for RevocationRows<At> {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n        out.stands(), exists|p: Digest| #[trigger] out.holds(p),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -398,6 +398,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_walk_meets_no_row_twice": {
+      "defect": "Claims that a walk of the rows repeats none, which its premises do not say.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "    ensures walks(all, rows),",
+          "replace": "    ensures walks(all, rows), all.no_duplicates(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "rows_walk",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -541,6 +541,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "dates_that_tie_are_one_key": {
+      "defect": "Claims that keys which tie are the same key, although a day ties with its first instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/date_order.rs",
+          "find": "    ensures place_of(a) == place_of(b),",
+          "replace": "    ensures place_of(a) == place_of(b), a == b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/date_order.rs",
+          "function": "dates_that_tie_have_one_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

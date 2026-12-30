@@ -97,6 +97,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_operation_has_a_body": {
+      "defect": "Claims that no operation has an empty body.",
+      "mutate": [
+        {
+          "file": "rust/crates/format-keys/src/log_record/operation.rs",
+          "find": "pub proof fn framed(tag: int, body: Seq<u8>)\n    requires placed(tag), body.len() <= u64::MAX,\n    ensures\n",
+          "replace": "pub proof fn framed(tag: int, body: Seq<u8>)\n    requires placed(tag), body.len() <= u64::MAX,\n    ensures\n        body.len() > 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format-keys/src/log_record/operation.rs",
+          "function": "framed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

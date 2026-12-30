@@ -309,6 +309,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_walk_meets_no_item_twice": {
+      "defect": "Claims that a walk is as long as its set, although an item can come twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "        forall|k: int| 0 <= k < all.len() ==> items.contains(*(#[trigger] all[k])),\n",
+          "replace": "        forall|k: int| 0 <= k < all.len() ==> items.contains(*(#[trigger] all[k])),\n        all.len() == items.len(),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "items_walk",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

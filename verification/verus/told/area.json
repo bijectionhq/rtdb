@@ -3694,6 +3694,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "no_sender_says_a_limit": {
+      "defect": "Claims that a sender never says a limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/reach.rs",
+          "find": "    requires says(told, one), says(told, other),\n    ensures one == other,",
+          "replace": "    requires says(told, one), says(told, other),\n    ensures one == other, one is None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/reach.rs",
+          "function": "one_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_cut_is_at_zero": {
+      "defect": "Claims that each named cut is at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "find": "    requires form.says(one), form.says(other),\n    ensures one == other,",
+          "replace": "    requires form.says(one), form.says(other),\n    ensures one == other, one.position == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "function": "one_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

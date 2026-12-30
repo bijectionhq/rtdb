@@ -1417,6 +1417,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_table_before_was_selected": {
+      "defect": "Claims that every table before this one was due.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "    ensures selects(before.push(i), tables, i + 1, cut),",
+          "replace": "    ensures selects(before.push(i), tables, i + 1, cut), before.len() == i,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

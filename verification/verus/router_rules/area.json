@@ -436,6 +436,23 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "a_trial_has_a_cell": {
+      "defect": "Claims that no trial is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "    ensures found(trial, u16::MAX as int) == trial.len(),",
+          "replace": "    ensures found(trial, u16::MAX as int) == trial.len(), trial.len() > 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "function": "all_cells_find_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

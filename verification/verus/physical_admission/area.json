@@ -934,6 +934,40 @@
       "defect": "Every recovery target claims to be a bucket.",
       "mutate": [{"file": "rust/crates/unit-store/src/retirement/codec.rs", "find": "(self is Bucket) == (self.raw().len() > 0),", "replace": "self is Bucket,"}],
       "expect": [{"file": "rust/crates/unit-store/src/retirement/codec.rs", "function": "exact", "category": "postcondition not satisfied"}]
+    },
+    "nothing_follows_a_record": {
+      "defect": "Claims that no bytes follow a retirement record.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "            ensures parse(self.wire() + tail) == Some((*self, tail)),",
+          "replace": "            ensures parse(self.wire() + tail) == Some((*self, tail)), tail.len() == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "function": "appended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_admission_is_settled": {
+      "defect": "Claims that each admission is recorded as settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "        pub proof fn valid_record(&self)\n            requires self.valid(),\n            ensures self.record().valid(),",
+          "replace": "        pub proof fn valid_record(&self)\n            requires self.valid(),\n            ensures self.record().valid(), self.record() is Settled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "function": "valid_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

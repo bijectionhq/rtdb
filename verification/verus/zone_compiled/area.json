@@ -551,6 +551,23 @@
       "defect": "The tags of a page claim to take one byte less each.",
       "mutate": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "find": "ensures end_to_end(views(tags)).len() == 32 * tags.len(),", "replace": "ensures end_to_end(views(tags)).len() == 31 * tags.len(),"}],
       "expect": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "function": "tags_have_one_width", "category": "postcondition not satisfied"}]
+    },
+    "one_side_has_the_join": {
+      "defect": "Claims that the marks which were added already have all of the join.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "        has_all(held | more, more),\n",
+          "replace": "        has_all(held | more, more),\n        has_all(more, held | more),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "function": "a_join_has_both",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

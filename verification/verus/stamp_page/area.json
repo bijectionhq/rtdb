@@ -192,6 +192,23 @@
       "defect": "Require recovered codes to fit in one bit less than their width.",
       "mutate": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "find": "assert(narrow(a[i], width) && narrow(b[i], width));", "replace": "assert(width == 0 || narrow(a[i], width - 1));"}],
       "expect": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "function": "one_reading_of_codes", "category": "assertion failed"}]
+    },
+    "nothing_follows_a_page": {
+      "defect": "Claims that no bytes follow a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/page.rs",
+          "find": "    ensures rows == expected, rest == tail,",
+          "replace": "    ensures rows == expected, rest == tail, rest.len() == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/page.rs",
+          "function": "read_written",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

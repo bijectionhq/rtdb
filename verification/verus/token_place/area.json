@@ -127,6 +127,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_token_has_a_record": {
+      "defect": "Claims that no token has an empty record.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "find": "        token(database, generation, purpose, record).len() >= 56,\n",
+          "replace": "        token(database, generation, purpose, record).len() >= 56,\n        record.len() > 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "function": "parts_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

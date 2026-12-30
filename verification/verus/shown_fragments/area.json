@@ -284,6 +284,23 @@
       "defect": "A cell claims to say the end of the first instant of the next one.",
       "mutate": [{"file": "rust/crates/fold-core/src/temporal/shown_step.rs", "find": "<= at < valid_times[cell + 1].0\n        ==>", "replace": "<= at <= valid_times[cell + 1].0\n        ==>"}],
       "expect": [{"file": "rust/crates/fold-core/src/temporal/shown_step.rs", "function": "a_cell_has_one_end", "category": "postcondition not satisfied"}]
+    },
+    "every_piece_shows_a_fragment": {
+      "defect": "Claims that each piece shows a fragment, although the read can ask for another system time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "    ensures asked.told_below(until, with(items, found), upper as int),",
+          "replace": "    ensures asked.told_below(until, with(items, found), upper as int), found is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "function": "one_more_piece",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
