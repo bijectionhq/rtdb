@@ -12,8 +12,6 @@
   ],
   "required_functions": {
     "proof::zeros::member_decreases": "rust/crates/storage-encoding/src/order/zeros.rs",
-    "proof::zeros::keys_that_tie_match_shape": "rust/crates/storage-encoding/src/order/zeros.rs",
-    "proof::zeros::tied_heads": "rust/crates/storage-encoding/src/order/zeros.rs",
     "proof::zeros::one_shape_has_one_length": "rust/crates/storage-encoding/src/order/zeros.rs",
     "proof::zeros::list": "rust/crates/storage-encoding/src/order/zeros.rs",
     "proof::zeros::by_zeros": "rust/crates/storage-encoding/src/order/zeros.rs",
@@ -25,16 +23,6 @@
       "defect": "Claim that a list of zeros has only one member.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/order/zeros.rs", "find": "ensures is_smaller_than(members@[at], zeros),", "replace": "ensures is_smaller_than(members@[at], zeros), members@.len() == 1,"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/order/zeros.rs", "function": "member_decreases", "category": "postcondition not satisfied"}]
-    },
-    "keys_that_tie_are_scalars": {
-      "defect": "Claim that keys that tie have no members.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/order/zeros.rs", "find": "    requires order(tied_rule(rest), key_tree(a), key_tree(b)) == Order::Equal, shaped(a, left), shaped(b, right),\n    ensures one_shape(left, right, 0),", "replace": "    requires order(tied_rule(rest), key_tree(a), key_tree(b)) == Order::Equal, shaped(a, left), shaped(b, right),\n    ensures one_shape(left, right, 0), left is Scalar,"}],
-      "expect": [{"file": "rust/crates/storage-encoding/src/order/zeros.rs", "function": "keys_that_tie_match_shape", "category": "postcondition not satisfied"}]
-    },
-    "no_tied_key_has_members": {
-      "defect": "Claim that two keys that tie are never nested.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/order/zeros.rs", "find": "has_members(a) == has_members(b),", "replace": "has_members(a) == has_members(b), !has_members(a),"}],
-      "expect": [{"file": "rust/crates/storage-encoding/src/order/zeros.rs", "function": "tied_heads", "category": "postcondition not satisfied"}]
     },
     "count_right_scalars_from_next_member": {
       "defect": "Skip the current member when counting signs on the right.",

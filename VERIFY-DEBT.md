@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **fix(bindings): drop two laws that w28_c01_steps does not compile (2026-12-30)** Central verification remains pending for the baseline of `w28_c01_steps`.
+  Confirm that `in_place.json` still judges `tied_heads` and `keys_that_tie_match_shape`, which only the build in place compiles.
+  The bindings gate finds a function by its text, so it does not see that a `feature = "verus"` block leaves it out of an area.
+
 - [ ] **test(bindings): require 28 challenged trait bodies on named types (2026-12-30)** Central verification remains pending for the bindings gate and the baselines of `bloom_container`, `canonical_codec`, `conformance_vectors`, `filter_meaning`, `fold`, `idle_codec`, `page_note` and `plan_driver`.
   Confirm solver evidence under each new name, which takes the type of the implementation as `Lent::step` and `Listed::commit` do.
   Least certain are the names of the 16 proof functions, because every earlier entry of this form names executable code.
