@@ -66,6 +66,41 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_row_without_the_deadline_expires": {
+      "defect": "A row that ended before the nominated time expires at it.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "find": "    found && !blocked\n", "replace": "    !blocked\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "function": "expires_together", "category": "postcondition not satisfied"}]
+    },
+    "an_unread_slice_settles_the_row": {
+      "defect": "A row with a slice that was not read is passed over.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "find": "                return true;\n", "replace": "                return false;\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "function": "expires_together", "category": "postcondition not satisfied"}]
+    },
+    "an_open_end_does_not_block": {
+      "defect": "A row with a slice that never ends expires.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "find": "proof! { assert(!ended_by(ends@[i as int], at)); }\n                blocked = true;", "replace": "proof! { assert(!ended_by(ends@[i as int], at)); }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "function": "expires_together", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "the_deadline_is_not_found": {
+      "defect": "A slice that ends at the nominated time is not counted.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "find": "                if time == at { found = true; }\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "function": "expires_together", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "a_later_end_does_not_block": {
+      "defect": "A row with a slice that ends after the nominated time expires.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "find": "                if time > at { blocked = true; }\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "function": "expires_together", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "the_deadline_blocks_itself": {
+      "defect": "A slice that ends at the nominated time keeps the row alive.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "find": "if time > at { blocked = true; }", "replace": "if time >= at { blocked = true; }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "function": "expires_together", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "a_deadline_behind_the_cursor_is_in_the_window": {
+      "defect": "A deadline that was visited before is nominated again.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "find": "    at <= through && past_cursor\n", "replace": "    at <= through\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs", "function": "in_window", "category": "postcondition not satisfied"}]
     }
   }
 }

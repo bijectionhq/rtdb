@@ -152,6 +152,36 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_living_database_loses_its_name": {
+      "defect": "The name of a living database goes to the next create.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/ended_name.rs", "find": "BoundHead::Living => NameNext::Serves,", "replace": "BoundHead::Living => NameNext::Free,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/ended_name.rs", "function": "name_next", "category": "postcondition not satisfied"}]
+    },
+    "a_name_without_a_birth_is_kept": {
+      "defect": "A name whose database was never born is not freed.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/ended_name.rs", "find": "BoundHead::Absent => NameNext::Free,", "replace": "BoundHead::Absent => NameNext::Keep,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/ended_name.rs", "function": "name_next", "category": "postcondition not satisfied"}]
+    },
+    "a_successor_does_not_get_the_name": {
+      "defect": "The name of a lost database is not passed to its successor.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/ended_name.rs", "find": "successor: Some(to) } => NameNext::PassOn(to),", "replace": "successor: Some(_) } => NameNext::Keep,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/ended_name.rs", "function": "name_next", "category": "postcondition not satisfied"}]
+    },
+    "a_foreign_record_names_the_database": {
+      "defect": "A record about another database holds the disposal back.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/ended_name.rs", "find": "NameHeld::Bound { ours } | NameHeld::Dropped { ours } => ours,", "replace": "NameHeld::Bound { .. } | NameHeld::Dropped { .. } => true,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/ended_name.rs", "function": "still_names", "category": "postcondition not satisfied"}]
+    },
+    "a_moved_database_is_still_named": {
+      "defect": "A pool that the database left still names it as its own.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/ended_name.rs", "find": "NameHeld::Unrecorded | NameHeld::Moved | NameHeld::Retiring => false,", "replace": "NameHeld::Moved => true,\n        NameHeld::Unrecorded | NameHeld::Retiring => false,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/ended_name.rs", "function": "still_names", "category": "postcondition not satisfied"}]
+    },
+    "a_retiring_database_is_still_named": {
+      "defect": "A disposal that began holds itself back.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/ended_name.rs", "find": "NameHeld::Unrecorded | NameHeld::Moved | NameHeld::Retiring => false,", "replace": "NameHeld::Retiring => true,\n        NameHeld::Unrecorded | NameHeld::Moved => false,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/ended_name.rs", "function": "still_names", "category": "postcondition not satisfied"}]
     }
   }
 }

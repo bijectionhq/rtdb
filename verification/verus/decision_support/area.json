@@ -106,6 +106,41 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_closed_list_takes_a_prefix_match": {
+      "defect": "A closed list takes a place that it does not name.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n", "replace": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed || place.prefix_match,\n"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "takes", "category": "postcondition not satisfied"}]
+    },
+    "a_listed_place_needs_a_prefix": {
+      "defect": "A selection of prefixes leaves out the places that it lists.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.listed || place.prefix_match,\n", "replace": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.prefix_match,\n"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "takes", "category": "postcondition not satisfied"}]
+    },
+    "a_prefix_takes_no_member": {
+      "defect": "A selection of prefixes takes only the places that it lists.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.listed || place.prefix_match,\n", "replace": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.listed,\n"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "takes", "category": "postcondition not satisfied"}]
+    },
+    "a_registry_takes_its_own_list": {
+      "defect": "A registry takes a place for being listed.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.listed || place.prefix_match,\n        Places::Members => place.member,\n", "replace": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.listed || place.prefix_match,\n        Places::Members => place.listed || place.member,\n"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "takes", "category": "postcondition not satisfied"}]
+    },
+    "the_list_hides_the_prefixes": {
+      "defect": "A selection of prefixes that also lists places counts as a closed list.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "    } else if prefixes {\n        Places::Prefixes\n    } else if lists {\n        Places::Listed\n", "replace": "    } else if lists {\n        Places::Listed\n    } else if prefixes {\n        Places::Prefixes\n"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "naming", "category": "postcondition not satisfied"}]
+    },
+    "a_selection_without_names_is_a_closed_list": {
+      "defect": "A selection that names no place counts as an empty list.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "    } else {\n        Places::Every\n", "replace": "    } else {\n        Places::Listed\n"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "naming", "category": "postcondition not satisfied"}]
+    },
+    "a_closed_list_counts_as_open": {
+      "defect": "A selection that lists all its places is not closed.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "        Places::Listed => true,", "replace": "        Places::Listed => false,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "is_closed", "category": "postcondition not satisfied"}]
     }
   }
 }

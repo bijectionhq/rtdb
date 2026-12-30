@@ -84,6 +84,61 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_recorded_version_is_told_as_zero": {
+      "defect": "A version that was recorded is reported as zero.",
+      "mutate": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "find": "        Some(at) => at,\n", "replace": "        Some(_) => Version(0),\n"}],
+      "expect": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "function": "version_or_zero", "category": "postcondition not satisfied"}]
+    },
+    "an_earlier_application_is_told_as_this_one": {
+      "defect": "A publication that was applied before is reported as applied now.",
+      "mutate": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "find": "pub(super) fn report<T>(\n    verdict: Verdict<T>, witness: Option<Version>, erase: Option<Version>, forgotten: Version,\n) -> Report<T> {\n    match verdict {\n        Verdict::Applied => Report::Applied,\n        Verdict::AlreadyApplied => Report::AlreadyApplied,", "replace": "pub(super) fn report<T>(\n    verdict: Verdict<T>, witness: Option<Version>, erase: Option<Version>, forgotten: Version,\n) -> Report<T> {\n    match verdict {\n        Verdict::Applied => Report::Applied,\n        Verdict::AlreadyApplied => Report::Applied,"}],
+      "expect": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "function": "report", "category": "postcondition not satisfied"}]
+    },
+    "a_tail_mismatch_is_told_as_a_late_plan": {
+      "defect": "A tail that does not match is reported as a plan that does not follow.",
+      "mutate": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "find": "Verdict::TailMismatch => Report::TailMismatch,\n        Verdict::InputNotLive(name) => Report::File(FileFault::InputNotLive(name)),\n        Verdict::OutputNotFresh(name) => Report::File(FileFault::OutputNotFresh(name)),\n        Verdict::Tainted(name) => Report::File(FileFault::Tainted(name, version_or_zero(erase))),", "replace": "Verdict::TailMismatch => Report::NotAfterPlan,\n        Verdict::InputNotLive(name) => Report::File(FileFault::InputNotLive(name)),\n        Verdict::OutputNotFresh(name) => Report::File(FileFault::OutputNotFresh(name)),\n        Verdict::Tainted(name) => Report::File(FileFault::Tainted(name, version_or_zero(erase))),"}],
+      "expect": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "function": "report", "category": "postcondition not satisfied"}]
+    },
+    "a_dead_input_is_told_as_a_stale_output": {
+      "defect": "An input that is not live is reported as an output that is not fresh.",
+      "mutate": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "find": "Verdict::InputNotLive(name) => Report::File(FileFault::InputNotLive(name)),\n        Verdict::OutputNotFresh(name) => Report::File(FileFault::OutputNotFresh(name)),\n        Verdict::Tainted(name) => Report::File(FileFault::Tainted(name, version_or_zero(erase))),", "replace": "Verdict::InputNotLive(name) => Report::File(FileFault::OutputNotFresh(name)),\n        Verdict::OutputNotFresh(name) => Report::File(FileFault::OutputNotFresh(name)),\n        Verdict::Tainted(name) => Report::File(FileFault::Tainted(name, version_or_zero(erase))),"}],
+      "expect": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "function": "report", "category": "postcondition not satisfied"}]
+    },
+    "a_stale_output_is_told_as_a_dead_input": {
+      "defect": "An output that is not fresh is reported as an input that is not live.",
+      "mutate": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "find": "Verdict::OutputNotFresh(name) => Report::File(FileFault::OutputNotFresh(name)),\n        Verdict::Tainted(name) => Report::File(FileFault::Tainted(name, version_or_zero(erase))),", "replace": "Verdict::OutputNotFresh(name) => Report::File(FileFault::InputNotLive(name)),\n        Verdict::Tainted(name) => Report::File(FileFault::Tainted(name, version_or_zero(erase))),"}],
+      "expect": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "function": "report", "category": "postcondition not satisfied"}]
+    },
+    "wrong_evidence_is_told_as_an_unread_file": {
+      "defect": "Wrong held evidence is reported as a file that was not read.",
+      "mutate": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "find": "Verdict::Tainted(name) => Report::File(FileFault::Tainted(name, version_or_zero(erase))),\n        Verdict::WrongHeldEvidence(name) => Report::File(FileFault::WrongHeldEvidence(name)),", "replace": "Verdict::Tainted(name) => Report::File(FileFault::Tainted(name, version_or_zero(erase))),\n        Verdict::WrongHeldEvidence(name) => Report::File(FileFault::Unread(name)),"}],
+      "expect": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "function": "report", "category": "postcondition not satisfied"}]
+    },
+    "an_unread_file_is_told_as_wrong_evidence": {
+      "defect": "A file that was not read is reported as wrong held evidence.",
+      "mutate": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "find": "Verdict::Unread(name) => Report::File(FileFault::Unread(name)),\n        Verdict::FalseWitness => Report::History(HistoryFault::FalseWitness(version_or_zero(witness))),", "replace": "Verdict::Unread(name) => Report::File(FileFault::WrongHeldEvidence(name)),\n        Verdict::FalseWitness => Report::History(HistoryFault::FalseWitness(version_or_zero(witness))),"}],
+      "expect": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "function": "report", "category": "postcondition not satisfied"}]
+    },
+    "a_false_witness_names_the_erase": {
+      "defect": "A false witness is reported at the version of the erase.",
+      "mutate": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "find": "Verdict::FalseWitness => Report::History(HistoryFault::FalseWitness(version_or_zero(witness))),", "replace": "Verdict::FalseWitness => Report::History(HistoryFault::FalseWitness(version_or_zero(erase))),"}],
+      "expect": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "function": "report", "category": "postcondition not satisfied"}]
+    },
+    "an_erase_since_the_plan_names_the_witness": {
+      "defect": "An erase since the plan is reported at the version of the witness.",
+      "mutate": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "find": "Verdict::ErasedSincePlan => Report::History(HistoryFault::ErasedSincePlan(version_or_zero(erase))),", "replace": "Verdict::ErasedSincePlan => Report::History(HistoryFault::ErasedSincePlan(version_or_zero(witness))),"}],
+      "expect": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "function": "report", "category": "postcondition not satisfied"}]
+    },
+    "an_erase_since_the_plan_is_told_as_a_forgotten_plan": {
+      "defect": "An erase since the plan is reported as a plan that was forgotten.",
+      "mutate": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "find": "Verdict::ErasedSincePlan => Report::History(HistoryFault::ErasedSincePlan(version_or_zero(erase))),", "replace": "Verdict::ErasedSincePlan => Report::History(HistoryFault::PlanForgotten(version_or_zero(erase))),"}],
+      "expect": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "function": "report", "category": "postcondition not satisfied"}]
+    },
+    "a_forgotten_plan_names_the_erase": {
+      "defect": "A forgotten plan is reported at the version of the erase.",
+      "mutate": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "find": "Verdict::ErasedSincePlan => Report::History(HistoryFault::ErasedSincePlan(version_or_zero(erase))),\n        Verdict::PlanForgotten => Report::History(HistoryFault::PlanForgotten(forgotten)),", "replace": "Verdict::ErasedSincePlan => Report::History(HistoryFault::ErasedSincePlan(version_or_zero(erase))),\n        Verdict::PlanForgotten => Report::History(HistoryFault::PlanForgotten(version_or_zero(erase))),"}],
+      "expect": [{"file": "rust/crates/catalog/src/publish/publish_w42_step.rs", "function": "report", "category": "postcondition not satisfied"}]
     }
   }
 }

@@ -42,6 +42,66 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_series_needs_no_record": {
+      "defect": "The versions of an instant series are not appended.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/sorts.rs", "find": "sort, Sort::Series | Sort::AddCounter | Sort::SettleCounter | Sort::Global", "replace": "sort, Sort::AddCounter | Sort::SettleCounter | Sort::Global"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/sorts.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "an_added_counter_needs_no_record": {
+      "defect": "An addition to a counter is not appended.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/sorts.rs", "find": "sort, Sort::Series | Sort::AddCounter | Sort::SettleCounter | Sort::Global", "replace": "sort, Sort::Series | Sort::SettleCounter | Sort::Global"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/sorts.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "a_settled_counter_needs_no_record": {
+      "defect": "The settlement of a counter is not appended.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/sorts.rs", "find": "sort, Sort::Series | Sort::AddCounter | Sort::SettleCounter | Sort::Global", "replace": "sort, Sort::Series | Sort::AddCounter | Sort::Global"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/sorts.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "global_state_needs_no_record": {
+      "defect": "A write of global state is not appended.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/sorts.rs", "find": "sort, Sort::Series | Sort::AddCounter | Sort::SettleCounter | Sort::Global", "replace": "sort, Sort::Series | Sort::AddCounter | Sort::SettleCounter"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/sorts.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "a_settled_counter_waits_for_no_round": {
+      "defect": "The settlement of a counter is decided without a keeper time.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/sorts.rs", "find": "Ask::Round => matches!(sort, Sort::Erase | Sort::SettleCounter),", "replace": "Ask::Round => matches!(sort, Sort::Erase),"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/sorts.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "a_reclaim_page_counts_as_an_erase": {
+      "defect": "A reclaim page is taken for an erase.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/sorts.rs", "find": "Ask::Erase => matches!(sort, Sort::Erase),", "replace": "Ask::Erase => matches!(sort, Sort::Erase | Sort::Reclaim),"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/sorts.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "a_settled_counter_counts_as_global_state": {
+      "defect": "The settlement of a counter is taken for a write of global state.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/sorts.rs", "find": "Ask::Global => matches!(sort, Sort::Global),", "replace": "Ask::Global => matches!(sort, Sort::Global | Sort::SettleCounter),"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/sorts.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "a_settled_counter_belongs_to_the_caller": {
+      "defect": "The settlement of a counter is taken for a write of the caller's own counter.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/sorts.rs", "find": "Ask::OwnCounter => matches!(sort, Sort::AddCounter),", "replace": "Ask::OwnCounter => matches!(sort, Sort::AddCounter | Sort::SettleCounter),"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/sorts.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "a_sweep_page_answers_as_a_reclaim_page": {
+      "defect": "A question about sweep pages is answered for reclaim pages.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/sorts.rs", "find": "Ask::Sweep => matches!(sort, Sort::Sweep),", "replace": "Ask::Sweep => matches!(sort, Sort::Reclaim),"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/sorts.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "a_reclaim_page_answers_as_a_sweep_page": {
+      "defect": "A question about reclaim pages is answered for sweep pages.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/sorts.rs", "find": "Ask::Reclaim => matches!(sort, Sort::Reclaim),", "replace": "Ask::Reclaim => matches!(sort, Sort::Sweep),"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/sorts.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "a_seed_page_answers_as_a_stage_activation": {
+      "defect": "A question about seed pages is answered for stage activations.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/sorts.rs", "find": "Ask::Seed => matches!(sort, Sort::Seed),", "replace": "Ask::Seed => matches!(sort, Sort::ActivateStage),"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/sorts.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "a_stage_activation_answers_as_a_seed_page": {
+      "defect": "A question about stage activations is answered for seed pages.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/sorts.rs", "find": "Ask::ActivateStage => matches!(sort, Sort::ActivateStage),", "replace": "Ask::ActivateStage => matches!(sort, Sort::Seed),"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/sorts.rs", "function": "answers", "category": "postcondition not satisfied"}]
     }
   }
 }

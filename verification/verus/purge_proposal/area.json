@@ -84,6 +84,31 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "the_first_proposal_is_not_written": {
+      "defect": "A receipt is not proposed where none was recorded.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs", "find": "        None | Some(Receipt::Withdrawn) => Ruling::Write(Receipt::Prepared(receipt.clone())),\n", "replace": "        None => Ruling::Keep,\n        Some(Receipt::Withdrawn) => Ruling::Write(Receipt::Prepared(receipt.clone())),\n"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs", "function": "preparing", "category": "postcondition not satisfied"}]
+    },
+    "a_withdrawn_proposal_blocks_the_next": {
+      "defect": "No proposal takes the place of one that was withdrawn.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs", "find": "        None | Some(Receipt::Withdrawn) => Ruling::Write(Receipt::Prepared(receipt.clone())),\n", "replace": "        None => Ruling::Write(Receipt::Prepared(receipt.clone())),\n        Some(Receipt::Withdrawn) => Ruling::Keep,\n"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs", "function": "preparing", "category": "postcondition not satisfied"}]
+    },
+    "a_withdrawal_leaves_the_proposal": {
+      "defect": "A proposal that is taken back still stands.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs", "find": "Some(Receipt::Prepared(_)) => Ruling::Write(Receipt::Withdrawn),", "replace": "Some(Receipt::Prepared(_)) => Ruling::Keep,"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs", "function": "withdrawing", "category": "postcondition not satisfied"}]
+    },
+    "a_proposal_is_refused_as_published": {
+      "defect": "A proposal that was never published is refused as a published receipt.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs", "find": "Some(Receipt::Prepared(_)) => Ruling::Write(Receipt::Withdrawn),", "replace": "Some(Receipt::Prepared(_)) => Ruling::Refuse(Published),"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs", "function": "withdrawing", "category": "postcondition not satisfied"}]
+    },
+    "a_withdrawal_reopens_a_receipt_given_up": {
+      "defect": "A receipt that was given up becomes withdrawn, so a later proposal can take its place.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs", "find": "        None | Some(Receipt::Withdrawn | Receipt::GivenUp) => Ruling::Keep,", "replace": "        None | Some(Receipt::Withdrawn) => Ruling::Keep,\n        Some(Receipt::GivenUp) => Ruling::Write(Receipt::Withdrawn),"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs", "function": "withdrawing", "category": "postcondition not satisfied"}]
     }
   }
 }

@@ -893,6 +893,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - [ ] **test(bindings): require replacement evidence and challenge register declarations (2026-12-30)** Central verification remains pending for the bindings gate and the `control_family` and `write_discipline` areas.
   Confirm that `control_family` reports `WriteDiscipline::allows_replace` and that the 45 new controls fail at the named postconditions.
 
+- [ ] **test(bindings): challenge 84 untested decisions in nine Verus areas (2026-12-30)** Run `python3 verification/rtdb/run_area.py <area>` for `decision_support`, `ended_name`, `purge_proposal`, `w42_a13_steps`, `w42_a14_steps`, `w43_a14_steps`, `w44_a14_steps`, `w46_a04_steps` and `w47_a03_steps`.
+  Confirm that each of the 84 new controls fails with its named diagnostic; the expected categories come from reading the contracts.
+  Least certain are the four edits inside the loop of `expires_together`, which must fail only as a loop invariant.
+  Run `python3 -B verification/rtdb/check_verus_bindings.py`.
+
 - [ ] **test(bindings): challenge 64 unexercised decisions in five Verus areas (2026-12-30)** Run `python3 verification/rtdb/run_area.py <area>` for `adapter_pin_counts`, `listed_turns`, `seat_tenure`, `whole_answer` and `witness_line`.
   Confirm that each of the 64 new controls fails with its named diagnostic; the expected categories come from reading the contracts.
   Least certain are the two order term bounds of `first_invalid`, which must fail as a loop invariant, and `a_list_hides_the_missing_field`, whose return is inside a loop.

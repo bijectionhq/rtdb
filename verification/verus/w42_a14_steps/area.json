@@ -66,6 +66,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "and_is_lowered_as_or": {
+      "defect": "AND is evaluated as OR.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::And => return Binary::And,", "replace": "BinaryOp::And => return Binary::Or,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "a_difference_is_a_sum": {
+      "defect": "Subtraction runs the kernel of addition.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::Subtract => ScalarId::Sub,", "replace": "BinaryOp::Subtract => ScalarId::Add,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "a_quotient_is_a_remainder": {
+      "defect": "Division runs the kernel of the remainder.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::Divide => ScalarId::Div,", "replace": "BinaryOp::Divide => ScalarId::Mod,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "a_remainder_is_a_quotient": {
+      "defect": "The remainder runs the kernel of division.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::Modulo => ScalarId::Mod,", "replace": "BinaryOp::Modulo => ScalarId::Div,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "equality_matches_two_nulls": {
+      "defect": "Plain equality holds for two nulls.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::Eq => ScalarId::Eq,", "replace": "BinaryOp::Eq => ScalarId::NullEq,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "inequality_tells_null_from_a_value": {
+      "defect": "Plain inequality holds for a null and a value.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::NotEq => ScalarId::NotEq,", "replace": "BinaryOp::NotEq => ScalarId::DistinctFrom,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "distinctness_is_unknown_for_a_null": {
+      "defect": "IS DISTINCT FROM is unknown where one side is null.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::IsDistinctFrom => ScalarId::DistinctFrom,", "replace": "BinaryOp::IsDistinctFrom => ScalarId::NotEq,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "sameness_is_unknown_for_two_nulls": {
+      "defect": "IS NOT DISTINCT FROM is unknown where both sides are null.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::IsNotDistinctFrom => ScalarId::NullEq,", "replace": "BinaryOp::IsNotDistinctFrom => ScalarId::Eq,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "less_takes_an_equal_value": {
+      "defect": "A strict upper bound takes the bound itself.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::Lt => ScalarId::Lt,", "replace": "BinaryOp::Lt => ScalarId::LtEq,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "at_most_leaves_out_an_equal_value": {
+      "defect": "An inclusive upper bound leaves out the bound itself.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::LtEq => ScalarId::LtEq,", "replace": "BinaryOp::LtEq => ScalarId::Lt,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "greater_takes_an_equal_value": {
+      "defect": "A strict lower bound takes the bound itself.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::Gt => ScalarId::Gt,", "replace": "BinaryOp::Gt => ScalarId::GtEq,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "at_least_leaves_out_an_equal_value": {
+      "defect": "An inclusive lower bound leaves out the bound itself.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::GtEq => ScalarId::GtEq,", "replace": "BinaryOp::GtEq => ScalarId::Gt,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "a_bit_mask_is_a_union": {
+      "defect": "The AND of bits runs the kernel of their OR.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::BitAnd => ScalarId::BitAnd,", "replace": "BinaryOp::BitAnd => ScalarId::BitOr,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "a_bit_difference_is_a_union": {
+      "defect": "The XOR of bits runs the kernel of their OR.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::BitXor => ScalarId::BitXor,", "replace": "BinaryOp::BitXor => ScalarId::BitOr,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "a_left_shift_goes_right": {
+      "defect": "A left shift runs the kernel of a right shift.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::ShiftLeft => ScalarId::BitShiftLeft,", "replace": "BinaryOp::ShiftLeft => ScalarId::BitShiftRight,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "a_right_shift_goes_left": {
+      "defect": "A right shift runs the kernel of a left shift.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "BinaryOp::ShiftRight => ScalarId::BitShiftRight,", "replace": "BinaryOp::ShiftRight => ScalarId::BitShiftLeft,"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "lower_binary", "category": "postcondition not satisfied"}]
+    },
+    "a_short_circuit_operator_has_a_kernel": {
+      "defect": "AND and OR claim a scalar kernel.",
+      "mutate": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "find": "        Binary::Kernel(scalar) => Some(scalar),\n        Binary::And | Binary::Or => None,", "replace": "        Binary::Kernel(scalar) => Some(scalar),\n        Binary::And | Binary::Or => Some(ScalarId::Eq),"}],
+      "expect": [{"file": "rust/crates/eval/src/program/program_w42_step.rs", "function": "scalar", "category": "postcondition not satisfied"}]
     }
   }
 }

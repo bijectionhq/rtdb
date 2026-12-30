@@ -138,6 +138,31 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_cursor_outside_the_range_resumes": {
+      "defect": "A window whose cursor left the range is resumed.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "find": "    examined != 0 && inside", "replace": "    examined != 0"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "function": "can_resume", "category": "postcondition not satisfied"}]
+    },
+    "a_closed_scan_reads_on": {
+      "defect": "A scan that ended asks for another batch.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "find": "    is_open && start <= held && held - start <= limit", "replace": "    start <= held && held - start <= limit"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "function": "needs_batch", "category": "postcondition not satisfied"}]
+    },
+    "a_posting_outside_the_range_belongs": {
+      "defect": "A posting outside the range is taken for one of its place.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "find": "    same_place && inside", "replace": "    same_place"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "function": "posting_belongs", "category": "postcondition not satisfied"}]
+    },
+    "a_superseded_row_is_visible": {
+      "defect": "A row that is no longer current is shown.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "find": "    current && selected && beyond", "replace": "    selected && beyond"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "function": "visible", "category": "postcondition not satisfied"}]
+    },
+    "an_unselected_row_is_visible": {
+      "defect": "A row that the request did not select is shown.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "find": "    current && selected && beyond", "replace": "    current && beyond"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "function": "visible", "category": "postcondition not satisfied"}]
     }
   }
 }
