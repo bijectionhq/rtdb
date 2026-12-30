@@ -36,8 +36,8 @@ pub(super) fn page_is_whole(
     answers == queries && work == if report { queries } else { 0 }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum AnswerWork<T> {
     Unreported,
     Check(T, bool),

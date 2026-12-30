@@ -114,8 +114,8 @@ pub(super) fn first_restore(held: Option<RestoreMarker>, candidate: RestoreMarke
     }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum RestoreWindow<M> {
     Project,
     Retry,
@@ -377,8 +377,8 @@ pub(super) fn any_place(empty_key: bool, unplaced_erase: bool) -> bool {
     empty_key && unplaced_erase
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum TouchAudience<K> {
     Keyed(K),
     Place,

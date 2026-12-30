@@ -148,8 +148,8 @@ pub(super) fn marker_versions(
         && same_time(signed.2, surviving.1) && same_time(signed.2, restored.2) && same_time(signed.2, marker.1)
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum RestoreProof<M, C, E> {
     Unchanged,
     Cold(M, C, E),

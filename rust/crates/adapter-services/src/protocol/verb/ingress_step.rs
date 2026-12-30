@@ -164,8 +164,8 @@ pub(crate) fn needs_witness(verb: Verb) -> bool {
 }
 
 /// Only a single header can proceed to peer and deadline validation.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Answer<T> {
     Check(T),
     Plain,

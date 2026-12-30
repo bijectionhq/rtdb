@@ -26,8 +26,8 @@ pub(super) fn reads_every_place(at_epoch: bool, held: Held) -> bool {
 }
 
 /// A speculative read checks credentials only. A bound page must use its own capture tick.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum ReadScope<S> {
     Reader,
     Bound,
@@ -174,8 +174,8 @@ pub(super) fn submit_failure(late: bool, unknown: bool) -> SubmitFailure {
 }
 
 /// The client gave a tag to record beside its grant, and the caller has no grant to record.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) struct TagWithoutGrant;
 
 /// The grant and the client's tag that a write records. A tag is recorded beside a grant or refused, never dropped.

@@ -8,8 +8,8 @@
 use vstd::prelude::*;
 
 /// An exact floor carries both its seal and its frame before packing and after admission.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum FloorProof<E, G, B> {
     Exact(E),
     Genesis(G),
