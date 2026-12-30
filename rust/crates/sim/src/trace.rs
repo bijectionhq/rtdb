@@ -37,15 +37,13 @@ pub open spec fn maintenance_completed(storage_ok: bool, held_back: bool) -> boo
 
 /// What a handle asked for.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub enum Call { Submit, Read, Changes, Pin, Unpin, RetainedFloor, RaiseFloor, WitnessedTime }
 
 /// How a call ended for its caller.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub enum CallEnd {
     /// The link was cut or the database was down.
@@ -57,8 +55,7 @@ pub enum CallEnd {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub enum EffectKind {
     Opened,
@@ -79,8 +76,7 @@ pub enum EffectKind {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub struct Effect {
     /// The virtual time since the simulation began.
@@ -209,8 +205,7 @@ pub(crate) fn follow_effect<T>(answer: Option<T>) -> Option<(T, EffectKind)> {
 
 /// Every effect up to the moment when it was taken. Two runs of one seed that make the same calls have the same trace.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct EffectTrace(Vec<Effect>);
 
 #[cfg(verus_keep_ghost)]

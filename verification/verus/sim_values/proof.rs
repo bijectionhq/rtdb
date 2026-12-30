@@ -14,7 +14,7 @@ mod clock_step;
 
 // Nanoseconds retain sub-microsecond distinctions in effects and profiles.
 #[verus_verify]
-#[derive(Clone, Copy, Default, PartialEq, Eq, Structural)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Structural)]
 pub struct Duration(pub u128);
 
 extern crate self as rtdb_embedded;

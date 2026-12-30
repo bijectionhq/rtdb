@@ -30,10 +30,8 @@ impl DiskFaults {
 
 /// A chance in thousandths.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(not(verus_keep_ghost), derive(Ord, PartialOrd))]
 pub struct PerMille(u32);
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -58,8 +56,7 @@ impl PerMille {
 
 /// The faults of the disk under the database. The default has none.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub struct DiskFaults {
     /// A write fails and changes nothing.
@@ -113,8 +110,7 @@ impl DiskFaults {
 
 /// The faults between a caller and the database. The default has none.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub struct LinkFaults {
     /// The call never arrives. The caller cannot tell this from a lost answer.
@@ -128,8 +124,7 @@ pub struct LinkFaults {
 
 /// The chances of a run. [`FaultController`](crate::FaultController) changes them while it goes on.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub struct FaultProfile {
     pub disk: DiskFaults,

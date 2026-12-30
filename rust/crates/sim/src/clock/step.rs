@@ -46,8 +46,7 @@ pub(super) fn wake_boundary(now: Duration, target: Duration) -> (Duration, u64) 
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub(super) enum Wait {
     Ready,

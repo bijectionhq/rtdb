@@ -86,8 +86,7 @@ pub(crate) fn delay_micros(bound: u128, draw: Option<u64>) -> u64 {
 
 /// Why a caller has no answer.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub(crate) enum Lost {
     /// Nothing was carried out.
@@ -118,8 +117,7 @@ pub(crate) fn connected<T>(cut: bool, session: Option<T>) -> Result<T, Lost> {
 
 /// Both outcomes require executing the request.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub(crate) enum Reply { Deliver, Discard }
 
