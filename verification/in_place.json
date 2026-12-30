@@ -96456,6 +96456,9 @@
       }
     },
     "rust/crates/index": {
+      "in_part": [
+        "rust/crates/index/src/spatial.rs"
+      ],
       "required": {
         "rtdb_index::activation_step::covered": "rust/crates/index/src/activation_step.rs",
         "rtdb_index::activation_step::outlives_rows": "rust/crates/index/src/activation_step.rs",
@@ -96590,6 +96593,9 @@
         "rtdb_index::router_step::trial_cell_position_valid": "rust/crates/index/src/router_step.rs",
         "rtdb_index::router_step::trial_neighbours_valid": "rust/crates/index/src/router_step.rs",
         "rtdb_index::router_step::trial_probes_valid": "rust/crates/index/src/router_step.rs",
+        "rtdb_index::spatial::leaf_range::LeafRange::first_meeting": "rust/crates/index/src/spatial.rs",
+        "rtdb_index::spatial::spatial_step::all_faces": "rust/crates/index/src/spatial/spatial_step.rs",
+        "rtdb_index::spatial::spatial_step::face_bounds": "rust/crates/index/src/spatial/spatial_step.rs",
         "rtdb_index::spatial::leaf_range::appended": "rust/crates/index/src/spatial/leaf_range.rs",
         "rtdb_index::spatial::leaf_range::between": "rust/crates/index/src/spatial/leaf_range.rs",
         "rtdb_index::spatial::leaf_range::canonical_meeting": "rust/crates/index/src/spatial/leaf_range.rs",
@@ -96715,6 +96721,27 @@
           "find": "ensures at_head(history, Span { lo: spans[k].0, hi: spans[k].1, version: owners[k] }),",
           "replace": "ensures !at_head(history, Span { lo: spans[k].0, hi: spans[k].1, version: owners[k] }),",
           "defect": "Drop an untouched slice of a whole version from the head."
+        },
+        "index_spatial_first_meeting": {
+          "function": "rtdb_index::spatial::leaf_range::LeafRange::first_meeting",
+          "file": "rust/crates/index/src/spatial.rs",
+          "find": "{ first_meeting(cover, leaves) }",
+          "replace": "{ None }",
+          "defect": "Miss a shared leaf even when the cover intersects the read."
+        },
+        "index_spatial_all_faces": {
+          "function": "rtdb_index::spatial::spatial_step::all_faces",
+          "file": "rust/crates/index/src/spatial/spatial_step.rs",
+          "find": "cover.push(faces[5]);",
+          "replace": "cover.push(faces[4]);",
+          "defect": "Duplicate the fifth face and miss the sixth on an unread shape."
+        },
+        "index_spatial_face_bounds": {
+          "function": "rtdb_index::spatial::spatial_step::face_bounds",
+          "file": "rust/crates/index/src/spatial/spatial_step.rs",
+          "find": "(face_start(face, first), last)",
+          "replace": "(face_start(face, first), first)",
+          "defect": "Truncate the search at the original first leaf."
         },
         "index_separate_leaf_overlaps": {
           "function": "rtdb_index::spatial::leaf_range::appended",

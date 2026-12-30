@@ -18,6 +18,8 @@ mod leaf_range;
 mod reaching;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spatial_step;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 use leaf_range::{first_meeting, joined};
 pub use leaf_range::{LeafRange, canonical_meeting, clip, intersect, settles, uncovered};
 use spatial_step::{Payload, Posting, Touch};
@@ -128,7 +130,7 @@ pub fn admitted_shape(wkb: &[u8]) -> std::result::Result<Geometry, GeometryRefus
 
 /// The cells a value that is not admitted posts under. Every region meets it, so a read finds it and can refuse it, while
 /// a flush, a compaction and an erase carry it as they carry any other value.
-pub fn unread_cover() -> Vec<CellId> { CellId::faces().to_vec() }
+pub fn unread_cover() -> Vec<CellId> { spatial_step::all_faces(CellId::faces()) }
 
 /// The cells a stored shape posts under, in leaf order: its bounded cover of the cells meeting it, or the six faces
 /// where that cover exceeds the spatial work bound. Either holds every leaf the shape meets.
@@ -139,7 +141,7 @@ pub fn shape_cover(geometry: &Geometry) -> Vec<CellId> {
     let kept = spatial_step::keeps_cover(cover.as_ref().ok().map(Vec::len));
     let mut cover = match cover {
         Ok(cover) if kept => cover,
-        Ok(_) | Err(_) => CellId::faces().to_vec(),
+        Ok(_) | Err(_) => unread_cover(),
     };
     cover.sort_unstable_by_key(|cell| cell.range().0);
     cover
@@ -186,6 +188,16 @@ impl Posted {
 /// It closes the seam, so a box reaching either side of 180 degrees meets the leaves of both.
 const PIECE_PAD_DEGREES: f64 = 1e-7;
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl LeafRange {
+    /// The first leaf where any of `cover` meets sorted disjoint `leaves`: where a read meets a shape in leaf order.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires leaf_range::disjoint(leaves@), leaf_range::filled(cover@),
+        ensures leaf_range::meets_first(cover@, leaves@, out),
+    ))]
+    pub fn first_meeting(cover: &[Self], leaves: &[Self]) -> Option<u64> { first_meeting(cover, leaves) }
+}
+
 impl LeafRange {
     /// Every leaf of the six faces.
     pub fn every() -> Self {
@@ -205,14 +217,11 @@ impl LeafRange {
         joined(&ranges)
     }
 
-    /// The first leaf where any of `cover` meets sorted disjoint `leaves`: where a read meets a shape in leaf order.
-    pub fn first_meeting(cover: &[Self], leaves: &[Self]) -> Option<u64> { first_meeting(cover, leaves) }
-
     /// This range from the first leaf of its first leaf's face: every cell reaching into it starts there or later.
     pub fn from_face(self) -> Self {
         let face = CellId::from_raw(self.first).map(|leaf| leaf.parent(0).range().0);
-        let first = spatial_step::face_start(face, self.first);
-        Self { first, last: self.last }
+        let (first, last) = spatial_step::face_bounds(face, self.first, self.last);
+        Self { first, last }
     }
 
     /// The first leaves of the cells that hold this range's first leaf and start before it, ascending. A shape
@@ -478,7 +487,13 @@ mod tests {
         assert!(firsts.iter().all(|first| *first < leaf.raw()));
         let face = leaf.parent(0).range().0;
         assert!(firsts.contains(&face) || face == leaf.raw());
-        assert_eq!(LeafRange { first: leaf.raw(), last: leaf.raw() }.from_face().first, face);
+        assert_eq!(range(leaf.raw(), u64::MAX).from_face(), range(face, u64::MAX));
+        assert_eq!(range(0, 42).from_face(), range(0, 42));
+    }
+
+    #[test]
+    fn unread_shapes_post_every_face_in_order() {
+        assert_eq!(unread_cover(), CellId::faces());
     }
 
     #[test]

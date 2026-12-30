@@ -68,6 +68,21 @@ pub(super) fn posting_of(point: bool, empty: bool) -> Posting {
     }
 }
 
+/// Preserve every face in leaf order when no bounded cover is available.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ =~= faces@,
+))]
+pub(super) fn all_faces<T: Copy>(faces: [T; 6]) -> Vec<T> {
+    let mut cover = Vec::with_capacity(6);
+    cover.push(faces[0]);
+    cover.push(faces[1]);
+    cover.push(faces[2]);
+    cover.push(faces[3]);
+    cover.push(faces[4]);
+    cover.push(faces[5]);
+    cover
+}
+
 /// Whether a computed cover stands. `cells` is none where the work passed its bound. A cover without a cell would hide the shape.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -128,6 +143,17 @@ pub(super) fn face_start(face: Option<u64>, leaf: u64) -> u64 {
         Some(first) => first,
         None => leaf,
     }
+}
+
+/// Extend only the lower bound to the start of the face.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        face matches Some(start) ==> out.0 == start,
+        face is None ==> out.0 == first,
+        out.1 == last,
+))]
+pub(super) fn face_bounds(face: Option<u64>, first: u64, last: u64) -> (u64, u64) {
+    (face_start(face, first), last)
 }
 
 /// Whether one box holds another, by its four sides.

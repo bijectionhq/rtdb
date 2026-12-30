@@ -19415,6 +19415,7 @@ rust/crates/index/src/spatial.rs	contains	shell	spatial_step::holds_sides decide
 rust/crates/index/src/spatial.rs	covering_key	shell	writes the tag of a covering row and its key
 rust/crates/index/src/spatial.rs	decode	shell	spatial_step::payload_of decides what the payload holds
 rust/crates/index/src/spatial.rs	every	shell	spans the six faces
+rust/crates/index/src/spatial.rs	from_face	shell	looks up the parent cell and passes its start to spatial_step::face_bounds
 rust/crates/index/src/spatial.rs	keys	shell	writes the two bounds; spatial_step::end_behind gives the end
 rust/crates/index/src/spatial.rs	point_leaves	shell	covers the region and joins its leaves; every leaf is read where the work passes its bound
 rust/crates/index/src/spatial.rs	post_cover	shell	posts the payload under each cell of a cover
@@ -19430,6 +19431,7 @@ rust/crates/index/src/spatial.rs	shape_cover	shell	cells::cover finds the cells,
 rust/crates/index/src/spatial.rs	shape_payload	shell	writes the mark and each cell; spatial_step::payload_room sizes the bytes
 rust/crates/index/src/spatial.rs	stored_shape	shell	reads a stored geometry, and none where it is not admitted
 rust/crates/index/src/spatial.rs	union	shell	sorts the ranges for the verified joined
+rust/crates/index/src/spatial.rs	unread_cover	shell	passes the six root cells to spatial_step::all_faces
 rust/crates/index/src/total.rs	add_kept	shell	maps count overflow to the typed numeric anomaly
 rust/crates/index/src/total.rs	admits_carry	shell	Combines needs_label with RowAccess::is_allowed and passes both admission inputs to carry_allowed, which admits only RowAccess::All here.
 rust/crates/index/src/total.rs	answer	shell	finishes the single owner partial once
