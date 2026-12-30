@@ -5,7 +5,8 @@
         "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
-        "an archive upload at the floor is retained by its physical end": "pub async fn retired\\(&self, floor: Lsn\\)[\\s\\S]*?manifest\\.seek\\(floor\\)[\\s\\S]*?pub fn expired_upload\\(&self, key: &ObjectKey, floor: Lsn\\)[\\s\\S]*?range\\.last < floor"
+        "retirement takes only the manifest prefix before the floor": "pub async fn retired\\(&self, floor: Lsn\\) -> Result<Vec<ObjectKey>> \\{\\s*if floor == Lsn\\(0\\) \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\]\\.iter\\(\\)\\.map\\(\\|pack\\| self\\.key\\(pack\\.range\\)\\)\\.collect\\(\\)\\s*\\}",
+        "only a parsed pack in this archive is judged against the supplied floor": "pub fn expired_upload\\(&self, key: &ObjectKey, floor: Lsn\\) -> bool \\{\\s*floor > Lsn\\(0\\) && self\\.directory\\(\\)\\.is_ok_and\\(\\|owned\\| \\{\\s*owned\\.name\\(key\\.as_str\\(\\)\\)\\.and_then\\(\\|name\\| name\\.strip_prefix\\(\"packs/\"\\)\\)\\.and_then\\(PackRange::parse\\)\\s*\\.is_some_and\\(\\|range\\| range\\.below_floor\\(floor\\)\\)\\s*\\}\\)\\s*\\}"
       }
     },
     {
@@ -13,7 +14,8 @@
         "rust/crates/reclaim-ledger/src/seal_archive/kept.rs"
       ],
       "require": {
-        "pack ranges carry physical coordinates": "pub\\s+struct\\s+PackRange\\s+\\{\\s+pub\\s+first:\\s+Lsn,\\s+pub\\s+last:\\s+Lsn,"
+        "pack ranges carry physical coordinates": "pub\\s+struct\\s+PackRange\\s+\\{\\s+pub\\s+first:\\s+Lsn,\\s+pub\\s+last:\\s+Lsn,",
+        "an archive upload at the floor is retained by its physical end": "pub\\(super\\) fn below_floor\\(self, floor: Lsn\\) -> bool \\{\\s*self\\.last\\.0 < floor\\.0\\s*\\}"
       }
     },
     {

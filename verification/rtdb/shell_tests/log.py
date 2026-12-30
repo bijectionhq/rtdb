@@ -830,11 +830,23 @@ class LogShellTests(ShellCase):
             self.check_rejected_replacements("restorable-floor", law, original, (mutant,))
 
     def test_archive_retirement_carries_the_raised_lsn(self):
-        for law, original, mutant in (
-            ("an archive upload at the floor is retained by its physical end",
-             "range.last < floor", "range.last <= floor"),
-        ):
-            self.check_rejected_replacements("archive-floor-coordinates", law, original, (mutant,))
+        shell = "archive-floor-coordinates"
+        self.check_rejected_replacements(
+            shell, "retirement takes only the manifest prefix before the floor",
+            "manifest.packs[..manifest.seek(floor)].iter().map(|pack| self.key(pack.range))",
+            ("manifest.packs[..=manifest.seek(floor)].iter().map(|pack| self.key(pack.range))",),
+        )
+        law = "only a parsed pack in this archive is judged against the supplied floor"
+        self.check_rejected_replacements(
+            shell, law, "owned.name(key.as_str())", ("Some(key.as_str())",),
+        )
+        self.check_rejected_replacements(
+            shell, law, "range.below_floor(floor)", ("true", "range.below_floor(Lsn(u64::MAX))"),
+        )
+        self.check_rejected_replacements(
+            shell, "an archive upload at the floor is retained by its physical end",
+            "        self.last.0 < floor.0\n", ("        self.last.0 <= floor.0\n", "        self.first.0 < floor.0\n"),
+        )
 
     def test_reclamation_uses_the_logical_frontier_for_the_floor_anchor(self):
         for law, original, mutant in (
