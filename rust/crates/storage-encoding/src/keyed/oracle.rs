@@ -11612,12 +11612,19 @@ pub(super) fn sparse_draw(expected: SlotHit, observed: SlotHit, prior: SlotHit, 
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (if back && rows.2 is Some { Some((u32::MAX, rows.2->Some_0)) }
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn drawn_endpoint(rows: Slots, back: bool) -> SlotHit {
+        if back && rows.2 is Some { Some((u32::MAX, rows.2->Some_0)) }
         else if !back && rows.0 is Some { Some((0u32, rows.0->Some_0)) }
         else if rows.1 is Some { Some((1u32, rows.1->Some_0)) }
         else if rows.0 is Some { Some((0u32, rows.0->Some_0)) }
-        else if rows.2 is Some { Some((u32::MAX, rows.2->Some_0)) } else { None }),
+        else if rows.2 is Some { Some((u32::MAX, rows.2->Some_0)) } else { None }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == drawn_endpoint(rows, back),
 ))]
 pub(super) fn sparse_pick(rows: Slots, back: bool) -> SlotHit {
     if back { sparse_back(rows) } else { sparse_front(rows) }
@@ -13530,4 +13537,280 @@ pub(super) fn prefix_scan_result(rows: PrefixRows, suffix: u32, odd: bool, found
     let best = prefix_suffix_expected(rows, suffix, odd);
     let first_tag = matches!(best, Some(((0, _), _)));
     found == best && visits == prefix_visit_span(rows, suffix, first_tag)
+}
+
+// A sparse draw consumes the endpoint selected by its direction, including its payload.
+// A failed observation must not advance the model.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if ranked == drawn_endpoint(rows, back) && observed == ranked
+        && (observed is Some && low is Some ==> low->Some_0.0 < observed->Some_0.0)
+        && (observed is Some && high is Some ==> observed->Some_0.0 < high->Some_0.0)
+        { Some((consumed_slot(rows, observed),
+            if !back && observed is Some { observed } else { low },
+            if back && observed is Some { observed } else { high })) }
+        else { None }),
+))]
+pub(super) fn sparse_row_step(
+    rows: Slots, ranked: SlotHit, observed: SlotHit, low: SlotHit, high: SlotHit, back: bool,
+) -> Option<(Slots, SlotHit, SlotHit)> {
+    if !sparse_row_matches(ranked, sparse_pick(rows, back), observed, low, high, back) { return None; }
+    let Some(rest) = consume_sparse_row(rows, observed) else { return None };
+    let (left, right) = sparse_edges(low, high, observed, back);
+    Some((rest, left, right))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if ranked == drawn_endpoint(rows, back) && local == shared
+        && local == (match ranked { Some((key, _)) => Some(key), None => None })
+        { Some(consumed_slot(rows, ranked)) } else { None }),
+))]
+pub(super) fn sparse_member_step(
+    rows: Slots, ranked: SlotHit, back: bool, local: Option<u32>, shared: Option<u32>,
+) -> Option<Slots> {
+    let hit = sparse_pick(rows, back);
+    if sparse_member_draw(rows, ranked, hit, local, shared) { Some(sparse_rest(rows, hit)) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (present.0 && present.1 && rank + 2 + remaining == size
+        && covers_count(middle, remaining + 1) && covers_count(end, remaining as int)),
+))]
+pub(super) fn forward_pair_draws(
+    size: usize, rank: usize, present: (bool, bool), middle: (usize, Option<usize>),
+    end: (usize, Option<usize>), remaining: usize,
+) -> bool {
+    present.0 && present.1 && forward_pair_hints(size, rank, middle, end, remaining)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank + 2 <= size && present.0 && present.1 && left == rank && prior == (rank > 0)
+        && covers_count(middle, rank + 1) && covers_count(end, rank as int)),
+))]
+pub(super) fn reverse_pair_draws(
+    size: usize, rank: usize, present: (bool, bool), middle: (usize, Option<usize>),
+    end: (usize, Option<usize>), left: usize, prior: bool,
+) -> bool {
+    adjacent_draws(size, rank, present.0, present.1, end) && adjacent_prefix(rank, middle, left, prior)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (front.0 == first && back.0 == last
+        && front.1 == (if count > 1 { last } else { None })
+        && back.1 == (if count > 1 { first } else { None })
+        && remaining.0 == remaining.1 && remaining.0 == (if count > 2 { count - 2 } else { 0int })),
+))]
+pub(super) fn prefix_double_draw(
+    count: usize, first: PrefixHit, last: PrefixHit, front: (PrefixHit, PrefixHit), back: (PrefixHit, PrefixHit),
+    remaining: (usize, usize),
+) -> bool {
+    prefix_rest_front(count, first, last, front) && prefix_rest_back(count, first, last, back)
+        && prefix_rest_middle(count, remaining.0, remaining.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (match hit {
+        Some(_) => before == rank && rank + remaining + 1 == size,
+        None => rank == size && before == 0 && remaining == 0,
+    }),
+        out.1 == (match hit { Some((key, _)) => Some(key), None => None }),
+))]
+pub(super) fn prefix_progress(
+    size: usize, rank: usize, hit: PrefixHit, before: usize, remaining: usize,
+) -> (bool, Option<PairKey>) {
+    let (valid, next) = prefix_advance(size, rank, hit, remaining);
+    (valid && prefix_residue(size, rank, before, remaining), next)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (turn < size && covers_count(before.0, size - turn) && covers_count(before.1, size - turn)
+        && covers_count(after.0, size - turn - 1) && covers_count(after.1, size - turn - 1)),
+))]
+pub(super) fn mixed_cursor_step(
+    size: usize, turn: usize, before: ((usize, Option<usize>), (usize, Option<usize>)),
+    after: ((usize, Option<usize>), (usize, Option<usize>)),
+) -> bool {
+    walk_hints(size, turn, before.0, before.1) && mixed_draw_hints(size, turn, after.0, after.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (ranks.1 + ranks.2 == size
+        && (floor is Some) == (ranks.1 > 0) && (ceiling is Some) == (ranks.0 < size)
+        && (match hit {
+            Some(row) => row.0 == key && ranks.1 == ranks.0 + 1 && floor == hit && ceiling == hit,
+            None => ranks.0 == ranks.1 && (floor is Some ==> floor->Some_0.0 < key)
+                && (ceiling is Some ==> key < ceiling->Some_0.0),
+        })),
+))]
+pub(super) fn ranked_neighbors(
+    key: u32, size: usize, ranks: (usize, usize, usize), hit: SlotHit, floor: SlotHit, ceiling: SlotHit,
+) -> bool {
+    let (lower, through, above) = ranks;
+    probe_span(key, size, lower, through, hit) && probe_partition(size, lower, through, above)
+        && probe_neighbors(key, floor, ceiling, hit)
+        && floor.is_some() == (through > 0) && ceiling.is_some() == (lower < size)
+}
+
+// Count every examined payload through the first odd row, or the whole window on a miss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == page_size(prefix_slots(rows, after, match hit {
+        Some((key, _)) => Some(key), None => through,
+    }, false)),
+))]
+fn examined_rows(rows: Slots, after: Option<u32>, through: Option<u32>, hit: SlotHit) -> usize {
+    let end = match hit { Some((key, _)) => Some(key), None => through };
+    slot_hit_count(eligible_slots(rows, after, end, false))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (found == prefix_candidate(rows, cuts.0, cuts.1, true)
+        && keys.0 == (match found { Some((key, _)) => Some(key), None => None })
+        && keys.1 == keys.0 && payload == (match found { Some((_, v)) => Some(v), None => None })
+        && visits == page_size(prefix_slots(rows, cuts.0,
+            match found { Some((key, _)) => Some(key), None => cuts.1 }, false))),
+))]
+pub(super) fn index_scan_observation(
+    rows: Slots, cuts: (Option<u32>, Option<u32>), found: SlotHit, keys: (Option<u32>, Option<u32>),
+    payload: Option<u32>, visits: usize,
+) -> bool {
+    pair_scan(rows, cuts.0, cuts.1, found, keys.0, keys.1, payload)
+        && visits == examined_rows(rows, cuts.0, cuts.1, found)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (maps.0 == slot_at_key(rows, key) && maps.1 == maps.0 && maps.2 == maps.0
+        && maps.3 == slot_at_key(before, key) && members.0 == indexed(maps.0)
+        && members.1 == members.0 && members.2 == members.0 && members.3 == indexed(maps.3)),
+))]
+pub(super) fn paired_views(
+    before: Slots, rows: Slots, key: u32, maps: (Option<u32>, Option<u32>, Option<u32>, Option<u32>),
+    members: (bool, bool, bool, bool),
+) -> bool {
+    pair_map_views(before, rows, key, maps.0, maps.1, maps.2, maps.3)
+        && pair_index_views(before, rows, key, members.0, members.1, members.2, members.3)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (record == ordered && record.1 == (indexed(record.0) != indexed(value))
+        && read == value && member == indexed(value)),
+))]
+pub(super) fn paired_write(
+    value: Option<u32>, record: IndexRecord, ordered: IndexRecord, read: Option<u32>, member: bool,
+) -> bool {
+    indexed_result(ordered.0, value, record, ordered.1) && read == value && member == odd_payload(value).is_some()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (flipped && current.0 != original.0
+        && current.1 == (if first == second { !original.1 } else { original.1 })),
+))]
+pub(super) fn disturbed_index(
+    first: u32, second: u32, original: (bool, bool), flipped: bool, current: (bool, bool),
+) -> bool {
+    flipped && current.0 != original.0 && (current.1 != original.1) == (first == second)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map_equal && set_equal && restored == prior && membership == members),
+))]
+pub(super) fn pair_restored(
+    prior: (Option<u32>, Option<u32>), members: (bool, bool), restored: (Option<u32>, Option<u32>),
+    membership: (bool, bool), map_equal: bool, set_equal: bool,
+) -> bool {
+    map_equal && set_equal && (restored, membership) == (prior, members)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (maps.0 + (if key <= cut && slot_at_key(rows, key) is Some { 1int } else { 0int })
+            == maps.1 + (if key <= cut && prior is Some { 1int } else { 0int })
+        && sets.0 + (if key <= cut && indexed(slot_at_key(rows, key)) { 1int } else { 0int })
+            == sets.1 + (if key <= cut && indexed(prior) { 1int } else { 0int })
+        && maps.1 == page_size(prefix_slots(rows, None, Some(cut), false))
+        && sets.1 == page_size(prefix_slots(rows, None, Some(cut), true))),
+))]
+pub(super) fn restored_prefixes(
+    rows: Slots, key: u32, cut: u32, prior: Option<u32>, maps: (usize, usize), sets: (usize, usize),
+) -> bool {
+    undo_prefixes(key, cut, prior, slot_value(rows, key), maps, sets)
+        && maps.1 == slot_hit_count(eligible_slots(rows, None, Some(cut), false))
+        && sets.1 == slot_hit_count(eligible_slots(rows, None, Some(cut), true))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (read == (if accepted && current == installed { prior } else { current })
+        && same.0 == (current == read) && same.1 == (indexed(current) == indexed(read))),
+))]
+pub(super) fn undo_effect(
+    prior: Option<u32>, installed: Option<u32>, current: Option<u32>, accepted: bool,
+    read: Option<u32>, same: (bool, bool),
+) -> bool {
+    let restored = if accepted && current == installed { prior } else { current };
+    read == restored && undo_snapshot(current, restored, same.0, same.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (replies.0 == (if accepted && current == installed {
+            Some((current, indexed(current) != indexed(prior)))
+        } else { None })
+        && replies.1 == (if accepted && current == installed && prior == installed {
+            Some((installed, false))
+        } else { None }) && same.0 && same.1),
+))]
+pub(super) fn undo_replay_effect(
+    prior: Option<u32>, installed: Option<u32>, current: Option<u32>, accepted: bool,
+    replies: (EditReceipt, EditReceipt), same: (bool, bool),
+) -> bool {
+    undo_replies(prior, installed, current, accepted, replies.0, replies.1) && same.0 && same.1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (reply == (if allow && (guard.0 != edit.0 || guard.1 == edit.1) {
+            Some((edit.1, false))
+        } else { None }) && same.0 && same.1),
+))]
+pub(super) fn guarded_replay_effect(
+    guard: IndexEdit, edit: IndexEdit, allow: bool, reply: EditReceipt, same: (bool, bool),
+) -> bool {
+    let replay = guard_replay(guard.0, edit.0, guard.1, edit.1, allow);
+    replay_reply(edit.1, replay, reply) && same.0 && same.1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (after.0 + (if allow && prior is Some { 1int } else { 0int })
+            == before.0 + (if allow && value is Some { 1int } else { 0int })
+        && after.1 + (if allow && indexed(prior) { 1int } else { 0int })
+            == before.1 + (if allow && indexed(value) { 1int } else { 0int })
+        && before.1 <= before.0 && after.1 <= after.0),
+))]
+pub(super) fn guarded_extents(
+    before: (usize, usize), after: (usize, usize), prior: Option<u32>, value: Option<u32>, allow: bool,
+) -> bool {
+    before.1 <= before.0 && after.1 <= after.0
+        && guarded_size(before.0, after.0, prior, value, allow)
+        && guarded_index_size(before.1, after.1, prior, value, allow)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 60, probe <= 11,
+    ensures out == (saved == present_before(step, probe) && live == present_before((step + 1) as u32, probe)
+        && live == (if probe == (step * 5) % 11 { step % 3 != 0 } else { saved })),
+))]
+pub(super) fn set_snapshot_probe(step: u32, probe: u32, saved: bool, live: bool) -> bool {
+    let item = set_item(step);
+    set_fork_probe(step, probe, saved, live) && set_frame(item, probe, saved, live)
+        && (probe != item || live != set_removal(step))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (aliases == originals && !unknown.0 && !unknown.1 && !siblings.1
+        && size == (if aliases.0 { 1int } else { 0int }) + (if aliases.1 { 1int } else { 0int })
+            + (if siblings.0 { 1int } else { 0int })),
+))]
+pub(super) fn borrowed_tag_extent(
+    size: usize, aliases: (bool, bool), originals: (bool, bool), siblings: (bool, bool), unknown: (bool, bool),
+) -> bool {
+    borrowed_tag_row(originals.0, aliases.0, siblings.0, size)
+        && borrowed_tag_row(originals.1, aliases.1, siblings.1, size)
+        && borrowed_tag_column(aliases.0, aliases.1, unknown.0, size)
+        && borrowed_tag_column(siblings.0, siblings.1, unknown.1, size)
+        && tagged_members(size, aliases, originals, siblings.0, unknown.0, siblings.1)
 }
