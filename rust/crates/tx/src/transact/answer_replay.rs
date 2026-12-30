@@ -107,7 +107,7 @@ impl Observation {
             Some(range) => {
                 let derivation = TypedDerivation {
                     cut_time: predecessor.system_time,
-                    definitions: BTreeMap::from([(query.predicate.table.clone(), self.defined.clone())]),
+                    definitions: std::sync::Arc::new(BTreeMap::from([(query.predicate.table.clone(), self.defined.clone())])),
                 };
                 Some(self.sections(head, replay.section(), &range, &derivation, buffers, memory).await?)
             }

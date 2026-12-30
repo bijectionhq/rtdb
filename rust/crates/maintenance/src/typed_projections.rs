@@ -236,7 +236,7 @@ impl TypedProjections {
         let declarations = rtdb_fold_persisted::index::declarations_at(&head.meta, cut.basis.version());
         let sql = SqlDerivation::at(&head.meta, head.snapshot(), cut.basis.version(), lease_time, table)?;
         let keys = Self::collect_maintained_section_keys(head, cut, lease_time, &definitions, &routers, &sql, table)?;
-        let typed = RoutedDerivation { base: TypedDerivation { cut_time: time, definitions }, routers };
+        let typed = RoutedDerivation { base: TypedDerivation { cut_time: time, definitions: Arc::new(definitions) }, routers };
         Ok(Maintained { keys, derivation: Box::new(DatabaseDerivation { typed, sql }), declarations })
     }
 }

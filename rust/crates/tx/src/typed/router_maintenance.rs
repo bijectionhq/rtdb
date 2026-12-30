@@ -168,7 +168,7 @@ impl VectorIndexes {
             BTreeMap::new()
         };
         Ok(Self {
-            typed: TypedDerivation { cut_time: cut.system_time, definitions },
+            typed: TypedDerivation { cut_time: cut.system_time, definitions: Arc::new(definitions) },
             sql: SqlDerivation::at(&head.meta, head.snapshot(), cut.basis.version(), cut.system_time, None)?,
         })
     }
@@ -212,7 +212,7 @@ impl CalibrationSource {
         match definition {
             Some(definition) => Self::Typed {
                 derivation: TypedDerivation {
-                    cut_time, definitions: BTreeMap::from([(definition.def.table.clone(), definition.clone())]),
+                    cut_time, definitions: Arc::new(BTreeMap::from([(definition.def.table.clone(), definition.clone())])),
                 },
                 definition,
             },

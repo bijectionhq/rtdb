@@ -19,7 +19,7 @@ impl Engine {
         let stored = whole_rows_at_cut(
             self.head(), self.buffers(), self.state.memory(), &registry, cut.basis.position(), cut.system_time,
         ).await?;
-        Ok(TypedDerivation { cut_time: cut.system_time, definitions: registry_live_definitions(&stored.rows)? })
+        Ok(TypedDerivation { cut_time: cut.system_time, definitions: std::sync::Arc::new(registry_live_definitions(&stored.rows)?) })
     }
 
     /// Whether the newest decision changed a definition.
@@ -51,7 +51,7 @@ impl Engine {
         let mut attempt = [0; 32];
         attempt[..8].copy_from_slice(&self.cut().basis.position().to_be_bytes());
         let database = LogId::of(self.id()).bytes();
-        self.definitions().await?.definitions.into_values().filter_map(|defined| {
+        self.definitions().await?.definitions.values().filter_map(|defined| {
             let stage = fold_step::activation_stage(&defined.staged)?;
             Some(stage.activation(&defined.def.table).map(|work| Submit::activate_index_stage(database, work, attempt)))
         }).collect()

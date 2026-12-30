@@ -503,3 +503,68 @@ fn volatile_open_and_cow_fork_isolation_and_speed() {
     let fresh = EmbeddedDatabase::open_volatile(config(), PRINCIPAL, ScopeFilter::Database).unwrap();
     wait(rtdb_conformance::check_database(&fresh)).unwrap();
 }
+
+#[cfg(feature = "sim")]
+#[test]
+fn volatile_erase_and_count_contributors_roundtrip() {
+    use rtdb_client_api::query::count_contributors;
+    let db = EmbeddedDatabase::open_volatile(config(), PRINCIPAL, ScopeFilter::Database).unwrap();
+    let mut row = match put(1, "sealed") {
+        Mutation::Put { row, .. } => row,
+        _ => unreachable!(),
+    };
+    row.units.insert(b"unit/secret-0".to_vec());
+    commit(&db, 1, vec![define(), Mutation::Put { table: table(), row }]);
+
+    // 1. CompleteCount -> CountContributors redemption
+    let pred = Predicate {
+        table: table(),
+        partition_in: [KEY_PREFIX.to_vec()].into(),
+        partition_prefixes: Default::default(),
+        valid: ValidSelect::All,
+        filter: None,
+    };
+    let count_q = Query {
+        predicate: pred.clone(),
+        shape: Shape::CompleteCount,
+        staged: Default::default(),
+        section_after: None,
+    };
+    let first = wait(db.read(&ReadRequest {
+        at: ReadAt::Head,
+        asks: vec![count_q.into()],
+        record: true,
+        verify: Verify::No,
+        ..Default::default()
+    })).expect("CompleteCount read");
+    let obs = first.answers[0].observation.clone().expect("CompleteCount observation");
+    let redeem_q = Query {
+        predicate: pred,
+        shape: Shape::CountContributors(count_contributors::Request {
+            witness: obs,
+            columns: Default::default(),
+            after: None,
+        }),
+        staged: Default::default(),
+        section_after: None,
+    };
+    let redeemed = wait(db.read(&ReadRequest {
+        at: ReadAt::Exact(first.cut.basis.version()),
+        asks: vec![redeem_q.into()],
+        record: false,
+        verify: Verify::Record,
+        ..Default::default()
+    })).expect("CountContributors read");
+    let cc = redeemed.answers[0].count_contributors.as_ref().expect("count_contributors page");
+    assert_eq!(cc.contributors.len(), 1);
+
+    // 2. Erase sealed unit
+    let erase_res = wait(db.submit(&request(2, vec![Mutation::Erase(EraseScope {
+        scope_keys: [b"unit/secret-0".to_vec()].into(),
+    })])));
+    match erase_res {
+        Ok(Decision::Applied(_)) => {}
+        other => panic!("Erase failed: {other:?}"),
+    }
+    assert_eq!(count(&db, ReadAt::Head), 0);
+}

@@ -523,7 +523,7 @@ fn store_cached_definitions(
     pool: &rtdb_unit_store::cache::BufferPool,
     defs_table: &TableRef,
     cut_key: ([u8; 16], u64, i64),
-    definitions: &BTreeMap<TableName, Defined>,
+    definitions: &Arc<BTreeMap<TableName, Defined>>,
     charge_bytes: u64,
 ) -> Result<()> {
     let defs_tries = snap.trie_entries(defs_table)?;
@@ -544,7 +544,7 @@ fn store_cached_definitions(
         let mut map = memo.by_cut.lock();
         if adapter_read_step::definitions_memo_has_room(map.len(), map.contains_key(&cut_key), 8) {
             map.insert(cut_key, CachedTypedDefinitions {
-                definitions: Arc::new(definitions.clone()),
+                definitions: Arc::clone(definitions),
                 charge_bytes,
                 fill_generation,
                 leases,
@@ -557,7 +557,7 @@ fn store_cached_definitions(
 async fn open_typed_sections<'a>(
     head: &'a HeadAt<'a>, storage: &'a DatabaseFiles, scope: &'a ScopeFilter,
     names: &BTreeSet<TableName>, expiry_at: Timestamp, admission: &mut ReadBudget,
-) -> Result<(DurableSections<'a>, BTreeMap<TableName, Defined>)> {
+) -> Result<(DurableSections<'a>, Arc<BTreeMap<TableName, Defined>>)> {
     let cut = head.selected();
     let visible_table = |name: &TableName| {
         scope.access() != RowAccess::Hidden
@@ -574,10 +574,10 @@ async fn open_typed_sections<'a>(
     let memoizable_defs = head.fold().unresident([&defs_table]).is_empty() && snap.cold_archive(&defs_table).is_none();
     let definitions = if let Some(entry) = lookup_cached_definitions(snap, pool, cut_key, defs_tries.is_empty(), memoizable_defs) {
         admission.charge(entry.charge_bytes)?;
-        (*entry.definitions).clone()
+        entry.definitions
     } else {
         let charged_before = rtdb_budget::admission::Admission::charged(admission);
-        let definitions = registered(&captured, admission).await?;
+        let definitions = Arc::new(registered(&captured, admission).await?);
         if memoizable_defs {
             let charged_delta = rtdb_budget::admission::Admission::charged(admission).saturating_sub(charged_before);
             store_cached_definitions(snap, pool, &defs_table, cut_key, &definitions, charged_delta)?;
@@ -587,7 +587,7 @@ async fn open_typed_sections<'a>(
     let source = DurableSections {
         series_purpose: read::series::Purpose::Record,
         head, storage, cut, expiry_at, scope, range: captured, units: None,
-        derivation: TypedDerivation { cut_time: cut.system_time, definitions: definitions.clone() },
+        derivation: TypedDerivation { cut_time: cut.system_time, definitions: Arc::clone(&definitions) },
         table_zone_maps: BTreeMap::new(),
         zone_map_stats: None,
         index_stats: None,
@@ -1155,10 +1155,8 @@ impl SectionSource for DurableSections<'_> {
         if routers.is_empty() {
             self.range.index_sections(key, ranges, &self.derivation, budget).await
         } else {
-            let definitions = self.derivation.definitions.iter().filter(|(name, _)| name.table_ref() == key.table)
-                .map(|(name, def)| (name.clone(), def.clone())).collect();
             let derivation = RoutedDerivation {
-                base: TypedDerivation { cut_time: self.cut.system_time, definitions },
+                base: TypedDerivation { cut_time: self.cut.system_time, definitions: Arc::clone(&self.derivation.definitions) },
                 routers: routers.to_vec(),
             };
             self.range.index_sections(key, ranges, &derivation, budget).await

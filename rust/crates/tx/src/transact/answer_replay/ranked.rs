@@ -40,7 +40,7 @@ pub(super) async fn compare(
         visibility: observation.visibility.as_deref(), clock: time,
         derivation: TypedDerivation {
             cut_time: head.cut().system_time,
-            definitions: BTreeMap::from([(query.predicate.table.clone(), observation.defined.clone())]),
+            definitions: Arc::new(BTreeMap::from([(query.predicate.table.clone(), observation.defined.clone())])),
         },
     };
     let cut = TimedCut { system_time: time, ..head.cut() };
@@ -134,7 +134,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
 
     async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], _: &mut Self::Budget) -> Result<Self::Sections> {
         let routed = RoutedDerivation {
-            base: TypedDerivation { cut_time: self.derivation.cut_time, definitions: self.derivation.definitions.clone() },
+            base: TypedDerivation { cut_time: self.derivation.cut_time, definitions: Arc::clone(&self.derivation.definitions) },
             routers: routers.to_vec(),
         };
         let derivation: &dyn SectionDerivation = if routers.is_empty() { &self.derivation } else { &routed };

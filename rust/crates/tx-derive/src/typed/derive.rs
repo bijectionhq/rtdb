@@ -1553,7 +1553,7 @@ fn retained_image(defined: &Defined, generation: u64, event: &StoredEvent) -> Re
 /// generation has none yet.
 pub struct TypedDerivation {
     pub cut_time: Timestamp,
-    pub definitions: BTreeMap<TableName, Defined>,
+    pub definitions: std::sync::Arc<BTreeMap<TableName, Defined>>,
 }
 
 impl TypedDerivation {
@@ -1656,7 +1656,7 @@ mod tests {
         second.def.table = TableName::new("app", "spares").unwrap();
         let expected = [section_key(&first.def, "by_part", 3).unwrap(), section_key(&second.def, "by_part", 7).unwrap()];
         let definitions = [first, second].into_iter().map(|defined| (defined.def.table.clone(), defined)).collect();
-        let derivation = TypedDerivation { cut_time: Timestamp(10), definitions };
+        let derivation = TypedDerivation { cut_time: Timestamp(10), definitions: std::sync::Arc::new(definitions) };
         let keys = derivation.maintained_sections(|table| if table.table == "parts" { 3 } else { 7 });
         assert_eq!(keys.collect::<Vec<_>>(), expected);
     }
@@ -1717,7 +1717,7 @@ mod tests {
             } }],
             valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         });
-        let derivation = TypedDerivation { cut_time: Timestamp(100), definitions: [(table, defined.clone())].into() };
+        let derivation = TypedDerivation { cut_time: Timestamp(100), definitions: std::sync::Arc::new([(table, defined.clone())].into()) };
         let (_, _, key) = section_keys(&defined.def, 0).next().unwrap();
         let vector = |id: &[u8], components: Option<[f32; 2]>| Row {
             columns: components.map(|components| ("vector".to_owned(), Value::Vector(components.map(F32).to_vec()))).into_iter().collect(),
@@ -1803,7 +1803,7 @@ mod tests {
         let written = derive_rows(&defined, 0, Timestamp(10), [older.clone(), newer.clone()].concat()).unwrap().remove(&key).unwrap();
         let mut histories: BTreeMap<Iid, Vec<StoredEvent>> = BTreeMap::new();
         for event in [older.clone(), newer.clone()].concat() { histories.entry(event.iid).or_default().insert(0, event); }
-        let derivation = TypedDerivation { cut_time: Timestamp(10), definitions: BTreeMap::from([(defined.def.table.clone(), defined.clone())]) };
+        let derivation = TypedDerivation { cut_time: Timestamp(10), definitions: std::sync::Arc::new(BTreeMap::from([(defined.def.table.clone(), defined.clone())])) };
         let parts = [derivation.derive(&key, &older, &histories).unwrap(), derivation.derive(&key, &newer, &histories).unwrap()];
         assert_eq!(Section::new(parts.iter().flat_map(|part| part.entries().to_vec()).collect()), Section::new(written.clone()));
         assert!(parts[1].entries().iter().any(|entry| entry.sign == rtdb_index::section::Sign::Minus),
@@ -1836,7 +1836,7 @@ mod tests {
         let mut newer = put(1, 2, &row(b"r", b"b"));
         newer.valid_time = Interval::from_micros(10, 20).unwrap();
         let histories = BTreeMap::from([(older.iid, vec![newer.clone(), older.clone()])]);
-        let derivation = TypedDerivation { cut_time: Timestamp(10), definitions: BTreeMap::from([(defined.def.table.clone(), defined)]) };
+        let derivation = TypedDerivation { cut_time: Timestamp(10), definitions: std::sync::Arc::new(BTreeMap::from([(defined.def.table.clone(), defined)])) };
         let sections = [
             derivation.derive(&key, std::slice::from_ref(&older), &histories).unwrap(),
             derivation.derive(&key, std::slice::from_ref(&newer), &histories).unwrap(),
@@ -2192,7 +2192,7 @@ mod tests {
         let retained = derive_rows(&defined, 0, Timestamp(30), history.clone()).unwrap().remove(&key).unwrap();
         assert_eq!(applied.encode(), Section::new(retained).encode());
         let histories = BTreeMap::from([(history[0].iid, history.clone())]);
-        let derivation = TypedDerivation { cut_time: Timestamp(30), definitions: BTreeMap::from([(defined.def.table.clone(), defined)]) };
+        let derivation = TypedDerivation { cut_time: Timestamp(30), definitions: std::sync::Arc::new(BTreeMap::from([(defined.def.table.clone(), defined)])) };
         let repaired = history.iter().map(|event| {
             derivation.derive(&key, std::slice::from_ref(event), &histories).unwrap()
         }).collect::<Vec<_>>();
@@ -2279,7 +2279,7 @@ mod tests {
         let (first, last, second) = (version_of(&history[0]), version_of(&history[3]), version_of(&other));
         history.reverse();
         let histories = BTreeMap::from([(other.iid, vec![other.clone()]), (history[0].iid, history)]);
-        let derivation = TypedDerivation { cut_time: Timestamp(50), definitions: BTreeMap::from([(defined.def.table.clone(), defined.clone())]) };
+        let derivation = TypedDerivation { cut_time: Timestamp(50), definitions: std::sync::Arc::new(BTreeMap::from([(defined.def.table.clone(), defined.clone())])) };
         let repair = |name| {
             let key = section_key(&defined.def, name, 0).unwrap();
             histories.values().flatten().map(|event| {
@@ -2466,7 +2466,7 @@ mod tests {
         assert!(signed[&key].iter().any(|entry| entry.version == version_of(&old) && entry.sign == Sign::Minus));
         assert!(signed[&key].iter().all(|entry| entry.key.starts_with(&rtdb_index::projection::vector_generation_prefix(b"home", 8))));
         let histories = BTreeMap::from([(old.iid, vec![new, old]), (elsewhere.iid, vec![elsewhere])]);
-        let derivation = RoutedDerivation { base: TypedDerivation { cut_time: Timestamp(10), definitions: BTreeMap::from([(defined.def.table.clone(), defined)]) }, routers: vec![router] };
+        let derivation = RoutedDerivation { base: TypedDerivation { cut_time: Timestamp(10), definitions: std::sync::Arc::new(BTreeMap::from([(defined.def.table.clone(), defined)])) }, routers: vec![router] };
         assert_eq!(derivation.derive(&key, &events, &histories).unwrap(), Section::new(signed[&key].clone()));
     }
 
