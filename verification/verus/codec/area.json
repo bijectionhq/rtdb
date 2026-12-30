@@ -372,8 +372,8 @@
         },
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "        segment == batch && tags@.len() <= 4096 ==> decode.requires((header, index)),",
-          "replace": "        segment == batch && tags@.len() < 4096 ==> decode.requires((header, index)),"
+          "find": "        segment == batch && tags@.len() <= 4096 ==> call_requires(decode, (header, index)),",
+          "replace": "        segment == batch && tags@.len() < 4096 ==> call_requires(decode, (header, index)),"
         }
       ],
       "expect": [
