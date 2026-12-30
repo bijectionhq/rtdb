@@ -60,9 +60,8 @@ pub(super) enum RecoveryDispositionKind {
     Recover,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct FailureDisposition {
     pub(super) kind: RecoveryDispositionKind,
     pub(super) note_flush_pressure: bool,

@@ -32,8 +32,8 @@ pub(crate) struct AuthorizedNow { group: Settled }
 pub(crate) struct ConfirmedNow { group: Settled }
 
 /// The writer's acknowledged end reached the group's own end: its receipts may be answered.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub(crate) struct Released { group: Settled }
 
 #[cfg(verus_keep_ghost)]

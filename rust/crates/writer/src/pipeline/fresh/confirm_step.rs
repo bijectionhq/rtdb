@@ -13,15 +13,15 @@ use rtdb_storage_encoding::coord::DatabaseId;
 ///
 /// It stays true, because a log only grows. It answers the request it was taken for and is not `Clone`. An await can come
 /// between it and the answer, so whoever then reads the prefix asks [`Self::held_by`] of that prefix.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub(crate) struct ReadThrough {
     database: DatabaseId,
     through: u64,
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub(super) enum Confirm {
     /// The applied prefix holds the end that the log answered.
     Answer(ReadThrough),

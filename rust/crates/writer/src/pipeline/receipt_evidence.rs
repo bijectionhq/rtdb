@@ -30,9 +30,8 @@ fn reads_log(end: u64, applied: u64) -> bool { end <= applied }
 fn reads_owned(owner: bool, serves: bool) -> bool { owner && serves }
 
 /// One database's log applied through one position: what a receipt was read from, and what the evidence is about.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Prefix {
     pub(super) database: DatabaseId,
     pub(super) applied: Lsn,
@@ -48,8 +47,8 @@ pub(crate) struct Prefix {
 /// for the requests they opened it for. What is checked again at use is the prefix ([`Recorded::open`]), so evidence taken
 /// before the writer applied more opens nothing read after. A writer that sees its fence before it replies also withholds
 /// the answer (`Origin::send_live`).
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub(crate) struct ReceiptsNow {
     prefix: Prefix,
 }

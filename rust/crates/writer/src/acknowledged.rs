@@ -48,9 +48,8 @@ pub struct Acknowledged<W> {
 /// [`Acknowledged::settled`] forms it. It stays true, also once a trim or a retirement took the group out of the log, so it may be copied, and it outlives the frames, which Apply consumes.
 /// It carries the line the group was appended on, so a version of the group needs no other source to find its position.
 /// It names no segment: the positions of a log go on over a roll, and one group can lie on both sides of it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Settled {
     database: DatabaseId,
     before: Lsn,
