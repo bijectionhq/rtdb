@@ -225,6 +225,61 @@
     "proof::path::ObjectKey::clone": "rust/crates/blob/src/key/path.rs"
   },
   "controls": {
+    "alias_family_spaces": {
+      "defect": "Let equal relative keys identify the same object across different families.",
+      "mutate": [{"file": "verification/verus/page_reach/mounted.rs", "find": "(a == b && left.raw() == right.raw())", "replace": "(left.raw() == right.raw())"}],
+      "expect": [{"file": "verification/verus/page_reach/mounted.rs", "function": "coordinate", "category": "assertion failed"}]
+    },
+    "reuse_sample_mount": {
+      "defect": "Project the peer key under the sampled family instead of the requested family.",
+      "mutate": [{"file": "verification/verus/page_reach/mounted.rs", "find": "let peer = addressed(b, other, None);", "replace": "let peer = addressed(b, sample, None);"}],
+      "expect": [{"file": "verification/verus/page_reach/mounted.rs", "function": "matched", "category": "assertion failed"}]
+    },
+    "hex_starts_with_digit": {
+      "defect": "Require a hexadecimal path component to start with a decimal digit.",
+      "mutate": [{"file": "verification/verus/page_reach/mounted.rs", "find": "assert(fixed::valid(s[0]));", "replace": "assert(48 <= s[0] <= 57);"}],
+      "expect": [{"file": "verification/verus/page_reach/mounted.rs", "function": "hex_component", "category": "assertion failed"}]
+    },
+    "space_uses_byte_width": {
+      "defect": "Count one hexadecimal character per space byte.",
+      "mutate": [{"file": "verification/verus/page_reach/mounted.rs", "find": "hex_component(fixed::hex(space));", "replace": "assert(fixed::hex(space).len() == space.len());"}],
+      "expect": [{"file": "verification/verus/page_reach/mounted.rs", "function": "spelling", "category": "assertion failed"}]
+    },
+    "omit_listing_scope": {
+      "defect": "Drop the directory filter when listing a sibling.",
+      "mutate": [{"file": "verification/verus/page_reach/mounted.rs", "find": "ObjectKey::listed(Some(raw), None, Some(scope.as_str()))", "replace": "ObjectKey::listed(Some(raw), None, None)"}],
+      "expect": [{"file": "verification/verus/page_reach/mounted.rs", "function": "sibling", "category": "assertion failed"}]
+    },
+    "opaque_spends_sequence": {
+      "defect": "Charge an opaque record against the sequence cursor.",
+      "mutate": [{"file": "verification/verus/page_reach/mounted.rs", "find": "assert(state.0 == base);", "replace": "assert(state.0 as int == base as int + 1);"}],
+      "expect": [{"file": "verification/verus/page_reach/mounted.rs", "function": "opaque_record", "category": "assertion failed"}]
+    },
+    "issue_immediate_successor": {
+      "defect": "Require the next issue to follow the observed page immediately even when the cursor is farther ahead.",
+      "mutate": [{"file": "verification/verus/page_reach/mounted.rs", "find": "assert(seq < fresh);", "replace": "assert(fresh as int == seq as int + 1);"}],
+      "expect": [{"file": "verification/verus/page_reach/mounted.rs", "function": "mounted", "category": "assertion failed"}]
+    },
+    "equal_directory_widths": {
+      "defect": "Use the admission directory width for the held answer floor.",
+      "mutate": [{"file": "verification/verus/page_reach/register.rs", "find": "assert(left.len() == 27 && right.len() == 28);", "replace": "assert(left.len() == 27 && right.len() == 27);"}],
+      "expect": [{"file": "verification/verus/page_reach/register.rs", "function": "directories", "category": "assertion failed"}]
+    },
+    "project_against_object": {
+      "defect": "Use the object as the admission prefix when recovering a row.",
+      "mutate": [{"file": "verification/verus/page_reach/register.rs", "find": "let recovered = permanent::project(&row, &root, directory);", "replace": "let recovered = permanent::project(&row, object, directory);"}],
+      "expect": [{"file": "verification/verus/page_reach/register.rs", "function": "family_round_trip", "category": "assertion failed"}]
+    },
+    "separate_inside_prefix": {
+      "defect": "Distinguish both register families inside their shared collection prefix.",
+      "mutate": [{"file": "verification/verus/page_reach/register.rs", "find": "assert(a.raw()[11] != b.raw()[11]);", "replace": "assert(a.raw()[9] != b.raw()[9]);"}],
+      "expect": [{"file": "verification/verus/page_reach/register.rs", "function": "separation", "category": "assertion failed"}]
+    },
+    "issued_key_already_listed": {
+      "defect": "Require each consumed entry to project to the newly issued key.",
+      "mutate": [{"file": "verification/verus/page_reach/pagination.rs", "find": "assert(logical(entries[j]) != bytes);", "replace": "assert(logical(entries[j]) == bytes);"}],
+      "expect": [{"file": "verification/verus/page_reach/pagination.rs", "function": "absent", "category": "assertion failed"}]
+    },
     "one_owner_is_enough": {
       "defect": "A key under either directory is told as owned by both databases.",
       "mutate": [

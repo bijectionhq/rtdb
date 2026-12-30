@@ -75,6 +75,26 @@
     "proof::transitions::revisit": "verification/verus/physical_admission/transitions.rs"
   },
   "controls": {
+    "wire_keeps_tag": {
+      "defect": "Leave the record tag in the suffix after decoding a complete record.",
+      "mutate": [{"file": "verification/verus/physical_admission/transitions.rs", "find": "record.appended(Seq::empty());", "replace": "record.appended(Seq::empty());\n    assert(parse(record.wire()).unwrap().1.len() == 1);"}],
+      "expect": [{"file": "verification/verus/physical_admission/transitions.rs", "function": "encoded", "category": "assertion failed"}]
+    },
+    "edit_replays_record": {
+      "defect": "Require the replacement to replay the prior admission record unchanged.",
+      "mutate": [{"file": "verification/verus/physical_admission/transitions.rs", "find": "encoded(next.record());", "replace": "encoded(next.record());\n    assert(next.record() == current.record());"}],
+      "expect": [{"file": "verification/verus/physical_admission/transitions.rs", "function": "advancement", "category": "assertion failed"}]
+    },
+    "omit_settlement_charge": {
+      "defect": "Exclude final settlement from the remaining installation budget.",
+      "mutate": [{"file": "verification/verus/physical_admission/transitions.rs", "find": "0 <= cost(writes, 0, writes.len() as int) <= u64::MAX as int + 3 - rank(value(rows[0])),", "replace": "0 <= cost(writes, 0, writes.len() as int) <= u64::MAX as int + 2 - rank(value(rows[0])),"}],
+      "expect": [{"file": "verification/verus/physical_admission/transitions.rs", "function": "budget", "category": "postcondition not satisfied"}]
+    },
+    "extra_install_after_settlement": {
+      "defect": "Claim a successful installation beyond the complete path to settlement.",
+      "mutate": [{"file": "verification/verus/physical_admission/transitions.rs", "find": "consecutive(writes, writes.len() as int);", "replace": "consecutive(writes, writes.len() as int);\n    assert(cost(writes, 0, writes.len() as int) == bound() + 1);"}],
+      "expect": [{"file": "verification/verus/physical_admission/transitions.rs", "function": "sharp", "category": "assertion failed"}]
+    },
     "resume_missing_is_present": {
       "defect": "Classify a present admission record as missing on resume.",
       "mutate": [{"file": "verification/verus/physical_admission/transitions.rs", "find": "assert((choice is Missing) == sample.is_none());", "replace": "assert((choice is Missing) == sample.is_some());"}],

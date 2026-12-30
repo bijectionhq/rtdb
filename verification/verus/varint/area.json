@@ -46,6 +46,31 @@
     "proof::varint::read_u128": "rust/crates/scalar/src/varint.rs"
   },
   "controls": {
+    "prefix_leaves_terminator": {
+      "defect": "Count a shared terminator as a spare byte after an equal encoding.",
+      "mutate": [{"file": "verification/verus/varint/proof.rs", "find": "ensures a == b, tail.len() == 0,", "replace": "ensures a == b, tail.len() == 1,"}],
+      "expect": [{"file": "verification/verus/varint/proof.rs", "function": "prefix", "category": "postcondition not satisfied"}]
+    },
+    "discard_zigzag_sign": {
+      "defect": "Decode the magnitude after clearing the zigzag sign bit.",
+      "mutate": [{"file": "verification/verus/varint/proof.rs", "find": "let time = varint::unzigzag(read);", "replace": "let time = varint::unzigzag(read & !1u64);"}],
+      "expect": [{"file": "verification/verus/varint/proof.rs", "function": "signed", "category": "assertion failed"}]
+    },
+    "reuse_first_result": {
+      "defect": "Reuse the first decoded value without consuming the second field.",
+      "mutate": [{"file": "verification/verus/varint/proof.rs", "find": "let Ok(b) = varint::consume(&mut cursor) else { assert(false); return; };", "replace": "let b = a;"}],
+      "expect": [{"file": "verification/verus/varint/proof.rs", "function": "consecutive", "category": "assertion failed"}]
+    },
+    "decode_past_cut": {
+      "defect": "Give the decoder the entire field after truncation.",
+      "mutate": [{"file": "verification/verus/varint/proof.rs", "find": "let mut cursor = &buffer[..cut];", "replace": "let mut cursor = buffer.as_slice();"}],
+      "expect": [{"file": "verification/verus/varint/proof.rs", "function": "unfinished", "category": "assertion failed"}]
+    },
+    "nonzero_high_group": {
+      "defect": "Treat a necessary high group as redundant.",
+      "mutate": [{"file": "verification/verus/varint/proof.rs", "find": "let buffer = [128 + low, 0];", "replace": "let buffer = [128 + low, 1];"}],
+      "expect": [{"file": "verification/verus/varint/proof.rs", "function": "redundant", "category": "assertion failed"}]
+    },
     "empty": {
       "defect": "Classify a missing final byte as overflow.",
       "mutate": [

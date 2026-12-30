@@ -17,6 +17,21 @@
     "proof::laws::every_upload_has_a_claim_to_the_end_that_the_writer_counts_on": "verification/verus/upload_lease/laws.rs"
   },
   "controls": {
+    "confirm_on_renewal": {
+      "defect": "Credit the writer with the new end before confirmation.",
+      "mutate": [{"file": "verification/verus/upload_lease/laws.rs", "find": "let out = next(run, event);", "replace": "let out = next(run, event);\n    assert(out.held == out.end);"}],
+      "expect": [{"file": "verification/verus/upload_lease/laws.rs", "function": "one_event", "category": "assertion failed"}]
+    },
+    "count_every_event_as_upload": {
+      "defect": "Count renewals and confirmations as new uploads.",
+      "mutate": [{"file": "verification/verus/upload_lease/laws.rs", "find": "reveal(ran);", "replace": "reveal(ran);\n    assert(ran(first, events).begun.len() == events.len());"}],
+      "expect": [{"file": "verification/verus/upload_lease/laws.rs", "function": "all_events", "category": "assertion failed"}]
+    },
+    "require_unconfirmed_claim": {
+      "defect": "Require a claim through the proposed end even while renewal is unconfirmed.",
+      "mutate": [{"file": "verification/verus/upload_lease/laws.rs", "find": "all_events(first, events);", "replace": "all_events(first, events);\n    let run = ran(first, events);\n    assert(claimed(run.claims, run.begun[at], run.end));"}],
+      "expect": [{"file": "verification/verus/upload_lease/laws.rs", "function": "every_upload_has_a_claim_to_the_end_that_the_writer_counts_on", "category": "assertion failed"}]
+    },
     "an_upload_is_not_entered": {
       "defect": "An upload gets its end and no renewal knows of it.",
       "mutate": [

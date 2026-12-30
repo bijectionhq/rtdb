@@ -86,6 +86,26 @@
     "proof::laws::repeated_after_a_head": "verification/verus/section_fields/laws.rs"
   },
   "controls": {
+    "optional_always_present": {
+      "defect": "Require an omitted field to decode as present.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "assert(read matches Ok(back) && back == held);", "replace": "assert(read matches Ok(back) && back.is_some());"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "left_out", "category": "assertion failed"}]
+    },
+    "text_keeps_terminator": {
+      "defect": "Include a trailing NUL in the decoded name.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "assert(read matches Ok(back) && back@ == name@);", "replace": "assert(read matches Ok(back) && back@ == name@.push('\\0'));"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "text", "category": "assertion failed"}]
+    },
+    "reverse_decoded_rows": {
+      "defect": "Require repeated fields to decode in reverse order.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "assert(read matches Ok(back) && back@ == rows@);", "replace": "assert(read matches Ok(back) && back@ == rows@.reverse());"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "repeated", "category": "assertion failed"}]
+    },
+    "count_head_as_row": {
+      "defect": "Count the separate header as a decoded row.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "assert(read matches Ok(back) && back.0 == head && back.1@ == rows@);", "replace": "assert(read matches Ok(back) && back.0 == head && back.1@.len() == rows@.len() + 1);"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "repeated_after_a_head", "category": "assertion failed"}]
+    },
     "bytes_use_numeric_tag": {
       "defect": "Assign a byte string the numeric wire tag.",
       "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "crate::fields::bytes_key(a) == 8 * a + 2,", "replace": "crate::fields::bytes_key(a) == 8 * a,"}],
