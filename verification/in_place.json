@@ -50261,6 +50261,279 @@
         "rtdb_dr_recovery::family_head::retired_floor::retirement_evidence": "rust/crates/dr-recovery/src/family_head/retired_floor.rs"
       },
       "controls": {
+        "regional_key_ignores_the_region": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::authority_step::regional_key",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "same_generation(held, asked) && same_name(name, region)",
+          "replace": "same_generation(held, asked)",
+          "defect": "Use the key of a generation in a region that it does not name."
+        },
+        "second_region_gets_the_first_key": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::authority_step::local_key",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "    if same_name(right.0, region) { Some(right.1) } else { None }\n",
+          "replace": "    if same_name(right.0, region) { Some(left.1) } else { None }\n",
+          "defect": "Give the key of the first region for the second one."
+        },
+        "regional_member_forgets_the_first_region": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::authority_step::regional_member",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "regional_key(left.0, left.1, asked.0, asked.1) || ",
+          "replace": "",
+          "defect": "Do not find the first region of a pair."
+        },
+        "settled_ignores_the_generation": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::authority_step::settled",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "held == expected && same_loss",
+          "replace": "same_loss",
+          "defect": "Settle a loss that holds another generation than the expected one."
+        },
+        "fence_accepts_a_foreign_loss": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::authority_step::fenced",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "settled(loss, generation, expected)",
+          "replace": "settled(true, generation, expected)",
+          "defect": "Take the reader deadline from the grant of another loss."
+        },
+        "head_ignores_its_name": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::authority_step::same_head",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "actual.0 == observed.0 && same_name(actual.1, observed.1)",
+          "replace": "actual.0 == observed.0",
+          "defect": "Take two heads of one revision for the same head."
+        },
+        "current_tip_ignores_its_name": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::authority_step::still_current",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "same_head(head, observed)",
+          "replace": "head.0 == observed.0",
+          "defect": "Keep an observed head after another head took its revision."
+        },
+        "another_revision_reads_as_superseded": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::resolution",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "Resolution::WrongRevision }",
+          "replace": "Resolution::Superseded }",
+          "defect": "Report the entry of another revision as a competing winner."
+        },
+        "the_tip_is_not_decided": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::decided",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "tip >= revision",
+          "replace": "tip > revision",
+          "defect": "Leave the revision at the tip of a journal undecided."
+        },
+        "an_earlier_revision_follows": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::revision_follows",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "next == revision",
+          "replace": "next >= revision",
+          "defect": "Let an earlier revision follow the last one."
+        },
+        "last_revision_reads_as_zero": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::header_revision",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "None => HeaderRevision::Exhausted",
+          "replace": "None => HeaderRevision::ZeroPredecessor",
+          "defect": "Report a journal at its last revision as one with a zero predecessor."
+        },
+        "publication_ignores_the_class": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::publication_advances",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "same_class && next.0",
+          "replace": "next.0",
+          "defect": "Replace a publication by one of another bucket class."
+        },
+        "closed_page_refuses_a_live_bucket": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::bucket_closure",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "else if registered {",
+          "replace": "else if registered && !closed {",
+          "defect": "Refuse to close a live bucket on a page with a later closure."
+        },
+        "absent_bucket_keeps_its_floor": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::bucket_floor",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "None => PageStep::Refuse",
+          "replace": "None => PageStep::Keep",
+          "defect": "Report the floor of a bucket that is not live as kept."
+        },
+        "one_position_tenure_is_refused": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::statement_step",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "    if finished && base <= through { Some(statement) } else { None }\n",
+          "replace": "    if finished && base < through { Some(statement) } else { None }\n",
+          "defect": "Refuse a tenure statement that covers one position."
+        },
+        "certificate_of_an_uncovered_cut": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::certificate_scope_step",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    same_bucket && covered\n",
+          "replace": "    same_bucket\n",
+          "defect": "Accept a certificate whose cut is not covered."
+        },
+        "park_binding_ignores_the_database": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::park_binding_matches",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    same_database && same_through\n",
+          "replace": "    same_through\n",
+          "defect": "Bind a cut to the park of another database."
+        },
+        "census_with_an_unadmitted_park": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::barrier_census_valid",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    cell_nonempty && databases_sorted && no_unread_overlap && all_parked_admitted\n",
+          "replace": "    cell_nonempty && databases_sorted && no_unread_overlap\n",
+          "defect": "Accept a census that holds a park without admission."
+        },
+        "another_loss_covers_the_request": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::loss_already_covered",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    same_loss && current_expiry >= requested_expiry\n",
+          "replace": "    current_expiry >= requested_expiry\n",
+          "defect": "Take the grant of another loss for the requested one."
+        },
+        "exposure_scope_ignores_the_cell": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::exposure_scope_matches",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    same_cell && same_operation && same_source\n",
+          "replace": "    same_operation && same_source\n",
+          "defect": "Accept the exposure of another Cell."
+        },
+        "publish_only_a_malformed_barrier": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::publish_precheck",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "if !digest_eq",
+          "replace": "if digest_eq",
+          "defect": "Give the barrier only when its digest differs."
+        },
+        "absent_item_reads_as_diverged": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::immutable_create_step",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "ImmutableCreateOutcome::Missing",
+          "replace": "ImmutableCreateOutcome::Diverged",
+          "defect": "Report an absent item as one with other bytes."
+        },
+        "family_state_with_unsorted_closures": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::family_state_order_valid",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    marks_sorted && !has_nil_issuer && effects_sorted && closures_sorted\n",
+          "replace": "    marks_sorted && !has_nil_issuer && effects_sorted\n",
+          "defect": "Accept a family state whose closures are out of order."
+        },
+        "first_closure_needs_a_predecessor": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::closure_chain_continues",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    !has_previous || previous_matches_before\n",
+          "replace": "    previous_matches_before\n",
+          "defect": "Refuse the first closure of an issuer."
+        },
+        "unordered_state_reads_as_broken_chain": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::family_state_verdict",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "FamilyStateVerdict::InvalidOrder",
+          "replace": "FamilyStateVerdict::BrokenChain",
+          "defect": "Report a family state out of order as a broken chain."
+        },
+        "audience_outside_its_ceiling": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::audience_valid",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "Some(valid) => valid",
+          "replace": "Some(_) => true",
+          "defect": "Accept an audience that is not within its ceiling."
+        },
+        "base_without_a_time": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::base_coordinates",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "    !nil && position != 0 && same_database && !minimum_time\n",
+          "replace": "    !nil && position != 0 && same_database\n",
+          "defect": "Accept a base at the minimum time."
+        },
+        "base_without_a_root": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::base_contents",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "root != 0 && erases != 0",
+          "replace": "erases != 0",
+          "defect": "Accept a base that holds no root."
+        },
+        "base_with_unordered_units": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::base_catalog",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "    effects_ordered && units_ordered && !empty_name && birth_valid && admits_destroyed\n",
+          "replace": "    effects_ordered && !empty_name && birth_valid && admits_destroyed\n",
+          "defect": "Accept a base whose units are out of order."
+        },
+        "audience_with_unordered_selectors": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::ordered_audience",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "    selectors && ceilings\n",
+          "replace": "    ceilings\n",
+          "defect": "Accept an audience whose selectors are out of order."
+        },
+        "suffix_of_a_nil_database": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::suffix_valid",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "    !nil && count > 0\n",
+          "replace": "    count > 0\n",
+          "defect": "Accept a suffix with a nil name."
+        },
+        "suffix_ends_invalid": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::suffix_complete",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "    finished && valid\n",
+          "replace": "    finished\n",
+          "defect": "Accept a finished suffix that is not valid."
+        },
+        "certificate_ignores_the_physical_position": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::certified_positions",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "    physical == covered && logical == version\n",
+          "replace": "    logical == version\n",
+          "defect": "Accept an image at another log position than the certified one."
+        },
+        "certificate_ignores_the_base": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::certified_source",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "    base_matches && cut_matches && time_matches\n",
+          "replace": "    cut_matches && time_matches\n",
+          "defect": "Accept an image of another base."
+        },
+        "inventory_lacks_a_suffix": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::inventory_size",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "objects - 1 == suffixes",
+          "replace": "objects - 1 <= suffixes",
+          "defect": "Accept an inventory with fewer objects than its suffixes need."
+        },
+        "base_entry_at_another_position": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::base_entry",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "    same_database && position == first && first == last\n",
+          "replace": "    same_database && first == last\n",
+          "defect": "Accept a base entry whose extent is at another position."
+        },
+        "record_repeats_a_time": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::record_advances",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "    contiguous && version > previous && time >= prior\n",
+          "replace": "    contiguous && version > previous && time > prior\n",
+          "defect": "Refuse a record at the time of the one before it."
+        },
+        "layout_name_holds_a_slash": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::layout_valid",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "    length > 0 && !slash && !nil_database && !nil_attempt\n",
+          "replace": "    length > 0 && !nil_database && !nil_attempt\n",
+          "defect": "Accept a layout name that holds a slash."
+        },
+        "capture_without_a_tail_loses_its_base": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::capture_version",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "    match tail { Some(version) => version, None => base }\n",
+          "replace": "    match tail { Some(version) => version, None => 0 }\n",
+          "defect": "Give version zero for an image without a tail."
+        },
         "recovery_ignore_secondary": {
           "function": "rtdb_dr_recovery::family_head::recovery::settlement::answer",
           "file": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs",

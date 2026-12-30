@@ -14857,3 +14857,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The patterns were compared with their source by reading. No gate, compiler, prover or test ran, and the new unit test is unexecuted.
   Still red, because the source no longer does what the law says: `log-progress-coordinates` (the writer installs a head without a claim in the served log, which `spec/rtdb.allium` still promises) and `inherited-restore` (no durable birth copy before a disposal).
   - [ ] Run `cargo test --locked -p rtdb-cell takeover`, `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- **test(controls): 39 planted errors in the recovery witness and image decisions of `dr-recovery` (2026-12-30, by reading).** No register requires a function without a control that names it, so these edits add another planted error, for a second arm, condition or field: 7 in `authority_step`, 8 in `record_step`, 10 in `witness_step` and 14 in `image_step`.
+  A text search found each edit once, inside the function that must fail, and no single edit of `dr-recovery` or of a Verus area already changes the source in that way.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  Least certain are the controls that leave a parameter or binding unused, such as `fence_accepts_a_foreign_loss`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/dr-recovery --controls`.
