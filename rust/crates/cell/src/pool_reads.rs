@@ -37,6 +37,44 @@ use pool_reads_step as step;
 use reach_step::{Placed, may_hear, serves_here};
 use still_head::still_head;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod parked_step {
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out <==> (minimum <= version && !seated && !loss && serving),
+    ))]
+    pub(super) fn may_replay(version: u64, minimum: u64, seated: bool, loss: bool, serving: bool) -> bool {
+        version >= minimum && serving && !seated && !loss
+    }
+
+    #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+    pub(super) enum Replay {
+        Changed,
+        Damaged,
+        Confirmed,
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            (out == Replay::Changed) <==> (revision != current || !same_log),
+            (out == Replay::Damaged) <==> (revision == current && same_log && (applied != parked || !same_db)),
+            (out == Replay::Confirmed) <==> (revision == current && same_log && applied == parked && same_db),
+    ))]
+    pub(super) fn replay_result(
+        revision: u64, current: u64, same_log: bool, applied: u64, parked: u64, same_db: bool,
+    ) -> Replay {
+        if revision != current || !same_log {
+            Replay::Changed
+        } else if applied != parked || !same_db {
+            Replay::Damaged
+        } else {
+            Replay::Confirmed
+        }
+    }
+}
+
 /// What a pool member's reads are built over.
 pub struct PoolReadsParts {
     pub cell: Cell,
@@ -196,9 +234,10 @@ impl PoolReads {
         let db = before.db;
         let db_id = DatabaseId::from(db.0);
         let Some(end) = before.parked_end() else { return Ok(None) };
-        if end.version.0 < minimum || before.record.value.seat().is_some() || before.record.value.loss().is_some()
-            || !matches!(&before.standing, Standing::Live { service: Service::Serving { .. }, .. })
-        {
+        if !parked_step::may_replay(
+            end.version.0, minimum, before.record.value.seat().is_some(), before.record.value.loss().is_some(),
+            matches!(&before.standing, Standing::Live { service: Service::Serving { .. }, .. }),
+        ) {
             return Ok(None);
         }
         let version = end.version;
@@ -209,11 +248,15 @@ impl PoolReads {
         // A writer that opens during replay changes the log, and taking the seat
         // changes the revision even if it parks again without appending.
         let Some(after) = Observed::read(&self.records, &self.cell, &self.log, db).await? else { return Ok(None) };
-        if revision != after.version() || parked != after.log { return Ok(None); }
-        if basis.version != version || basis.database != db_id {
-            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_DAMAGED, "The read-only view disagrees with the parked head"));
+        match parked_step::replay_result(
+            revision, after.version(), parked == after.log, basis.version.0, version.0, basis.database == db_id,
+        ) {
+            parked_step::Replay::Changed => Ok(None),
+            parked_step::Replay::Damaged => Err(Anomaly::from_code(
+                rtdb_log::errors::HEAD_DAMAGED, "The read-only view disagrees with the parked head",
+            )),
+            parked_step::Replay::Confirmed => Ok(Some((view, basis))),
         }
-        Ok(Some((view, basis)))
     }
 
     /// The followed handle a bounded pool read of `db_id` (`_read`) is served from: one replica per database, shared

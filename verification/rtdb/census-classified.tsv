@@ -7022,7 +7022,10 @@ rust/crates/cell/src/pool_reads.rs	left_here	shell	puts the verified gone answer
 rust/crates/cell/src/pool_reads.rs	named_id	shell	gives a parsed name to the steps that say whether it is an id
 rust/crates/cell/src/pool_reads.rs	new	shell	holds the parts that reads are served from
 rust/crates/cell/src/pool_reads.rs	not_bound	shell	names what an unknown name is told
+rust/crates/cell/src/pool_reads.rs	open_parked_snapshot	shell	opens the view between observations and maps may_replay and replay_result to the read answer
+rust/crates/cell/src/pool_reads.rs	parked_snapshot	shell	reads the initial standing and log and passes an observed head to open_parked_snapshot
 rust/crates/cell/src/pool_reads.rs	peer_of	shell	resolves the writer that the head names within the budget
+rust/crates/cell/src/pool_reads.rs	reaches	shell	passes the database id and birth key to Coverage::admits
 rust/crates/cell/src/pool_reads.rs	reader	shell	takes the reader of follow; open callees: follow (this file)
 rust/crates/cell/src/pool_reads.rs	route_elsewhere	shell	gives the pool of a route to the step that decides whether it leads away
 rust/crates/cell/src/pool_reads.rs	scope	shell	opens the scope of a database
