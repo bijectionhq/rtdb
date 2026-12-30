@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_storage_encoding::{hash::Digest, hashing::Hashing};
-use super::ledger::{Invalid, RetryIdentity, receipt_from_digest};
+use super::{ledger::{Invalid, RetryIdentity, receipt_from_digest}, receipt};
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_storage_encoding::hashing::sha256;
@@ -98,6 +98,13 @@ where
 ))]
 pub(super) fn derived(key: &RetryIdentity, domain: &[u8], principal: &Digest) -> Result<RetryIdentity, Invalid> {
     derive_with(key, domain, principal, hash)
+}
+
+impl RetryIdentity {
+    /// The key of the receipt that `principal`'s request under this key leaves, in the class and under the horizon of this one.
+    pub fn receipt(&self, domain: &[u8], principal: &Digest) -> rtdb_value::error::Result<Self> {
+        self.receipt_with(domain, principal, receipt::derived)
+    }
 }
 
 #[cfg(test)]

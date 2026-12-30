@@ -50417,8 +50417,8 @@
         "rtdb_domain::retry_identity::idempotency::idempotency_step::has_content": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
         "rtdb_domain::retry_identity::idempotency::idempotency_step::has_length": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
         "rtdb_domain::retry_identity::idempotency::idempotency_step::is_key": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
-        "rtdb_domain::retry_identity::identity_result": "rust/crates/domain/src/retry_identity.rs",
-        "rtdb_domain::retry_identity::invalid": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::checked::identity_result": "rust/crates/domain/src/retry_identity/checked.rs",
+        "rtdb_domain::retry_identity::checked::invalid": "rust/crates/domain/src/retry_identity/checked.rs",
         "rtdb_domain::retry_identity::ledger::BoundedIdentity::as_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
         "rtdb_domain::retry_identity::ledger::BoundedIdentity::checked_nonce": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::BoundedIdentity::expired": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -50450,7 +50450,7 @@
         "rtdb_domain::retry_identity::ledger::RetryIdentity::into_perpetual": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::lifetime": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::perpetual_digest": "rust/crates/domain/src/retry_identity.rs",
-        "rtdb_domain::retry_identity::ledger::RetryIdentity::receipt_with": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::receipt_with": "rust/crates/domain/src/retry_identity/checked.rs",
         "rtdb_domain::retry_identity::ledger::bounded": "rust/crates/domain/src/retry_identity/ledger.rs",
         "rtdb_domain::retry_identity::ledger::decode": "rust/crates/domain/src/retry_identity/ledger.rs",
         "rtdb_domain::retry_identity::ledger::earlier_horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -50654,8 +50654,8 @@
           "defect": "The issue stamp of a lifecycle key is lost."
         },
         "a_bad_identity_is_told_as_a_bad_range": {
-          "function": "rtdb_domain::retry_identity::identity_result",
-          "file": "rust/crates/domain/src/retry_identity.rs",
+          "function": "rtdb_domain::retry_identity::checked::identity_result",
+          "file": "rust/crates/domain/src/retry_identity/checked.rs",
           "find": "result.map_err(invalid)",
           "replace": "result.map_err(|reason| Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, reason.said()))",
           "defect": "An invalid retry identity is refused with the code of a cell range."
@@ -53492,21 +53492,21 @@
         },
         "receipt_derivation_omits_domain": {
           "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::receipt_with",
-          "file": "rust/crates/domain/src/retry_identity.rs",
+          "file": "rust/crates/domain/src/retry_identity/checked.rs",
           "find": "let result = derive(self, domain, principal);",
           "replace": "let result = derive(self, &[], principal);",
           "defect": "Derives a receipt under the empty domain instead of the caller's domain."
         },
         "receipt_derivation_substitutes_principal": {
           "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::receipt_with",
-          "file": "rust/crates/domain/src/retry_identity.rs",
+          "file": "rust/crates/domain/src/retry_identity/checked.rs",
           "find": "let result = derive(self, domain, principal);",
           "replace": "let result = derive(self, domain, &[0u8; 32]);",
           "defect": "Derives every principal's receipt under the same identity."
         },
         "receipt_derivation_rejects_success": {
           "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::receipt_with",
-          "file": "rust/crates/domain/src/retry_identity.rs",
+          "file": "rust/crates/domain/src/retry_identity/checked.rs",
           "find": "        identity_result(result)\n",
           "replace": "        identity_result(Err(ledger::Invalid::ZeroNonce))\n",
           "defect": "Reports a zero nonce even when the derivation returned a receipt."
@@ -53574,8 +53574,8 @@
           "replace": "key.derive_key(&[1u8; 32])"
         },
         "retry_result_rejects_a_valid_identity": {
-          "function": "rtdb_domain::retry_identity::identity_result",
-          "file": "rust/crates/domain/src/retry_identity.rs",
+          "function": "rtdb_domain::retry_identity::checked::identity_result",
+          "file": "rust/crates/domain/src/retry_identity/checked.rs",
           "find": "result.map_err(invalid)",
           "replace": "Err(invalid(ledger::Invalid::Empty))"
         },
@@ -53616,8 +53616,8 @@
           "replace": "match ledger::inspect(bytes) {\n            Ok(_) => Ok(None),"
         },
         "retry_refusal_reports_a_cell_range_error": {
-          "function": "rtdb_domain::retry_identity::invalid",
-          "file": "rust/crates/domain/src/retry_identity.rs",
+          "function": "rtdb_domain::retry_identity::checked::invalid",
+          "file": "rust/crates/domain/src/retry_identity/checked.rs",
           "find": "Anomaly::from_code(INVALID_RETRY_IDENTITY, error.said())",
           "replace": "Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, error.said())"
         },
