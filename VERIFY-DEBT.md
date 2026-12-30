@@ -14440,7 +14440,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
     Run the history replication tests, database observations, adapter feed reads, embedded reference tests and host typed engine equivalence tests.
   - [ ] Check host with defaults, memory, sim and test-support, including its examples.
     Exercise cell, cell-custody with keeper, tx-contract writer admission, auth with oidc and test-support, effects with host and deterministic, and index with sim and verus.
-  - [ ] Replay the in-place history proofs with replication enabled and the index coverage proofs with verus.
+  - [x] Verus verified all 364 required history functions with replication enabled at `e70e4f97b05` on 2026-12-30.
+    Ran `python3 -B verification/in_place.py rust/crates/history --verify --num-threads 1`.
+  - [ ] Replay the index coverage proofs with verus.
     Replay w33_c09_steps, w34_c03_steps, w40_c05_steps and adapter_submit_judge with their mutation controls and refresh the verification census.
 
 - [ ] Replay the keyed_index oracle_remove_both control and the matching in-place keyed_oracle_remove_both control against the removal postcondition (unverified).
