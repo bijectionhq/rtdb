@@ -4277,6 +4277,7 @@ Each keeps its meaning, and no law is deleted.
 | `authz-read-release` · a gRPC channel takes its one authenticated stream once | REBOUND to the contracted `initial_stream` and `take_stream`. |
 | `global-expectation` · publication assembly carries one agreed incarnation | REBOUND to the contracted `agree_incarnation`. |
 | `window-pending` · the session binds the supplied statement timeout | REBOUND to the contracted `statement_budget_ns`. |
+| `window-pending` · each monotonic interval is consumed once | REBOUND to the contracted `wait_completed`. A cancelled wait returns before the elapsed time is sampled and charged. |
 | `suspension` · the append guard checks the exact recorded effect kind | REBOUND to the public `kind` and `commits_beyond_erasure`. |
 | `temporal-adapters` · the default interval spans all representable times | MOVED to `value/src/time/interval.rs`. |
 

@@ -14576,3 +14576,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover 7 crates: `domain`, `fold-persisted`, `index`, `index-section`, `read`, `reclaim-ledger` and `session`.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 7 crates.
+- **fix(preflight): the `window-pending` law on monotonic intervals follows the retry wait into `wait_completed` (2026-12-30, by reading).** It now also requires that a cancelled wait returns before the elapsed time is sampled and charged, with two new planted errors.
+  The law was compared with the source by reading and by one text search. Nothing was compiled, tested or proved, and no gate ran.
+  - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write`.

@@ -27,6 +27,8 @@ class NativeDecisions(ShellCase):
              "checked_duration_since(prior.into_std()), Duration::ZERO)"),
             (sample, "self.machine.budget.charge(elapsed.as_nanos());", "self.machine.budget.charge(0);"),
             (sample, "self.machine.on_wait_completed(elapsed);", "self.machine.on_wait_completed(Duration::ZERO);"),
+            (sample, "_ = cancellation.cancelled() => false,", "_ = cancellation.cancelled() => true,"),
+            (sample, "client_step::wait_completed(slept).map_err(|()| self.machine.on_wait_cancelled())?;", "let _ = slept;"),
             (sample, "self.budget.complete(elapsed.as_nanos(), floor_ns);", "self.budget.complete(elapsed.as_nanos(), 0);"),
         ):
             self.check_rejected_replacements("window-pending", law, original, (changed,))
