@@ -365,8 +365,8 @@ impl Held {
     /// The value with its float and its text made by the two readers. A word or a text that its reader refuses is no value.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires
-            forall|word: u64| #[trigger] float.requires((word,)),
-            forall|bytes: Vec<u8>| #[trigger] text.requires((bytes,)),
+            forall|word: u64| #[trigger] call_requires(float, (word,)),
+            forall|bytes: Vec<u8>| #[trigger] call_requires(text, (bytes,)),
         ensures
             match self {
                 Held::Null => out == Some(OrderedField::Null),
@@ -376,13 +376,13 @@ impl Held {
                 Held::Timestamp(micros) => out == Some(OrderedField::Timestamp(micros)),
                 Held::Id(bytes) => out == Some(OrderedField::Id(bytes)),
                 Held::Float64(word) => match out {
-                    Some(OrderedField::Float64(number)) => float.ensures((word,), Some(number)),
-                    None => float.ensures((word,), None),
+                    Some(OrderedField::Float64(number)) => call_ensures(float, (word,), Some(number)),
+                    None => call_ensures(float, (word,), None),
                     _ => false,
                 },
                 Held::Utf8(bytes) => match out {
-                    Some(OrderedField::Utf8(string)) => text.ensures((bytes,), Some(string)),
-                    None => text.ensures((bytes,), None),
+                    Some(OrderedField::Utf8(string)) => call_ensures(text, (bytes,), Some(string)),
+                    None => call_ensures(text, (bytes,), None),
                     _ => false,
                 },
             },

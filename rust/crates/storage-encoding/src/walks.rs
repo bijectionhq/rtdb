@@ -338,9 +338,9 @@ pub fn find<R, I: Iterator, F: Fn(I::Item) -> Option<R>>(items: I, judge: F) -> 
 
 /// What `step` answers where it is `due`. It does not run elsewhere.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires due ==> step.requires(()),
+    requires due ==> call_requires(step, ()),
     ensures
-        due ==> (out matches Some(answer) && step.ensures((), answer)),
+        due ==> (out matches Some(answer) && call_ensures(step, (), answer)),
         !due ==> out is None,
 ))]
 pub fn run_where<R, F: FnOnce() -> R>(due: bool, step: F) -> Option<R> {
@@ -350,9 +350,9 @@ pub fn run_where<R, F: FnOnce() -> R>(due: bool, step: F) -> Option<R> {
 /// What `step` answers about what was `found`. It does not run where nothing was.
 #[cfg_attr(not(verus_keep_ghost), allow(clippy::manual_map, reason = "The body has the two answers of its contract."))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires found matches Some(it) ==> step.requires((it,)),
+    requires found matches Some(it) ==> call_requires(step, (it,)),
     ensures
-        found matches Some(it) ==> (out matches Some(answer) && step.ensures((it,), answer)),
+        found matches Some(it) ==> (out matches Some(answer) && call_ensures(step, (it,), answer)),
         found is None ==> out is None,
 ))]
 pub fn run_on<T, R, F: FnOnce(T) -> R>(found: Option<T>, step: F) -> Option<R> {

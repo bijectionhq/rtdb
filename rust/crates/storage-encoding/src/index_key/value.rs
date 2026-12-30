@@ -78,11 +78,11 @@ impl FieldValue<'_> {
 
 /// The scalar that a key holds of `value`, with the word that `float_word` gives its float.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires forall|float: f64| #[trigger] float_word.requires((float,)),
+    requires forall|float: f64| #[trigger] call_requires(float_word, (float,)),
     ensures
         out is Some <==> key_with(*value, 0) is Some,
         *value matches FieldValue::Float64(float) ==>
-            (out matches Some(Scalar::Float64(word)) && float_word.ensures((float,), word)),
+            (out matches Some(Scalar::Float64(word)) && call_ensures(float_word, (float,), word)),
         !(*value is Float64) ==> (out matches Some(scalar) ==> key_with(*value, 0) == Some(key(scalar))),
 ))]
 pub(super) fn scalar<'a>(value: &FieldValue<'a>, float_word: impl FnOnce(f64) -> u64) -> Option<Scalar<'a>> {

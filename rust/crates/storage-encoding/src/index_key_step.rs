@@ -11,11 +11,11 @@ use vstd::prelude::*;
 /// The value of a key that was split, beside the rest of that key. A key that did not split, and a value that `read`
 /// refuses, give nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires forall|held: H| #[trigger] read.requires((held,)),
+    requires forall|held: H| #[trigger] call_requires(read, (held,)),
     ensures match (split, out) {
         (None, None) => true,
-        (Some((held, rest)), Some((value, after))) => after == rest && read.ensures((held,), Some(value)),
-        (Some((held, _)), None) => read.ensures((held,), None),
+        (Some((held, rest)), Some((value, after))) => after == rest && call_ensures(read, (held,), Some(value)),
+        (Some((held, _)), None) => call_ensures(read, (held,), None),
         (None, Some(_)) => false,
     },
 ))]

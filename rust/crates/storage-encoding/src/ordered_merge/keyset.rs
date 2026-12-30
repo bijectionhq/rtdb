@@ -194,12 +194,12 @@ pub fn componentwise<T, F: Fn(&T, &T) -> Ordering>(left: &[T], right: &[T], by: 
 
 /// The order of two values of which one may be absent. What is absent comes last, whatever the direction of the others.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires !left_absent && !right_absent ==> present.requires(()),
+    requires !left_absent && !right_absent ==> call_requires(present, ()),
     ensures
         left_absent && right_absent ==> out == Ordering::Equal,
         left_absent && !right_absent ==> out == Ordering::Greater,
         !left_absent && right_absent ==> out == Ordering::Less,
-        !left_absent && !right_absent ==> present.ensures((), out),
+        !left_absent && !right_absent ==> call_ensures(present, (), out),
 ))]
 pub fn absent_last<F: FnOnce() -> Ordering>(left_absent: bool, right_absent: bool, present: F) -> Ordering {
     match (left_absent, right_absent) {
