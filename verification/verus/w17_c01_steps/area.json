@@ -744,6 +744,125 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w17_c01_rule_fitting_window_is_too_long": {
+      "defect": "Refuses a window that fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "    if fits {\n        Window::Fits",
+          "replace": "    if fits {\n        Window::TooLong"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "function": "window_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c01_rule_long_window_ends_early": {
+      "defect": "Offers a later end to a window that is too long.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "    } else {\n        Window::TooLong",
+          "replace": "    } else {\n        Window::EndsEarly"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "function": "window_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c01_rule_counted_notice_is_lost": {
+      "defect": "Warns by the whole window where a time was counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "        Some(micros) => micros,\n",
+          "replace": "        Some(_) => whole,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "function": "notice_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c01_rule_lapsed_tombstone_closes": {
+      "defect": "Keeps a name closed after its tombstone lapses.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "        Some(holds) => holds,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "function": "is_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c01_rule_tombstone_ignores_its_end": {
+      "defect": "Takes two tombstones of one name with different ends for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "    same_name && same_end\n",
+          "replace": "    same_name\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "function": "is_one_tombstone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c01_rule_tombstone_ignores_its_name": {
+      "defect": "Takes tombstones of two names with one end for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "    same_name && same_end\n",
+          "replace": "    same_end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "function": "is_one_tombstone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c01_rule_unfenced_request_is_refused": {
+      "defect": "Refuses a feed pin whose request is not fenced.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "    settles_on_refusal && request_refused\n",
+          "replace": "    settles_on_refusal\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "function": "pin_feed_refused_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

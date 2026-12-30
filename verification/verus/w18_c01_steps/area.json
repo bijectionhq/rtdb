@@ -629,6 +629,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w18_c01_follow_refuses_an_equal_cut": {
+      "defect": "Refuses a cursor pin that reads on from the same cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_follow_step.rs",
+          "find": "    cursor && held <= new\n",
+          "replace": "    cursor && held < new\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_follow_step.rs",
+          "function": "starts_no_earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_follow_without_a_cursor": {
+      "defect": "Lets a pin whose cursor does not follow read on.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_follow_step.rs",
+          "find": "    cursor && held <= new\n",
+          "replace": "    held <= new\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_follow_step.rs",
+          "function": "starts_no_earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_follow_later_record_is_first": {
+      "defect": "Takes a record after the enrollment for the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_follow_step.rs",
+          "find": "    enrolled == position\n",
+          "replace": "    enrolled <= position\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_follow_step.rs",
+          "function": "is_first_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

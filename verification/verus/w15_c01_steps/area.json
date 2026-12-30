@@ -1105,6 +1105,125 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w15_c01_pin_order_first_enrollment_is_not_later": {
+      "defect": "Refuses the first enrollment of a pin as no later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "(None, Some(_)) => true,",
+          "replace": "(None, Some(_)) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "function": "enrolled_later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_pin_order_unrecorded_enrollment_is_later": {
+      "defect": "Lets an enrollment without a record follow another.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "(_, None) => false,",
+          "replace": "(_, None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "function": "enrolled_later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_pin_order_renewal_loses_its_record": {
+      "defect": "Forgets the record of a hold that a renewal sets first.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "Some(_) => held, None => new",
+          "replace": "Some(_) => held, None => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "function": "first_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_pin_order_unarmed_renewal_is_recorded": {
+      "defect": "Records a release that the renewal does not arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "    !armed && arms\n",
+          "replace": "    !armed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "function": "records_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_pin_order_enrollment_without_a_start": {
+      "defect": "Takes a pin that has not started for an enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "    started && !armed && read && after < position\n",
+          "replace": "    !armed && read && after < position\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "function": "is_enrollment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_pin_order_armed_enrollment": {
+      "defect": "Takes a hold that a request settles for an enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "    started && !armed && read && after < position\n",
+          "replace": "    started && read && after < position\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "function": "is_enrollment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_pin_order_enrollment_of_another_class": {
+      "defect": "Takes a hold that is no read for an enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "    started && !armed && read && after < position\n",
+          "replace": "    started && !armed && after < position\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "function": "is_enrollment",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -2407,6 +2407,193 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w11_history_pin_step_durable_pin_is_named_system": {
+      "defect": "Names a durable pin as a system pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "    } else if is_durable {\n        1",
+          "replace": "    } else if is_durable {\n        2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "function": "pin_class_name_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_history_pin_step_system_pin_is_named_durable": {
+      "defect": "Names a system pin as a durable pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "    } else {\n        2\n",
+          "replace": "    } else {\n        1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "function": "pin_class_name_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_history_pin_step_window_bound_is_ignored": {
+      "defect": "Ends the longest window at its own cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "        if time <= i64::MAX - most {\n            time + most\n",
+          "replace": "        if time <= i64::MAX - most {\n            time\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "function": "window_latest_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_history_pin_step_window_overflow_ends_at_the_minimum": {
+      "defect": "Ends an overflowing window at the smallest time.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "        } else {\n            i64::MAX\n",
+          "replace": "        } else {\n            i64::MIN\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "function": "window_latest_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_history_pin_step_negative_window_bound_is_ignored": {
+      "defect": "Ignores a negative window bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "    } else if time >= i64::MIN - most {\n        time + most\n",
+          "replace": "    } else if time >= i64::MIN - most {\n        time\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "function": "window_latest_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_history_pin_step_window_underflow_ends_at_the_maximum": {
+      "defect": "Ends an underflowing window at the largest time.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "    } else {\n        i64::MIN\n",
+          "replace": "    } else {\n        i64::MAX\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "function": "window_latest_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_history_pin_step_eviction_takes_an_unbounded_pin": {
+      "defect": "Evicts an unbounded tombstone before a bounded one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "    } else if a_none && !b_none {\n        false",
+          "replace": "    } else if a_none && !b_none {\n        true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "function": "closed_eviction_prefers_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_history_pin_step_eviction_keeps_the_earlier_end": {
+      "defect": "Keeps the tombstone that ends first.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "    } else if a_until < b_until {\n        true",
+          "replace": "    } else if a_until < b_until {\n        false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "function": "closed_eviction_prefers_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_history_pin_step_eviction_takes_the_later_end": {
+      "defect": "Evicts the tombstone that ends last.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "    } else if a_until > b_until {\n        false",
+          "replace": "    } else if a_until > b_until {\n        true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "function": "closed_eviction_prefers_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_history_pin_step_eviction_reverses_equal_ends": {
+      "defect": "Reverses the key order of tombstones with equal ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "    } else {\n        a_key_lt_b\n",
+          "replace": "    } else {\n        !a_key_lt_b\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "function": "closed_eviction_prefers_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_history_pin_step_no_holding_pin_is_an_entry": {
+      "defect": "Reports holding pins where there are none.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "    count > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "function": "holding_pins_has_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
