@@ -88,7 +88,7 @@
     },
     "sealed_header_reverses_match": {
       "defect": "Keep only headers with a different digest.",
-      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "if encoded == sealed { Some(candidate) } else { None }", "replace": "if encoded != sealed { Some(candidate) } else { None }"}],
+      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "    if encoded == sealed { Some(candidate) } else { None }", "replace": "    if encoded != sealed { Some(candidate) } else { None }"}],
       "expect": [{"file": "rust/crates/writer/src/record_protection_step.rs", "function": "sealed_header", "category": "postcondition not satisfied"}]
     },
     "marker_ignores_version": {
