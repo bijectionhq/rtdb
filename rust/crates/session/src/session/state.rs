@@ -14,7 +14,7 @@ use rtdb_storage_encoding::position::{TimeBasis, TransactionKey};
 use {rtdb_value::{error::{AfterApply, Anomaly, ConflictKind, Kind, Result, WriteEnd}, timestamp::Timestamp}, rtdb_storage_encoding::value::Value};
 use rtdb_value::error::Key;
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{Found, stays_open, unasked}, access_step::{Opens, has_access, lone_opens, read_begins, opens}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, confirm, hears, opens_confirmed, read_at, rows, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{Found, stays_open, unasked}, access_step::{Opens, has_access, lone_opens, read_begins, opens}, basis::{Asks, Confirm, Declares, Heard, Shape, Stage, confirm, hears, opens_confirmed, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
@@ -37,14 +37,13 @@ mod transaction_step;
 
 use phase::ReadPin;
 use session_state_step::{
-    CharacteristicsTarget, CommitAction, CommitPhase, DatabaseChangeGate, FixedPinTarget,
+    CharacteristicsTarget, CommitAction, DatabaseChangeGate, FixedPinTarget,
     PinClockSource, PinFetchAction, ReadBasisDispatch, ReturningGate,
     StageApplyAction, characteristics_is_noop,
     characteristics_needs_live_clock, characteristics_target,
-    commit_action, database_change_gate, effective_async_flag,
-    executes_as_autocommit, fixed_pin_target, pin_clock_source, pin_fetch_action,
-    read_basis_dispatch, returning_gate, should_retry_linearizable,
-    stage_apply_action, submit_needs_default_tz,
+    database_change_gate, effective_async_flag,
+    executes_as_autocommit, fixed_pin_target, pin_clock_source,
+    returning_gate, submit_needs_default_tz,
 };
 pub use crate::txn::basis::FailedBy;
 pub use phase::{FailedTxn, ReadTxn, TxnState, WriteTxn};
@@ -844,8 +843,7 @@ impl SessionState {
     async fn fetch_pin_snapshot(
         &self, options: &ReadOptions, explicit_clock: bool, current_time: Instant, await_floor: Option<Cut>, prepare_only: bool,
     ) -> Result<(TimeBasis, Option<QueryCapture<Database>>)> {
-        let from = rows(options.snapshot_token.is_some(), options.snapshot_time.is_some(), explicit_clock);
-        match pin_fetch_action(from == Rows::Token, from == Rows::Newest, prepare_only) {
+        match transaction_step::snapshot_fetch(options.snapshot_token.is_some(), options.snapshot_time.is_some(), explicit_clock, prepare_only) {
             PinFetchAction::TokenOnly => Ok((TimeBasis::default(), None)),
             PinFetchAction::FreshPrepare { default_sql_clock } => {
                 self.service.fresh_prepare_basis(session_state_step::default_sql_instant(default_sql_clock, current_time), await_floor, &self.work).await
@@ -891,16 +889,16 @@ impl SessionState {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         if read_begins(self.txn.is_open(), self.auto_commit, self.scope().access) { self.txn = TxnState::opened(self.scope()); }
-        let at = read_at(self.txn.stands(), self.auto_commit);
+        let (dispatch, fixed) = transaction_step::read_plan(self.txn.stands(), self.auto_commit);
         let pinned = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) => Some(&basis.basis), _ => None };
-        match read_basis_dispatch(at == ReadAt::Staged, pinned.is_some()) {
+        match dispatch {
             ReadBasisDispatch::ReadStaged => self.read_in_transaction().await,
             ReadBasisDispatch::ReusePinned => self.at_pinned(pinned.ok_or_else(allocation_overflow)?, self.effective_timezone().to_owned()),
             ReadBasisDispatch::PinFresh => {
                 let options = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(), _ => ReadOptions::default() };
                 let judgement = HeldJudgement::new(self.service.monotonic());
                 let basis = self.pin(&options).await?;
-                self.retain_fixed_pin(&basis, judgement, options, at == ReadAt::Fixed)?;
+                self.retain_fixed_pin(&basis, judgement, options, fixed)?;
                 Ok(basis)
             }
         }
@@ -927,12 +925,14 @@ impl SessionState {
         self.told_undone_floor(basis)
     }
     async fn opened_unchecked_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
-        if self.txn.is_read_only() {
+        use transaction_step::UncheckedRead;
+        let plan = transaction_step::unchecked_read(self.txn.stands());
+        if matches!(plan, UncheckedRead::ReadOnly) {
             self.read_basis().await
         } else {
             self.revalidate().await?;
             self.require_usable_transaction()?;
-            if matches!(self.txn.stands(), Stands::Staged { .. }) {
+            if matches!(plan, UncheckedRead::ConfirmStaged) {
                 self.confirm_writing().await?;
                 if let TxnState::Writing(WriteTxn { open: Some(open), .. }) = &self.txn {
                     return require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.settings().search_path().to_vec(), self.effective_read_floor())?);
@@ -1072,11 +1072,7 @@ impl SessionState {
     async fn apply_staged_once(
         &mut self, operation: &TxOp, returning: bool,
     ) -> Result<Option<rtdb_tx_contract::returned_rows::ReturnedRows>> {
-        let (is_writing, has_open) = match &self.txn {
-            TxnState::Writing(tx) => (true, tx.open.is_some()),
-            _ => (false, false),
-        };
-        match stage_apply_action(is_writing, has_open, returning) {
+        match transaction_step::staged_application(self.txn.stands(), returning) {
             StageApplyAction::StoppedWriting => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing")),
             StageApplyAction::MissingOpenForReturning => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "RETURNING requires a staged write")),
             StageApplyAction::NoOpUnopened => Ok(None),
@@ -1108,7 +1104,7 @@ impl SessionState {
             self.open_writing(WriteReadMode::Optimistic).await?;
         }
         let mut applied = self.apply_staged_once(operation.operation(), returning).await;
-        if should_retry_linearizable(confirmed_first, applied.is_err(), self.work.is_cancelled(), confirm(self.txn.stands()) == Confirm::Reopen) {
+        if transaction_step::retry_staged(self.txn.stands(), confirmed_first, applied.is_err(), self.work.is_cancelled()) {
             applied = self.retry_staged_linearizable(operation.operation()).await;
         }
         let rows = applied?;
@@ -1292,9 +1288,9 @@ impl SessionState {
         self.revalidate().await.map_err(|error| WriteEnd::before(error, left))?;
         let timezone = self.effective_timezone().to_owned();
         self.end_unit();
-        let overtaken = hears(self.txn.failed_by(), Asks::Commit) == Heard::Overtaken;
+        let plan = transaction_step::commit_plan(self.txn.stands(), self.txn.failed_by());
         let taken = std::mem::take(&mut self.txn);
-        match (commit_action(commit_phase(&taken), overtaken), taken) {
+        match (plan, taken) {
             (CommitAction::ReturnNoTransaction, _) => Ok(CommitResult::NoTransaction),
             (CommitAction::FinishRead, TxnState::Reading(ReadTxn { scope, .. })) => {
                 self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::Read);
@@ -1365,15 +1361,6 @@ fn record_tx_error(observer: &Option<Arc<dyn rtdb_observe::ExecutionObserver>>) 
 fn record_submit_decision(earlier: Option<TransactionResult>, submitted: &std::result::Result<SubmittedTx, WriteEnd>) -> Option<TransactionResult> {
     let reply = submitted.as_ref().map(|sent| sent.result.clone()).map_err(|error| error.effect());
     transaction_step::submission_decision(earlier, reply)
-}
-
-fn commit_phase(txn: &TxnState) -> CommitPhase {
-    match txn {
-        TxnState::Idle => CommitPhase::Idle,
-        TxnState::Reading(_) => CommitPhase::Reading,
-        TxnState::Failed(_) => CommitPhase::Failed,
-        TxnState::Writing(_) => CommitPhase::Writing,
-    }
 }
 
 fn update_text(update: &OptionUpdate<String>, old: &Option<RetainedText>, memory: &Arc<MemoryBudget>) -> Result<Option<RetainedText>> {

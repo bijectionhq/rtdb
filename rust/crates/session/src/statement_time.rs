@@ -7,7 +7,7 @@ mod limit;
 mod settlement;
 
 use limit::Limit;
-use settlement::Settlement;
+use settlement::{Settlement, StepEnd};
 use bijection_effects::{Monotonic, Tick};
 use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, InterruptedKind, Kind, Result}};
 use tokio_util::sync::CancellationToken;
@@ -45,20 +45,24 @@ impl StatementTime {
 
     /// Runs one step of the statement to its end, and says whether the time ran out before that.
     pub async fn run<T>(&self, step: impl Future<Output = T>) -> (T, bool) {
-        use settlement::{DeadlineAction, StepEnd, reported_end};
+        settlement::reported_end(self.run_step(step).await)
+    }
+
+    async fn run_step<T>(&self, step: impl Future<Output = T>) -> StepEnd<T> {
+        use settlement::DeadlineAction;
         let deadline = self.limit.end().map(|end| (end, self.lapsed()));
         let mut step = std::pin::pin!(step);
         match settlement::deadline_action(deadline) {
-            DeadlineAction::Unbounded => return reported_end(StepEnd::Finished(step.await)),
+            DeadlineAction::Unbounded => return StepEnd::Finished(step.await),
             DeadlineAction::Cancel => {}
             DeadlineAction::Race(end) => tokio::select! {
                 biased;
                 () = self.monotonic.sleep_until(end) => {}
-                done = &mut step => return reported_end(StepEnd::Finished(done)),
+                done = &mut step => return StepEnd::Finished(done),
             },
         }
         self.work.cancel();
-        reported_end(StepEnd::AfterCancellation(step.await))
+        StepEnd::AfterCancellation(step.await)
     }
 
     /// Waits for settlement and reports a timeout only for work cancelled by the deadline.
@@ -70,8 +74,7 @@ impl StatementTime {
     pub async fn run_retold_with<T, E>(
         &self, retell: impl FnOnce(E) -> E, step: impl Future<Output = std::result::Result<T, E>>,
     ) -> std::result::Result<T, E> {
-        let (result, elapsed) = self.run(step).await;
-        match settlement::settle(result, elapsed) {
+        match settlement::settle_step(self.run_step(step).await) {
             Settlement::Keep(result) => result,
             Settlement::Retell(error) => Err(retell(error)),
         }

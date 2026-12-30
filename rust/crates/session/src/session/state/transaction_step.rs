@@ -18,6 +18,12 @@ use super::session_state_step::{KeyLookupClass, attach_recorded_tx_id, classify_
 use super::end_step::Heard;
 use super::session_state_step::{SubmitReplyClass, classify_submit_reply, resolve_commit_async};
 
+use crate::txn::basis::{Asks, Confirm, Heard as Reply, ReadAt, Rows, confirm, hears, read_at, rows};
+use super::session_state_step::{
+    CommitAction, CommitPhase, PinFetchAction, ReadBasisDispatch, StageApplyAction,
+    commit_action, pin_fetch_action, read_basis_dispatch, should_retry_linearizable, stage_apply_action,
+};
+
 /// A retained transaction snapshot cannot catch up. Only a restore has its own refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match verdict {
@@ -263,4 +269,94 @@ pub(super) fn read_target<T>(writing: Option<Option<T>>) -> Result<T, ReadRefusa
         Some(None) => Err(ReadRefusal::Unopened),
         Some(Some(open)) => Ok(open),
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is TokenOnly <==> token,
+    out is FreshPrepare <==> !token && prepare,
+    out is FreshSnapshot <==> !token && !prepare,
+    out matches PinFetchAction::FreshPrepare { default_sql_clock: d } ==> d == (!time && !clock),
+    out matches PinFetchAction::FreshSnapshot { default_sql_clock: d } ==> d == (!time && !clock),
+))]
+pub(super) fn snapshot_fetch(token: bool, time: bool, clock: bool, prepare: bool) -> PinFetchAction {
+    let source = rows(token, time, clock);
+    pin_fetch_action(source == Rows::Token, source == Rows::Newest, prepare)
+}
+
+/// Only a fresh read that fixes the transaction's basis needs retention.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 is ReadStaged <==> stands is Unopened || stands is Staged,
+    out.0 is ReusePinned <==> stands is Pinned,
+    out.0 is PinFresh <==> stands is Idle || stands is Undeclared || stands is Declared || stands is Failed,
+    out.1 <==> stands is Undeclared || stands is Declared || (stands is Idle && !auto_commit),
+))]
+pub(super) fn read_plan(stands: Stands, auto_commit: bool) -> (ReadBasisDispatch, bool) {
+    let at = read_at(stands, auto_commit);
+    (read_basis_dispatch(at == ReadAt::Staged, at == ReadAt::Kept), at == ReadAt::Fixed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum UncheckedRead {
+    ReadOnly,
+    ConfirmStaged,
+    Fresh,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is ReadOnly <==> stands is Declared || stands is Pinned,
+    out is ConfirmStaged <==> stands is Staged,
+    out is Fresh <==> stands is Idle || stands is Undeclared || stands is Unopened || stands is Failed,
+))]
+pub(super) fn unchecked_read(stands: Stands) -> UncheckedRead {
+    match stands {
+        Stands::Declared | Stands::Pinned => UncheckedRead::ReadOnly,
+        Stands::Staged { .. } => UncheckedRead::ConfirmStaged,
+        Stands::Idle | Stands::Undeclared | Stands::Unopened { .. } | Stands::Failed => UncheckedRead::Fresh,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is StoppedWriting <==> !(stands is Unopened || stands is Staged),
+    out is NoOpUnopened <==> stands is Unopened && !returning,
+    out is MissingOpenForReturning <==> stands is Unopened && returning,
+    out is ApplyPlain <==> stands is Staged && !returning,
+    out is ApplyReturning <==> stands is Staged && returning,
+))]
+pub(super) fn staged_application(stands: Stands, returning: bool) -> StageApplyAction {
+    let staged = matches!(stands, Stands::Staged { .. });
+    stage_apply_action(staged || matches!(stands, Stands::Unopened { .. }), staged, returning)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !confirmed_first && failed && !cancelled && stands == (Stands::Staged { confirmed: false }),
+))]
+pub(super) fn retry_staged(stands: Stands, confirmed_first: bool, failed: bool, cancelled: bool) -> bool {
+    should_retry_linearizable(confirmed_first, failed, cancelled, confirm(stands) == Confirm::Reopen)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Idle <==> stands is Idle,
+    out is Reading <==> stands is Undeclared || stands is Declared || stands is Pinned,
+    out is Writing <==> stands is Unopened || stands is Staged,
+    out is Failed <==> stands is Failed,
+))]
+pub(super) fn commit_phase(stands: Stands) -> CommitPhase {
+    match stands {
+        Stands::Idle => CommitPhase::Idle,
+        Stands::Undeclared | Stands::Declared | Stands::Pinned => CommitPhase::Reading,
+        Stands::Unopened { .. } | Stands::Staged { .. } => CommitPhase::Writing,
+        Stands::Failed => CommitPhase::Failed,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is ReturnNoTransaction <==> stands is Idle,
+    out is FinishRead <==> stands is Undeclared || stands is Declared || stands is Pinned,
+    out is CommitWrite <==> stands is Unopened || stands is Staged,
+    out is FailOvertaken <==> stands is Failed && failure == Some(FailedBy::Snapshot),
+    out is FailAborted <==> stands is Failed && failure != Some(FailedBy::Snapshot),
+))]
+pub(super) fn commit_plan(stands: Stands, failure: Option<FailedBy>) -> CommitAction {
+    let overtaken = hears(failure, Asks::Commit) == Reply::Overtaken;
+    commit_action(commit_phase(stands), overtaken)
 }

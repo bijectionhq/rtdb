@@ -148366,6 +148366,17 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "required": {
+        "rtdb_session::session::state::transaction_step::snapshot_fetch": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::read_plan": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::unchecked_read": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::staged_application": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::retry_staged": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::commit_phase": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::commit_plan": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::txn::budget::Budget::planned_delay": "rust/crates/session/src/txn/budget.rs",
+        "rtdb_session::txn::client_step::terminal_reply": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::admission::admission_step::request_verdict": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::statement_time::settlement::settle_step": "rust/crates/session/src/statement_time/settlement.rs",
         "rtdb_session::session::state::session_state_step::connection_gate": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::refresh_result": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::floor_update": "rust/crates/session/src/session/state/session_state_step.rs",
@@ -148795,6 +148806,160 @@
         "rtdb_session::session::state::session_state_step::begin_gate": "rust/crates/session/src/session/state/session_state_step.rs"
       },
       "controls": {
+        "session_snapshot_fetch_a": {
+          "function": "rtdb_session::session::state::transaction_step::snapshot_fetch",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "rows(token, time, clock)",
+          "replace": "rows(false, time, clock)",
+          "defect": "Ignores a named snapshot token."
+        },
+        "session_snapshot_fetch_b": {
+          "function": "rtdb_session::session::state::transaction_step::snapshot_fetch",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "rows(token, time, clock)",
+          "replace": "rows(token, time, false)",
+          "defect": "Uses the default SQL clock despite an explicit clock."
+        },
+        "session_read_plan_a": {
+          "function": "rtdb_session::session::state::transaction_step::read_plan",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "read_at(stands, auto_commit)",
+          "replace": "read_at(stands, true)",
+          "defect": "Forgets the first manual read outside an open transaction."
+        },
+        "session_read_plan_b": {
+          "function": "rtdb_session::session::state::transaction_step::read_plan",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "read_at(stands, auto_commit)",
+          "replace": "read_at(stands, false)",
+          "defect": "Retains a one-shot autocommit read."
+        },
+        "session_unchecked_read_a": {
+          "function": "rtdb_session::session::state::transaction_step::unchecked_read",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Stands::Staged { .. } => UncheckedRead::ConfirmStaged",
+          "replace": "Stands::Staged { .. } => UncheckedRead::Fresh",
+          "defect": "Bypasses confirmation of staged writes."
+        },
+        "session_unchecked_read_b": {
+          "function": "rtdb_session::session::state::transaction_step::unchecked_read",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Stands::Staged { .. } => UncheckedRead::ConfirmStaged",
+          "replace": "Stands::Staged { .. } => UncheckedRead::ReadOnly",
+          "defect": "Treats staged writes as a read-only transaction."
+        },
+        "session_staged_application_a": {
+          "function": "rtdb_session::session::state::transaction_step::staged_application",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "stage_apply_action(staged || matches!(stands, Stands::Unopened { .. }), staged, returning)",
+          "replace": "stage_apply_action(staged, staged, returning)",
+          "defect": "Rejects an unopened plain write."
+        },
+        "session_staged_application_b": {
+          "function": "rtdb_session::session::state::transaction_step::staged_application",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "stage_apply_action(staged || matches!(stands, Stands::Unopened { .. }), staged, returning)",
+          "replace": "stage_apply_action(staged || matches!(stands, Stands::Unopened { .. }), staged, false)",
+          "defect": "Drops the RETURNING requirement."
+        },
+        "session_retry_staged_a": {
+          "function": "rtdb_session::session::state::transaction_step::retry_staged",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "should_retry_linearizable(confirmed_first, failed, cancelled, confirm(stands) == Confirm::Reopen)",
+          "replace": "should_retry_linearizable(confirmed_first, failed, false, confirm(stands) == Confirm::Reopen)",
+          "defect": "Retries a cancelled write."
+        },
+        "session_retry_staged_b": {
+          "function": "rtdb_session::session::state::transaction_step::retry_staged",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "should_retry_linearizable(confirmed_first, failed, cancelled, confirm(stands) == Confirm::Reopen)",
+          "replace": "should_retry_linearizable(confirmed_first, failed, cancelled, true)",
+          "defect": "Retries even after the basis is confirmed."
+        },
+        "session_commit_phase_a": {
+          "function": "rtdb_session::session::state::transaction_step::commit_phase",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Stands::Unopened { .. } | Stands::Staged { .. } => CommitPhase::Writing",
+          "replace": "Stands::Unopened { .. } | Stands::Staged { .. } => CommitPhase::Reading",
+          "defect": "Drops writes by finishing a read."
+        },
+        "session_commit_phase_b": {
+          "function": "rtdb_session::session::state::transaction_step::commit_phase",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Stands::Unopened { .. } | Stands::Staged { .. } => CommitPhase::Writing",
+          "replace": "Stands::Unopened { .. } | Stands::Staged { .. } => CommitPhase::Idle",
+          "defect": "Treats an open write as idle."
+        },
+        "session_commit_plan_a": {
+          "function": "rtdb_session::session::state::transaction_step::commit_plan",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "hears(failure, Asks::Commit) == Reply::Overtaken",
+          "replace": "hears(failure, Asks::End) == Reply::Overtaken",
+          "defect": "Hides a lost snapshot at commit."
+        },
+        "session_commit_plan_b": {
+          "function": "rtdb_session::session::state::transaction_step::commit_plan",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "hears(failure, Asks::Commit) == Reply::Overtaken",
+          "replace": "hears(failure, Asks::Commit) == Reply::Failed",
+          "defect": "Reports a statement failure as a lost snapshot."
+        },
+        "session_planned_delay_a": {
+          "function": "rtdb_session::txn::budget::Budget::planned_delay",
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "(self.allows(wall, ns), wait)",
+          "replace": "(self.allows(wall, 0), wait)",
+          "defect": "Admits a delay that reaches the exclusive deadline."
+        },
+        "session_planned_delay_b": {
+          "function": "rtdb_session::txn::budget::Budget::planned_delay",
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "(self.allows(wall, ns), wait)",
+          "replace": "(!self.allows(wall, ns), wait)",
+          "defect": "Refuses a delay inside the remaining budget."
+        },
+        "session_terminal_reply_a": {
+          "function": "rtdb_session::txn::client_step::terminal_reply",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "(end, retry_hint(end, hint))",
+          "replace": "(end, hint)",
+          "defect": "Reports a retry hint after clean cancellation."
+        },
+        "session_terminal_reply_b": {
+          "function": "rtdb_session::txn::client_step::terminal_reply",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "(end, retry_hint(end, hint))",
+          "replace": "(end, None)",
+          "defect": "Drops the writer hint at budget exhaustion."
+        },
+        "session_request_verdict_a": {
+          "function": "rtdb_session::admission::admission_step::request_verdict",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Err(reason) => Err(told_refusal(reason, read_only))",
+          "replace": "Err(reason) => Err(reason)",
+          "defect": "Reveals a concealed grant refusal."
+        },
+        "session_request_verdict_b": {
+          "function": "rtdb_session::admission::admission_step::request_verdict",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Err(reason) => Err(told_refusal(reason, read_only))",
+          "replace": "Err(reason) => Err(told_refusal(reason, false))",
+          "defect": "Conceals a read-only refusal."
+        },
+        "session_settle_step_a": {
+          "function": "rtdb_session::statement_time::settlement::settle_step",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "settle(result, elapsed)",
+          "replace": "settle(result, false)",
+          "defect": "Keeps an error after deadline cancellation."
+        },
+        "session_settle_step_b": {
+          "function": "rtdb_session::statement_time::settlement::settle_step",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "settle(result, elapsed)",
+          "replace": "settle(result, true)",
+          "defect": "Retells an error that finished before cancellation."
+        },
         "session_write_access_defect": {
           "function": "rtdb_session::session::state::transaction_step::write_access",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",

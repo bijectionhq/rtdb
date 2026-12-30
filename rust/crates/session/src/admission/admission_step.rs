@@ -185,3 +185,16 @@ pub(super) fn catalog_answer<T, E>(answer: Result<T, E>) -> Option<T> {
         Err(_) => None,
     }
 }
+
+/// A request that lacks authority stays refused even when its reason is concealed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> answer is Ok,
+    read_only ==> out == answer,
+    !read_only && answer is Err ==> out == Err(None),
+))]
+pub(super) fn request_verdict<E>(answer: Result<(), Option<E>>, read_only: bool) -> Result<(), Option<E>> {
+    match answer {
+        Ok(()) => Ok(()),
+        Err(reason) => Err(told_refusal(reason, read_only)),
+    }
+}

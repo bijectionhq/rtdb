@@ -18,6 +18,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::client_step::terminal_reply": "rust/crates/session/src/txn/client_step.rs",
     "proof::turn_step::reads_ledgers": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
     "proof::turn_step::flushes_spent": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
     "proof::turn_step::is_scanned_head": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
@@ -77,6 +78,40 @@
     "proof::section_step::entry_output": "rust/crates/maintenance/src/key_tables/section_step.rs"
   },
   "controls": {
+    "session_terminal_reply_a": {
+      "defect": "Reports a retry hint after clean cancellation.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "(end, retry_hint(end, hint))",
+          "replace": "(end, hint)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "function": "terminal_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "session_terminal_reply_b": {
+      "defect": "Drops the writer hint at budget exhaustion.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "(end, retry_hint(end, hint))",
+          "replace": "(end, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "function": "terminal_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "complete_interrupted_wait": {
       "defect": "Charge a retry wait even when sleep lost the race.",
       "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "if slept { Ok(()) } else { Err(()) }", "replace": "Ok(())"}],

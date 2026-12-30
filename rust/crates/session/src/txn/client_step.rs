@@ -212,3 +212,16 @@ pub(super) fn send_result<T>(reply: Option<T>) -> Result<T, ()> {
 pub(super) fn wait_completed(slept: bool) -> Result<(), ()> {
     if slept { Ok(()) } else { Err(()) }
 }
+
+/// Only a clean cancellation suppresses the writer's last retry hint.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 is Cancelled <==> !in_doubt && !lapsed,
+    out.0 is Lapsed <==> !in_doubt && lapsed,
+    out.0 is CancelledInDoubt <==> in_doubt && !lapsed,
+    out.0 is LapsedInDoubt <==> in_doubt && lapsed,
+    out.1 == if in_doubt || lapsed { hint } else { None },
+))]
+pub(super) fn terminal_reply<T>(in_doubt: bool, lapsed: bool, hint: Option<T>) -> (Ending, Option<T>) {
+    let end = ending(in_doubt, lapsed);
+    (end, retry_hint(end, hint))
+}

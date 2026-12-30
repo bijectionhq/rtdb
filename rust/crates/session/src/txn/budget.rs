@@ -76,6 +76,25 @@ impl Budget {
         }
     }
 
+    /// Test the exact delay we will sleep, including any fractional retry hint.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        final(self).deadline() == old(self).deadline(),
+        final(self).next() == old(self).next(),
+        final(self).available() == if wall.0 >= old(self).deadline() { 0 }
+            else if old(self).deadline() - wall.0 < old(self).available() {
+                old(self).deadline() - wall.0
+            } else { old(self).available() as int },
+        match hint {
+            Some((ns, value)) if ns > old(self).next() * 1000 =>
+                out.1 == value && out.0 == (ns < final(self).available() * 1000),
+            _ => out.1 == backoff && out.0 == (old(self).next() < final(self).available()),
+        },
+    ))]
+    pub(super) fn planned_delay<T>(&mut self, wall: Timestamp, backoff: T, hint: Option<(u128, T)>) -> (bool, T) {
+        let (ns, wait) = self.delay(backoff, hint);
+        (self.allows(wall, ns), wait)
+    }
+
     /// Wall time can only reduce the remaining distance.
     /// Admission is the same comparison with a zero wait.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

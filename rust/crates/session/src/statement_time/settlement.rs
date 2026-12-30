@@ -89,3 +89,16 @@ pub(super) fn reported_end<T>(end: StepEnd<T>) -> (T, bool) {
 pub(super) fn original_error<E>(error: E, timeout: bool) -> Option<E> {
     if timeout { None } else { Some(error) }
 }
+
+/// The protocol sees the original result unless cancellation preceded an error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match end {
+        StepEnd::Finished(result) => out == Settlement::Keep(result),
+        StepEnd::AfterCancellation(Ok(value)) => out == Settlement::Keep(Ok(value)),
+        StepEnd::AfterCancellation(Err(error)) => out == Settlement::Retell(error),
+    },
+))]
+pub(super) fn settle_step<T, E>(end: StepEnd<Result<T, E>>) -> Settlement<T, E> {
+    let (result, elapsed) = reported_end(end);
+    settle(result, elapsed)
+}

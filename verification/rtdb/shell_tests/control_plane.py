@@ -292,6 +292,8 @@ class ControlPlaneShellTests(ShellCase):
              "RetryIdentity { self.ledger_key(KeyKind::Native) }", "RetryIdentity { RetryIdentity::Bounded(self.identity.clone()) }"),
             ("a client's key leaves its call only as a digest under its own horizon, of its own kind",
              "hash.update([kind as u8]);\n", ""),
+            ("a client's key leaves its call only as a digest under its own horizon, of its own kind",
+             "client_step::ledger_kind(self.resumable(), KeyKind::Client, KeyKind::Session)", "KeyKind::Session"),
             ("a binding is refused past the longest window that a writer admits",
              "if !binding_horizon::is_within(horizon.0, wall.0, ahead) {", "if false {"),
             ("existing birth beats the proposed birth and CAS conflict reads the winner",

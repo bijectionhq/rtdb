@@ -177,10 +177,8 @@ pub(crate) fn authorize_database_request(principal: &Principal, name: &str, need
     } else {
         admission_step::configured_answer(principal.authorize_scoped(name, needed))
     };
-    result.map_err(|refused| {
-        let read_only = refused.as_ref().is_some_and(|refused| refused.code == rtdb_trust::principal::errors::READ_ONLY_GRANT);
-        admission_step::told_refusal(refused, read_only).unwrap_or_else(catalog_not_admitted)
-    })
+    let read_only = matches!(&result, Err(Some(reason)) if reason.code == rtdb_trust::principal::errors::READ_ONLY_GRANT);
+    admission_step::request_verdict(result, read_only).map_err(|reason| reason.unwrap_or_else(catalog_not_admitted))
 }
 
 /// Admits every right in `needed` on one attachment as one Permit, under one observation of the caller's authority.

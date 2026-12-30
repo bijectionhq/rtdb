@@ -269,8 +269,8 @@ impl SubmittingMachine {
     fn plan_pause(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
         self.last_retry_after = reply.retry_after();
         let hint = self.last_retry_after.map(|floor| (floor.as_nanos(), floor));
-        let (ns, wait) = self.budget.delay(self.backoff(), hint);
-        match client_step::retry_wait(self.budget.allows(now, ns), wait) {
+        let (allowed, wait) = self.budget.planned_delay(now, self.backoff(), hint);
+        match client_step::retry_wait(allowed, wait) {
             Some(delay) => RetryAction::Wait(delay),
             None => RetryAction::Stop(self.finish_budget_lapsed()),
         }
@@ -281,7 +281,7 @@ impl SubmittingMachine {
     fn finish_budget_lapsed(&self) -> Anomaly { self.finish(true) }
 
     fn finish(&self, lapsed: bool) -> Anomaly {
-        let end = client_step::ending(matches!(self.standing, Standing::InDoubt), lapsed);
+        let (end, hint) = client_step::terminal_reply(matches!(self.standing, Standing::InDoubt), lapsed, self.last_retry_after);
         let code = client_step::ending_code(end, COMMIT_CANCELLED, COMMIT_DEADLINE_EXCEEDED, COMMIT_COMPLETION_UNKNOWN);
         let message = client_step::ending_message(
             end,
@@ -291,7 +291,7 @@ impl SubmittingMachine {
             "Statement budget exhausted while the write outcome was unknown; completion unknown",
         );
         let error = Anomaly::from_code(code, message);
-        match client_step::retry_hint(end, self.last_retry_after) {
+        match hint {
             Some(wait) => error.with_retry_after(wait),
             None => error,
         }

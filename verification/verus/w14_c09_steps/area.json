@@ -18,6 +18,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::admission_step::request_verdict": "rust/crates/session/src/admission/admission_step.rs",
     "proof::civil_date::CivilDate::epoch_day": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
     "proof::laws::requested_calendar_storage": "verification/verus/w14_c09_steps/laws.rs",
     "proof::physical::CalendarDate::new": "rust/crates/storage-encoding/src/calendar/physical.rs",
@@ -97,6 +98,40 @@
     "proof::subscription_step::holds_records": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs"
   },
   "controls": {
+    "session_request_verdict_a": {
+      "defect": "Reveals a concealed grant refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Err(reason) => Err(told_refusal(reason, read_only))",
+          "replace": "Err(reason) => Err(reason)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "request_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "session_request_verdict_b": {
+      "defect": "Conceals a read-only refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Err(reason) => Err(told_refusal(reason, read_only))",
+          "replace": "Err(reason) => Err(told_refusal(reason, false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "request_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "admission_lost_reason": {
       "defect": "Erase the reason for a configured grant refusal.",
       "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Err(reason) => Err(Some(reason)),", "replace": "Err(_) => Err(None),"}],

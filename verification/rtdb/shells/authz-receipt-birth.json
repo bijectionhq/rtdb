@@ -260,7 +260,7 @@
         "rust/crates/session/src/txn.rs"
       ],
       "require": {
-        "a client's key leaves its call only as a digest under its own horizon, of its own kind": "pub\\s+fn\\s+native_ledger_key\\(&self\\)\\s+->\\s+RetryIdentity\\s+\\{\\s+self\\.ledger_key\\(KeyKind::Native\\)\\s+\\}[\\s\\S]*?hash\\.update\\(\\[kind\\s+as\\s+u8\\]\\);\\s+let\\s+key\\s+=\\s+self\\.as_bytes\\(\\);\\s+hash\\.update\\(\\(key\\.len\\(\\)\\s+as\\s+u64\\)\\.to_be_bytes\\(\\)\\);\\s+hash\\.update\\(key\\);\\s+RetryIdentity::Bounded\\(self\\.identity\\.clone\\(\\)\\)\\s+\\.derived\\(hash\\.finalize\\(\\)\\.into\\(\\)\\)[\\s\\S]*?Client\\s+=\\s+0,\\s+Session\\s+=\\s+1,\\s+Native\\s+=\\s+2,[\\s\\S]*?self\\.identity\\(\\)\\.ledger_key\\(match\\s+self\\s+\\{\\s+Self::Client\\(_\\)\\s+=>\\s+KeyKind::Client,\\s+Self::Session\\(_\\)\\s+=>\\s+KeyKind::Session\\s+\\}\\)"
+        "a client's key leaves its call only as a digest under its own horizon, of its own kind": "pub\\s+fn\\s+native_ledger_key\\(&self\\)\\s+->\\s+RetryIdentity\\s+\\{\\s+self\\.ledger_key\\(KeyKind::Native\\)\\s+\\}[\\s\\S]*?hash\\.update\\(\\[kind\\s+as\\s+u8\\]\\);\\s+let\\s+key\\s+=\\s+self\\.as_bytes\\(\\);\\s+hash\\.update\\(\\(key\\.len\\(\\)\\s+as\\s+u64\\)\\.to_be_bytes\\(\\)\\);\\s+hash\\.update\\(key\\);\\s+RetryIdentity::Bounded\\(self\\.identity\\.clone\\(\\)\\)\\s+\\.derived\\(hash\\.finalize\\(\\)\\.into\\(\\)\\)[\\s\\S]*?Client\\s+=\\s+0,\\s+Session\\s+=\\s+1,\\s+Native\\s+=\\s+2,[\\s\\S]*?self\\.identity\\(\\)\\.ledger_key\\(client_step::ledger_kind\\(self\\.resumable\\(\\),\\s*KeyKind::Client,\\s*KeyKind::Session\\)\\)"
       }
     },
     {
