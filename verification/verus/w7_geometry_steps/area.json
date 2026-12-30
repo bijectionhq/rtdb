@@ -163,8 +163,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "if zero_normal && !nonnegative_dot {",
-          "replace": "if zero_normal && nonnegative_dot {"
+          "find": "    if zero_normal && !nonnegative_dot {\n",
+          "replace": "    if zero_normal && nonnegative_dot {\n"
         }
       ],
       "expect": [
@@ -180,8 +180,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "distinct && level && nonpolar && poleward\n}",
-          "replace": "distinct && nonpolar && poleward\n}"
+          "find": "    distinct && level && nonpolar && poleward\n",
+          "replace": "    distinct && nonpolar && poleward\n"
         }
       ],
       "expect": [
@@ -411,8 +411,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "(c >= b'0' && c <= b'9')\n        || c == b'_'",
-          "replace": "(c >= b'0' && c <= b'9')\n        || c == b'/' || c == b'_'"
+          "find": "    (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9')\n        || c == b'_' || c == b'.' || c == b'-'\n",
+          "replace": "    (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9')\n        || c == b'/' || c == b'_' || c == b'.' || c == b'-'\n"
         }
       ],
       "expect": [
@@ -428,8 +428,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "else if parenthesized { PointForm::Wrapped }",
-          "replace": "else if !parenthesized { PointForm::Wrapped }"
+          "find": "    if empty { PointForm::Empty } else if parenthesized { PointForm::Wrapped } else { PointForm::Bare }\n",
+          "replace": "    if empty { PointForm::Empty } else if !parenthesized { PointForm::Wrapped } else { PointForm::Bare }\n"
         }
       ],
       "expect": [
@@ -445,8 +445,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "ListSite::Member => ListForm::EmptyMember",
-          "replace": "ListSite::Member => ListForm::EmptyBody"
+          "find": "        ListSite::Member => ListForm::EmptyMember,\n",
+          "replace": "        ListSite::Member => ListForm::EmptyBody,\n"
         }
       ],
       "expect": [
@@ -462,8 +462,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "if count != 0 { return ListForm::Delimited; }",
-          "replace": "if count > 1 { return ListForm::Delimited; }"
+          "find": "    if count != 0 { return ListForm::Delimited; }\n",
+          "replace": "    if count > 1 { return ListForm::Delimited; }\n"
         }
       ],
       "expect": [
@@ -479,8 +479,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "if name.is_empty() || name.len() > 256 { return false; }",
-          "replace": "if name.is_empty() || name.len() > 256 { return name.is_empty(); }"
+          "find": "    if name.is_empty() || name.len() > 256 { return false; }\n",
+          "replace": "    if name.is_empty() || name.len() > 256 { return name.is_empty(); }\n"
         }
       ],
       "expect": [
@@ -496,8 +496,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "(c >= b'a' && c <= b'f')",
-          "replace": "(c >= b'a' && c <= b'g')"
+          "find": "    (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'f')\n",
+          "replace": "    (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'g')\n"
         }
       ],
       "expect": [
@@ -513,8 +513,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "if digest.len() != 64 { return false; }",
-          "replace": "if digest.len() != 64 { return digest.len() == 63; }"
+          "find": "    if digest.len() != 64 { return false; }\n",
+          "replace": "    if digest.len() != 64 { return digest.len() == 63; }\n"
         }
       ],
       "expect": [
@@ -530,8 +530,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "runs <= 10_000 && limit >= 2",
-          "replace": "limit >= 2"
+          "find": "    points <= 10_000 && runs <= 10_000 && limit >= 2 && limit <= 10_000\n",
+          "replace": "    points <= 10_000 && limit >= 2 && limit <= 10_000\n"
         }
       ],
       "expect": [
@@ -546,8 +546,8 @@
       "defect": "A simplification tolerance loses the second encoding of zero.",
       "mutate": [{
         "file": "datum/geometry/src/admission_step.rs",
-        "find": "bits <= 0x40f8_6a00_0000_0000 || bits == 0x8000_0000_0000_0000",
-        "replace": "bits <= 0x40f8_6a00_0000_0000"
+        "find": "        && (bits <= 0x40f8_6a00_0000_0000 || bits == 0x8000_0000_0000_0000)\n",
+        "replace": "        && (bits <= 0x40f8_6a00_0000_0000)\n"
       }],
       "expect": [{
         "file": "datum/geometry/src/admission_step.rs",
@@ -559,8 +559,8 @@
       "defect": "Interior positions escape both the input bound and the workspace charge.",
       "mutate": [{
         "file": "datum/geometry/src/admission_step.rs",
-        "find": "    (points, endpoints)\n}",
-        "replace": "    (endpoints, endpoints)\n}"
+        "find": "    (points, endpoints)\n",
+        "replace": "    (endpoints, endpoints)\n"
       }],
       "expect": [{
         "file": "datum/geometry/src/admission_step.rs",
@@ -585,8 +585,8 @@
       "defect": "A run with no points consumes no workspace.",
       "mutate": [{
         "file": "datum/geometry/src/admission_step.rs",
-        "find": "points.saturating_add(runs).saturating_mul(64)",
-        "replace": "points.saturating_mul(64)"
+        "find": "    points.saturating_add(runs).saturating_mul(64)\n",
+        "replace": "    points.saturating_mul(64)\n"
       }],
       "expect": [{
         "file": "datum/geometry/src/admission_step.rs",
@@ -598,8 +598,8 @@
       "defect": "A singleton run reserves distinct slots for its first and last point.",
       "mutate": [{
         "file": "datum/geometry/src/admission_step.rs",
-        "find": "if points < 2 { points } else { 2 }",
-        "replace": "if points == 0 { 0 } else { 2 }"
+        "find": "    if points < 2 { points } else { 2 }\n",
+        "replace": "    if points == 0 { 0 } else { 2 }\n"
       }],
       "expect": [{
         "file": "datum/geometry/src/admission_step.rs",
@@ -612,8 +612,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "Some(limit - endpoints)",
-          "replace": "Some(limit)"
+          "find": "    if endpoints > limit { None } else { Some(limit - endpoints) }\n",
+          "replace": "    if endpoints > limit { None } else { Some(limit) }\n"
         }
       ],
       "expect": [
@@ -629,8 +629,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "if above > slots { Some(slots) }",
-          "replace": "if above > slots { Some(above) }"
+          "find": "    if above > slots { Some(slots) } else { None }\n",
+          "replace": "    if above > slots { Some(above) } else { None }\n"
         }
       ],
       "expect": [
@@ -646,8 +646,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "if used <= limit { limit - used } else { 0 }",
-          "replace": "0"
+          "find": "    if used <= limit { limit - used } else { 0 }\n",
+          "replace": "    0\n"
         }
       ],
       "expect": [
@@ -663,8 +663,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "if used > limit || amount > limit - used {",
-          "replace": "if used > limit {"
+          "find": "    if used > limit || amount > limit - used {\n",
+          "replace": "    if used > limit {\n"
         }
       ],
       "expect": [
@@ -685,8 +685,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "let rel_obs = if bytes <= observed { bytes } else { observed };",
-          "replace": "let rel_obs = 0;"
+          "find": "    let rel_obs = if bytes <= observed { bytes } else { observed };\n",
+          "replace": "    let rel_obs = 0;\n"
         }
       ],
       "expect": [
@@ -702,8 +702,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "if allocated > peak { allocated } else { peak }",
-          "replace": "peak"
+          "find": "    if allocated > peak { allocated } else { peak }\n",
+          "replace": "    peak\n"
         }
       ],
       "expect": [
@@ -719,8 +719,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "if requested < max_limit { requested } else { max_limit }",
-          "replace": "requested"
+          "find": "    if requested < max_limit { requested } else { max_limit }\n",
+          "replace": "    requested\n"
         }
       ],
       "expect": [
@@ -736,8 +736,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "    same_space && (!self_large || other_large)\n}",
-          "replace": "    same_space\n}"
+          "find": "    same_space && (!self_large || other_large)\n",
+          "replace": "    same_space\n"
         }
       ],
       "expect": [
@@ -753,8 +753,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "let stride: usize = if z { 24 } else { 16 };",
-          "replace": "let stride: usize = 16;"
+          "find": "    let stride: usize = if z { 24 } else { 16 };\n",
+          "replace": "    let stride: usize = 16;\n"
         }
       ],
       "expect": [
@@ -775,8 +775,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "} else if tag == 7 {\n        16",
-          "replace": "} else if tag == 7 {\n        8"
+          "find": "    } else if tag == 7 {\n        16\n",
+          "replace": "    } else if tag == 7 {\n        8\n"
         }
       ],
       "expect": [
@@ -792,8 +792,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "kind_depth(self.wkb_code())",
-          "replace": "kind_depth(1)"
+          "find": "        kind_depth(self.wkb_code())\n",
+          "replace": "        kind_depth(1)\n"
         }
       ],
       "expect": [
@@ -809,8 +809,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "Kind::GeometryCollection => 7,",
-          "replace": "Kind::GeometryCollection => 3,"
+          "find": "            Kind::GeometryCollection => 7,\n",
+          "replace": "            Kind::GeometryCollection => 3,\n"
         }
       ],
       "expect": [
@@ -826,8 +826,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "5 => Kind::MultiLineString,",
-          "replace": "5 => Kind::MultiPoint,"
+          "find": "            5 => Kind::MultiLineString,\n",
+          "replace": "            5 => Kind::MultiPoint,\n"
         }
       ],
       "expect": [
@@ -843,8 +843,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "Some(code) => Self::from_wkb_code(code),",
-          "replace": "Some(_code) => None,"
+          "find": "            Some(code) => Self::from_wkb_code(code),\n",
+          "replace": "            Some(_code) => None,\n"
         }
       ],
       "expect": [
@@ -860,8 +860,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "} else if code == 6 {\n        4",
-          "replace": "} else if code == 6 {\n        3"
+          "find": "    } else if code == 6 {\n        4\n",
+          "replace": "    } else if code == 6 {\n        3\n"
         }
       ],
       "expect": [
@@ -877,8 +877,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "} else if code == 6 {\n        Some(3)",
-          "replace": "} else if code == 6 {\n        None"
+          "find": "    } else if code == 6 {\n        Some(3)\n",
+          "replace": "    } else if code == 6 {\n        None\n"
         }
       ],
       "expect": [
@@ -894,8 +894,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "    depth <= max_depth\n}",
-          "replace": "    depth < max_depth\n}"
+          "find": "    depth <= max_depth\n",
+          "replace": "    depth < max_depth\n"
         }
       ],
       "expect": [
@@ -928,8 +928,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "if has_heights { 3 } else { 2 }",
-          "replace": "2"
+          "find": "    if has_heights { 3 } else { 2 }\n",
+          "replace": "    2\n"
         }
       ],
       "expect": [
@@ -945,8 +945,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "if is_ring { 4 } else { 2 }",
-          "replace": "2"
+          "find": "    if is_ring { 4 } else { 2 }\n",
+          "replace": "    2\n"
         }
       ],
       "expect": [
@@ -979,8 +979,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "} else if code < 0x20 {\n        6",
-          "replace": "} else if code < 0x20 {\n        2"
+          "find": "    } else if code < 0x20 {\n        6\n",
+          "replace": "    } else if code < 0x20 {\n        2\n"
         }
       ],
       "expect": [
@@ -1013,8 +1013,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/admission_step.rs",
-          "find": "    deduped_len == 1\n}",
-          "replace": "    deduped_len <= 2\n}"
+          "find": "    deduped_len == 1\n",
+          "replace": "    deduped_len <= 2\n"
         }
       ],
       "expect": [
@@ -1030,8 +1030,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "if all_vertices { 8 } else { 24 }",
-          "replace": "8"
+          "find": "    if all_vertices { 8 } else { 24 }\n",
+          "replace": "    8\n"
         }
       ],
       "expect": [
@@ -1047,8 +1047,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "} else if diff > 4000 {\n        4000",
-          "replace": "} else if diff > 4000 {\n        diff"
+          "find": "    } else if diff > 4000 {\n        4000\n",
+          "replace": "    } else if diff > 4000 {\n        diff\n"
         }
       ],
       "expect": [
@@ -1064,8 +1064,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "    (largest + 2) % 3\n}",
-          "replace": "    largest\n}"
+          "find": "    (largest + 2) % 3\n",
+          "replace": "    largest\n"
         }
       ],
       "expect": [
@@ -1081,8 +1081,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "if i + 1 == n { 0 } else { i + 1 }",
-          "replace": "if i + 1 == n { i } else { i + 1 }"
+          "find": "    if i + 1 == n { 0 } else { i + 1 }\n",
+          "replace": "    if i + 1 == n { i } else { i + 1 }\n"
         }
       ],
       "expect": [
@@ -1098,8 +1098,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "    j == i + 1 || (i == 0 && j == n - 1)\n}",
-          "replace": "    j == i + 1\n}"
+          "find": "    j == i + 1 || (i == 0 && j == n - 1)\n",
+          "replace": "    j == i + 1\n"
         }
       ],
       "expect": [
@@ -1115,8 +1115,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "    vertex_count >= 3\n}",
-          "replace": "    vertex_count >= 2\n}"
+          "find": "    vertex_count >= 3\n",
+          "replace": "    vertex_count >= 2\n"
         }
       ],
       "expect": [
@@ -1132,8 +1132,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "if geographic && !north_hemisphere { 1 } else { 0 }",
-          "replace": "0"
+          "find": "    if geographic && !north_hemisphere { 1 } else { 0 }\n",
+          "replace": "    0\n"
         }
       ],
       "expect": [
@@ -1149,8 +1149,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "(geographic && left_north == want_left, geographic && left_south == want_left)",
-          "replace": "(left_north == want_left, left_south == want_left)"
+          "find": "    (geographic && left_north == want_left, geographic && left_south == want_left)\n",
+          "replace": "    (left_north == want_left, left_south == want_left)\n"
         }
       ],
       "expect": [
@@ -1166,8 +1166,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "    north_pole || south_pole || full_turn\n}",
-          "replace": "    north_pole || south_pole\n}"
+          "find": "    north_pole || south_pole || full_turn\n",
+          "replace": "    north_pole || south_pole\n"
         }
       ],
       "expect": [
@@ -1183,8 +1183,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "    owners_len > boxes_len\n}",
-          "replace": "    owners_len >= boxes_len\n}"
+          "find": "    owners_len > boxes_len\n",
+          "replace": "    owners_len >= boxes_len\n"
         }
       ],
       "expect": [
@@ -1200,8 +1200,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "    if sum > usize::MAX / 2 { usize::MAX } else { sum * 2 }\n}",
-          "replace": "    sum\n}"
+          "find": "    if sum > usize::MAX / 2 { usize::MAX } else { sum * 2 }\n",
+          "replace": "    sum\n"
         }
       ],
       "expect": [
@@ -1217,8 +1217,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "if k + 1 < n { k + 1 } else { 0 }",
-          "replace": "if k + 1 < n { k + 1 } else { k }"
+          "find": "    if k + 1 < n { k + 1 } else { 0 }\n",
+          "replace": "    if k + 1 < n { k + 1 } else { k }\n"
         }
       ],
       "expect": [
@@ -1251,8 +1251,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/arc_step.rs",
-          "find": "        None => false,",
-          "replace": "        None => true,"
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
         }
       ],
       "expect": [

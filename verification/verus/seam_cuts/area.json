@@ -39,8 +39,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/seam.rs",
-          "find": "else { off_seam(e, positions).push(p) },",
-          "replace": "else { off_seam(e, positions).push(p) },\n        off_seam(e, positions.push(p)).len() > off_seam(e, positions).len(),"
+          "find": "        off_seam(e, positions.push(p)) == if on_seam_of(e, p) { off_seam(e, positions) } else { off_seam(e, positions).push(p) },\n",
+          "replace": "        off_seam(e, positions.push(p)) == if on_seam_of(e, p) { off_seam(e, positions) } else { off_seam(e, positions).push(p) },\n        off_seam(e, positions.push(p)).len() > off_seam(e, positions).len(),\n"
         }
       ],
       "expect": [
@@ -56,8 +56,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/seam.rs",
-          "find": "proof fn sides_are_apart(e: Ends, p: Pos)\n    requires true_ends(e),",
-          "replace": "proof fn sides_are_apart(e: Ends, p: Pos)"
+          "find": "proof fn sides_are_apart(e: Ends, p: Pos)\n    requires true_ends(e),\n",
+          "replace": "proof fn sides_are_apart(e: Ends, p: Pos)\n"
         }
       ],
       "expect": [
@@ -158,8 +158,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/seam.rs",
-          "find": "{ at_most(POLE, p[1]) || at_most(p[1], self.south) }",
-          "replace": "{ at_most(POLE, p[1]) }"
+          "find": "    fn pole(&self, p: Pos) -> bool { at_most(POLE, p[1]) || at_most(p[1], self.south) }\n",
+          "replace": "    fn pole(&self, p: Pos) -> bool { at_most(POLE, p[1]) }\n"
         }
       ],
       "expect": [
@@ -175,8 +175,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/seam.rs",
-          "find": "else { at_most(p[0], self.west) }",
-          "replace": "else { at_most(HALF_TURN, p[0]) }"
+          "find": "        if eastern { at_most(HALF_TURN, p[0]) } else { at_most(p[0], self.west) }\n",
+          "replace": "        if eastern { at_most(HALF_TURN, p[0]) } else { at_most(HALF_TURN, p[0]) }\n"
         }
       ],
       "expect": [
@@ -192,8 +192,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/seam.rs",
-          "find": "self.pole(p) || self.side(p, true) || self.side(p, false) }",
-          "replace": "self.pole(p) || self.side(p, true) }"
+          "find": "    pub(crate) fn seam(&self, p: Pos) -> bool { self.pole(p) || self.side(p, true) || self.side(p, false) }\n",
+          "replace": "    pub(crate) fn seam(&self, p: Pos) -> bool { self.pole(p) || self.side(p, true) }\n"
         }
       ],
       "expect": [
@@ -226,8 +226,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/seam.rs",
-          "find": "self.pole(last) || !same_latitude(first, last)",
-          "replace": "self.pole(last)"
+          "find": "        if self.pole(first) || self.pole(last) || !same_latitude(first, last) {\n",
+          "replace": "        if self.pole(first) || self.pole(last) {\n"
         }
       ],
       "expect": [
@@ -243,8 +243,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/seam.rs",
-          "find": "{ at_most(p[1], q[1]) && at_most(q[1], p[1]) }",
-          "replace": "{ at_most(p[1], q[1]) }"
+          "find": "fn same_latitude(p: Pos, q: Pos) -> bool { at_most(p[1], q[1]) && at_most(q[1], p[1]) }\n",
+          "replace": "fn same_latitude(p: Pos, q: Pos) -> bool { at_most(p[1], q[1]) }\n"
         }
       ],
       "expect": [
@@ -260,8 +260,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/seam.rs",
-          "find": "self.side(b.0, false) && self.side(b.1, false);",
-          "replace": "self.side(b.0, true) && self.side(b.1, true);"
+          "find": "        let eastern = self.side(a.0, true) && self.side(a.1, true) && self.side(b.0, false) && self.side(b.1, false);\n",
+          "replace": "        let eastern = self.side(a.0, true) && self.side(a.1, true) && self.side(b.0, true) && self.side(b.1, true);\n"
         }
       ],
       "expect": [
@@ -277,8 +277,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/seam.rs",
-          "find": "if i < to_the_end { ring[start + i] }",
-          "replace": "if i < to_the_end { ring[i] }"
+          "find": "    if i < to_the_end { ring[start + i] } else { ring[i - to_the_end] }\n",
+          "replace": "    if i < to_the_end { ring[i] } else { ring[i - to_the_end] }\n"
         }
       ],
       "expect": [
@@ -294,8 +294,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/seam.rs",
-          "find": "                kept.push(p);\n                i += 1;",
-          "replace": "                if i == 0 { kept.push(p); }\n                i += 1;"
+          "find": "                kept.push(p);\n                i += 1;\n",
+          "replace": "                if i == 0 { kept.push(p); }\n                i += 1;\n"
         }
       ],
       "expect": [
@@ -311,8 +311,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/seam.rs",
-          "find": "        kept.push(first);\n        let out = Some(kept);",
-          "replace": "        let out = Some(kept);"
+          "find": "        kept.push(first);\n        let out = Some(kept);\n",
+          "replace": "        let out = Some(kept);\n"
         }
       ],
       "expect": [
@@ -328,8 +328,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/seam.rs",
-          "find": "let west = lowered(0.0, HALF_TURN);",
-          "replace": "let west = lowered(0.0, 0.0);"
+          "find": "        let west = lowered(0.0, HALF_TURN);\n",
+          "replace": "        let west = lowered(0.0, 0.0);\n"
         }
       ],
       "expect": [

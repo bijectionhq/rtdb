@@ -402,8 +402,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/boxes.rs",
-          "find": "geographic && some_pass_the_seam(boxes)",
-          "replace": "some_pass_the_seam(boxes)"
+          "find": "    geographic && some_pass_the_seam(boxes)\n",
+          "replace": "    some_pass_the_seam(boxes)\n"
         }
       ],
       "expect": [
@@ -453,8 +453,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/boxes.rs",
-          "find": "at_most(x[0], y[2]) && at_most(y[0], x[2])",
-          "replace": "!at_most(y[2], x[0]) && at_most(y[0], x[2])"
+          "find": "    at_most(x[0], y[2]) && at_most(y[0], x[2]) && at_most(x[1], y[3]) && at_most(y[1], x[3])\n",
+          "replace": "    !at_most(y[2], x[0]) && at_most(y[0], x[2]) && at_most(x[1], y[3]) && at_most(y[1], x[3])\n"
         }
       ],
       "expect": [
@@ -470,8 +470,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/boxes.rs",
-          "find": "&& at_most(x[1], y[3]) && at_most(y[1], x[3])",
-          "replace": ""
+          "find": "    at_most(x[0], y[2]) && at_most(y[0], x[2]) && at_most(x[1], y[3]) && at_most(y[1], x[3])\n",
+          "replace": "    at_most(x[0], y[2]) && at_most(y[0], x[2])\n"
         }
       ],
       "expect": [
@@ -487,8 +487,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/boxes.rs",
-          "find": "greatest(a[2], b[2])",
-          "replace": "least(a[2], b[2])"
+          "find": "    [least(a[0], b[0]), least(a[1], b[1]), greatest(a[2], b[2]), greatest(a[3], b[3])]\n",
+          "replace": "    [least(a[0], b[0]), least(a[1], b[1]), least(a[2], b[2]), greatest(a[3], b[3])]\n"
         }
       ],
       "expect": [
@@ -589,8 +589,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/boxes.rs",
-          "find": "lowered(south, TOLERANCE)",
-          "replace": "raised(south, TOLERANCE)"
+          "find": "    let out = [lowered(west, TOLERANCE), lowered(south, TOLERANCE), raised(east, TOLERANCE), raised(north, TOLERANCE)];\n",
+          "replace": "    let out = [lowered(west, TOLERANCE), raised(south, TOLERANCE), raised(east, TOLERANCE), raised(north, TOLERANCE)];\n"
         }
       ],
       "expect": [
@@ -1031,8 +1031,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/boxes.rs",
-          "find": "if past_seam || at_most(onward[0], past_east) {",
-          "replace": "if past_seam || at_most(past_east, onward[0]) {"
+          "find": "    if past_seam || at_most(onward[0], past_east) {\n",
+          "replace": "    if past_seam || at_most(past_east, onward[0]) {\n"
         }
       ],
       "expect": [
@@ -1048,8 +1048,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/boxes.rs",
-          "find": "if at_most(near_east, east) {",
-          "replace": "if at_most(east, near_east) {"
+          "find": "    if at_most(near_east, east) {\n",
+          "replace": "    if at_most(east, near_east) {\n"
         }
       ],
       "expect": [
@@ -1065,8 +1065,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/boxes.rs",
-          "find": "let round = [past_west, ",
-          "replace": "let round = [west, "
+          "find": "        let round = [past_west, bounds[1], past_east, bounds[3]];\n",
+          "replace": "        let round = [west, bounds[1], past_east, bounds[3]];\n"
         }
       ],
       "expect": [
@@ -1252,8 +1252,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/boxes.rs",
-          "find": "at_most(bounds[1], y) && at_most(y, bounds[3])",
-          "replace": "at_most(bounds[1], y) && !at_most(bounds[3], y)"
+          "find": "    at_most(bounds[0], x) && at_most(x, bounds[2]) && at_most(bounds[1], y) && at_most(y, bounds[3])\n",
+          "replace": "    at_most(bounds[0], x) && at_most(x, bounds[2]) && at_most(bounds[1], y) && !at_most(bounds[3], y)\n"
         }
       ],
       "expect": [
@@ -1303,8 +1303,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/boxes.rs",
-          "find": "if past_seam || at_most(onward[0], past_east) {",
-          "replace": "if at_most(onward[0], past_east) {"
+          "find": "    if past_seam || at_most(onward[0], past_east) {\n",
+          "replace": "    if at_most(onward[0], past_east) {\n"
         }
       ],
       "expect": [
@@ -1923,8 +1923,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/boxes.rs",
-          "find": "raised(all[3], spare)]",
-          "replace": "lowered(all[3], spare)]"
+          "find": "    let whole = [lowered(west, spare), lowered(all[1], spare), raised(east, spare), raised(all[3], spare)];\n",
+          "replace": "    let whole = [lowered(west, spare), lowered(all[1], spare), raised(east, spare), lowered(all[3], spare)];\n"
         }
       ],
       "expect": [
