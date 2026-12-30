@@ -553,6 +553,28 @@ async fn a_charged_install_does_not_read_table_or_leaf_objects() -> Result<()> {
 }
 
 #[tokio::test]
+async fn cold_catalog_opens_use_sealed_checkpoint_pages_and_recover_from_torn_hits() {
+    use rtdb_unit_store::nvme_cache::{MemoryDisk, NvmeCache, NvmeFault};
+    let disk = Arc::new(MemoryDisk::default());
+    let cache = NvmeCache::simulated(4 << 20, disk.clone());
+    let units = rtdb_unit_store::memory::units().with_nvme_cache(cache.clone(), rtdb_blob::key::ObjectKey::new("domain/catalog").unwrap());
+    let store = rtdb_unit_store::memory::publisher(&units, rtdb_unit_store::memory::WRITER_LINEAGE);
+    let names = rtdb_keys::memory::object_name_key();
+    let cold = || PageCache::new(MemoryBudget::new(1 << 20));
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), cold());
+    let published = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
+    let root = written(&published, &empty, &store).await;
+    for fault in [NvmeFault::Healthy, NvmeFault::Torn] {
+        disk.inject(fault);
+        let before = cache.counters().hits();
+        let opened = BoundedCatalog::install(root, store.clone(), names.clone(), cold(), &crate::BaseHead).await.unwrap();
+        assert_eq!(opened.tries(&table()).await.unwrap().files().len(), 1);
+        if fault == NvmeFault::Healthy { assert!(cache.counters().hits() > before); }
+        else { assert!(cache.counters().checksum_mismatches() > 0); }
+    }
+}
+
+#[tokio::test]
 async fn published_table_bodies_reload_through_the_shared_page_cache() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let names = rtdb_keys::memory::object_name_key();

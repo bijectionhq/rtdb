@@ -17,6 +17,9 @@ use crate::{
     trace::{Call, Effect, EffectKind, EffectTrace, crash_effect, follow_effect, link_effect, opened_effect, power_effect, profile_effect, restart_effect, tend_effect},
 };
 
+#[cfg(test)]
+mod nvme;
+
 /// The streams that the seed is split into, so that a change to one draw leaves the others as they were.
 const NODE: u64 = 1;
 const LINK: u64 = 2;
@@ -351,6 +354,14 @@ impl FaultController {
         self.machine.disk.set_capacity(bytes);
         self.note(EffectKind::DiskLimited(bytes));
     }
+
+    /// The ciphertext tier for a sealed provider on this machine.
+    pub fn nvme_cache(&self, capacity: u64) -> Arc<rtdb_embedded::NvmeCache> {
+        self.machine.simulation.nvme_cache(capacity)
+    }
+
+    /// Inject a cache-only fault without disturbing the database log.
+    pub fn inject_nvme(&self, fault: crate::NvmeFault) { self.machine.disk.inject_nvme(fault); }
 
     /// The head of the running database, past the link and every fault.
     pub fn head(&self) -> Option<Version> {

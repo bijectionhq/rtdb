@@ -23,6 +23,7 @@ mod handle;
 mod link;
 mod trace;
 
+pub use rtdb_embedded::NvmeFault;
 pub use database::{FaultController, SimConfig, SimDatabase, SimError};
 pub use faults::{DiskFaults, FaultProfile, LinkFaults, PerMille};
 pub use handle::SimHandle;

@@ -372,6 +372,31 @@ pub(crate) fn served_by_pool(
 #[cfg(feature = "servers")]
 const SERVED_CLAIM_DIAL: Duration = Duration::from_secs(2);
 
+/// All domains opened by clones of one node configuration share one capacity.
+/// Independent hosts in the same process have distinct namespaces and lifetimes.
+fn node_nvme(settings: &Arc<crate::config::NvmeCacheSettings>) -> Option<Arc<rtdb_unit_store::nvme_cache::NvmeCache>> {
+    use std::sync::{Mutex, Weak};
+    use rtdb_unit_store::nvme_cache::NvmeCache;
+    type Entry = (Weak<crate::config::NvmeCacheSettings>, Weak<NvmeCache>);
+    static CACHES: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+    let mut caches = CACHES.lock().ok()?;
+    caches.retain(|(owner, cache)| owner.strong_count() > 0 && cache.strong_count() > 0);
+    let owner = Arc::downgrade(settings);
+    if let Some(cache) = caches.iter().find(|(key, _)| key.ptr_eq(&owner)).and_then(|(_, cache)| cache.upgrade()) {
+        return Some(cache);
+    }
+    match NvmeCache::open(&settings.directory, settings.bytes.get()) {
+        Ok(cache) => {
+            caches.push((owner, Arc::downgrade(&cache)));
+            Some(cache)
+        }
+        Err(error) => {
+            tracing::warn!(%error, "Local ciphertext cache unavailable");
+            None
+        }
+    }
+}
+
 /// A storage domain's units opened at its provider leaf, its reclaim registers in the provider's `RegisterSpace` (Pass L
 /// §3.1), never the unit store, which refuses a key outside its families, and the settings its databases open with.
 struct OpenedDomain {
@@ -407,6 +432,10 @@ fn open_domain(
         ),
     };
     let (units, spaces) = UnitStore::open_provider(&configuration.scratch_parent, opened, Arc::clone(&keyrings), plaintext_tier)?;
+    let units = match configuration.nvme_cache.as_ref().and_then(node_nvme) {
+        Some(nvme) => units.with_nvme_cache(nvme, rtdb_blob::key::ObjectKey::new(format!("domain/{}", domain.as_str()))?),
+        None => units,
+    };
     let units = match cache {
         Some(cache) => {
             let namespace = rtdb_blob::key::ObjectKey::new(format!("domain/{}", domain.as_str()))?;

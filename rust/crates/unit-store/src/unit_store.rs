@@ -290,6 +290,7 @@ pub struct UnitStore {
     keys: Arc<UnitKeyrings>,
     sealing: Option<Sealing>,
     tiers: Option<Arc<ReadTiers>>,
+    nvme: Option<crate::nvme_cache::Scoped>,
     plaintext: Option<Arc<PlaintextCache>>,
     lineage: Option<LineageId>,
     read_ctx: ReadContextSource,
@@ -348,6 +349,7 @@ impl UnitStore {
                 keys,
                 sealing: None,
                 tiers: None,
+                nvme: None,
                 plaintext,
                 lineage: None,
                 read_ctx: ReadContextSource::fixed(ReadContext::foreground()),
@@ -574,6 +576,15 @@ impl UnitStore {
         history.retire(key).await
     }
 
+    /// Share a ciphertext ring across stores while isolating their physical namespaces.
+    pub fn with_nvme_cache(self, cache: Arc<crate::nvme_cache::NvmeCache>, scope: ObjectKey) -> Self {
+        Self { nvme: Some(crate::nvme_cache::Scoped { cache, scope }), ..self }
+    }
+
+    fn keep_sealed(&self, key: &ObjectKey, bytes: &Bytes) {
+        if let Some(cache) = &self.nvme { cache.keep(key, None, bytes); }
+    }
+
     /// Attaches a node-local [`rtdb_read_tiers::DiskCache`] as sealed-byte read tiers over this
     /// store's underlying provider without exposing `UnitSpace`.
     pub fn with_disk_cache(self, cache: Arc<rtdb_read_tiers::DiskCache>, namespace: ObjectKey) -> Self {
@@ -606,7 +617,12 @@ impl UnitStore {
     }
 
     fn forget_objects<'a>(&self, objects: impl IntoIterator<Item = &'a ObjectKey>) {
-        if let Some(cache) = &self.plaintext { cache.evict_objects(objects); }
+        match (&self.nvme, &self.plaintext) {
+            (Some(disk), Some(ram)) => ram.evict_objects(objects.into_iter().inspect(|key| disk.forget(key))),
+            (Some(disk), None) => for key in objects { disk.forget(key); },
+            (None, Some(ram)) => ram.evict_objects(objects),
+            (None, None) => {}
+        }
     }
 
     /// `key`'s plaintext from the cache, while the lease of the keyring that opened it runs.
@@ -641,12 +657,12 @@ impl UnitStore {
     /// served is not to be believed: [`stands`].
     async fn tiered<'a, T, F, R>(&'a self, key: &'a ObjectKey, read: F) -> Result<T>
     where F: Fn(ByteSource<'a>) -> R, R: std::future::Future<Output = Result<T>> {
-        let Some(tiers) = self.tiers(key) else {
+        if !self.keeps_scan_ranges(key) {
             return read(ByteSource::Direct(&self.inner, &self.read_ctx)).await;
-        };
-        match read(ByteSource::Tiered(tiers, &self.read_ctx)).await {
+        }
+        match read(ByteSource::Cached(self)).await {
             Err(error) if !stands(from_copy(&error)) => {
-                tiers.forget(key).await;
+                self.forget(key).await?;
                 read(ByteSource::Direct(&self.inner, &self.read_ctx)).await
             }
             result => result,
@@ -757,9 +773,12 @@ impl UnitStore {
     /// Never reconstruct it from a possibly changed file after the provider answers.
     async fn store(&self, unit: SealedUnit<'_>) -> Result<UnitCreate> {
         let key = unit.name.key();
-        let written = self.store_announced(key, self.inner.put_sealed(key, unit.body)).await;
+        let written = self.store_announced(key, self.inner.put_sealed(key, unit.body.clone())).await;
         Ok(match unless(written, |error| matches!(error, Error::ConflictingObject(_)))? {
-            Some(()) => UnitCreate::Created(unit.stored),
+            Some(()) => {
+                self.keep_sealed(key, &unit.body);
+                UnitCreate::Created(unit.stored)
+            }
             None => UnitCreate::Occupied(unit.layout),
         })
     }
@@ -887,18 +906,8 @@ impl UnitStore {
         self.read_view_prepared(view, Some(range), false).await
     }
 
-    async fn forget_view_tiers(tiers: &ReadTiers, view: &PageView) {
-        tiers.forget(view.base()).await;
-        for patch in view.pages().values() { tiers.forget(&patch.patch).await; }
-    }
-
-    fn view_tiers(&self, view: &PageView, fresh: bool) -> Option<&Arc<ReadTiers>> {
-        let tiers = self.tiers(view.base());
-        use_tiered_view(tiers.is_some(), fresh).then_some(tiers).flatten()
-    }
-
     async fn read_view_prepared(&self, view: &PageView, range: Option<Range<u64>>, fresh: bool) -> Result<Bytes> {
-        if let Some(tiers) = self.view_tiers(view, fresh) {
+        if use_tiered_view(self.keeps_scan_ranges(view.base()), fresh) {
             match self.compose_view(view, range.clone(), false).await {
                 Ok((bytes, None)) => return Ok(bytes),
                 // Only patches opened, and the header that placed them is the copy's.
@@ -906,7 +915,8 @@ impl UnitStore {
                 Err(error) if stands(from_copy(&error)) => return Err(error),
                 Err(_untrusted) => {}
             }
-            Self::forget_view_tiers(tiers, view).await;
+            self.forget(view.base()).await?;
+            for patch in view.pages().values() { self.forget(&patch.patch).await?; }
         }
         Ok(self.compose_view(view, range, true).await?.0)
     }
@@ -1009,6 +1019,7 @@ impl UnitStore {
         let verified = matches!(opened, Ok(Opened::Verified(_)));
         match (peer_copy_outcome(verified), opened) {
             (PeerCopyOutcome::KeepAndReturn, Ok(Opened::Verified(plaintext))) => {
+                self.keep_sealed(key, &sealed);
                 tiers.keep(key, &sealed);
                 Some(plaintext)
             }
@@ -1024,6 +1035,7 @@ impl UnitStore {
         let sealed = self.inner.read_object(key, ObjectRead::Whole, &ctx).await?;
         match self.opened(key, &sealed, expected).await? {
             Opened::Verified(plaintext) => {
+                self.keep_sealed(key, &sealed);
                 if let Some(tiers) = tiers { tiers.keep(key, &sealed); }
                 Ok(plaintext)
             }
@@ -1034,11 +1046,21 @@ impl UnitStore {
     /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
     /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
     async fn open_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Leased> {
+        if let Some(cache) = &self.nvme && let Some(sealed) = cache.get(key, None).await {
+            match self.opened(key, &sealed, expected).await {
+                Ok(Opened::Verified(plaintext)) => return Ok(plaintext),
+                Err(error) if stands(from_copy(&error)) => return Err(error),
+                Ok(Opened::Mismatched) | Err(_) => cache.forget(key),
+            }
+        }
         let tiers = self.tiers(key);
         if let Some(tiers) = tiers {
             if let Some(sealed) = tiers.local(key).await {
                 match self.opened(key, &sealed, expected).await {
-                    Ok(Opened::Verified(plaintext)) => return Ok(plaintext),
+                    Ok(Opened::Verified(plaintext)) => {
+                        self.keep_sealed(key, &sealed);
+                        return Ok(plaintext);
+                    }
                     Err(error) if stands(from_copy(&error)) => return Err(error),
                     Ok(Opened::Mismatched) | Err(_) => tiers.forget(key).await,
                 }
@@ -1060,6 +1082,10 @@ impl UnitStore {
     /// The tiered read [`ObjectRead::Sealed`] describes.
     async fn open_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Leased> {
         let matches = |sealed: &Bytes| digest_is(&expected.sha256, &sha256(sealed));
+        if let Some(cache) = &self.nvme && let Some(sealed) = cache.get(key, None).await {
+            if matches(&sealed) { return self.open_leased(key, &sealed).await; }
+            cache.forget(key);
+        }
         let Some(tiers) = self.tiers(key) else { return self.open_sealed_provider(None, key, matches).await };
         if let Some(sealed) = tiers.local(key).await {
             if matches(&sealed) { return self.open_leased(key, &sealed).await; }
@@ -1097,6 +1123,7 @@ impl UnitStore {
         let ctx = self.read_ctx.current();
         let sealed = self.inner.read_object(key, ObjectRead::Whole, &ctx).await?;
         if !matches(&sealed) { return Err(digest_mismatch(key)); }
+        self.keep_sealed(key, &sealed);
         if let Some(tiers) = tiers {
             tiers.keep(key, &sealed);
         }
@@ -1615,6 +1642,7 @@ impl UnitStore {
 
     /// Drops this node's sealed copy of a unit from its read tiers, leaving the provider's object untouched.
     pub async fn forget(&self, key: &ObjectKey) -> Result<()> {
+        if let Some(cache) = &self.nvme { cache.forget(key); }
         if let Some(tiers) = self.tiers(key) { tiers.forget(key).await; }
         Ok(())
     }
@@ -1622,7 +1650,7 @@ impl UnitStore {
     /// A unit read through this node's disk cache keeps the sealed pages a scan reads, so reading a range again is
     /// served by the cache, not the provider; every other key is read from the provider each time. A reader of such a
     /// unit can read it in windows rather than spilling it to a file of its own.
-    pub fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.tiers(key).is_some() }
+    pub fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { (self.nvme.is_some() || self.tiers.is_some()) && is_unit(key) }
 
     /// Retains the allocation charge during the read and with the returned bytes.
     pub async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
@@ -1676,7 +1704,7 @@ impl UnitStore {
             match window.open(&store, &key, range.clone()).await {
                 Ok((bytes, lease)) => return Ok((reservation.finish(bytes)?, Some(lease))),
                 Err(error) if stands(from_copy(&error)) => return Err(error),
-                Err(_) => if let Some(tiers) = store.tiers(&key) { tiers.forget(&key).await; },
+                Err(_) => store.forget(&key).await?,
             }
         }
         store.get_reserved_scan_range_with_length(&key, length, range, reservation).await
@@ -1693,24 +1721,35 @@ impl UnitStore {
         }).flatten().boxed()
     }
 
-    async fn read_coalesced_window(&self, tiers: &ReadTiers, read: &ScanRead, window: Range<u64>) -> Result<Option<ScanWindow>> {
+    async fn stored_range(&self, key: &ObjectKey, range: Range<u64>, ctx: &ReadContext) -> Result<Bytes> {
+        if let Some(cache) = &self.nvme && let Some(hit) = cache.get(key, Some(range.clone())).await {
+            return Ok(hit);
+        }
+        let bytes = match self.tiers(key) {
+            Some(tiers) => tiers.read_range(key, range.clone(), ctx).await?,
+            None => self.inner.read_object(key, ObjectRead::Range(range.clone()), ctx).await?,
+        };
+        if let Some(cache) = &self.nvme { cache.keep(key, Some(range), &bytes); }
+        Ok(bytes)
+    }
+
+    async fn read_coalesced_window(&self, read: &ScanRead, window: Range<u64>) -> Result<Option<ScanWindow>> {
         let key = &read.key;
         let header = self.tiered(key, |source| Self::header(source, key)).await?;
         let physical = header.physical(&header.covering(key, &window)?);
         let Ok(bytes) = usize::try_from(physical.end - physical.start) else { return Ok(None); };
         let Ok(scratch) = read.scratch.reserve(bytes) else { return Ok(None); };
         let ctx = self.read_ctx.current().with_retained_owner(scratch.clone());
-        let sealed = tiers.read_range(key, physical.clone(), &ctx).await?;
+        let sealed = self.stored_range(key, physical.clone(), &ctx).await?;
         if !scan_window_complete(sealed.len(), bytes) { return Ok(None); }
         Ok(Some(ScanWindow { header, physical_start: physical.start, sealed, _scratch: scratch }))
     }
 
     async fn coalesced_scan_window(&self, read: &ScanRead) -> Result<Option<ScanWindow>> {
         let key = &read.key;
-        let tiers = self.tiers(key);
-        let eligible = scan_window_eligible(tiers.is_some(), read.ranges.len(), sealed_family(key)?, PageView::parse(key)?.is_some());
-        let (true, Some(tiers), Some(window)) = (eligible, tiers, contiguous_scan_span(&read.ranges, read.length)) else { return Ok(None); };
-        self.read_coalesced_window(tiers, read, window).await
+        let eligible = scan_window_eligible(self.keeps_scan_ranges(key), read.ranges.len(), sealed_family(key)?, PageView::parse(key)?.is_some());
+        let (true, Some(window)) = (eligible, contiguous_scan_span(&read.ranges, read.length)) else { return Ok(None); };
+        self.read_coalesced_window(read, window).await
     }
 }
 
@@ -1816,21 +1855,30 @@ fn page_range(header: &UnitHeader, key: &ObjectKey, page: u32) -> Result<Range<u
 #[derive(Clone, Copy)]
 enum ByteSource<'a> {
     Direct(&'a ProviderBackend, &'a ReadContextSource),
-    Tiered(&'a ReadTiers, &'a ReadContextSource),
+    Cached(&'a UnitStore),
 }
 
 impl ByteSource<'_> {
     async fn read_whole(self, key: &ObjectKey) -> Result<Bytes> {
         match self {
             Self::Direct(store, ctx) => store.read_object(key, ObjectRead::Whole, &ctx.current()).await,
-            Self::Tiered(tiers, ctx) => tiers.read_whole(key, &ctx.current()).await,
+            Self::Cached(store) => {
+                if let Some(cache) = &store.nvme && let Some(hit) = cache.get(key, None).await { return Ok(hit); }
+                let ctx = store.read_ctx.current();
+                let bytes = match store.tiers(key) {
+                    Some(tiers) => tiers.read_whole(key, &ctx).await?,
+                    None => store.inner.read_object(key, ObjectRead::Whole, &ctx).await?,
+                };
+                store.keep_sealed(key, &bytes);
+                Ok(bytes)
+            }
         }
     }
 
     async fn read_range(self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         match self {
             Self::Direct(store, ctx) => store.read_object(key, ObjectRead::Range(range), &ctx.current()).await,
-            Self::Tiered(tiers, ctx) => tiers.read_range(key, range, &ctx.current()).await,
+            Self::Cached(store) => store.stored_range(key, range, &store.read_ctx.current()).await,
         }
     }
 }
@@ -2034,6 +2082,8 @@ impl rtdb_blob::BlobStore for UnitInnerBlob {
 
 #[cfg(test)]
 mod tests {
+    mod nvme_tests;
+
     use crate::publication::UploadTag;
     use rtdb_budget::memory::MemoryBudget;
 

@@ -1,5 +1,5 @@
 //! One parsed invocation of `rtdb` (Pass O §2 `rtdb` CLI command, §3.3): the verb and its flags. A process's
-//! configuration is its document (`rtdb_deploy::config::ResolvedConfig`); flags name only that document, the ready-file
+//! configuration is its document (`rtdb_deploy::config::ResolvedConfig`); flags name that document, the optional local ciphertext cache, the ready-file
 //! handshake of a local process, and an operator's own request.
 
 use std::collections::BTreeMap;
@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 pub(crate) const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb --build-info\n\
-       rtdb run --config FILE [--log-bootstrap FILE[,FILE...]] [--ready-file FILE] [--parent-stdin]\n\
+       rtdb run --config FILE [--log-bootstrap FILE[,FILE...]] [--ready-file FILE] [--parent-stdin] [--nvme-cache-dir DIR --nvme-cache-bytes N]\n\
        rtdb admin OPERATOR --control ADDR --request JSON\n\
        rtdb members OPERATOR --control ADDR\n\
        rtdb move OPERATOR --control ADDR --pool POOL --node UUID --db-id UUID [--to NODE-ID]\n\
@@ -204,7 +204,7 @@ const COMMAND_SPECS: &[(&str, &[&str], bool)] = &[
     ("help", &[], false),
     ("--help", &[], false),
     ("-h", &[], false),
-    ("run", &["config", "log-bootstrap", "ready-file", "parent-stdin"], false),
+    ("run", &["config", "log-bootstrap", "ready-file", "parent-stdin", "nvme-cache-dir", "nvme-cache-bytes"], false),
     ("admin", &["control", "request"], true),
     ("members", &["control"], true),
     ("move", &["control", "pool", "node", "db-id", "to"], true),
@@ -268,6 +268,15 @@ impl Arguments {
 
 
 
+    pub(crate) fn nvme_cache(&self) -> Result<Option<(PathBuf, std::num::NonZeroU64)>> {
+        if !self.present("nvme-cache-dir") && !self.present("nvme-cache-bytes") { return Ok(None); }
+        let directory = self.required("nvme-cache-dir")?;
+        if directory.is_empty() { return Err(usage("--nvme-cache-dir must name a directory".into())); }
+        let bytes = self.required("nvme-cache-bytes")?.parse()
+            .map_err(|_| usage("--nvme-cache-bytes must be a positive integer".into()))?;
+        Ok(Some((directory.into(), bytes)))
+    }
+
     /// The configuration document `--config` names, resolving `SecretRef::Env` fields against the process environment.
     pub(crate) fn config(&self) -> Result<rtdb_deploy::config::ResolvedConfig> { self.document("config") }
 
@@ -319,7 +328,18 @@ mod tests {
     }
 
     #[test]
-    fn no_flag_carries_a_processs_configuration() {
+    fn nvme_requires_a_directory_and_positive_capacity_together() {
+        assert_eq!(parsed("run", &[]).unwrap().nvme_cache().unwrap(), None);
+        for flags in [&["--nvme-cache-dir", "/mnt"][..], &["--nvme-cache-bytes", "1"],
+            &["--nvme-cache-dir", "/mnt", "--nvme-cache-bytes", "0"]] {
+            assert!(parsed("run", flags).unwrap().nvme_cache().is_err());
+        }
+        let args = parsed("run", &["--nvme-cache-dir", "/mnt", "--nvme-cache-bytes", "8192"]).unwrap();
+        assert_eq!(args.nvme_cache().unwrap().unwrap().1.get(), 8192);
+    }
+
+    #[test]
+    fn topology_and_credentials_come_from_the_document() {
         assert!(parsed("run", &["--config", "/etc/rtdb.yaml", "--ready-file", "/tmp/ready", "--parent-stdin"]).is_ok());
         for flag in ["--registers", "--peer", "--q-cell-ms", "--zones", "--local", "--trust"] {
             assert_eq!(parsed("run", &["--config", "/etc/rtdb.yaml", flag, "x"]).err().unwrap().code.name, "rtdb.cli/usage", "{flag}");

@@ -10,7 +10,7 @@ publish.workspace = true
 # The same database over Logkeeper's simulated disk.
 sim = ["rtdb-local-log/sim"]
 # Differential and recovery test peers.
-test-support = ["rtdb-history/replication", "dep:rtdb-tx-contract"]
+test-support = ["rtdb-unit-store/test-support", "rtdb-history/replication", "dep:rtdb-tx-contract"]
 
 [dependencies]
 rtdb-changes.workspace = true

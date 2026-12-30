@@ -98,6 +98,18 @@ impl ResolvedConfig {
     }
 }
 
+/// The local cache belongs to the data process, including the node of a combined deployment.
+pub fn configure_nvme(spec: &mut ProcessSpec, directory: std::path::PathBuf, bytes: std::num::NonZeroU64) -> Result<()> {
+    let configuration = match &mut spec.role {
+        Role::Node(node) => &mut node.configuration,
+        Role::Worker(worker) => &mut worker.configuration,
+        Role::Follower(follower) => &mut follower.configuration,
+        Role::Ingress(_) | Role::Control(_) => return Err(invalid("This process does not read sealed units")),
+    };
+    configuration.nvme_cache = Some(std::sync::Arc::new(rtdb_host_config::config::NvmeCacheSettings { directory, bytes }));
+    Ok(())
+}
+
 trait NetworkConfig {
     fn probe(&self) -> Result<Option<SocketAddr>>;
     fn validate_network(&self, local: bool) -> Result<()>;

@@ -33,6 +33,9 @@ pub mod layout;
 pub mod lineage;
 pub mod memory;
 pub mod object_store;
+pub mod nvme_cache;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod nvme_cache_step;
 pub mod page_view;
 pub mod passthrough;
 pub mod scoped_path;

@@ -57,7 +57,9 @@ pub use rtdb_local_log::{ClockReading, InstallationId};
 #[cfg(feature = "sim")]
 pub use rtdb_local_log::{DiskFaults, Idle};
 #[cfg(feature = "sim")]
-pub use simulation::{FaultDisk, Simulation};
+pub use simulation::{FaultDisk, NvmeCache, NvmeFault, Simulation};
+#[cfg(all(feature = "sim", feature = "test-support"))]
+pub use simulation::sealed_fixture;
 pub use session::{DriveError, DriveReport, EmbeddedDatabase, EmbeddedFork};
 
 pub use rtdb_client_api::{Database, Pin, PinClass, PinLease, RetryKey, STORAGE_CONTRACT_VERSION, storage_fingerprint};

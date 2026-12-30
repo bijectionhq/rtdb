@@ -1063,6 +1063,13 @@ entity PublicationReceipt {
 -- A reader of an immutable unit may reuse its parsed header across authenticated ranges.
 -- A record writer batches its assignments across a bounded number of frames per keyring.
 -- Fresh unit metadata bypasses all read tiers.
+-- A node may share a bounded FIFO NVMe ring across its buffer pools and catalog page caches.
+-- Only stored sealed bytes enter that ring, scoped by storage domain, immutable unit name and physical range.
+-- The trusted in-memory index records the ciphertext length and SHA-256 independently of the medium.
+-- A short read, digest mismatch or local I/O error counts as a miss and the remaining tiers answer.
+-- A full queue or device may discard a fill without delaying or refusing publication or a read.
+-- A hit still requires the live keyring lease, authenticated opening and any expected digest.
+-- Puncture and retirement forget local copies and expired keys cannot open stale copies on another node.
 -- A family directory inventory visits only that family's provider space.
 -- A full archive directory inventory also reads its singleton manifest register by exact key.
 -- A paged inventory follows its provider continuation until exhausted, including across empty pages.

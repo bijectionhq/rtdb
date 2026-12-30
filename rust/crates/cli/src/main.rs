@@ -228,6 +228,7 @@ async fn run_storage_command(command: &str, arguments: &Arguments, effects: &rtd
 async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> Result<()> {
     let config = arguments.config()?;
     let ready = local_ready_file(arguments, &config)?;
+    let nvme = arguments.nvme_cache()?;
     install_process_logging(&config)?;
     rtdb_host::host_effects::remove_abandoned_files();
     let cancellation = process_cancellation(arguments)?;
@@ -235,7 +236,7 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
         .map(|value| value.split(',').filter(|part| !part.is_empty()).map(Path::new).collect())
         .unwrap_or_default();
     let payload: fn(&Addresses) -> serde_json::Value = match &config.process {
-        Process::Local(process) => return run_local(&config.deployment, process, effects, &log_bootstraps, ready, cancellation).await,
+        Process::Local(process) => return run_local(&config.deployment, process, effects, &log_bootstraps, ready, cancellation, nvme).await,
         Process::Node(_) => |addresses| node_ready_payload(addresses, None),
         Process::Control(_) => |addresses| serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,
@@ -255,7 +256,8 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
             "listen": addresses.listen.iter().map(ToString::to_string).collect::<Vec<_>>(),
         }),
     };
-    let spec = config.spec(now(&effects), rtdb_host::config::sql_roles)?;
+    let mut spec = config.spec(now(&effects), rtdb_host::config::sql_roles)?;
+    if let Some((directory, bytes)) = nvme { rtdb_deploy::config::configure_nvme(&mut spec, directory, bytes)?; }
     let providers = providers::providers(&config.deployment, &config.process, effects, &log_bootstraps).await?;
     let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;
     let mut running = tokio::spawn(driver.run());
@@ -285,9 +287,11 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
 async fn run_local(
     deployment: &Deployment, process: &LocalProcess<Runtime>, effects: rtdb_effects::Effects,
     log_bootstraps: &[&Path], ready: Option<&Path>, cancellation: CancellationToken,
+    nvme: Option<(std::path::PathBuf, std::num::NonZeroU64)>,
 ) -> Result<()> {
     let wall = std::sync::Arc::clone(effects.wall());
-    let (control_spec, node_spec) = process.specs(deployment, now(&effects), rtdb_host::config::sql_roles)?;
+    let (control_spec, mut node_spec) = process.specs(deployment, now(&effects), rtdb_host::config::sql_roles)?;
+    if let Some((directory, bytes)) = nvme { rtdb_deploy::config::configure_nvme(&mut node_spec, directory, bytes)?; }
     let (control_providers, node_providers) = providers::local_providers(deployment, process, effects, log_bootstraps).await?;
     let (control, control_driver) = rtdb_host::assemble::assemble(control_spec, control_providers).await?;
     let (node, node_driver) = match rtdb_host::assemble::assemble(node_spec, node_providers).await {

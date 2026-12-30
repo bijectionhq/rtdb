@@ -78,6 +78,8 @@ fn validate_analytical_endpoint_uri(uri: &str) -> Result<()> {
 pub struct MemoryCacheSettings { pub maximum_bytes: Option<usize>, pub maximum_ratio: f64 }
 impl Default for MemoryCacheSettings { fn default() -> Self { Self { maximum_bytes: None, maximum_ratio: 0.5 } } }
 #[derive(Clone, Debug)]
+pub struct NvmeCacheSettings { pub directory: PathBuf, pub bytes: std::num::NonZeroU64 }
+#[derive(Clone, Debug)]
 pub struct DiskCacheSettings { pub path: PathBuf, pub maximum_bytes: Option<u64>, pub maximum_ratio: f64 }
 /// `peerCache`: whether the disk cache asks its zone's peers before the provider once the node is given its zone, and how
 /// long a peer has to answer.
@@ -118,6 +120,7 @@ pub struct NodeConfiguration {
     pub cell_trust: Option<CellTrust>,
     pub memory_cache: MemoryCacheSettings,
     pub disk_cache: Option<DiskCacheSettings>,
+    pub nvme_cache: Option<std::sync::Arc<NvmeCacheSettings>>,
     pub peer_cache: PeerCacheSettings,
     /// The configured node time zone; defaults to `UTC`.
     pub default_timezone: Option<String>,
@@ -280,7 +283,7 @@ fn decode_serving_config(
         #[cfg(feature = "servers")]
         adapter_heads: None,
         cell_trust: None,
-        memory_cache: shared.memory_cache, disk_cache: shared.disk_cache, peer_cache: shared.peer_cache,
+        memory_cache: shared.memory_cache, disk_cache: shared.disk_cache, nvme_cache: None, peer_cache: shared.peer_cache,
         default_timezone, statement_timeout, compactor, garbage, search, auth, tracing, modules,
         cloudwatch: None, read_only_databases, query_spill_limit_bytes: shared.query_spill_limit_bytes,
         node_id: shared.node_id, domain_storage: shared.domain_storage, analytical,
