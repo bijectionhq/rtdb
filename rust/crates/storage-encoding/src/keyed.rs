@@ -584,7 +584,12 @@ pub(crate) fn first_passing<'a, K: 'a, V: 'a, I: Iterator<Item = (&'a K, &'a V)>
             ==> entries.obeys_prophetic_iter_laws() && entries.decrease() is Some,
         forall|key: &K, value: &V| #[trigger] call_requires(test, (key, value)),
     ensures match cuts {
-        None => out is None,
+        None => {
+            &&& out is None
+            &&& forall|map: &BTreeMap<K, V>, after: Option<&K>, through: Option<&K>|
+                #[trigger] ordered_window(map, after, through, Seq::empty())
+                    ==> window_result(map, after, through, test, out)
+        },
         Some(range) => exists|entries: I| #[trigger] call_ensures(open_range, (range,), entries)
             && picked(test, entries.remaining(), out)
             && (forall|map: &BTreeMap<K, V>, after: Option<&K>, through: Option<&K>|
@@ -600,7 +605,20 @@ where
     R: FnOnce(C) -> I,
     T: Fn(&K, &V) -> bool,
 {
-    let Some(range) = cuts else { return None };
+    let Some(range) = cuts else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|map: &BTreeMap<K, V>, after: Option<&K>, through: Option<&K>|
+                #[trigger] ordered_window(map, after, through, Seq::empty())
+                    implies window_result(map, after, through, test, None) by {
+                assert forall|other: K| #[trigger] map.held(other) is Some
+                    implies !between(after, through, other) by {
+                    assert(Seq::<(&K, &V)>::empty().len() == 0);
+                }
+            }
+        }
+        return None;
+    };
     let entries = open_range(range);
     let found = first_passing(entries, test);
     #[cfg(verus_keep_ghost)]
@@ -832,6 +850,11 @@ spec fn persistent_edit<S, T: Stored<S>>(item: T, prior: Option<S>, removing: bo
     }
 }
 
+/// Group emptiness observed through caller keys agrees with the edited stored set.
+spec fn visible_after_edit<S, T: Stored<S>>(item: T, keys: Set<S>, removing: bool) -> bool {
+    exists|other: T| edited_member(other == item, keys.contains(#[trigger] <T as Stored<S>>::stored(other)), removing)
+}
+
 /// A first insertion makes a singleton and a last removal leaves an empty group.
 /// A repeated edit can reach the same boundary without changing membership.
 spec fn group_boundary<S>(name: S, prior: Option<S>, removing: bool, changed: bool) -> bool {
@@ -855,6 +878,9 @@ spec fn restores_members<S>(stored: S, prior: Option<S>, removing: bool, changed
 
 proof fn displacement_frames_members<S, T: Stored<S>>(item: T, prior: Option<S>, removing: bool)
     ensures
+        forall|keys: Set<S>| #[trigger] visible_after_edit(item, keys, removing) == (
+            (if removing { keys.remove(<T as Stored<S>>::stored(item)) } else { keys.insert(<T as Stored<S>>::stored(item)) })
+                != Set::<S>::empty()),
         persistent_edit(item, prior, removing, if removing { prior is Some } else { prior is None }),
         group_boundary(<T as Stored<S>>::stored(item), prior, removing, if removing { prior is Some } else { prior is None }),
         restores_members(<T as Stored<S>>::stored(item), prior, removing, if removing { prior is Some } else { prior is None }),
@@ -862,6 +888,28 @@ proof fn displacement_frames_members<S, T: Stored<S>>(item: T, prior: Option<S>,
     let name = <T as Stored<S>>::stored(item);
     assert forall|other: T| (#[trigger] <T as Stored<S>>::stored(other) == name) == (other == item) by {
         <T as Stored<S>>::same_name(other, item);
+    }
+    assert forall|keys: Set<S>| #[trigger] visible_after_edit(item, keys, removing) ==
+        ((if removing { keys.remove(name) } else { keys.insert(name) }) != Set::<S>::empty()) by {
+        let after = if removing { keys.remove(name) } else { keys.insert(name) };
+        assert forall|other: T| after.contains(#[trigger] <T as Stored<S>>::stored(other))
+            == edited_member(other == item, keys.contains(<T as Stored<S>>::stored(other)), removing) by {
+            <T as Stored<S>>::same_name(other, item);
+        }
+        if after != Set::<S>::empty() {
+            if !(exists|key: S| after.contains(key)) {
+                assert(after =~= Set::<S>::empty());
+            }
+            let key = choose|key: S| after.contains(key);
+            T::covers(key);
+            let other = choose|other: T| <T as Stored<S>>::stored(other) == key;
+            assert(after.contains(<T as Stored<S>>::stored(other)));
+            assert(visible_after_edit(item, keys, removing));
+        } else if visible_after_edit(item, keys, removing) {
+            let other = choose|other: T| edited_member(other == item,
+                keys.contains(#[trigger] <T as Stored<S>>::stored(other)), removing);
+            assert(after.contains(<T as Stored<S>>::stored(other)));
+        }
     }
     assert forall|keys: Set<S>| #[trigger] keys.contains(name) == (prior is Some) implies {
         let edited = if removing { keys.remove(name) } else { keys.insert(name) };
@@ -907,6 +955,8 @@ proof fn displacement_frames_members<S, T: Stored<S>>(item: T, prior: Option<S>,
         faithful_name::<S, T>(item) ==> exists|prior: Option<S>|
             #[trigger] call_ensures(insert, (<T as Stored<S>>::stored(item),), prior) && out == (prior is None)
             && persistent_edit(item, prior, false, out)
+            && (forall|keys: Set<S>| #[trigger] visible_after_edit(item, keys, false)
+                == (keys.insert(<T as Stored<S>>::stored(item)) != Set::<S>::empty()))
             && group_boundary(<T as Stored<S>>::stored(item), prior, false, out)
             && restores_members(<T as Stored<S>>::stored(item), prior, false, out),
 ))]
@@ -927,6 +977,8 @@ fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: 
         faithful_name::<S, T>(*item) ==> exists|prior: Option<S>|
             #[trigger] call_ensures(remove, (&<T as Stored<S>>::stored(*item),), prior) && out == (prior is Some)
             && persistent_edit(*item, prior, true, out)
+            && (forall|keys: Set<S>| #[trigger] visible_after_edit(*item, keys, true)
+                == (keys.remove(<T as Stored<S>>::stored(*item)) != Set::<S>::empty()))
             && group_boundary(<T as Stored<S>>::stored(*item), prior, true, out)
             && restores_members(<T as Stored<S>>::stored(*item), prior, true, out),
 ))]

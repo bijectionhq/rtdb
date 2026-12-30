@@ -181575,6 +181575,34 @@
           "replace": "None => forall|other: K| #[trigger] self.held(other) is Some && between(after, through, other) && through != Some(&other)",
           "defect": "Allows a miss when the inclusive upper endpoint is the only entry."
         },
+        "keyed_rejected_window_ignores_lower_cut": {
+          "function": "rtdb_storage_encoding::keyed::first_in_bounds",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "==> window_result(map, after, through, test, out)\n        },",
+          "replace": "==> window_result(map, None, through, test, out)\n        },",
+          "defect": "Treats an empty interval as evidence that no earlier entry passes the predicate."
+        },
+        "keyed_rejected_window_ignores_upper_cut": {
+          "function": "rtdb_storage_encoding::keyed::first_in_bounds",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "==> window_result(map, after, through, test, out)\n        },",
+          "replace": "==> window_result(map, after, None, test, out)\n        },",
+          "defect": "Extends an empty interval beyond its last eligible key."
+        },
+        "keyed_enter_persistent_visibility": {
+          "function": "rtdb_storage_encoding::keyed::enter_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "== (keys.insert(<T as Stored<S>>::stored(item)) != Set::<S>::empty()))",
+          "replace": "== (keys.remove(<T as Stored<S>>::stored(item)) != Set::<S>::empty()))",
+          "defect": "Compares visible members after insertion with the set after removing the same key."
+        },
+        "keyed_leave_persistent_visibility": {
+          "function": "rtdb_storage_encoding::keyed::leave_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "== (keys.remove(<T as Stored<S>>::stored(*item)) != Set::<S>::empty()))",
+          "replace": "== (keys.insert(<T as Stored<S>>::stored(*item)) != Set::<S>::empty()))",
+          "defect": "Reports a visible member even after removing the last stored key."
+        },
         "keyed_window_denies_hit": {
           "function": "rtdb_storage_encoding::keyed::first_in_bounds",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
