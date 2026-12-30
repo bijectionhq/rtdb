@@ -8,9 +8,8 @@
 use vstd::prelude::*;
 
 /// How the session takes a new waiter for a database.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: client_watch
 pub enum WatchAdmission {
     /// A change past its cut is already known.
@@ -22,9 +21,8 @@ pub enum WatchAdmission {
 }
 
 /// What a feed's principal does to the session's one feed principal.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: client_watch
 pub enum PrincipalStep {
     Keep,
@@ -34,9 +32,8 @@ pub enum PrincipalStep {
 }
 
 /// What is due for a lane.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: client_watch
 pub enum LaneUpkeep {
     Keep,
@@ -47,9 +44,8 @@ pub enum LaneUpkeep {
 }
 
 /// What a lane does once a registration left it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: client_watch
 pub enum LaneAfterRelease {
     Carries,
@@ -59,9 +55,8 @@ pub enum LaneAfterRelease {
 }
 
 /// What becomes of a database registration whose lane ended.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: client_watch
 pub enum LostRegistration {
     Unrelated,
@@ -73,9 +68,8 @@ pub enum LostRegistration {
 }
 
 /// The part a registration has in its subscription.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: client_watch
 pub enum RegistrationRole {
     Stale,
@@ -84,9 +78,8 @@ pub enum RegistrationRole {
 }
 
 /// The form of one reply for a database registration.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: client_watch
 pub enum ReplyForm {
     Subscribed,
@@ -99,9 +92,8 @@ pub enum ReplyForm {
 }
 
 /// What a reply does to a registration that is being left.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: client_watch
 pub enum LeavingStep {
     Stay,

@@ -47,9 +47,8 @@ pub(crate) fn same_masks(current: &[u8; 32], sealed: &[u8; 32]) -> bool {
 }
 
 /// The head of a statement as of a time.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: replica_publication
 pub(crate) enum InstantHead {
     /// The applied head already holds every commit up to the time.
@@ -97,8 +96,8 @@ pub(crate) fn retained_cut(at: ReadSelector) -> Option<Basis> {
 }
 
 /// What a node says of a database that it holds.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Health<F, R, W> {
     Failed(F),
     WritesStopped(R),

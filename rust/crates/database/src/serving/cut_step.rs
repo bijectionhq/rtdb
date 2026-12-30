@@ -8,9 +8,8 @@ use vstd::prelude::*;
 use rtdb_history::attachment::read_bound::{ReplicaCut, ReplicaRead};
 
 /// The cut of a typed read. `U` is until when a followed replica may take to apply it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TypedCut<U> {
     /// The writer's head, confirmed linearizable before it is captured.
     Head,

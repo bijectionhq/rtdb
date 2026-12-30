@@ -8,8 +8,8 @@
 use vstd::prelude::*;
 
 /// Why an answer may no longer leave.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Withheld<E> {
     /// The caller lost its access or its authority, which says so itself.
     Refused(E),
