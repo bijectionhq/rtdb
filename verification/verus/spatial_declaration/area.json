@@ -19,6 +19,11 @@
     "proof::frame::Misread::reason": "rust/crates/format-keys/src/spatial_index_spec/frame.rs"
   },
   "controls": {
+    "one_declaration_has_two_names": {
+      "defect": "Let one declaration stand for two names.",
+      "mutate": [{"file": "verification/verus/spatial_declaration/laws.rs", "find": "assert(laid(b).skip(2) =~= b);", "replace": "assert(laid(b).skip(2) =~= b);\n    assert(a != b);"}],
+      "expect": [{"file": "verification/verus/spatial_declaration/laws.rs", "function": "bytes_name_one_encoding", "category": "assertion failed"}]
+    },
     "partition_forgets_new_slot": {
       "defect": "The width check counts only the existing partition columns.",
       "mutate": [

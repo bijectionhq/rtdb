@@ -31,6 +31,11 @@
     "proof::peer_step::may_connect": "rust/crates/identity/src/peer_step.rs"
   },
   "controls": {
+    "an_operator_name_holds_a_separator": {
+      "defect": "Let an operator name consist of separators.",
+      "mutate": [{"file": "verification/verus/peer_identity/laws.rs", "find": "assert(name@[at as int] != 47 && name@[at as int] != 58);", "replace": "assert(name@[at as int] == 47 || name@[at as int] == 58);"}],
+      "expect": [{"file": "verification/verus/peer_identity/laws.rs", "function": "an_operator_name_holds_no_separator", "category": "assertion failed"}]
+    },
     "a_chain_outlives_its_last_instant": {
       "defect": "Keep every certificate valid for one instant more.",
       "mutate": [{"file": "verification/verus/peer_identity/laws.rs", "find": "==> now < #[trigger] ends@[i]);", "replace": "==> now + 1 < #[trigger] ends@[i]);"}],

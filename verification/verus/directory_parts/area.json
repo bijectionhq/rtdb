@@ -17,6 +17,11 @@
     "proof::parts::Misread::reason": "rust/crates/format/src/page_directory/parts.rs"
   },
   "controls": {
+    "the_head_leaves_its_footer": {
+      "defect": "Leave the footer unread behind the head.",
+      "mutate": [{"file": "verification/verus/directory_parts/laws.rs", "find": "head.footer@ == footer@ && rest@ == after@", "replace": "head.footer@ == footer@ && rest@ == footer@ + after@"}],
+      "expect": [{"file": "verification/verus/directory_parts/laws.rs", "function": "a_written_head_reads_back", "category": "assertion failed"}]
+    },
     "the_end_of_the_file_is_not_checked": {
       "defect": "A footer whose file ends past the last offset is taken.",
       "mutate": [

@@ -17,6 +17,11 @@
     "proof::register_step::index_bits": "rust/crates/storage-encoding/src/hll/register_step.rs"
   },
   "controls": {
+    "a_merged_register_passes_the_rank": {
+      "defect": "Raise a merged register past the rank of the value.",
+      "mutate": [{"file": "verification/verus/sketch_registers/laws.rs", "find": "&& merged >= rank);", "replace": "&& merged > rank);"}],
+      "expect": [{"file": "verification/verus/sketch_registers/laws.rs", "function": "a_written_register_is_read", "category": "assertion failed"}]
+    },
     "an_index_bit_counts_as_a_zero": {
       "defect": "The rank counts the index bits as leading zeros, so every rank is too high.",
       "mutate": [

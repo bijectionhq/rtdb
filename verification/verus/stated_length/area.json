@@ -21,6 +21,11 @@
     "proof::laws::a_count_that_fits_is_not_refused": "verification/verus/stated_length/laws.rs"
   },
   "controls": {
+    "a_count_is_below_what_was_stated": {
+      "defect": "Admit fewer items than were stated.",
+      "mutate": [{"file": "verification/verus/stated_length/laws.rs", "find": "assert(count == stated);", "replace": "assert(count < stated);"}],
+      "expect": [{"file": "verification/verus/stated_length/laws.rs", "function": "every_counted_item_has_its_bytes", "category": "assertion failed"}]
+    },
     "a_count_lacks_one_byte": {
       "defect": "The stated items may need one byte more than there is.",
       "mutate": [

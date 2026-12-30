@@ -13,6 +13,11 @@
     "proof::laws::a_yes_rests_on_the_named_job": "verification/verus/standing_discharge/laws.rs"
   },
   "controls": {
+    "a_later_list_tells_the_other_outcome": {
+      "defect": "Tell the other outcome from the later passes.",
+      "mutate": [{"file": "verification/verus/standing_discharge/laws.rs", "find": "assert(now[i].completed && now[i].rewrote == rewrote);", "replace": "assert(now[i].completed && now[i].rewrote == rewrote);\n    assert(told(now, !rewrote));"}],
+      "expect": [{"file": "verification/verus/standing_discharge/laws.rs", "function": "what_was_told_stays", "category": "assertion failed"}]
+    },
     "a_later_pass_withdraws_a_discharge": {
       "defect": "a discharge no longer stands after a later pass",
       "mutate": [

@@ -24,6 +24,11 @@
     "proof::laws::a_run_holds_the_samples_of_its_parts": "verification/verus/series_page/laws.rs"
   },
   "controls": {
+    "a_joined_run_drops_its_samples": {
+      "defect": "Leave a sample of a part out of the joined run.",
+      "mutate": [{"file": "verification/verus/series_page/laws.rs", "find": "assert(of_run(joined, sample));", "replace": "assert(!of_run(joined, sample));"}],
+      "expect": [{"file": "verification/verus/series_page/laws.rs", "function": "a_run_holds_the_samples_of_its_parts", "category": "assertion failed"}]
+    },
     "a_page_shows_its_cursor_again": {
       "defect": "The sample that ended a page is shown on the next one too.",
       "mutate": [

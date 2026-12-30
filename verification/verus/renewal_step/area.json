@@ -25,6 +25,11 @@
     "proof::laws::a_failure_is_followed_by_a_pause": "verification/verus/renewal_step/laws.rs"
   },
   "controls": {
+    "a_turn_without_gain_asks_at_once": {
+      "defect": "Ask again at the same instant after a turn that gained nothing.",
+      "mutate": [{"file": "verification/verus/renewal_step/laws.rs", "find": "assert(now < until);", "replace": "assert(until <= now);"}],
+      "expect": [{"file": "verification/verus/renewal_step/laws.rs", "function": "a_turn_without_gain_waits", "category": "assertion failed"}]
+    },
     "a_pause_stays_below_its_ceiling": {
       "defect": "Shorten each pause below the ceiling, also where no jitter does.",
       "mutate": [{"file": "verification/verus/renewal_step/laws.rs", "find": "assert(0 < wait <= ceiling);", "replace": "assert(0 < wait < ceiling);"}],

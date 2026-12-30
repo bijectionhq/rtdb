@@ -24,6 +24,11 @@
     "proof::laws::a_puncture_takes_its_subtree_and_nothing_beside_it": "verification/verus/puncture_cover/laws.rs"
   },
   "controls": {
+    "an_accepted_cover_derives_a_punctured_leaf": {
+      "defect": "Let a node of an accepted cover derive a punctured leaf.",
+      "mutate": [{"file": "verification/verus/puncture_cover/proof.rs", "find": "assert(!(cover@[node as int].start <= leaf < cover@[node as int].end));", "replace": "assert(cover@[node as int].start <= leaf < cover@[node as int].end);"}],
+      "expect": [{"file": "verification/verus/puncture_cover/proof.rs", "function": "an_accepted_cover_derives_no_punctured_leaf", "category": "assertion failed"}]
+    },
     "a_punctured_leaf_stays_covered": {
       "defect": "Keep the leaves of the punctured subtree in the cover.",
       "mutate": [{"file": "verification/verus/puncture_cover/laws.rs", "find": "assert(covers(nodes@, leaf@) && !reaches(gone, leaf@) ==> parts_cover", "replace": "assert(covers(nodes@, leaf@) ==> parts_cover"}],

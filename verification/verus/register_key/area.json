@@ -35,6 +35,11 @@
     "proof::laws::an_admitted_key_passed_its_check": "verification/verus/register_key/laws.rs"
   },
   "controls": {
+    "a_foreign_family_owns_the_key": {
+      "defect": "Find a scope in a key of another family.",
+      "mutate": [{"file": "verification/verus/register_key/laws.rs", "find": "assert(found is None);", "replace": "assert(found is Some);"}],
+      "expect": [{"file": "verification/verus/register_key/laws.rs", "function": "a_key_of_another_family_is_refused", "category": "assertion failed"}]
+    },
     "any_unslashed_name_is_a_component": {
       "defect": "Take a name with bytes outside a plain word for a component.",
       "mutate": [{"file": "verification/verus/register_key/laws.rs", "find": "ensures component(raw) == (normal(raw, false) && plain(raw)),", "replace": "ensures component(raw) == normal(raw, false),"}],

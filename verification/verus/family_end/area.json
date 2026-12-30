@@ -32,6 +32,11 @@
     "proof::laws::the_key_stays_for_a_sibling_that_lost_its_birth_record": "verification/verus/family_end/laws.rs"
   },
   "controls": {
+    "the_permission_names_another_member": {
+      "defect": "Let the permission name another last member.",
+      "mutate": [{"file": "verification/verus/family_end/laws.rs", "find": "assert(condemned.of_last() == last);", "replace": "assert(condemned.of_last() != last);"}],
+      "expect": [{"file": "verification/verus/family_end/laws.rs", "function": "a_condemned_family_has_no_member_and_no_import_left", "category": "assertion failed"}]
+    },
     "list_precedes_the_ending_clock": {
       "defect": "Read the list before the clock that ends the window.",
       "mutate": [{"file": "verification/verus/family_end/laws.rs", "find": "answered@ <= listed@", "replace": "listed@ <= answered@"}],

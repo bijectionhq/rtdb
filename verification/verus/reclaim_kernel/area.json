@@ -24,6 +24,11 @@
     "proof::production::history_verdict": "rust/crates/reclaim/src/history.rs"
   },
   "controls": {
+    "a_replacement_covers_either_prefix": {
+      "defect": "Cover a cut that only one of the request and the committed floor reaches.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel/laws.rs", "find": "assert((cut <= position) == (cut <= raised && cut <= committed));", "replace": "assert((cut <= position) == (cut <= raised || cut <= committed));"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel/laws.rs", "function": "replacement_covers_exactly_the_common_prefix", "category": "assertion failed"}]
+    },
     "a_reached_bound_is_unsettled": {
       "defect": "Certify only past the archive bound.",
       "mutate": [{"file": "verification/verus/reclaim_kernel/laws.rs", "find": "version == candidate && bound <= settled);", "replace": "version == candidate && bound < settled);"}],

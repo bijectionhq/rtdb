@@ -44,6 +44,11 @@
     "proof::filter_frame::bits_for": "rust/crates/format-keys/src/trie/filter_frame.rs"
   },
   "controls": {
+    "a_filter_is_written_shorter": {
+      "defect": "Write a filter in fewer bytes than were read.",
+      "mutate": [{"file": "verification/verus/packed_bits/laws.rs", "find": "assert(bytes@ == input@);", "replace": "assert(bytes@.len() < input@.len());"}],
+      "expect": [{"file": "verification/verus/packed_bits/laws.rs", "function": "a_filter_has_one_stored_form", "category": "assertion failed"}]
+    },
     "a_bare_count_is_no_count": {
       "defect": "Refuse the count of an input that holds nothing else.",
       "mutate": [{"file": "verification/verus/packed_bits/laws.rs", "find": "assert((fault is Count) <==> input@.len() < 4);", "replace": "assert((fault is Count) <==> input@.len() <= 4);"}],

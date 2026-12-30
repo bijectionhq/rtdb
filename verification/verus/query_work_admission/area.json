@@ -29,6 +29,11 @@
     "proof::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs"
   },
   "controls": {
+    "a_group_strategy_reads_rows": {
+      "defect": "Match an ordered row plan to a group strategy.",
+      "mutate": [{"file": "verification/verus/query_work_admission/proof.rs", "find": "assert(rows <==> choice is Seek);", "replace": "assert(rows <==> choice is Grouped);"}],
+      "expect": [{"file": "verification/verus/query_work_admission/proof.rs", "function": "grouped_read_has_no_row_plan", "category": "assertion failed"}]
+    },
     "an_exact_plan_fell_back": {
       "defect": "Call every exact plan a fallback.",
       "mutate": [{"file": "verification/verus/query_work_admission/proof.rs", "find": "assert(ok && fallback ==> exact);", "replace": "assert(ok && exact ==> fallback);"}],

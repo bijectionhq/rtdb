@@ -18,6 +18,11 @@
     "proof::rebuildable::recorded": "rust/crates/cell-registers/src/records/rebuildable.rs"
   },
   "controls": {
+    "a_copied_source_names_another_database": {
+      "defect": "Let a copied source name another database than was recorded.",
+      "mutate": [{"file": "verification/verus/rebuildable/proof.rs", "find": "assert(named == db);", "replace": "assert(named != db);"}],
+      "expect": [{"file": "verification/verus/rebuildable/proof.rs", "function": "a_copied_source_names_the_recorded_database", "category": "assertion failed"}]
+    },
     "another_database_is_named": {
       "defect": "The permit to rebuild one database names another.",
       "mutate": [

@@ -23,6 +23,16 @@
     "proof::laws::an_id_without_its_fingerprint_has_no_row": "verification/verus/point_evidence/laws.rs"
   },
   "controls": {
+    "an_eviction_frees_nothing": {
+      "defect": "Keep the evicted bytes in the total after a publication.",
+      "mutate": [{"file": "verification/verus/point_evidence/laws.rs", "find": "assert(total + removed == held + charge);", "replace": "assert(total == held + charge);"}],
+      "expect": [{"file": "verification/verus/point_evidence/laws.rs", "function": "publication_after_eviction", "category": "assertion failed"}]
+    },
+    "a_route_is_charged_no_rows": {
+      "defect": "Charge a route the same however many rows it has.",
+      "mutate": [{"file": "verification/verus/point_evidence/laws.rs", "find": "assert(total == held + 4 * rows + 1024);", "replace": "assert(total == held + 1024);"}],
+      "expect": [{"file": "verification/verus/point_evidence/laws.rs", "function": "an_admitted_route_fits_after_eviction", "category": "assertion failed"}]
+    },
     "another_pool_excludes_a_row": {
       "defect": "Let the evidence of one pool exclude a row for another.",
       "mutate": [{"file": "verification/verus/point_evidence/laws.rs", "find": "assert(same_pool && lower <= asked <= upper ==> skipped == missing);", "replace": "assert(lower <= asked <= upper ==> skipped == missing);"}],

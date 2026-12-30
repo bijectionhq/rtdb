@@ -12,6 +12,11 @@
     "proof::replay_obeys_scope": "verification/verus/reader_reach/proof.rs"
   },
   "controls": {
+    "a_filtered_scope_is_clear": {
+      "defect": "Call a scope that filters every row clear.",
+      "mutate": [{"file": "verification/verus/reader_reach/proof.rs", "find": "assert(filtered == !clear);", "replace": "assert(filtered == clear);"}],
+      "expect": [{"file": "verification/verus/reader_reach/proof.rs", "function": "replay_obeys_scope", "category": "assertion failed"}]
+    },
     "hidden_reader_sees_fields": {
       "defect": "A hidden reader receives clear fields.",
       "mutate": [

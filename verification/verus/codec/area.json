@@ -94,6 +94,11 @@
     "proof::codec_step::payload_plan": "rust/crates/tx-derive/src/record_codec/codec_step.rs"
   },
   "controls": {
+    "a_later_position_reads_the_import": {
+      "defect": "Refuse a position after the first when the image cannot be read.",
+      "mutate": [{"file": "verification/verus/codec/laws.rs", "find": "let out = birth::check(position, origin, read);\n    assert(out is Ok);", "replace": "let out = birth::check(position, origin, read);\n    assert(out is Err);"}],
+      "expect": [{"file": "verification/verus/codec/laws.rs", "function": "no_import_read", "category": "assertion failed"}]
+    },
     "the_previous_codec_is_asked_backwards": {
       "defect": "The previous release is asked for the current codec, in place of the reverse.",
       "mutate": [

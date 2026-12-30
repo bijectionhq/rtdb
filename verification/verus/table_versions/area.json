@@ -43,6 +43,11 @@
     "proof::laws::a_table_is_something": "verification/verus/table_versions/laws.rs"
   },
   "controls": {
+    "genesis_has_a_time": {
+      "defect": "Read a time for genesis.",
+      "mutate": [{"file": "verification/verus/table_versions/laws.rs", "find": "if position == 0 { 0i64 } else { time }", "replace": "if position == 0 { time } else { time }"}],
+      "expect": [{"file": "verification/verus/table_versions/laws.rs", "function": "cut_time_round_trip", "category": "assertion failed"}]
+    },
     "every_cut_is_written_as_genesis": {
       "defect": "The time of every cut is written as that of the empty database.",
       "mutate": [

@@ -27,6 +27,11 @@
     "proof::laws::a_plain_section_is_taken": "verification/verus/stated_settings/laws.rs"
   },
   "controls": {
+    "a_raised_limit_still_lacks_bytes": {
+      "defect": "Miss bytes under a limit that was raised by what was missing.",
+      "mutate": [{"file": "verification/verus/stated_settings/laws.rs", "find": "assert(after is None);", "replace": "assert(after is Some);"}],
+      "expect": [{"file": "verification/verus/stated_settings/laws.rs", "function": "what_is_missing_closes_the_gap", "category": "assertion failed"}]
+    },
     "discard_engine_document": {
       "defect": "Apply engine defaults to a non-null document.",
       "mutate": [

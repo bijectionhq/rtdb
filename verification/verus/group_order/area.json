@@ -23,6 +23,11 @@
     "proof::laws::a_key_is_first_met_at_its_first_row": "verification/verus/group_order/laws.rs"
   },
   "controls": {
+    "the_next_group_is_late": {
+      "defect": "Call the group after a merged one late.",
+      "mutate": [{"file": "verification/verus/group_order/laws.rs", "find": "!is_late(merged(heads, next), Some(first(heads[next]))),", "replace": "is_late(merged(heads, next), Some(first(heads[next]))),"}],
+      "expect": [{"file": "verification/verus/group_order/laws.rs", "function": "no_group_is_late", "category": "postcondition not satisfied"}]
+    },
     "a_first_row_precedes_itself": {
       "defect": "Claim that the first row of a key lies before every row of it, itself included.",
       "mutate": [

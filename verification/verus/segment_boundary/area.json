@@ -147,6 +147,11 @@
     "proof::evidence_step::tip_at_prefix": "rust/crates/writer/src/pipeline/replay/evidence_step.rs"
   },
   "controls": {
+    "a_replay_takes_the_written_time": {
+      "defect": "Replay a version with the time of its writer.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "assert(recovered == Some(Some(local_key)));", "replace": "assert(recovered == Some(Some(written_key)));"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "version_not_time", "category": "assertion failed"}]
+    },
     "successor_of_base": {
       "defect": "Compute the next position from the incoming base instead of the applied prefix.",
       "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "crate::replay_order::following(applied.0)", "replace": "crate::replay_order::following(base.0)"}],

@@ -20,6 +20,11 @@
     "proof::laws::before_count": "verification/verus/list_ends/laws.rs"
   },
   "controls": {
+    "an_added_list_is_one_longer": {
+      "defect": "Place an added list with one item more than it has.",
+      "mutate": [{"file": "verification/verus/list_ends/laws.rs", "find": "place.end - place.start == length)", "replace": "place.end - place.start == length + 1)"}],
+      "expect": [{"file": "verification/verus/list_ends/laws.rs", "function": "an_added_list_keeps_its_length", "category": "assertion failed"}]
+    },
     "a_list_follows_itself": {
       "defect": "Place a list behind itself.",
       "mutate": [{"file": "verification/verus/list_ends/laws.rs", "find": "requires ends.well(), first < second,", "replace": "requires ends.well(), first <= second,"}],

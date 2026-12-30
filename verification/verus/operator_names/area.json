@@ -23,6 +23,16 @@
     "proof::a_segment_also_fits_a_root": "verification/verus/operator_names/proof.rs"
   },
   "controls": {
+    "every_identifier_is_a_commit": {
+      "defect": "Take an account id for a full commit.",
+      "mutate": [{"file": "verification/verus/operator_names/proof.rs", "find": "ensures syntax::segment(bytes),", "replace": "ensures syntax::full_commit(bytes),"}],
+      "expect": [{"file": "verification/verus/operator_names/proof.rs", "function": "external_identifiers_are_segments", "category": "postcondition not satisfied"}]
+    },
+    "every_segment_is_a_commit": {
+      "defect": "Take any operator segment for a full commit.",
+      "mutate": [{"file": "verification/verus/operator_names/proof.rs", "find": "ensures syntax::root_id(bytes),", "replace": "ensures syntax::full_commit(bytes),"}],
+      "expect": [{"file": "verification/verus/operator_names/proof.rs", "function": "a_segment_also_fits_a_root", "category": "postcondition not satisfied"}]
+    },
     "partial_revision_check": {
       "defect": "A proper prefix of full commits hides a malformed build.",
       "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"&& distinct == checked","replace":"&& checked <= distinct"}],

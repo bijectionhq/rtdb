@@ -16,6 +16,16 @@
     "proof::fragment::Frames::next_frame": "rust/crates/format/src/batch_ipc/fragment.rs"
   },
   "controls": {
+    "a_written_length_is_unreadable": {
+      "defect": "Say that a written length cannot be read back.",
+      "mutate": [{"file": "verification/verus/batch_fragment/laws.rs", "find": "assert(read == Some(length));", "replace": "assert(read is None);"}],
+      "expect": [{"file": "verification/verus/batch_fragment/laws.rs", "function": "a_written_length_is_read", "category": "assertion failed"}]
+    },
+    "the_last_row_has_no_frame": {
+      "defect": "End the frames of a batch before its last row.",
+      "mutate": [{"file": "verification/verus/batch_fragment/laws.rs", "find": "assert(cuts[cuts.len() - 1] == begins@.len());", "replace": "assert(cuts[cuts.len() - 1] < begins@.len());"}],
+      "expect": [{"file": "verification/verus/batch_fragment/laws.rs", "function": "every_row_is_in_one_frame", "category": "assertion failed"}]
+    },
     "a_frame_holds_two_schemas": {
       "defect": "A frame goes on over a row that begins a new schema.",
       "mutate": [

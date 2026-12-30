@@ -39,6 +39,11 @@
     "proof::counts::within_bands": "rust/crates/text/src/score/counts.rs"
   },
   "controls": {
+    "an_empty_corpus_has_a_mean": {
+      "defect": "Give an empty corpus a mean length.",
+      "mutate": [{"file": "verification/verus/text_counts/proof.rs", "find": "assert(mean is None);", "replace": "assert(mean is Some);"}],
+      "expect": [{"file": "verification/verus/text_counts/proof.rs", "function": "default_corpus_is_valid_without_a_mean", "category": "assertion failed"}]
+    },
     "default_corpus_counts_a_document": {
       "defect": "The default corpus counts a document before any contribution.",
       "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"Self { documents: 0, length: 0, frequencies: Vec::new() }","replace":"Self { documents: 1, length: 0, frequencies: Vec::new() }"}],

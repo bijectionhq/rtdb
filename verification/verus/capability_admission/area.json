@@ -53,6 +53,11 @@
     "proof::laws::a_new_revision_is_current_only_for_its_own_digest": "verification/verus/capability_admission/laws.rs"
   },
   "controls": {
+    "an_uncovered_birth_is_admitted": {
+      "defect": "Admit a capability whose birth is not covered.",
+      "mutate": [{"file": "verification/verus/capability_admission/laws.rs", "find": "!allows(true, true, true, false, granted, required),", "replace": "allows(true, true, true, false, granted, required),"}],
+      "expect": [{"file": "verification/verus/capability_admission/laws.rs", "function": "missing_or_uncovered_birth_refuses", "category": "postcondition not satisfied"}]
+    },
     "admit_foreign_pool": {
       "defect": "Allow a foreign pool to satisfy a rights demand.",
       "mutate": [{"file": "verification/verus/capability_admission/laws.rs", "find": "!allows(false, true, true, true, granted, required)", "replace": "allows(false, true, true, true, granted, required)"}],
@@ -62,11 +67,6 @@
       "defect": "Allow an unsigned pool with matching identity.",
       "mutate": [{"file": "verification/verus/capability_admission/laws.rs", "find": "!allows(true, false, true, true, granted, required)", "replace": "allows(true, false, true, true, granted, required)"}],
       "expect": [{"file": "verification/verus/capability_admission/laws.rs", "function": "unsigned_pool_refuses", "category": "postcondition not satisfied"}]
-    },
-    "ignore_birth_coverage": {
-      "defect": "Admit a birth outside the covered scope.",
-      "mutate": [{"file": "verification/verus/capability_admission/laws.rs", "find": "!allows(true, true, true, false, granted, required)", "replace": "allows(true, true, true, false, granted, required)"}],
-      "expect": [{"file": "verification/verus/capability_admission/laws.rs", "function": "missing_or_uncovered_birth_refuses", "category": "postcondition not satisfied"}]
     },
     "partial_rights_suffice": {
       "defect": "Let the low bit satisfy a two-bit demand.",

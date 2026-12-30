@@ -15,6 +15,11 @@
     "proof::laws::a_child_keeps_the_family": "verification/verus/birth_step/laws.rs"
   },
   "controls": {
+    "a_founder_has_a_predecessor": {
+      "defect": "Take a root that names a predecessor for a founder.",
+      "mutate": [{"file": "verification/verus/birth_step/laws.rs", "find": "assert(birth is Founder <==> named.predecessor() is None);", "replace": "assert(birth is Founder <==> named.predecessor() is Some);"}],
+      "expect": [{"file": "verification/verus/birth_step/laws.rs", "function": "a_named_predecessor_admits_the_birth", "category": "assertion failed"}]
+    },
     "the_successor_of_a_lost_fork_joins_its_parent": {
       "defect": "The successor of a lost fork is recorded as a fork of the parent, so the lost database never names it.",
       "mutate": [

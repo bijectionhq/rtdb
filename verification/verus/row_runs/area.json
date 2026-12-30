@@ -38,6 +38,16 @@
     "proof::laws::an_added_run_moves_no_row": "verification/verus/row_runs/laws.rs"
   },
   "controls": {
+    "an_exact_request_misses_the_target": {
+      "defect": "Say that the exact request misses the target.",
+      "mutate": [{"file": "verification/verus/row_runs/laws.rs", "find": "(ask <= proposed)", "replace": "(ask < proposed)"}],
+      "expect": [{"file": "verification/verus/row_runs/laws.rs", "function": "minimum_growth", "category": "assertion failed"}]
+    },
+    "a_row_lies_in_two_runs": {
+      "defect": "Let one row lie in two runs.",
+      "mutate": [{"file": "verification/verus/row_runs/laws.rs", "find": "if a < b { assert(runs.ends(a) <= runs.ends(b - 1)); }", "replace": "assert(a != b);\n    if a < b { assert(runs.ends(a) <= runs.ends(b - 1)); }"}],
+      "expect": [{"file": "verification/verus/row_runs/laws.rs", "function": "one_run_holds_a_row", "category": "assertion failed"}]
+    },
     "reserved_slots_shift_the_first_run": {
       "defect": "A page records an empty run for its reserved slots before adding the first real run.",
       "mutate": [{

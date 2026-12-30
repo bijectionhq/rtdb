@@ -112,6 +112,16 @@
     "proof::line_place::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs"
   },
   "controls": {
+    "a_restore_names_a_decision": {
+      "defect": "Let a header that names a restore name a decision.",
+      "mutate": [{"file": "verification/verus/signed_header/laws.rs", "find": "==> decision is None);", "replace": "==> decision is Some);"}],
+      "expect": [{"file": "verification/verus/signed_header/laws.rs", "function": "a_header_says_one_thing", "category": "assertion failed"}]
+    },
+    "a_child_continues_itself": {
+      "defect": "Let a fork continue its own history.",
+      "mutate": [{"file": "verification/verus/signed_header/laws.rs", "find": "from == origin && !from.continues(named)", "replace": "from == origin && from.continues(named)"}],
+      "expect": [{"file": "verification/verus/signed_header/laws.rs", "function": "a_child_is_not_its_own_parent", "category": "assertion failed"}]
+    },
     "reuse_first_log_position": {
       "defect": "Compute both frame addresses at the first frame's log position.",
       "mutate": [{"file": "verification/verus/signed_header/laws.rs", "find": "other.address(there)", "replace": "other.address(at)"}],

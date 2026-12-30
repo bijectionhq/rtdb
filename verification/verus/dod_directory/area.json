@@ -24,6 +24,11 @@
     "proof::laws::a_directory_has_one_stored_form": "verification/verus/dod_directory/laws.rs"
   },
   "controls": {
+    "a_directory_is_written_shorter": {
+      "defect": "Write a directory in fewer bytes than were read.",
+      "mutate": [{"file": "verification/verus/dod_directory/laws.rs", "find": "assert(out@ =~= input@);", "replace": "assert(out@.len() < input@.len());"}],
+      "expect": [{"file": "verification/verus/dod_directory/laws.rs", "function": "a_directory_has_one_stored_form", "category": "assertion failed"}]
+    },
     "the_order_of_the_codes_is_inverted": {
       "defect": "A directory is written with the opposite order flag.",
       "mutate": [

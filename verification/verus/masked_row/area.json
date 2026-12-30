@@ -39,6 +39,11 @@
     "proof::laws::a_masked_read_discloses_only_the_permitted_operation": "verification/verus/masked_row/laws.rs"
   },
   "controls": {
+    "the_live_index_ignores_the_mask": {
+      "defect": "Hold in the live index what the mask took.",
+      "mutate": [{"file": "verification/verus/masked_row/laws.rs", "find": "assert(stands(row, op) == left);", "replace": "assert(stands(row, op) != left);"}],
+      "expect": [{"file": "verification/verus/masked_row/laws.rs", "function": "the_live_index_holds_what_the_mask_leaves", "category": "assertion failed"}]
+    },
     "stored_reader_assumes_full_access": {
       "defect": "The stored projection exposes a redaction to a restricted reader while the logical projection shows a delete.",
       "mutate": [{"file": "verification/verus/masked_row/laws.rs", "find": "crate::read_op::disclose(op, every_row, &mut held, delete);", "replace": "crate::read_op::disclose(op, true, &mut held, delete);"}],

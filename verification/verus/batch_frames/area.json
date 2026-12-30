@@ -22,6 +22,16 @@
     "proof::frames::Misread::reason": "rust/crates/format/src/batch_ipc/frames.rs"
   },
   "controls": {
+    "the_writer_counts_no_head": {
+      "defect": "Let the writer count no head for a frame that carries its schema.",
+      "mutate": [{"file": "verification/verus/batch_frames/laws.rs", "find": "assert(counted == Some(read.body));", "replace": "assert(counted is None);"}],
+      "expect": [{"file": "verification/verus/batch_frames/laws.rs", "function": "a_carried_schema_reads_back", "category": "assertion failed"}]
+    },
+    "a_named_schema_is_carried": {
+      "defect": "Read a frame that only names its schema as one that carries it.",
+      "mutate": [{"file": "verification/verus/batch_frames/laws.rs", "find": "read.schema is None && frame@", "replace": "read.schema is Some && frame@"}],
+      "expect": [{"file": "verification/verus/batch_frames/laws.rs", "function": "a_named_schema_reads_back", "category": "assertion failed"}]
+    },
     "the_high_half_of_a_length_is_dropped": {
       "defect": "A length past four gigabytes is taken for its low half.",
       "mutate": [

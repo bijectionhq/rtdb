@@ -15,6 +15,16 @@
     "proof::operation::Misread::reason": "rust/crates/format-keys/src/log_record/operation.rs"
   },
   "controls": {
+    "one_operation_has_two_bodies": {
+      "defect": "Let the same bytes name two bodies.",
+      "mutate": [{"file": "verification/verus/record_operation/laws.rs", "find": "framed(b, y);", "replace": "framed(b, y);\n    assert(x != y);"}],
+      "expect": [{"file": "verification/verus/record_operation/laws.rs", "function": "bytes_name_one_operation", "category": "assertion failed"}]
+    },
+    "a_framed_operation_changes_its_tag": {
+      "defect": "Read a framed operation under another tag.",
+      "mutate": [{"file": "verification/verus/record_operation/laws.rs", "find": "assert(read == tag);", "replace": "assert(read != tag);"}],
+      "expect": [{"file": "verification/verus/record_operation/laws.rs", "function": "a_framed_operation_keeps_its_tag", "category": "assertion failed"}]
+    },
     "a_retired_tag_is_placed": {
       "defect": "The tag of a retired reservation event is taken for an operation's.",
       "mutate": [

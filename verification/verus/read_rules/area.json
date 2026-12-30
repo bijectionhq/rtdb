@@ -16,6 +16,11 @@
     "proof::laws::a_period_is_never_passed_over": "verification/verus/read_rules/laws.rs"
   },
   "controls": {
+    "a_period_is_read_from_one_bound": {
+      "defect": "Read one bound as a period.",
+      "mutate": [{"file": "verification/verus/read_rules/laws.rs", "find": "assert(count == 2 && stamps);", "replace": "assert(count == 1 && stamps);"}],
+      "expect": [{"file": "verification/verus/read_rules/laws.rs", "function": "a_period_is_never_passed_over", "category": "assertion failed"}]
+    },
     "a_missing_identifier_is_admitted": {
       "defect": "A null in a sixteen-byte IID array passes validation.",
       "mutate": [

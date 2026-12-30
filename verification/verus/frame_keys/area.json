@@ -16,6 +16,11 @@
     "proof::laws::only_keys": "verification/verus/frame_keys/laws.rs"
   },
   "controls": {
+    "one_set_of_keys_has_two_forms": {
+      "defect": "Let two byte strings hold the same set of keys.",
+      "mutate": [{"file": "verification/verus/frame_keys/laws.rs", "find": "assert(first@ == second@);", "replace": "assert(first@ != second@);"}],
+      "expect": [{"file": "verification/verus/frame_keys/laws.rs", "function": "a_set_of_keys_has_one_form", "category": "assertion failed"}]
+    },
     "an_ascent_starts_with_a_key": {
       "defect": "A walk that has met no key is promised to have a last one.",
       "mutate": [

@@ -39,6 +39,11 @@
     "proof::laws::a_narrowed_grant_allows_no_more": "verification/verus/scope_verdict/laws.rs"
   },
   "controls": {
+    "a_narrowed_grant_allows_as_much": {
+      "defect": "Let a narrowed grant clear every call that the wide one cleared.",
+      "mutate": [{"file": "verification/verus/scope_verdict/laws.rs", "find": "clears(after is Suspended, erasure) ==> clears(before is Suspended, erasure)", "replace": "clears(before is Suspended, erasure) ==> clears(after is Suspended, erasure)"}],
+      "expect": [{"file": "verification/verus/scope_verdict/laws.rs", "function": "a_narrowed_grant_allows_no_more", "category": "postcondition not satisfied"}]
+    },
     "a_suspension_answers_no_transaction": {
       "defect": "Claim that a suspended scope admits a transaction that erases nothing.",
       "mutate": [

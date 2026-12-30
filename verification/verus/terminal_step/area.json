@@ -21,6 +21,16 @@
     "proof::laws::an_absent_time_meets_only_an_absent_time": "verification/verus/terminal_step/laws.rs"
   },
   "controls": {
+    "a_later_head_keeps_the_parent": {
+      "defect": "Keep a parent that may end once the head has moved.",
+      "mutate": [{"file": "verification/verus/terminal_step/laws.rs", "find": "assert(ends);", "replace": "assert(!ends);"}],
+      "expect": [{"file": "verification/verus/terminal_step/laws.rs", "function": "a_sweep_after_the_cut_never_keeps_the_parent", "category": "assertion failed"}]
+    },
+    "two_passing_forks_stand_apart": {
+      "defect": "Pass two forks at different positions for one order.",
+      "mutate": [{"file": "verification/verus/terminal_step/laws.rs", "find": "assert(a == b);", "replace": "assert(a != b);"}],
+      "expect": [{"file": "verification/verus/terminal_step/laws.rs", "function": "a_passing_fork_is_at_the_ordered_position", "category": "assertion failed"}]
+    },
     "the_recorded_time_is_taken_as_expected": {
       "defect": "The order that expects no time is given the recorded one.",
       "mutate": [

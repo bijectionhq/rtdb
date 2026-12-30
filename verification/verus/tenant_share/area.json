@@ -18,6 +18,11 @@
     "proof::laws::the_pool_counts_what_the_budgets_hold": "verification/verus/tenant_share/laws.rs"
   },
   "controls": {
+    "the_whole_room_is_refused": {
+      "defect": "Refuse a grant of exactly the available room.",
+      "mutate": [{"file": "verification/verus/tenant_share/laws.rs", "find": "assert(accepted == (bytes <= room));", "replace": "assert(accepted == (bytes < room));"}],
+      "expect": [{"file": "verification/verus/tenant_share/laws.rs", "function": "availability_predicts_admission", "category": "assertion failed"}]
+    },
     "availability_ignores_root_usage": {
       "defect": "A tenant is offered bytes held outside the pool.",
       "mutate": [{"file":"rust/crates/budget/src/memory/fair/share_step.rs","find":"shares.available(database, limit as u64, used as u64)","replace":"shares.available(database, limit as u64, 0)"}],

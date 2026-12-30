@@ -28,6 +28,11 @@
     "proof::laws::a_hidden_attachment_admits_nobody": "verification/verus/attachment_access/laws.rs"
   },
   "controls": {
+    "an_attachment_changes_its_audience": {
+      "defect": "Give an attachment another audience than its birth signed.",
+      "mutate": [{"file": "verification/verus/attachment_access/laws.rs", "find": "assert(served == signed);", "replace": "assert(served != signed);"}],
+      "expect": [{"file": "verification/verus/attachment_access/laws.rs", "function": "an_attachment_keeps_the_audience_of_its_birth", "category": "assertion failed"}]
+    },
     "visible_marked_hidden": {
       "defect": "Classify an open attachment as hidden while it admits callers.",
       "mutate": [

@@ -13,6 +13,11 @@
     "proof::laws::one_image_is_of_one_record": "verification/verus/record_frame/laws.rs"
   },
   "controls": {
+    "a_refusal_names_the_asked_format": {
+      "defect": "Refuse a record with the format that was asked for.",
+      "mutate": [{"file": "verification/verus/record_frame/laws.rs", "find": "Unread::Foreign(format)));", "replace": "Unread::Foreign(asked)));"}],
+      "expect": [{"file": "verification/verus/record_frame/laws.rs", "function": "what_was_written_is_read_in_its_format_alone", "category": "assertion failed"}]
+    },
     "one_image_has_two_kinds": {
       "defect": "Let one image stand for two kinds of record.",
       "mutate": [{"file": "verification/verus/record_frame/laws.rs", "find": "ensures one == other, a == b,", "replace": "ensures one != other, a == b,"}],

@@ -97,6 +97,11 @@
     "proof::observation_step::visible_writer": "rust/crates/cell/src/observed/observation_step.rs"
   },
   "controls": {
+    "a_quiet_window_is_a_quarter": {
+      "defect": "Bound a quiet window by a quarter of the range.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "assert(wait <= u64::MAX / 2);", "replace": "assert(wait <= u64::MAX / 4);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_long_quiet_window_cannot_wrap", "category": "assertion failed"}]
+    },
     "due_retry_waits_an_extra_tick": {
       "defect": "The contract and implementation delay a repeated question at the exact wait.",
       "mutate": [
