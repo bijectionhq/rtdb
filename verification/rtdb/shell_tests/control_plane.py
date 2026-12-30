@@ -5092,10 +5092,31 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
 
-    def test_scoped_loss_and_fork_floors_read_the_destination_observation(self):
+    def test_the_first_seat_records_the_loss_birth_from_the_opened_root(self):
         for law, original, replacement in (
             ("waking a cold head passes its declared loss birth into seat acquisition",
-             "&looked.way, continues).await", "&looked.way, None).await"),
+             "opening: Opening { seat, birth: opened.birth },", "opening: Opening { seat, birth: None },"),
+            ("waking a cold head passes its declared loss birth into seat acquisition",
+             "self.records.seat_resumed(&self.cell, prior, opening).await", "self.records.seat_writer(&self.cell, prior, opening).await"),
+            ("an unwritten loss root binds its predecessor and terms to the child's genesis",
+             "lost: lost.into(), start: LossStart::Empty", "lost: child.into(), start: LossStart::Empty"),
+            ("an unwritten loss root binds its predecessor and terms to the child's genesis",
+             "let predecessor = imported.predecessor();", "let predecessor = self.options.database;"),
+            ("an unwritten loss root binds its predecessor and terms to the child's genesis",
+             "point, rtdb_log::root_digest(&cold.encode()?)", "point, [0; 32]"),
+            ("the opened writer returns the applied packet for the first record of its lease",
+             "let bears = first.is_some();", "let bears = false;"),
+            ("the opened writer returns the applied packet for the first record of its lease",
+             "applied_packet(Lsn(seat_step::birth_position(lease.through.0)))", "applied_packet(lease.through)"),
+            ("a seat keeps the recorded birth or encodes the one from its opening",
+             "WriterBirth::FromOpening => opening.birth_bytes()?", "WriterBirth::FromOpening => None"),
+            ("a seat keeps the recorded birth or encodes the one from its opening",
+             "WriterBirth::Keep(packet) => Some(packet.clone())", "WriterBirth::Keep(packet) => opening.birth_bytes()?"),
+        ):
+            self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
+
+    def test_scoped_loss_and_fork_floors_read_the_destination_observation(self):
+        for law, original, replacement in (
             ("disposal never drops a forked genesis without a durable birth copy",
              "Ask::Birth => view.require_durable_birth(log, segment).await?,", "Ask::Birth => {}"),
             ("disposal never drops a forked genesis without a durable birth copy",

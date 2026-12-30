@@ -135,6 +135,8 @@ class NativeDecisions(ShellCase):
         burst = "a burst drains the outstanding appends and admits retry before adopting a roll"
         for law, original, mutant in (
             (startup, "self.writes().append_genesis(writer_epoch, genesis).await?;", ""),
+            (startup, "self.archive_feed(writer_epoch).archive(cut_evidence::BIRTH).await?;", ""),
+            (startup, "archive(cut_evidence::BIRTH).await?;", "archive(cut_evidence::BIRTH).await.ok();"),
             (startup, "self.settle_last_restore(writer_epoch).await?;", ""),
             (startup, "if started.is_err() {", "if started.is_ok() {"),
             (birth, "if !unwritten {", "if unwritten {"),

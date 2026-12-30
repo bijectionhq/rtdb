@@ -3017,7 +3017,11 @@ No shipped build runs what these rows bind, because `EraseActivation` always ref
 | A handoff can fall through to an ordinary wake when the predecessor changes. | GONE BY DESIGN under PC-D37 §2 and the coordinator's zero-user retirement ruling. | The pinned action compares the original Hot revision and writer. The exact keeper seal cannot rebase across an annex edit. There is no unpinned request variant. |
 | A voluntary move fence invalidates the segment lease before leaving the source. | Preserved and strengthened to return the checked revision only after verification of the confirmed fence. | `scoped-delivery.json` retains the pre-fence lease check. `membership.json` and the written mutations bind the source capture, sender key, receiver seal and keeper predecessor. |
 | Resume validates the held grant and epoch, handoff checks ordered standing, and fence-register recovery checks the observed epoch. | Rebound to the moved seat implementation and the typed ordinary-seal call. | `standing.json`, `suspension.json` and `tenure-fences.json` keep those comparisons. |
-| A Cold loss birth passes its authenticated predecessor into seat acquisition. | Preserved by the ordinary seat branch. | `inherited-restore.json` and its written mutants follow the same loss predecessor into `Seat::seal_hot`. |
+| A cold loss birth passes its authenticated predecessor into seat acquisition. | The writer builds genesis from the empty loss or imported root. | `inherited-restore.json` follows the predecessor into the applied birth packet and through both seat writes to the standing. |
+
+`boundary-basis` and `restore-chain` require the writer to archive genesis before settling the last restore and registering roots.
+An archive failure must reach the startup error path that withdraws the writer.
+This startup check alone cannot establish that a later trim retains birth evidence.
 
 ## PC-D37 segment due seating
 
