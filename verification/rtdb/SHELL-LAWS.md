@@ -265,7 +265,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`owner-page-mark`](shells/owner-page-mark.json) | 1 | 0 | - | `writer` |
 | [`owner-page-routing`](shells/owner-page-routing.json) | 3 | 0 | - | `adapter-services`, `rust/proto` |
 | [`owner-page-time-three-valued`](shells/owner-page-time-three-valued.json) | 7 | 0 | - | `adapter-api`, `rust/proto`, `writer` |
-| [`owner-seal-archive`](shells/owner-seal-archive.json) | 3 | 0 | - | `reclaim-ledger`, `writer` |
+| [`owner-seal-archive`](shells/owner-seal-archive.json) | 5 | 0 | - | `reclaim-ledger`, `writer` |
 | [`owner-segments`](shells/owner-segments.json) | 1 | 0 | - | `frame-evidence` |
 | [`owner-single-log`](shells/owner-single-log.json) | 10 | 1 | - | `adapter-api`, `adapter-services`, `cell`, `frame-evidence`, `writer` |
 | [`page-exclusion`](shells/page-exclusion.json) | 67 | 0 | - | `format-keys`, `format`, `ipc`, `lang`, `plan`, `query-operators`, `query-scan`, `query`, `read`, `sql-indexes`, `storage-encoding` |

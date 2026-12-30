@@ -3722,17 +3722,30 @@ class WriterShellTests(ShellCase):
                 "multi-replay", "root metadata stops at the position its publication covers", original, (mutant,),
             )
 
-    def test_the_home_writer_feeds_its_seal_archive_before_replying(self):
+    def test_the_home_writer_keeps_the_group_before_reply_and_archives_full_packs(self):
+        installed = "the writer keeps the verified packet of the installed group before acknowledging it"
+        plan = "planning starts archive work under the settled writer authority"
+        feed = "the Home writer keeps eligible packs through the archive feed"
+        packs = "home's writer decides due packs by the shared rule (R79 §3.2)"
         for law, original, mutants in (
-            ("the Home writer keeps eligible packs through the archive feed",
-             "self.archive_feed(epoch).keep_packs(log, segment, through, closed, own_birth::starts_at_birth(segment.genesis.base.0)).await",
-             ("Ok(())",)),
-            ("home's writer decides due packs by the shared rule (R79 §3.2)",
-             "let due = authorized.due(before, stand.segment.id.0, segment_base);",
-             ("let due = authorized.due(segment_base, stand.segment.id.0, segment_base);",
-              "let due = authorized.due(before, stand.segment.id.0, Lsn(0));")),
-            ("home's writer decides due packs by the shared rule (R79 §3.2)",
-             "let (before, through) = (self.group.before(), self.group.through());", ("let (before, through) = (self.group.through(), self.group.through());",)),
+            (installed, " || !seat.owns(&self.verified)", ("",)),
+            (installed, "claim.require_group(self.database, &cut)?;", ("",)),
+            (installed, "self.database.kept_packets.keep(packet, &self.database.options.memory);", ("",)),
+            (installed, "claim.confirm(self.database, authorized)?", ("authorized",)),
+            (plan, "archive_owed_packs(database);", ("",)),
+            (plan, "database.archive_full_packs(epoch);", ("database.archive_full_packs(other);",)),
+            (feed, "tag: UploadTag::writer(Arc::clone(&store), database, epoch.epoch)",
+             ("tag: UploadTag::writer(Arc::clone(&store), other, epoch.epoch)",)),
+            (feed, "!evidence_step::archive_available(finished) || !self.kept_packets.owes_pack()",
+             ("!self.kept_packets.owes_pack()", "!evidence_step::archive_available(finished)")),
+            (feed, "feed.archive_full().await", ("Ok(())",)),
+            (packs, "step::close_pack(commit.last.0, following, records, bytes)",
+             ("step::close_pack(commit.first.0, following, records, bytes)", "step::close_pack(commit.last.0, following, records, 0)")),
+            (packs, "step::full(records, bytes)", ("step::full(0, bytes)", "step::full(records, 0)")),
+            (packs, "self.archive_owed(Lsn(u64::MAX), false)", ("self.archive_owed(Lsn(u64::MAX), true)",)),
+            (packs, "self.archive_pack(archive, commits).await?;\n            self.kept.archived(last);",
+             ("self.kept.archived(last);\n            self.archive_pack(archive, commits).await?;",)),
+            (packs, "publication.keys.publish().await?;", ("",)),
         ):
             self.check_rejected_replacements("owner-seal-archive", law, original, mutants)
 
