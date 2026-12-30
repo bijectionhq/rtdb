@@ -44,6 +44,8 @@
     "proof::issuance_step::signable": "rust/crates/identity/src/issuance/issuance_step.rs",
     "proof::issuance_step::is_whole": "rust/crates/identity/src/issuance/issuance_step.rs",
     "proof::issuance_step::process_of": "rust/crates/identity/src/issuance/issuance_step.rs",
+    "proof::charge_step::new_backing": "rust/crates/columnar/src/charge_step.rs",
+    "proof::funded_step::relayout_descriptors_bytes": "rust/crates/columnar/src/funded_step.rs",
     "proof::memory_step::descriptor_bytes": "rust/crates/columnar/src/memory/memory_step.rs",
     "proof::memory_step::added": "rust/crates/columnar/src/memory/memory_step.rs",
     "proof::memory_step::owed_bytes": "rust/crates/columnar/src/memory/memory_step.rs",
@@ -67,6 +69,61 @@
     "proof::laws::a_selection_reopens_at_the_same_named_cut": "verification/verus/w22_c09_steps/laws.rs"
   },
   "controls": {
+    "empty_backing_counts": {
+      "defect": "Charge a zero-capacity allocation when no source lends it.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "capacity != 0 && !lent", "replace": "!lent"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "new_backing", "category": "postcondition not satisfied"}]
+    },
+    "borrowed_backing_only": {
+      "defect": "Charge only allocations already funded by another source.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "capacity != 0 && !lent", "replace": "capacity != 0 && lent"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "new_backing", "category": "postcondition not satisfied"}]
+    },
+    "negative_overhead_charged": {
+      "defect": "Charge the excess buffer size when the buffers outweigh the array.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "        array_bytes - buffer_bytes\n    } else {\n        0", "replace": "        array_bytes - buffer_bytes\n    } else {\n        buffer_bytes - array_bytes"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "relayout_descriptors_bytes", "category": "postcondition not satisfied"}]
+    },
+    "descriptors_discarded": {
+      "defect": "Discard positive descriptor overhead.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "        array_bytes - buffer_bytes\n", "replace": "        0\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "relayout_descriptors_bytes", "category": "postcondition not satisfied"}]
+    },
+    "owned_bytes_waived": {
+      "defect": "Treat every backing allocation as lent.",
+      "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "charge_step::new_backing(capacity, lent)", "replace": "charge_step::new_backing(capacity, true)"}],
+      "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "owed_bytes", "category": "postcondition not satisfied"}]
+    },
+    "empty_key_retained": {
+      "defect": "Register an allocation key even when no bytes are owed.",
+      "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "if bytes == 0 { None } else { Some((base, bytes)) }", "replace": "Some((base, bytes))"}],
+      "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "backing", "category": "postcondition not satisfied"}]
+    },
+    "backing_counts_address": {
+      "defect": "Charge the base address as the allocation size.",
+      "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "Some((base, bytes))", "replace": "Some((base, base))"}],
+      "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "backing", "category": "postcondition not satisfied"}]
+    },
+    "forget_held_allocations": {
+      "defect": "Reset the running charge at each distinct allocation.",
+      "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "held.checked_add(bytes)", "replace": "Some(bytes)"}],
+      "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "added", "category": "postcondition not satisfied"}]
+    },
+    "descriptor_inputs_reversed": {
+      "defect": "Subtract array size from buffer size when computing overhead.",
+      "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "funded_step::relayout_descriptors_bytes(array, buffers)", "replace": "funded_step::relayout_descriptors_bytes(buffers, array)"}],
+      "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "descriptor_bytes", "category": "postcondition not satisfied"}]
+    },
+    "descriptors_overflow_ignored": {
+      "defect": "Return the allocation charge after the descriptor total overflows.",
+      "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "let Some(base) = descriptor_bytes(before, array, buffers) else { return None };", "replace": "let Some(base) = descriptor_bytes(before, array, buffers) else { return Some(allocated) };"}],
+      "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "built_bytes", "category": "postcondition not satisfied"}]
+    },
+    "omit_descriptor_base": {
+      "defect": "Lose the prior and descriptor charges on the final addition.",
+      "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "added(base, allocated)", "replace": "added(0, allocated)"}],
+      "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "built_bytes", "category": "postcondition not satisfied"}]
+    },
     "seal_counts_a_fifth_item": {
       "defect": "Frame a seal with one item more than it carries.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/seal_step.rs", "find": "fn seal_items() -> u64 {\n    4\n}", "replace": "fn seal_items() -> u64 {\n    5\n}"}],

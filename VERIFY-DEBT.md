@@ -890,6 +890,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require column charge helpers in w22_c09_steps (2026-12-30)** Central verification remains pending for the bindings gate and full controls of `w22_c09_steps`.
+  Confirm evidence for `proof::charge_step::new_backing` and `proof::funded_step::relayout_descriptors_bytes` and check that all 11 new mutations fail only their named postconditions.
+
 - [ ] **test(bindings): require feed expiry evidence and challenge 38 feed decisions (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `adapter_feed_policy`.
   Confirm solver evidence for `proof::liveness::expiry_live_at` and that each new control fails only its named postcondition.
 
