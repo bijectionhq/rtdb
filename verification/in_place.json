@@ -13713,6 +13713,13 @@
           "replace": "is_given(rules, Some(who))",
           "defect": "Skip the rule for the typed name when the proved name passes."
         },
+        "backstop_signer_retry": {
+          "function": "rtdb_auth::policy_cache::cache_step::backstop",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "            Backstop::FromStart(period),",
+          "replace": "            Backstop::FromStart(retry),",
+          "defect": "Use the read retry delay for signer events and cancellation."
+        },
         "cache_step_backstop": {
           "function": "rtdb_auth::policy_cache::cache_step::backstop",
           "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
@@ -27340,6 +27347,13 @@
           "find": "    byte >= 65 && byte <= 90\n}",
           "replace": "    byte > 65 && byte <= 90\n}"
         },
+        "use_request_floor_equal_timeout": {
+          "function": "rtdb_cell::peer::peer_step::use_request_floor",
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "find": "    timeout < floor\n}",
+          "replace": "    timeout <= floor\n}",
+          "defect": "Apply the request floor when the timeout already equals it."
+        },
         "w13_c09_peer_use_request_floor": {
           "function": "rtdb_cell::peer::peer_step::use_request_floor",
           "file": "rust/crates/cell/src/peer/peer_step.rs",
@@ -36236,6 +36250,13 @@
           "find": "pub(crate) fn roster_changed(written: bool, contended: bool) -> Option<bool> {\n    if contended { None }",
           "replace": "pub(crate) fn roster_changed(written: bool, contended: bool) -> Option<bool> {\n    if contended { Some(false) }"
         },
+        "standing_place_data_roster": {
+          "function": "rtdb_cell_registers::records::control_members::control_members_step::standing_place",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
+          "find": "pub(crate) fn standing_place(control_pool: bool) -> StandingPlace {\n    if control_pool { StandingPlace::Roster } else { StandingPlace::Record }",
+          "replace": "pub(crate) fn standing_place(control_pool: bool) -> StandingPlace {\n    StandingPlace::Roster",
+          "defect": "Put data pool members in the control roster."
+        },
         "w20_c08_control_members_standing_place": {
           "function": "rtdb_cell_registers::records::control_members::control_members_step::standing_place",
           "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
@@ -36685,6 +36706,13 @@
           "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "find": "    HeldFloor { generation: held.generation, floor: held.floor, closes_after_micros: held.closes_after_micros }",
           "replace": "    HeldFloor { generation: held.generation, floor: held.floor, closes_after_micros: None }"
+        },
+        "opening_stale_deadline": {
+          "function": "rtdb_cell_registers::records::store_admission::store_admission_step::opening",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
+          "find": "    let next = opening_floor(held);\n    Numbers { generation, floor: next.floor, closes_after_micros: next.closes_after_micros }",
+          "replace": "    let next = opening_floor(held);\n    Numbers { generation, floor: next.floor, closes_after_micros: Some(0) }",
+          "defect": "Open a generation with an immediate closing deadline."
         },
         "w28_c14_admission_opening": {
           "function": "rtdb_cell_registers::records::store_admission::store_admission_step::opening",
@@ -38175,6 +38203,13 @@
           "find": "{ Some(compared + 1) } else { None }",
           "replace": "{ Some(compared) } else { None }",
           "defect": "Compare the same position again while scan budget remains."
+        },
+        "told_through_earlier_commit": {
+          "function": "rtdb_changes::interest::scan::told_through",
+          "file": "rust/crates/changes/src/interest/scan.rs",
+          "find": "let out = position > observed || (position == observed && !partial);",
+          "replace": "let out = position == observed && !partial;",
+          "defect": "Forget commits strictly before the scan position."
         },
         "interest_partial_counts_as_complete": {
           "function": "rtdb_changes::interest::scan::told_through",
@@ -43458,6 +43493,13 @@
           "replace": "pub(crate) fn missing_row(padding: bool, null_row: bool, nullable: bool) -> bool {\n    padding || null_row\n}",
           "defect": "Accepts nulls in a required field."
         },
+        "native_vectors_scalar_layout": {
+          "function": "rtdb_columnar::float_vector::float_vector_step::native_vectors",
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    vector_layout && !nested\n}",
+          "replace": "    !nested\n}",
+          "defect": "Allow a nonvector layout whenever it is unnested."
+        },
         "w13_c04_float_vector_native_vectors": {
           "function": "rtdb_columnar::float_vector::float_vector_step::native_vectors",
           "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
@@ -46520,6 +46562,13 @@
           "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "find": "    if row + 4 < end { Some(row + 4) } else { None }\n}",
           "replace": "    if row + 4 < end { Some(row) } else { None }\n}"
+        },
+        "row_limit_first_branch": {
+          "function": "rtdb_cow_tree::cow_page::cow_page_step::row_limit",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+          "find": "if height == 0 { leaf_rows } else { fanout }",
+          "replace": "if height <= 1 { leaf_rows } else { fanout }",
+          "defect": "Use the leaf capacity for the first internal level."
         },
         "w13_c05_cow_page_row_limit": {
           "function": "rtdb_cow_tree::cow_page::cow_page_step::row_limit",
@@ -77401,6 +77450,13 @@
           "find": "        None => if redacted { Some(i64::MIN) } else { None },\n",
           "replace": "        None => None,\n"
         },
+        "version_fate_hidden_erase": {
+          "function": "rtdb_fold_persisted::head_reads::row_lookup::row_lookup_step::version_fate",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
+          "find": "    if erase {\n        Fate::Clears",
+          "replace": "    if erase {\n        Fate::Hidden",
+          "defect": "Hide an erase instead of clearing the row."
+        },
         "w21_c03_row_lookup_version_fate": {
           "function": "rtdb_fold_persisted::head_reads::row_lookup::row_lookup_step::version_fate",
           "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
@@ -83481,6 +83537,13 @@
           "replace": "        0\n    }",
           "defect": "Clear every label mark on a labelled page."
         },
+        "below_missing_digit": {
+          "function": "rtdb_format::page_walk::below",
+          "file": "rust/crates/format/src/page_walk.rs",
+          "find": "if let Some(digit) = digit { out.push(digit); }",
+          "replace": "if let Some(digit) = digit { out.push(digit); } else { out.push(0); }",
+          "defect": "Append a zero digit to a path with no child digit."
+        },
         "format_path_duplicates_digit": {
           "function": "rtdb_format::page_walk::below",
           "file": "rust/crates/format/src/page_walk.rs",
@@ -85096,6 +85159,13 @@
           "find": "ensures bits_at(chunks, word) == chunk_bits(chunks[at]),",
           "replace": "ensures bits_at(chunks, word) == 0,",
           "defect": "Claim that a word covered by a canonical chunk is empty."
+        },
+        "merge_word_either_intersection": {
+          "function": "rtdb_format::segment_bitmap::chunks::merge_word",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "        Merge::Either => a | b,\n        Merge::Without => a & !b,",
+          "replace": "        Merge::Either => a & b,\n        Merge::Without => a & !b,",
+          "defect": "Keep only shared bits when either bitmap should suffice."
         },
         "format_segment_bitmap_chunks_merge_word": {
           "function": "rtdb_format::segment_bitmap::chunks::merge_word",
@@ -88298,6 +88368,13 @@
           "find": "    rows - nulls\n}",
           "replace": "    rows\n}"
         },
+        "validity_suffices_changed_layout": {
+          "function": "rtdb_format::statistics::statistics_step::validity_suffices",
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "    (flat || list) && same_layout && !annotated\n}",
+          "replace": "    (flat || list) && !annotated\n}",
+          "defect": "Trust validity alone after a layout change."
+        },
         "w13_c05_statistics_validity_suffices": {
           "function": "rtdb_format::statistics::statistics_step::validity_suffices",
           "file": "rust/crates/format/src/statistics/statistics_step.rs",
@@ -89466,6 +89543,13 @@
           "file": "rust/crates/format/src/batch/columns_step.rs",
           "find": "    alike && (wants_nothing || !holds_nothing)\n",
           "replace": "    alike\n"
+        },
+        "source_layout_metadata_only": {
+          "function": "rtdb_format::batch::columns::columns_step::source_layout",
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "find": "let relayout = !same_type || !same_metadata;",
+          "replace": "let relayout = !same_type;",
+          "defect": "Reuse the layout when only the metadata changed."
         },
         "w26_c08_columns_source_layout": {
           "function": "rtdb_format::batch::columns::columns_step::source_layout",
@@ -107098,6 +107182,13 @@
           "find": "    !declared || sliced\n",
           "replace": "    true\n"
         },
+        "is_exact_duplicate_rows": {
+          "function": "rtdb_index::coverage::coverage_step::is_exact",
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "find": "    laid_out && one_a_row\n}",
+          "replace": "    laid_out\n}",
+          "defect": "Accept exact coverage with multiple entries for one row version."
+        },
         "w22_c10_coverage_is_exact": {
           "function": "rtdb_index::coverage::coverage_step::is_exact",
           "file": "rust/crates/index/src/coverage_step.rs",
@@ -121934,6 +122025,13 @@
           "file": "rust/crates/outbound/src/refresh/refresh_step.rs",
           "find": "    Some((credential, life))",
           "replace": "    Some((credential, CredentialLifetime::Unbounded))"
+        },
+        "classify_denied_http": {
+          "function": "rtdb_outbound::errors::errors_w47_step::classify",
+          "file": "rust/crates/outbound/src/errors/errors_w47_step.rs",
+          "find": "Failure::Denied => Report::Egress,",
+          "replace": "Failure::Denied => Report::Http,",
+          "defect": "Report an egress denial as an HTTP error."
         },
         "w47-a01-classify": {
           "function": "rtdb_outbound::errors::errors_w47_step::classify",
@@ -141758,6 +141856,13 @@
           "find": "        !before(&other.upper.0, &self.lower.0) && !before(&self.upper.0, &other.lower.0)\n",
           "replace": "        before(&self.lower.0, &other.upper.0) && !before(&self.upper.0, &other.lower.0)\n"
         },
+        "contains_lower_bound": {
+          "function": "rtdb_query_scan::page_range::PageRange::contains",
+          "file": "rust/crates/query-scan/src/page_range.rs",
+          "find": "let out = !before(&other.lower.0, &self.lower.0) && !before(&self.upper.0, &other.upper.0);",
+          "replace": "let out = !before(&self.upper.0, &other.upper.0);",
+          "defect": "Accept a range that starts below the enclosing page."
+        },
         "a_page_that_ends_early_contains_the_task": {
           "function": "rtdb_query_scan::page_range::PageRange::contains",
           "file": "rust/crates/query-scan/src/page_range.rs",
@@ -143670,12 +143775,26 @@
           "replace": "takes(by, place) || (stood || match by {",
           "defect": "Plan a range for an enumerated place excluded by the selection."
         },
+        "before_request_scope_bytes": {
+          "function": "rtdb_read::query::binding::before_request",
+          "file": "rust/crates/read/src/query/binding.rs",
+          "find": "out.extend_from_slice(&scope);",
+          "replace": "out.extend_from_slice(&erasures);",
+          "defect": "Write the erasure digest in the scope slot."
+        },
         "request_prefix_repeats_scope": {
           "function": "rtdb_read::query::binding::before_request",
           "file": "rust/crates/read/src/query/binding.rs",
           "find": "out.extend_from_slice(&erasures);",
           "replace": "out.extend_from_slice(&scope);",
           "defect": "Repeat the scope bytes in the request prefix where the erasure bytes belong."
+        },
+        "joined_prefix_bytes": {
+          "function": "rtdb_read::query::binding::joined",
+          "file": "rust/crates/read/src/query/binding.rs",
+          "find": "    out.extend_from_slice(ahead);\n    out.extend_from_slice(then);",
+          "replace": "    out.extend_from_slice(then);\n    out.extend_from_slice(then);",
+          "defect": "Duplicate the suffix in place of the digest prefix."
         },
         "joined_text_repeats_prefix": {
           "function": "rtdb_read::query::binding::joined",
@@ -144630,6 +144749,13 @@
           "find": "Some(page.cap - page.kept)",
           "replace": "Some(page.cap)",
           "defect": "A later join probe can spend the bytes already occupied by earlier pages."
+        },
+        "touches_right_endpoint": {
+          "function": "rtdb_read::read::series::window::touches",
+          "file": "rust/crates/read/src/read/series/window.rs",
+          "find": "let out = first <= a.1 && first <= b.1;",
+          "replace": "let out = first <= a.1 && first < b.1;",
+          "defect": "Exclude a shared instant at the end of the second window."
         },
         "edits_meet_at_no_edge": {
           "function": "rtdb_read::read::series::window::touches",
@@ -158795,6 +158921,13 @@
           "replace": "if null && !admitted { return PrimaryPart::Invalid; }",
           "defect": "Accepts a non-null component of the wrong type."
         },
+        "primary_suffix_step_nonempty_suffix": {
+          "function": "rtdb_schema::model::model_step::primary_suffix_step",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "if out.is_empty() { out.push(0u8); }",
+          "replace": "out.push(0u8);",
+          "defect": "Append the empty suffix marker to an existing primary suffix."
+        },
         "primary_key_wrong_sentinel": {
           "function": "rtdb_schema::model::model_step::primary_suffix_step",
           "file": "rust/crates/schema/src/model/model_step.rs",
@@ -166653,6 +166786,13 @@
           "replace": "!search_path_eq || !tz_eq",
           "defect": "Reuses a binding under other series."
         },
+        "uses_bound_decimal_layout_unbound_layout": {
+          "function": "rtdb_session::statement::statement_step::uses_bound_decimal_layout",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "    is_bound_layout && declared_is_decimal && argument_is_decimal\n}",
+          "replace": "    declared_is_decimal && argument_is_decimal\n}",
+          "defect": "Use the decimal layout even when it was never bound."
+        },
         "stmt_bound_decimal_ignores_arg": {
           "function": "rtdb_session::statement::statement_step::uses_bound_decimal_layout",
           "file": "rust/crates/session/src/statement/statement_step.rs",
@@ -167254,6 +167394,13 @@
           "find": "    if end < 0 { 0 } else { end }\n",
           "replace": "    end\n",
           "defect": "Mints a key with a horizon before the epoch."
+        },
+        "minted_window_short_timeout": {
+          "function": "rtdb_session::txn::client_step::minted_window",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "pub(super) fn minted_window(statement: Option<u128>, usual: u128, most: u128) -> u128 {\n    let asked = match statement {\n        Some(timeout) => if timeout == 0 { usual } else { timeout },\n        None => usual,\n    };\n    if asked < most { asked } else { most }",
+          "replace": "pub(super) fn minted_window(statement: Option<u128>, usual: u128, most: u128) -> u128 {\n    let asked = match statement {\n        Some(timeout) => if timeout == 0 { usual } else { timeout },\n        None => usual,\n    };\n    most",
+          "defect": "Extend a shorter key timeout to the maximum window."
         },
         "w17_c02_client_minted_window": {
           "function": "rtdb_session::txn::client_step::minted_window",
@@ -168101,6 +168248,13 @@
           "find": "Self::Query { schema, .. } => Some(schema),",
           "replace": "Self::Query { .. } => None,",
           "defect": "Hides the schema of the rows that a query answers."
+        },
+        "plans_in_the_query_shared_budget": {
+          "function": "rtdb_session::statement::rebind_step::plans_in_the_query",
+          "file": "rust/crates/session/src/statement/rebind_step.rs",
+          "find": "{ ran_out && !one_budget }",
+          "replace": "{ ran_out }",
+          "defect": "Retry planning in the same exhausted budget."
         },
         "a_spent_budget_plans_again": {
           "function": "rtdb_session::statement::rebind_step::plans_in_the_query",
@@ -180650,6 +180804,13 @@
           "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
           "find": "        Self { contributors: 0, floats: 0,",
           "replace": "        Self { contributors: 0, floats: 1,"
+        },
+        "zero_infinite_zero": {
+          "function": "rtdb_storage_encoding::exact_sum::state::ExactSum::zero",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "let out = Self { limbs: [0; LIMBS], nan: 0, positive_infinity: 0, negative_infinity: 0 };",
+          "replace": "let out = Self { limbs: [0; LIMBS], nan: 0, positive_infinity: 1, negative_infinity: 0 };",
+          "defect": "Count a positive infinity before adding any values."
         },
         "an_empty_sum_holds_a_nan": {
           "function": "rtdb_storage_encoding::exact_sum::state::ExactSum::zero",
@@ -197105,6 +197266,13 @@
           "find": "{ usize::MAX } else { 1 + accuracy + payload }\n}",
           "replace": "{ usize::MAX } else { accuracy + payload }\n}"
         },
+        "framed_payload_bytes": {
+          "function": "rtdb_storage_encoding::spatial_geometry::spatial_geometry_step::framed",
+          "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
+          "find": "    out.extend_from_slice(payload);",
+          "replace": "    out.extend_from_slice(accuracy);",
+          "defect": "Repeat accuracy bytes in place of the geometry payload."
+        },
         "w27_c04_spatial_framed": {
           "function": "rtdb_storage_encoding::spatial_geometry::spatial_geometry_step::framed",
           "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
@@ -197122,6 +197290,13 @@
           "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
           "find": "        1 => Some(Layout::Position),\n",
           "replace": "        1 => Some(Layout::Geometry),\n"
+        },
+        "tag_position_tag": {
+          "function": "rtdb_storage_encoding::spatial_geometry::spatial_geometry_step::tag",
+          "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
+          "find": "fn tag(layout: Layout) -> u8 {\n    match layout {\n        Layout::Geometry => 0,\n        Layout::Position => 1,",
+          "replace": "fn tag(layout: Layout) -> u8 {\n    match layout {\n        Layout::Geometry => 0,\n        Layout::Position => 0,",
+          "defect": "Give a position the geometry tag."
         },
         "w27_c04_spatial_tag": {
           "function": "rtdb_storage_encoding::spatial_geometry::spatial_geometry_step::tag",
