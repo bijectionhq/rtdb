@@ -4772,8 +4772,8 @@
       "function": "bijection_geometry::admission_step::Kind::member",
       "file": "datum/geometry/src/admission_step.rs",
       "find": "None => None,",
-      "replace": "None => Some(Kind::Point),",
-      "defect": "Gives a member type to a geometry without members."
+      "replace": "None => if matches!(self, Kind::Point) { Some(Kind::Point) } else { None },",
+      "defect": "Gives a point a member type of its own."
     },
     "a_multipoint_takes_the_code_of_a_multiline": {
       "function": "bijection_geometry::admission_step::Kind::wkb_code",
@@ -4834,8 +4834,8 @@
     "a_multiline_is_made_of_points": {
       "function": "bijection_geometry::admission_step::kind_member_code",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "if code == 5 {\n        Some(2)",
-      "replace": "if code == 5 {\n        Some(1)",
+      "find": "Some(2)",
+      "replace": "Some(1)",
       "defect": "Names points as the members of a multiline."
     },
     "a_ring_closes_with_three_positions": {
@@ -4848,8 +4848,8 @@
     "a_point_may_carry_geometries": {
       "function": "bijection_geometry::admission_step::object_members_ok",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "    if !is_collection && has_geoms {\n        return false;\n    }\n",
-      "replace": "",
+      "find": "if !is_collection && has_geoms {\n        return false;",
+      "replace": "if !is_collection && has_geoms {\n        return true;",
       "defect": "Accepts member geometries on an object that is no collection."
     },
     "a_flat_position_has_a_height": {
@@ -5086,8 +5086,8 @@
     "a_third_dimension_in_a_pattern": {
       "function": "bijection_geometry::pattern_step::is_symbol",
       "file": "datum/geometry/src/pattern_step.rs",
-      "find": "matches!(symbol, b'*' | b'T' | b't' | b'F' | b'f' | b'0' | b'1' | b'2')",
-      "replace": "matches!(symbol, b'*' | b'T' | b't' | b'F' | b'f' | b'0' | b'1' | b'2' | b'3')",
+      "find": "b'0' | b'1' | b'2'",
+      "replace": "b'0' | b'1' | b'2' | b'3'",
       "defect": "A pattern asks for a dimension that no matrix has."
     },
     "true_takes_no_intersection": {
@@ -5114,8 +5114,8 @@
     "a_low_shift_is_not_clamped": {
       "function": "bijection_geometry::arcs::arc_step::shift_clamp",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "if diff < -4000 {\n        -4000",
-      "replace": "if diff < -4000 {\n        diff",
+      "find": "-4000\n",
+      "replace": "diff\n",
       "defect": "Lets a shift below the least one through."
     },
     "hidden_bow_condition": {
