@@ -688,10 +688,13 @@ fn probe_named<S, T: KeyOf<S>, F: FnOnce(&S) -> bool>(item: &T, operation: F) ->
     item.with_ref(operation)
 }
 
+/// Membership always follows the actual probe on a lawful tree.
 /// A faithful loan lets the caller read membership under its original item.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         btree_set_contains_ensures(set, name, out),
+        obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(set)
+            ==> out == set@.contains(*name),
         <T as Lent<S>>::lent(*_item, *name) && faithful_name::<S, T>(*_item)
             && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(set)
             ==> out == set.has(*_item),
@@ -704,6 +707,13 @@ fn holds_named<S: Ord, T: KeyOf<S>>(set: &BTreeSet<S>, _item: &T, name: &S) -> b
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         btree_set_remove_ensures(old(set), final(set), name, out),
+        obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) ==> {
+            &&& btree_set_inv(final(set))
+            &&& out == old(set)@.contains(*name)
+            &&& final(set)@ == old(set)@.remove(*name)
+            &&& forall|other: T| #[trigger] final(set).has(other)
+                == edited_member(<T as Stored<S>>::stored(other) == *name, old(set).has(other), true)
+        },
         <T as Lent<S>>::lent(*_item, *name) && faithful_name::<S, T>(*_item)
             && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) ==> {
             &&& btree_set_inv(final(set))
@@ -735,6 +745,7 @@ fn leave_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, _item: &T, name: &S) 
 }
 
 /// Lookup and removal both return the entry at the borrowed name, including absence.
+/// The point edit and its inverse use that same name even if a clone changed the key.
 /// For removal, a point edit at a faithful stored name clears exactly the caller's key.
 /// Reinstalling the returned entry restores every probe if the library returned the old entry.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -742,6 +753,11 @@ fn leave_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, _item: &T, name: &S) 
     ensures
         exists|name: S| <K as Lent<S>>::lent(*key, name)
             && #[trigger] call_ensures(lookup, (&name,), out)
+            && (forall|probe: S, prior: Option<V>| (probe == name ==> prior == out) ==> {
+                let after = #[trigger] defined_entry(name, probe, prior, None::<V>);
+                &&& (after != prior) == (probe == name && out is Some)
+                &&& defined_entry(name, probe, after, out) == prior
+            })
             && (faithful_name::<S, K>(*key) ==> forall|other: K, prior: Option<V>|
                 (*key == other ==> prior == out) ==> {
                     let edited = #[trigger] defined_entry(name, <K as Stored<S>>::stored(other), prior, None::<V>);
@@ -765,6 +781,7 @@ fn lookup_named<S, K: KeyOf<S>, V, F: FnOnce(&S) -> Option<V>>(key: &K, lookup: 
 }
 
 /// Pass the payload unchanged under a name lent by the key and return the library's prior value.
+/// Undo at that name restores every stored probe without requiring a faithful clone.
 /// A point edit at a faithful stored name replaces exactly the caller's entry.
 /// Reinstalling the displaced entry also undoes a first insertion when that entry was absent.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -772,6 +789,11 @@ fn lookup_named<S, K: KeyOf<S>, V, F: FnOnce(&S) -> Option<V>>(key: &K, lookup: 
     ensures
         exists|name: S| <K as Lent<S>>::lent(key, name)
             && #[trigger] call_ensures(insert, (name, made), out)
+            && (forall|probe: S, prior: Option<V>| (probe == name ==> prior == out) ==> {
+                let after = #[trigger] defined_entry(name, probe, prior, Some(made));
+                &&& (after != prior) == (probe == name && out != Some(made))
+                &&& defined_entry(name, probe, after, out) == prior
+            })
             && (faithful_name::<S, K>(key) ==> forall|other: K, prior: Option<V>|
                 (key == other ==> prior == out) ==> {
                     let edited = #[trigger] defined_entry(name, <K as Stored<S>>::stored(other), prior, Some(made));
@@ -803,6 +825,8 @@ fn replace_named<S, K: KeyOf<S>, V, F: FnOnce(S, V) -> Option<V>>(key: K, made: 
             &&& btree_set_inv(final(set))
             &&& out == !old(set)@.contains(name)
             &&& final(set)@ == old(set)@.insert(name)
+            &&& forall|other: T| #[trigger] final(set).has(other)
+                == edited_member(<T as Stored<S>>::stored(other) == name, old(set).has(other), false)
         }),
         faithful_name::<S, T>(item) && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) ==> {
             &&& out == !old(set).has(item)
@@ -951,7 +975,8 @@ proof fn displacement_frames_members<S, T: Stored<S>>(item: T, prior: Option<S>,
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|name: S| #[trigger] call_requires(insert, (name,)),
     ensures exists|name: S, displaced: Option<S>| <T as Lent<S>>::lent(item, name)
-        && #[trigger] call_ensures(insert, (name,), displaced) && out == (displaced is None),
+        && #[trigger] call_ensures(insert, (name,), displaced) && out == (displaced is None)
+        && persistent_edit::<S, S>(name, displaced, false, out),
         faithful_name::<S, T>(item) ==> exists|prior: Option<S>|
             #[trigger] call_ensures(insert, (<T as Stored<S>>::stored(item),), prior) && out == (prior is None)
             && persistent_edit(item, prior, false, out)
@@ -964,7 +989,10 @@ fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: 
     let name = item.into_stored();
     let displaced = insert(name);
     #[cfg(verus_keep_ghost)]
-    proof! { displacement_frames_members(item, displaced, false); }
+    proof! {
+        displacement_frames_members::<S, S>(name, displaced, false);
+        displacement_frames_members(item, displaced, false);
+    }
     keyed_step::is_new(displaced)
 }
 
@@ -973,7 +1001,8 @@ fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|probe: &S| #[trigger] call_requires(remove, (probe,)),
     ensures exists|name: S, removed: Option<S>| <T as Lent<S>>::lent(*item, name)
-        && #[trigger] call_ensures(remove, (&name,), removed) && out == (removed is Some),
+        && #[trigger] call_ensures(remove, (&name,), removed) && out == (removed is Some)
+        && persistent_edit::<S, S>(name, removed, true, out),
         faithful_name::<S, T>(*item) ==> exists|prior: Option<S>|
             #[trigger] call_ensures(remove, (&<T as Stored<S>>::stored(*item),), prior) && out == (prior is Some)
             && persistent_edit(*item, prior, true, out)
@@ -985,7 +1014,12 @@ fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: 
 fn leave_persistent<S, T: KeyOf<S>, F: FnOnce(&S) -> Option<S>>(item: &T, remove: F) -> bool {
     let removed = lookup_named(item, remove);
     #[cfg(verus_keep_ghost)]
-    proof! { displacement_frames_members(*item, removed, true); }
+    proof! {
+        let name = choose|name: S| <T as Lent<S>>::lent(*item, name)
+            && #[trigger] call_ensures(remove, (&name,), removed);
+        displacement_frames_members::<S, S>(name, removed, true);
+        displacement_frames_members(*item, removed, true);
+    }
     keyed_step::was_present(removed)
 }
 
