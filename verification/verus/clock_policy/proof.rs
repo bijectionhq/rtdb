@@ -7,6 +7,10 @@ extern crate self as rtdb_value;
 pub mod big_endian;
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
+#[path = "../../../rust/crates/scalar/src/lawful_keys.rs"]
+mod lawful_keys;
+#[path = "../../../rust/crates/scalar/src/timestamp_order.rs"]
+mod timestamp_order;
 
 #[path = "../../../rust/crates/domain/src/lapse/deadline.rs"]
 mod deadline;

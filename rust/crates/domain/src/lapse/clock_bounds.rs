@@ -300,8 +300,7 @@ impl DurableTimeFact {
 /// Cannot be passed to [`super::lapsed`] without widening ONCE via
 /// [`Self::widen_once`] into a [`WitnessedLower`].
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-#[derive(Clone, Copy, Debug, Hash)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, PartialOrd, Ord))]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RawSignedLower(Timestamp);
 
 #[cfg(verus_keep_ghost)]

@@ -10,6 +10,10 @@ pub use witnessed_time::{DeadlineVerdict, arm_deadline, judge_spec, judge_witnes
 
 #[path = "../../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
+#[path = "../../../../rust/crates/scalar/src/lawful_keys.rs"]
+mod lawful_keys;
+#[path = "../../../../rust/crates/scalar/src/timestamp_order.rs"]
+mod timestamp_order;
 #[path = "../../../../rust/crates/domain/src/time/window.rs"]
 pub mod window;
 pub mod time {

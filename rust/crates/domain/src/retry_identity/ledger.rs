@@ -126,8 +126,7 @@ impl Clone for RetryIdentity {
 
 /// Verdict for a fresh attempt, after proving the receipt slot is empty.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-#[derive(Clone, Copy, Debug)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: key_admission
 pub enum RetryWindow {
     Open,

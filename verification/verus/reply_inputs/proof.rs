@@ -9,6 +9,10 @@ mod big_endian;
 
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
+#[path = "../../../rust/crates/scalar/src/lawful_keys.rs"]
+mod lawful_keys;
+#[path = "../../../rust/crates/scalar/src/timestamp_order.rs"]
+mod timestamp_order;
 
 mod hash { pub type Digest = [u8; 32]; }
 mod hashing;

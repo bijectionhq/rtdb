@@ -200,8 +200,7 @@ pub(super) fn holder_stands(elapsed: u64, lease: u64, skew_budget: u64, max_rate
 
 /// Whether kept evidence can still be asked for.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-#[derive(Clone, Copy, Debug)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answering {
     /// Every claim on it has lapsed.
     Ended,

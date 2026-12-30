@@ -10,8 +10,7 @@ use vstd::prelude::*;
 
 /// An erase stamp is exactly the observed ceiling.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-#[derive(Clone, Copy, Debug)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Eq, PartialEq))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Stamp(Timestamp);
 
 #[cfg(verus_keep_ghost)]
