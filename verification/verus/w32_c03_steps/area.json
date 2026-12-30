@@ -1,5 +1,5 @@
 {
-  "summary": "Decision log tips.",
+  "summary": "Decision log tips and volatile append admission.",
   "caller_sources": [
     "rust/crates/embedded/src/decision_log.rs"
   ],
@@ -11,6 +11,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::volatile_step::append": "rust/crates/embedded/src/decision_log/volatile_step.rs",
     "proof::decision_log_step::Tip::birth": "rust/crates/embedded/src/decision_log_step.rs",
     "proof::decision_log_step::movement": "rust/crates/embedded/src/decision_log_step.rs",
     "proof::decision_log_step::next_ordinal": "rust/crates/embedded/src/decision_log_step.rs",
@@ -21,6 +22,74 @@
     "proof::laws::a_new_version_counts_from_zero": "verification/verus/w32_c03_steps/laws.rs"
   },
   "controls": {
+    "volatile_rejects_exact_fit": {
+      "defect": "Reject a body that fits the append limit exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/decision_log/volatile_step.rs",
+          "find": "if bytes > limit {",
+          "replace": "if bytes >= limit {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/decision_log/volatile_step.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "volatile_accepts_stale_ordinal": {
+      "defect": "Accept a predecessor with a different ordinal at the same sequence and version.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/decision_log/volatile_step.rs",
+          "find": " || prior.ordinal != buffered.ordinal",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/decision_log/volatile_step.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "volatile_refuses_stale_first": {
+      "defect": "Report a stale predecessor before checking the size limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/decision_log/volatile_step.rs",
+          "find": "if bytes > limit {",
+          "replace": "if bytes > limit && prior.sequence == buffered.sequence {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/decision_log/volatile_step.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "volatile_buffers_prior": {
+      "defect": "Buffer the prior tip on an accepted append.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/decision_log/volatile_step.rs",
+          "find": "Append::Buffer(next)",
+          "replace": "Append::Buffer(prior)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/decision_log/volatile_step.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "decision_reuses_sequence": {
       "defect": "Reuse the previous log position for an accepted decision.",
       "mutate": [{"file": "verification/verus/w32_c03_steps/laws.rs", "find": "at.0 == sequence + 1,", "replace": "at.0 == sequence,"}],

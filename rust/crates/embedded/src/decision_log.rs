@@ -14,6 +14,10 @@ use rtdb_log::VerifiedAppend;
 mod decision_log_step;
 pub use decision_log_step::Tip;
 
+#[cfg(feature = "sim")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod volatile_step;
+
 impl Tip {
     /// The tip behind one more decision, which leaves the database at `version`. `None` where a decision of this kind cannot
     /// do that, or where a counter is used up.
@@ -195,14 +199,17 @@ impl DecisionLog for VolatileLog {
     fn append_limit(&self) -> usize { self.append_limit }
 
     fn append(&mut self, decision: Decision<'_>) -> Result<(), Refusal> {
-        if decision.body().len() > self.append_limit {
-            return Err(Refusal::TooLarge { limit: self.append_limit });
+        use volatile_step::Append;
+        match volatile_step::append(
+            self.buffered, decision.prior(), decision.next(), decision.body().len(), self.append_limit,
+        ) {
+            Append::Buffer(next) => {
+                self.buffered = next;
+                Ok(())
+            }
+            Append::TooLarge { limit } => Err(Refusal::TooLarge { limit }),
+            Append::OutOfOrder => Err(Refusal::OutOfOrder),
         }
-        if decision.prior() != self.buffered {
-            return Err(Refusal::OutOfOrder);
-        }
-        self.buffered = decision.next();
-        Ok(())
     }
 
     fn barrier(&mut self) -> Settled {
@@ -264,6 +271,20 @@ mod tests {
     use super::*;
 
     const AT: Tip = Tip { sequence: 9, version: Version(4), ordinal: 2 };
+
+    #[cfg(feature = "sim")]
+    #[test]
+    fn volatile_refusals_preserve_the_buffered_tip_until_the_barrier() {
+        let mut log = VolatileLog::new([0; 16], AT, 2);
+        let exact = Decision::new(AT, DecisionKind::Answers, AT.version, b"ab").unwrap();
+        let oversized = Decision::new(AT, DecisionKind::Submit, Version(5), b"abc").unwrap();
+        let stale = Decision::new(AT, DecisionKind::Submit, Version(5), b"a").unwrap();
+        assert_eq!(log.append(exact), Ok(()));
+        assert_eq!(log.append(oversized), Err(Refusal::TooLarge { limit: 2 }));
+        assert_eq!(log.append(stale), Err(Refusal::OutOfOrder));
+        assert_eq!(log.tip(), AT);
+        assert!(matches!(log.barrier(), Settled::Held(tip) if tip == exact.next()));
+    }
 
     #[test]
     fn a_new_log_keeps_the_image_version_and_begins_both_counts_at_zero() {

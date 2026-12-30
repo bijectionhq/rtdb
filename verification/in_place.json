@@ -53645,6 +53645,9 @@
       }
     },
     "rust/crates/embedded": {
+      "features": [
+        "sim"
+      ],
       "areas_only": [
         "rust/crates/embedded/src/capability/capability_step.rs",
         "rust/crates/embedded/src/database/database_w33_step.rs",
@@ -53673,13 +53676,58 @@
         "rust/crates/embedded/src/upkeep/upkeep_step.rs"
       ],
       "required": {
+        "rtdb_embedded::decision_log::volatile_step::append": "rust/crates/embedded/src/decision_log/volatile_step.rs",
         "rtdb_embedded::journal::contract::journal_step::ends_with": "rust/crates/embedded/src/journal/contract/journal_step.rs",
         "rtdb_embedded::journal::contract::journal_step::holds_checkpoint": "rust/crates/embedded/src/journal/contract/journal_step.rs",
         "rtdb_embedded::journal::contract::journal_step::is_root": "rust/crates/embedded/src/journal/contract/journal_step.rs",
         "rtdb_embedded::journal::contract::journal_step::names_write": "rust/crates/embedded/src/journal/contract/journal_step.rs",
-        "rtdb_embedded::journal::contract::journal_step::next_decision": "rust/crates/embedded/src/journal/contract/journal_step.rs"
+        "rtdb_embedded::journal::contract::journal_step::next_decision": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+        "rtdb_embedded::site::image_turn_step::may_share": "rust/crates/embedded/src/site/image_turn_step.rs",
+        "rtdb_embedded::site::image_turn_step::may_take": "rust/crates/embedded/src/site/image_turn_step.rs"
       },
       "controls": {
+        "volatile_rejects_exact_fit": {
+          "function": "rtdb_embedded::decision_log::volatile_step::append",
+          "file": "rust/crates/embedded/src/decision_log/volatile_step.rs",
+          "find": "if bytes > limit {",
+          "replace": "if bytes >= limit {",
+          "defect": "Reject a body that fits the append limit exactly."
+        },
+        "volatile_accepts_stale_ordinal": {
+          "function": "rtdb_embedded::decision_log::volatile_step::append",
+          "file": "rust/crates/embedded/src/decision_log/volatile_step.rs",
+          "find": " || prior.ordinal != buffered.ordinal",
+          "replace": "",
+          "defect": "Accept a predecessor with a different ordinal at the same sequence and version."
+        },
+        "volatile_refuses_stale_first": {
+          "function": "rtdb_embedded::decision_log::volatile_step::append",
+          "file": "rust/crates/embedded/src/decision_log/volatile_step.rs",
+          "find": "if bytes > limit {",
+          "replace": "if bytes > limit && prior.sequence == buffered.sequence {",
+          "defect": "Report a stale predecessor before checking the size limit."
+        },
+        "volatile_buffers_prior": {
+          "function": "rtdb_embedded::decision_log::volatile_step::append",
+          "file": "rust/crates/embedded/src/decision_log/volatile_step.rs",
+          "find": "Append::Buffer(next)",
+          "replace": "Append::Buffer(prior)",
+          "defect": "Buffer the prior tip on an accepted append."
+        },
+        "embedded_site_may_take_over_replies": {
+          "function": "rtdb_embedded::site::image_turn_step::may_take",
+          "file": "rust/crates/embedded/src/site/image_turn_step.rs",
+          "find": "exclusive == 0 && shared == 0\n}",
+          "replace": "exclusive == 0\n}",
+          "defect": "A writer takes the images while replies still read them."
+        },
+        "embedded_site_may_share_with_a_writer": {
+          "function": "rtdb_embedded::site::image_turn_step::may_share",
+          "file": "rust/crates/embedded/src/site/image_turn_step.rs",
+          "find": "{\n    exclusive == 0\n}",
+          "replace": "{\n    exclusive <= 1\n}",
+          "defect": "A reply shares the images with a writer that replaces them."
+        },
         "w32_c08_journal_ends_with": {
           "function": "rtdb_embedded::journal::contract::journal_step::ends_with",
           "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",

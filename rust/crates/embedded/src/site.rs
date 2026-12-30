@@ -22,6 +22,7 @@ use bytes::Bytes;
 use rtdb_local_log::Medium;
 
 #[cfg(any(test, feature = "sim"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod image_turn_step;
 mod site_step;
 use site_step::Part;
