@@ -50574,6 +50574,13 @@
           "find": "    at_or_above(mark, at) || !owes\n",
           "replace": "    let _ = owes;\n    true\n"
         },
+        "an_erase_that_owes_no_entry_is_not_told": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::may_tell",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    at_or_above(mark, at) || !owes\n",
+          "replace": "    let _ = owes;\n    at_or_above(mark, at)\n",
+          "defect": "Withhold the report of an erase that owes no entry."
+        },
         "erase_limits_wrong_same_continuation": {
           "function": "rtdb_erase_ledger::erase_ledger::limits::same_continuation",
           "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
@@ -51087,6 +51094,13 @@
           "replace": "if numbers[n] != expected { return true; }",
           "defect": "Accepts a ledger that lost an entry."
         },
+        "a_number_past_the_last_rank_is_in_order": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::in_order",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "assert(numbers@[n as int] != first + n); }\n                return false;",
+          "replace": "assert(numbers@[n as int] != first + n); }\n                return true;",
+          "defect": "Accept a number whose rank does not fit."
+        },
         "a_listed_erase_is_unaccounted": {
           "function": "rtdb_erase_ledger::masking_mark::decision::is_accounted",
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
@@ -51122,6 +51136,13 @@
           "replace": "        None => entries == 0,\n    }\n}",
           "defect": "Accepts a missing register after an erase was counted."
         },
+        "a_told_erase_stands_under_an_empty_mark": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::is_whole",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "        Some(None) => entries <= 1 && !told,",
+          "replace": "        Some(None) => entries <= 1,",
+          "defect": "Accept a register without a mark over a ledger that told an erase."
+        },
         "an_erase_enters_before_its_predecessor": {
           "function": "rtdb_erase_ledger::masking_mark::decision::may_enter",
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
@@ -51129,12 +51150,26 @@
           "replace": "    held\n",
           "defect": "Enters an erase before the mark reached the one before it."
         },
+        "a_second_erase_enters_under_an_empty_mark": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::may_enter",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    may_pass(mark, after) && held\n",
+          "replace": "    let _ = held;\n    may_pass(mark, after)\n",
+          "defect": "Enter a second erase before the first mark."
+        },
         "an_unread_ledger_forgets_the_named_erase": {
           "function": "rtdb_erase_ledger::masking_mark::decision::entered_after",
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
           "find": "        None => named,\n",
           "replace": "        None => None,\n",
           "defect": "Drops the erase that a notice follows when no entry was read."
+        },
+        "an_erase_waits_for_a_later_entry": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::entered_after",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if read < at && !at_or_above(named, read) { Some(read) }",
+          "replace": "if !at_or_above(named, read) { Some(read) }",
+          "defect": "Let an erase wait for an entry at or above its own position."
         },
         "a_held_ledger_may_miss_the_retirement": {
           "function": "rtdb_erase_ledger::masking_mark::decision::is_held",
@@ -51241,12 +51276,26 @@
           "replace": "fn is_at(at: Option<u64>, through: u64) -> bool {\n    match at { Some(at) => at == through, None => true }",
           "defect": "Finds a position where none is named."
         },
+        "a_later_position_is_at_the_erase": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::is_at",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "fn is_at(at: Option<u64>, through: u64) -> bool {\n    match at { Some(at) => at == through,",
+          "replace": "fn is_at(at: Option<u64>, through: u64) -> bool {\n    match at { Some(at) => at >= through,",
+          "defect": "Take a later owed erase for the one that is asked about."
+        },
         "a_newer_retirement_alone_makes_a_ledger_later": {
           "function": "rtdb_erase_ledger::masking_mark::decision::is_later",
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
           "find": "(may_pass(newest, held) && !may_pass(held_retired, retired))",
           "replace": "!may_pass(held_retired, retired)",
           "defect": "Calls a ledger later that ends below the held one."
+        },
+        "a_ledger_that_reaches_further_is_not_later": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::is_later",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    !may_pass(held, newest) || (may_pass(newest, held) && !may_pass(held_retired, retired))\n",
+          "replace": "    may_pass(newest, held) && !may_pass(held_retired, retired)\n",
+          "defect": "Keep the held ledger when the new reading reaches further."
         },
         "the_first_erase_may_not_pass": {
           "function": "rtdb_erase_ledger::masking_mark::decision::may_pass",
@@ -51283,6 +51332,13 @@
           "replace": "match read { Some(at) => Some(at), None => known }",
           "defect": "Reports the erase that was read as one that stayed silent."
         },
+        "a_silent_ledger_hides_the_known_erase": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::silent_erase",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "match read { Some(_) => None, None => known }",
+          "replace": "match read { Some(_) => None, None => None }",
+          "defect": "Look for no erase where the ledger is silent and the head knows one."
+        },
         "the_cut_takes_the_first_later_entry": {
           "function": "rtdb_erase_ledger::masking_mark::decision::through_mark",
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
@@ -51297,12 +51353,26 @@
           "replace": "if after > root { after } else { root }, None => 0 };",
           "defect": "Forgets the root where no erase follows it."
         },
+        "an_older_erase_lowers_the_root": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::told_before",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "Some(after) => if after > root { after } else { root }, None => root };",
+          "replace": "Some(after) => after, None => root };",
+          "defect": "Tell less than the published root."
+        },
         "the_owed_erase_passes_the_mark": {
           "function": "rtdb_erase_ledger::masking_mark::decision::told_through",
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
           "find": "    if may_pass(mark, owed) { Some(",
           "replace": "    if may_pass(owed, mark) { Some(",
           "defect": "Asks whether the debt covers the mark instead of the mark the debt."
+        },
+        "an_owed_erase_does_not_hold_the_root": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::told_through",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    if may_pass(mark, owed) { Some(ToldThrough { database, through }) } else { None }",
+          "replace": "    Some(ToldThrough { database, through })",
+          "defect": "Publish a root over an owed erase that the mark did not reach."
         },
         "a_proved_mark_names_what_it_owes": {
           "function": "rtdb_erase_ledger::masking_mark::decision::ProvedMark::erase",
@@ -139229,6 +139299,13 @@
           "find": "Self::Dropped { end } | Self::UnsealedFork { end } => Some(end),",
           "replace": "Self::Dropped { end: _ } | Self::UnsealedFork { end: _ } => None,"
         },
+        "a_lost_log_ends_at_zero": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::log_end",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "            Self::Unborn | Self::DeclaredLoss => None,",
+          "replace": "            Self::Unborn | Self::DeclaredLoss => Some(0),",
+          "defect": "Name a last position for a database that has no known one."
+        },
         "disposal_step_publishable_loses_deadline": {
           "function": "rtdb_reclaim_ledger::collection::disposal_step::publishable",
           "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
@@ -139306,6 +139383,13 @@
           "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
           "find": "if scopes.is_empty() { &[Self::Unbounded] } else { scopes }",
           "replace": "scopes"
+        },
+        "every_use_holds_every_erase": {
+          "function": "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::covering",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if scopes.is_empty() { &[Self::Unbounded] } else { scopes }",
+          "replace": "&[Self::Unbounded]",
+          "defect": "Replace the scopes that a use names with the unbounded one."
         },
         "key_step_format_matches_inverted": {
           "function": "rtdb_reclaim_ledger::collection::key_step::format_matches",
@@ -141041,12 +141125,26 @@
           "replace": "if self.end <= end { Some(self.until) } else { None }",
           "defect": "Takes the proof of a log that ended earlier for the end that was asked."
         },
+        "a_proof_answers_a_later_deadline": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::Completion::at",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if self.end == end { Some(self.until) } else { None }",
+          "replace": "if self.end == end { Some(i64::MAX) } else { None }",
+          "defect": "Answer a deadline that the proof does not name."
+        },
         "a_deadline_falls_without_leases": {
           "function": "rtdb_reclaim_ledger::collection::disposal_step::Completion::joined",
           "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
           "find": "            _ => self.until,\n",
           "replace": "            _ => i64::MIN,\n",
           "defect": "Forgets the deadline of a receipt when no key lease outlasts it."
+        },
+        "an_earlier_lease_shortens_the_deadline": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::Completion::joined",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "            Some(last) if last > self.until => last,",
+          "replace": "            Some(last) => last,",
+          "defect": "Let a lease that ends earlier shorten the deadline."
         },
         "an_unborn_database_counts_as_a_loss": {
           "function": "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::is",
@@ -141068,6 +141166,13 @@
           "find": "    Ok(Some(one))\n}",
           "replace": "    Ok(None)\n}",
           "defect": "Says that no record names an ending when all of them name the same one."
+        },
+        "no_record_reads_as_a_disagreement": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::agreed",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if endings.is_empty() { return Ok(None); }",
+          "replace": "if endings.is_empty() { return Err(Disagree); }",
+          "defect": "Report a disagreement where there is no record."
         },
         "a_receipt_ignores_the_key_leases": {
           "function": "rtdb_reclaim_ledger::collection::disposal_step::completion",
@@ -141111,6 +141216,13 @@
           "replace": "            Self::Unbounded => (1, u64::MAX),\n",
           "defect": "Gives the scope that holds every erase the rank of the last retirement."
         },
+        "an_orphan_ranks_as_a_retirement": {
+          "function": "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::rank",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "            Self::OrphanProjected { projected } => (0, projected),",
+          "replace": "            Self::OrphanProjected { projected } => (1, projected),",
+          "defect": "Rank an orphan projection with the retirements."
+        },
         "an_ended_lease_holds_an_erase": {
           "function": "rtdb_reclaim_ledger::collection::key_leases::erase_waits",
           "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
@@ -141118,12 +141230,26 @@
           "replace": "if rows[i].scope.holds_erase(reflected_at, bound) { return true; }",
           "defect": "Makes an erase wait for a lease that is over."
         },
+        "a_lease_holds_an_erase_outside_its_scope": {
+          "function": "rtdb_reclaim_ledger::collection::key_leases::erase_waits",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if rows[i].scope.holds_erase(reflected_at, bound) && !past(rows[i].lease_deadline) { return true; }",
+          "replace": "if !past(rows[i].lease_deadline) { return true; }",
+          "defect": "Let a running lease hold an erase that its scope does not reach."
+        },
         "a_narrow_lease_holds_every_erase": {
           "function": "rtdb_reclaim_ledger::collection::key_leases::every_erase_waits",
           "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
           "find": "if matches!(rows[i].scope, LeaseScope::Unbounded) && !past(rows[i].lease_deadline) { return true; }",
           "replace": "if !past(rows[i].lease_deadline) { return true; }",
           "defect": "Takes any lease that runs for one that holds every erase."
+        },
+        "an_ended_unbounded_lease_holds_every_erase": {
+          "function": "rtdb_reclaim_ledger::collection::key_leases::every_erase_waits",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if matches!(rows[i].scope, LeaseScope::Unbounded) && !past(rows[i].lease_deadline) { return true; }",
+          "replace": "if matches!(rows[i].scope, LeaseScope::Unbounded) { return true; }",
+          "defect": "Let an unbounded lease hold every erase after its deadline."
         },
         "a_scope_keeps_its_earlier_deadline": {
           "function": "rtdb_reclaim_ledger::collection::key_leases::keep",
@@ -185978,6 +186104,13 @@
           "replace": "if tables > 1 { None } else { Some(DatabaseControl::Granted) }",
           "defect": "Allows a single-table reader to acquire database control."
         },
+        "a_whole_database_grant_has_no_control": {
+          "function": "rtdb_trust::principal::principal_w46_step::grant_control",
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "find": "if has_table_role(Some(tables)) { None } else { Some(DatabaseControl::Granted) }",
+          "replace": "if has_table_role(Some(tables)) { None } else { None }",
+          "defect": "Refuse control to a grant that names no table."
+        },
         "trust_role_claims_control": {
           "function": "rtdb_trust::principal::principal_w46_step::allows_control",
           "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
@@ -185999,12 +186132,26 @@
           "replace": "Self::KeyRanges { .. } => Reach::Database,",
           "defect": "Lets a range grant order lifecycle acts reserved for one exact database."
         },
+        "a_cell_reaches_one_database": {
+          "function": "rtdb_trust::acl::coverage::Coverage::reach",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "Self::Cell => Reach::Cell,",
+          "replace": "Self::Cell => Reach::Database,",
+          "defect": "Report the coverage of a cell as that of one database."
+        },
         "trust_feed_of_uses_database_rights": {
           "function": "rtdb_trust::acl::coverage::AccessTarget::is_feed",
           "file": "rust/crates/trust/src/acl/coverage.rs",
           "find": "Self::Feed(_) | Self::FeedOf { .. } => true,",
           "replace": "Self::Feed(_) => true,\n            Self::FeedOf { .. } => false,",
           "defect": "Treats the feed of one database as an ordinary database read."
+        },
+        "a_database_target_is_a_feed": {
+          "function": "rtdb_trust::acl::coverage::AccessTarget::is_feed",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "Self::Pool | Self::Cell | Self::Database { .. } => false,",
+          "replace": "Self::Pool | Self::Cell | Self::Database { .. } => true,",
+          "defect": "Judge a pool, a cell or a database as a feed."
         },
         "access_bits_unknown_bit_accepted": {
           "function": "rtdb_trust::access::bits::Access::from_bits",
@@ -186067,6 +186214,13 @@
           "find": "if bits & !KNOWN_BITS == 0 { Some(Self(bits)) } else { None }",
           "replace": "Some(Self(bits))"
         },
+        "known_bits_name_the_empty_set": {
+          "function": "rtdb_trust::rights::set::RightSet::from_bits",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "if bits & !KNOWN_BITS == 0 { Some(Self(bits)) }",
+          "replace": "if bits & !KNOWN_BITS == 0 { Some(Self(0)) }",
+          "defect": "Decode a mask of known rights as the empty set."
+        },
         "trust_directory_wrong_cell": {
           "function": "rtdb_trust::authorization::decision::directory_admitted",
           "file": "rust/crates/trust/src/authorization/decision.rs",
@@ -186125,6 +186279,13 @@
           "find": "        Some(count) => count > 0,",
           "replace": "        Some(count) => count > 1,"
         },
+        "a_principal_without_tables_has_a_table_role": {
+          "function": "rtdb_trust::principal::principal_w46_step::has_table_role",
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "find": "        Some(count) => count > 0,\n        None => false,",
+          "replace": "        Some(count) => count > 0,\n        None => true,",
+          "defect": "Read a principal without a table list as a table role."
+        },
         "rights_set_session_drops_write": {
           "function": "rtdb_trust::rights::set::RightSet::of_write",
           "file": "rust/crates/trust/src/rights/set.rs",
@@ -186136,6 +186297,13 @@
           "file": "rust/crates/trust/src/rights/set.rs",
           "find": "Self { erases: false, writes: true, reads: true } }",
           "replace": "Self { erases: false, writes: true, reads: false } }"
+        },
+        "an_unknown_write_may_erase": {
+          "function": "rtdb_trust::rights::set::WriteUse::unknown",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "Self { erases: false, writes: true, reads: true } }",
+          "replace": "Self { erases: true, writes: true, reads: true } }",
+          "defect": "Take a write with unknown statements for an erase."
         },
         "trust_policy_records_revision": {
           "function": "rtdb_trust::policy::decision::next_revision",
@@ -186157,6 +186325,13 @@
           "find": "    same_cell && strictly_increasing\n",
           "replace": "    strictly_increasing\n",
           "defect": "Combines revocations from different cells."
+        },
+        "a_policy_follows_without_a_newer_version": {
+          "function": "rtdb_trust::policy::decision::follows",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    same_cell && strictly_increasing\n",
+          "replace": "    same_cell\n",
+          "defect": "Accept a policy of the same cell whose version does not rise."
         },
         "trust_policy_snapshot_valid": {
           "function": "rtdb_trust::policy::decision::snapshot_valid",
@@ -186199,6 +186374,13 @@
           "replace": "assert(ranges@[i as int].spans(*asked)); }\n            return false;",
           "defect": "Rejects a requested range even when one signed range spans it."
         },
+        "an_uncovered_range_is_covered": {
+          "function": "rtdb_trust::acl::coverage::covers_range",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "assert(ranges@[i as int].spans(*asked)); }\n            return true;\n        }\n        i += 1;\n    }\n    false",
+          "replace": "assert(ranges@[i as int].spans(*asked)); }\n            return true;\n        }\n        i += 1;\n    }\n    true",
+          "defect": "Cover a range that no granted range spans."
+        },
         "trust_coverage_covers_feed": {
           "function": "rtdb_trust::acl::coverage::covers_feed",
           "file": "rust/crates/trust/src/acl/coverage.rs",
@@ -186206,12 +186388,26 @@
           "replace": "            return true;\n        }\n        i += 1;\n    }\n    true",
           "defect": "Accepts a feed containing an uncovered range."
         },
+        "a_covered_feed_is_refused": {
+          "function": "rtdb_trust::acl::coverage::covers_feed",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "            return false;\n        }\n        i += 1;\n    }\n    true",
+          "replace": "            return false;\n        }\n        i += 1;\n    }\n    false",
+          "defect": "Refuse a feed whose ranges are all covered."
+        },
         "trust_coverage_covers_birth": {
           "function": "rtdb_trust::acl::coverage::covers_birth",
           "file": "rust/crates/trust/src/acl/coverage.rs",
           "find": "assert(ranges@[i as int].holds(key@)); }\n            return true;",
           "replace": "assert(ranges@[i as int].holds(key@)); }\n            return false;",
           "defect": "Rejects a key held by a signed range."
+        },
+        "a_birth_outside_the_ranges_is_covered": {
+          "function": "rtdb_trust::acl::coverage::covers_birth",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "assert(ranges@[i as int].holds(key@)); }\n            return true;\n        }\n        i += 1;\n    }\n    false",
+          "replace": "assert(ranges@[i as int].holds(key@)); }\n            return true;\n        }\n        i += 1;\n    }\n    true",
+          "defect": "Cover a birth whose key no granted range holds."
         },
         "trust_coverage_valid": {
           "function": "rtdb_trust::acl::coverage::Coverage::valid",
@@ -186234,12 +186430,26 @@
           "replace": "Self::Database { .. } => true,",
           "defect": "Allows disposal of another database under a single database role."
         },
+        "a_cell_may_cover_no_database": {
+          "function": "rtdb_trust::acl::coverage::Coverage::may_cover_database",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "Ordering::Equal),\n            Self::Cell | Self::KeyRanges { .. } => true,",
+          "replace": "Ordering::Equal),\n            Self::Cell | Self::KeyRanges { .. } => false,",
+          "defect": "Rule out a database under a grant on the cell or on key ranges."
+        },
         "trust_coverage_pool_set_valid": {
           "function": "rtdb_trust::acl::coverage::pool_set_valid",
           "file": "rust/crates/trust/src/acl/coverage.rs",
           "find": "    count != 0 && strict\n",
           "replace": "    count != 0\n",
           "defect": "Allows duplicate pools."
+        },
+        "an_empty_pool_set_is_valid": {
+          "function": "rtdb_trust::acl::coverage::pool_set_valid",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "    count != 0 && strict\n",
+          "replace": "    strict\n",
+          "defect": "Accept a grant that lists no pool."
         },
         "trust_coverage_pool_allowed": {
           "function": "rtdb_trust::acl::coverage::pool_allowed",
@@ -186248,6 +186458,13 @@
           "replace": "        Some(_) => true,",
           "defect": "Allows a pool outside a signed list."
         },
+        "an_unlisted_pool_set_refuses_every_pool": {
+          "function": "rtdb_trust::acl::coverage::pool_allowed",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "        None => true,\n        Some(member) => member,",
+          "replace": "        None => false,\n        Some(member) => member,",
+          "defect": "Refuse a pool under a grant that lists none."
+        },
         "trust_bits_for_target": {
           "function": "rtdb_trust::access::bits::Asked::for_target",
           "file": "rust/crates/trust/src/access/bits.rs",
@@ -186255,12 +186472,26 @@
           "replace": "if !covered { Self::Other }",
           "defect": "Treats an uncovered target as a covered database."
         },
+        "a_covered_feed_is_asked_as_another_target": {
+          "function": "rtdb_trust::access::bits::Asked::for_target",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "else if feed { Self::Feed } else { Self::Other }",
+          "replace": "else if feed { Self::Other } else { Self::Feed }",
+          "defect": "Judge a covered feed by database rights and a database by feed rights."
+        },
         "trust_bits_assigned": {
           "function": "rtdb_trust::access::bits::RoleRights::assigned",
           "file": "rust/crates/trust/src/access/bits.rs",
           "find": "let gated = RightSet::only(Right::Erase).with(Right::Export);",
           "replace": "let gated = RightSet::only(Right::Erase);",
           "defect": "Allows Export without a birth extension."
+        },
+        "an_assigned_role_loses_its_access": {
+          "function": "rtdb_trust::access::bits::RoleRights::assigned",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "Self { signed, access, gated }",
+          "replace": "Self { signed, access: None, gated }",
+          "defect": "Drop the signed access that limits an assigned role."
         },
         "trust_production_same_use": {
           "function": "rtdb_trust::authorization::decision::same_use",
@@ -186360,12 +186591,26 @@
           "replace": "if self.signer > other.signer",
           "defect": "Keeps the lower signer version when combining observations."
         },
+        "a_join_keeps_the_older_cell_version": {
+          "function": "rtdb_trust::policy::decision::PolicyVersions::join",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "if self.cell < other.cell",
+          "replace": "if self.cell > other.cell",
+          "defect": "Keep the older cell version of two observations."
+        },
         "trust_policy_absent_signer": {
           "function": "rtdb_trust::policy::decision::PolicyVersions::observed",
           "file": "rust/crates/trust/src/policy/decision.rs",
           "find": "            None => 0,",
           "replace": "            None => cell,",
           "defect": "Borrows the cell version for an absent signer."
+        },
+        "an_observed_signer_version_is_dropped": {
+          "function": "rtdb_trust::policy::decision::PolicyVersions::observed",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "            Some(version) => version,\n            None => 0,",
+          "replace": "            Some(_) => 0,\n            None => 0,",
+          "defect": "Forget the signer version that was observed."
         },
         "advance_after_cell_rollback": {
           "function": "rtdb_trust::policy::decision::PolicyVersions::reach",
@@ -186591,6 +186836,13 @@
           "replace": "const fn ordinal(self) -> u16 {\n        match self {\n            Self::Read => 1,",
           "defect": "Gives two rights the same place."
         },
+        "the_right_to_write_stands_at_the_right_to_read": {
+          "function": "rtdb_trust::rights::set::Right::ordinal",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "const fn ordinal(self) -> u16 {\n        match self {\n            Self::Read => 0,\n            Self::Write => 1,",
+          "replace": "const fn ordinal(self) -> u16 {\n        match self {\n            Self::Read => 0,\n            Self::Write => 0,",
+          "defect": "Give Write the bit of Read."
+        },
         "two_accesses_keep_what_either_holds": {
           "function": "rtdb_trust::access::bits::Access::union",
           "file": "rust/crates/trust/src/access/bits.rs",
@@ -186653,6 +186905,13 @@
           "find": "if erase { waiting",
           "replace": "if erase || export { waiting",
           "defect": "Gives the right to erase at a birth that extends only the export."
+        },
+        "an_erase_birth_extends_the_export": {
+          "function": "rtdb_trust::access::bits::RoleRights::at_birth",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "if export { waiting",
+          "replace": "if erase || export { waiting",
+          "defect": "Grant Export at a birth that extends Erase alone."
         },
         "rights_on_a_database_stay_within_the_access": {
           "function": "rtdb_trust::access::bits::RoleRights::on",
@@ -186744,6 +187003,13 @@
           "find": "Self::only(right).is_subset_of(self)",
           "replace": "self.is_subset_of(Self::only(right))",
           "defect": "Finds a right only in a set that holds no other."
+        },
+        "a_set_with_any_right_contains_every_right": {
+          "function": "rtdb_trust::rights::set::RightSet::contains",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "Self::only(right).is_subset_of(self)",
+          "replace": "!self.is_empty() && right.ordinal() < 16",
+          "defect": "Find every right in a set that holds any."
         },
         "a_shared_right_makes_no_subset": {
           "function": "rtdb_trust::rights::set::RightSet::is_subset_of",
