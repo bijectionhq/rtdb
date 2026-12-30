@@ -20,6 +20,56 @@
     "proof::entry::Unsound::reason": "rust/crates/format/src/zone_map/entry.rs"
   },
   "controls": {
+    "epoch_flag_contradicts_field": {
+      "defect": "A summary whose flag and epoch disagree is stored.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "(page.flags & EPOCH != 0) != page.all_erased_before_epoch.is_some()\n        || ", "replace": ""}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/entry.rs", "function": "check", "category": "postcondition not satisfied"}]
+    },
+    "tag_flag_contradicts_field": {
+      "defect": "A summary whose flag and tag disagree is stored.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "\n        || (page.flags & TAG != 0) != page.single_unit_salted_tag.is_some()", "replace": ""}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/entry.rs", "function": "check", "category": "postcondition not satisfied"}]
+    },
+    "inverted_bounds_are_stored": {
+      "defect": "A page with rows is stored with bounds that match none of them.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "    if page.flags & EMPTY == 0 && page.min_valid_from > page.max_valid_to { return Err(Unsound::Inverted); }\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/entry.rs", "function": "check", "category": "postcondition not satisfied"}]
+    },
+    "empty_page_is_refused": {
+      "defect": "The bounds of a page without rows are refused as inverted.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "if page.flags & EMPTY == 0 && page.min_valid_from", "replace": "if page.min_valid_from"}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/entry.rs", "function": "check", "category": "postcondition not satisfied"}]
+    },
+    "flag_mismatch_reported_as_inversion": {
+      "defect": "A flag that contradicts its field is reported as inverted bounds.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "return Err(Unsound::Flags);", "replace": "return Err(Unsound::Inverted);"}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/entry.rs", "function": "check", "category": "postcondition not satisfied"}]
+    },
+    "stated_tag_has_no_flag": {
+      "defect": "A summary with a tag is written with flags that leave it out.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "    let tag_flag = if page.single_unit_salted_tag.is_some() { TAG } else { 0 };\n", "replace": "    let tag_flag = 0u8;\n"}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/entry.rs", "function": "write_entry", "category": "assertion failed"}]
+    },
+    "unknown_flag_reported_as_mismatch": {
+      "defect": "An unknown flag is reported as a flag that contradicts its field.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "Self::UnknownFlag => \"Unknown PageZoneMap flags\",", "replace": "Self::UnknownFlag => \"PageZoneMap flags differ from its fields\","}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/entry.rs", "function": "reason", "category": "postcondition not satisfied"}]
+    },
+    "flag_mismatch_reported_as_unknown": {
+      "defect": "A flag that contradicts its field is reported as unknown.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "Self::Flags => \"PageZoneMap flags differ from its fields\",", "replace": "Self::Flags => \"Unknown PageZoneMap flags\","}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/entry.rs", "function": "reason", "category": "postcondition not satisfied"}]
+    },
+    "inversion_reported_as_truncation": {
+      "defect": "Inverted bounds are reported as truncation.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "Self::Inverted => \"PageZoneMap valid-time bounds are inverted\",", "replace": "Self::Inverted => \"Truncated PageZoneMap\","}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/entry.rs", "function": "reason", "category": "postcondition not satisfied"}]
+    },
+    "truncation_reported_as_inversion": {
+      "defect": "Truncated bytes are reported as inverted bounds.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "Self::Truncated => \"Truncated PageZoneMap\",", "replace": "Self::Truncated => \"PageZoneMap valid-time bounds are inverted\","}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/entry.rs", "function": "reason", "category": "postcondition not satisfied"}]
+    },
     "epoch_in_unit_slot": {
       "defect": "Read the erasure epoch from the preceding unit bloom field.",
       "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "assert(spec_u64_to_le_bytes(a.epoch) =~= x.subrange(16, 24));", "replace": "assert(spec_u64_to_le_bytes(a.epoch) =~= x.subrange(16, 24));\n    assert(spec_u64_to_le_bytes(a.epoch) =~= x.subrange(8, 16));"}],

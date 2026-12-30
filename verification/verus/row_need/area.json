@@ -23,6 +23,66 @@
     "proof::row_need::lowered_output_step": "rust/crates/plan/src/row_need.rs"
   },
   "controls": {
+    "undeclared_column_is_a_payload": {
+      "defect": "The scan requests a presence bit for a column that the table does not store.",
+      "mutate": [{"file": "rust/crates/plan/src/row_need.rs", "find": "declared && !(internal || metadata)", "replace": "!(internal || metadata)"}],
+      "expect": [{"file": "rust/crates/plan/src/row_need.rs", "function": "stored_payload", "category": "postcondition not satisfied"}]
+    },
+    "internal_column_is_a_payload": {
+      "defect": "The scan requests a presence bit for a reserved internal column.",
+      "mutate": [{"file": "rust/crates/plan/src/row_need.rs", "find": "declared && !(internal || metadata)", "replace": "declared && !metadata"}],
+      "expect": [{"file": "rust/crates/plan/src/row_need.rs", "function": "stored_payload", "category": "postcondition not satisfied"}]
+    },
+    "every_aggregate_counts_presence": {
+      "defect": "SUM and MAX receive the presence of their argument instead of its value.",
+      "mutate": [{"file": "rust/crates/plan/src/row_need.rs", "find": "{ is_count && !distinct }", "replace": "{ !distinct }"}],
+      "expect": [{"file": "rust/crates/plan/src/row_need.rs", "function": "counts_presence", "category": "postcondition not satisfied"}]
+    },
+    "uncounted_column_arrives_as_presence": {
+      "defect": "A column that no COUNT asks for loses its values.",
+      "mutate": [{"file": "rust/crates/plan/src/row_need.rs", "find": "-> bool { counted && !valued }", "replace": "-> bool { !valued }"}],
+      "expect": [{"file": "rust/crates/plan/src/row_need.rs", "function": "presence_serves", "category": "postcondition not satisfied"}]
+    },
+    "scan_presence_skips_storage": {
+      "defect": "A scan gives the presence of a column without checking that it is a stored payload.",
+      "mutate": [{"file": "rust/crates/plan/src/row_need.rs", "find": "presence_serves(requested, predicate) && stored_payload(declared, internal, metadata)", "replace": "presence_serves(requested, predicate)"}],
+      "expect": [{"file": "rust/crates/plan/src/row_need.rs", "function": "scan_presence", "category": "postcondition not satisfied"}]
+    },
+    "reserved_prefix_is_retyped": {
+      "defect": "A field with the reserved prefix is replaced with nullable booleans.",
+      "mutate": [{"file": "rust/crates/plan/src/row_need.rs", "find": "matches!(first, Some(b'_'))", "replace": "false"}],
+      "expect": [{"file": "rust/crates/plan/src/row_need.rs", "function": "scan_field", "category": "postcondition not satisfied"}]
+    },
+    "selection_forgets_row_order": {
+      "defect": "The input of a selection may lose the order and number of rows that the reader needs.",
+      "mutate": [{"file": "rust/crates/plan/src/row_need.rs", "find": "        Needed::Rows => Needed::Rows,\n    }\n}", "replace": "        Needed::Rows => Needed::RowSet,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/plan/src/row_need.rs", "function": "beneath_selection", "category": "postcondition not satisfied"}]
+    },
+    "row_set_keeps_its_sort": {
+      "defect": "A sort stays although its reader needs only the set of rows.",
+      "mutate": [{"file": "rust/crates/plan/src/row_need.rs", "find": "Needed::Existence | Needed::RowSet => true,", "replace": "Needed::Existence => true,\n        Needed::RowSet => false,"}],
+      "expect": [{"file": "rust/crates/plan/src/row_need.rs", "function": "drops_order", "category": "postcondition not satisfied"}]
+    },
+    "zero_limit_goes": {
+      "defect": "EXISTS over LIMIT 0 is true.",
+      "mutate": [{"file": "rust/crates/plan/src/row_need.rs", "find": "        Needed::Existence => !skips && takes,", "replace": "        Needed::Existence => !skips,"}],
+      "expect": [{"file": "rust/crates/plan/src/row_need.rs", "function": "drops_limit", "category": "postcondition not satisfied"}]
+    },
+    "row_set_loses_its_limit": {
+      "defect": "A limit goes although its reader needs to know which rows it keeps.",
+      "mutate": [{"file": "rust/crates/plan/src/row_need.rs", "find": "Needed::RowSet | Needed::Rows => false,", "replace": "Needed::RowSet => !skips && takes,\n        Needed::Rows => false,"}],
+      "expect": [{"file": "rust/crates/plan/src/row_need.rs", "function": "drops_limit", "category": "postcondition not satisfied"}]
+    },
+    "two_offsets_fuse": {
+      "defect": "OFFSET 2 over OFFSET 3 skips the rows of only one of them.",
+      "mutate": [{"file": "rust/crates/plan/src/row_need.rs", "find": "    !counted && !(outer && inner)\n}", "replace": "    !counted\n}"}],
+      "expect": [{"file": "rust/crates/plan/src/row_need.rs", "function": "bounds_fuse", "category": "postcondition not satisfied"}]
+    },
+    "unlowered_copy_reports_output": {
+      "defect": "A copy reports presence although its source was not lowered.",
+      "mutate": [{"file": "rust/crates/plan/src/row_need.rs", "find": "if lowered { Some(output) } else { None }\n}", "replace": "Some(output)\n}"}],
+      "expect": [{"file": "rust/crates/plan/src/row_need.rs", "function": "lowered_output_step", "category": "postcondition not satisfied"}]
+    },
     "user_metadata_is_a_stored_payload": {
       "defect": "A projected metadata column is replaced with nullable booleans.",
       "mutate": [{"file":"rust/crates/plan/src/row_need.rs","find":"name == \"user_metadata\")","replace":"false)"}],

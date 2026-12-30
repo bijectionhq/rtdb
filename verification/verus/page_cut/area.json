@@ -27,6 +27,36 @@
     "proof::laws::every_row_is_on_a_page": "verification/verus/page_cut/laws.rs"
   },
   "controls": {
+    "the_rows_are_not_asked": {
+      "defect": "A page of small rows holds more rows than its limit.",
+      "mutate": [{"file": "rust/crates/format/src/trie/page_cut.rs", "find": "rows <= 1 || (rows <= self.rows && bytes <= self.bytes)", "replace": "rows <= 1 || bytes <= self.bytes"}],
+      "expect": [{"file": "rust/crates/format/src/trie/page_cut.rs", "function": "fits", "category": "postcondition not satisfied"}]
+    },
+    "a_large_row_fits_no_page": {
+      "defect": "A single row above the byte limit is refused.",
+      "mutate": [{"file": "rust/crates/format/src/trie/page_cut.rs", "find": "rows <= 1 || (rows <= self.rows && bytes <= self.bytes)", "replace": "rows <= self.rows && bytes <= self.bytes"}],
+      "expect": [{"file": "rust/crates/format/src/trie/page_cut.rs", "function": "fits", "category": "postcondition not satisfied"}]
+    },
+    "a_lone_row_does_not_fit": {
+      "defect": "A single row is refused by the check on a range.",
+      "mutate": [{"file": "rust/crates/format/src/trie/page_cut.rs", "find": "    if to - from <= 1 {\n        return true;\n    }", "replace": "    if to - from <= 1 {\n        return false;\n    }"}],
+      "expect": [{"file": "rust/crates/format/src/trie/page_cut.rs", "function": "fits_between", "category": "postcondition not satisfied"}]
+    },
+    "a_range_above_the_row_limit_fits": {
+      "defect": "A range with too many rows is taken as one page.",
+      "mutate": [{"file": "rust/crates/format/src/trie/page_cut.rs", "find": "    if to - from > limit.rows {\n        return false;\n    }", "replace": "    if to - from > limit.rows {\n        return true;\n    }"}],
+      "expect": [{"file": "rust/crates/format/src/trie/page_cut.rs", "function": "fits_between", "category": "postcondition not satisfied"}]
+    },
+    "no_rows_give_a_page_of_one": {
+      "defect": "The first page of no rows holds a row.",
+      "mutate": [{"file": "rust/crates/format/src/trie/page_cut.rs", "find": "        if weights.is_empty() {\n            return 0;", "replace": "        if weights.is_empty() {\n            return 1;"}],
+      "expect": [{"file": "rust/crates/format/src/trie/page_cut.rs", "function": "first_page", "category": "postcondition not satisfied"}]
+    },
+    "the_first_page_takes_the_refused_row": {
+      "defect": "The first page includes the row that exceeded its limit.",
+      "mutate": [{"file": "rust/crates/format/src/trie/page_cut.rs", "find": "                return rows;", "replace": "                return rows + 1;"}],
+      "expect": [{"file": "rust/crates/format/src/trie/page_cut.rs", "function": "first_page", "category": "postcondition not satisfied"}]
+    },
     "the_earlier_cuts_are_unproved": {
       "defect": "Follow two runs of cuts without the cuts before the last.",
       "mutate": [{"file": "rust/crates/format/src/trie/page_cut.rs", "find": "        cuts_go_on(ids, weights, limit, left, right.drop_last(), from);\n", "replace": ""}],
