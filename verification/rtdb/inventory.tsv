@@ -8351,7 +8351,10 @@ rust/crates/value/src/database/identity.rs	w26_c07_steps	verus	keep	r-w1-core	Da
 rust/crates/value/src/database/identity.rs	w29_c16_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	w32_c03_steps	verus	keep	r-w1-core	Decision log birth preserves the image version.	design	active
 rust/crates/value/src/database/identity.rs	w35_c04_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
+rust/crates/scalar/src/lex.rs	w37_c07_steps	verus	keep	r-w1-core	First differences and transitivity of the lexicographic order on database identity bytes.	design	active
+rust/crates/scalar/src/byte_order_keys.rs	w37_c07_steps	verus	keep	r-w1-core	Comparison laws for keys ordered by their byte sequences.	design	active
 rust/crates/value/src/database/identity.rs	w37_c07_steps	verus	keep	r-w1-core	Database identities used by served records.	design	active
+rust/crates/value/src/database/order.rs	w37_c07_steps	verus	keep	r-w1-core	DatabaseId comparison and databases_are_ordered for the served ledger index.	design	active
 rust/crates/value/src/database/identity.rs	w42_a13_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	witness_line	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/record_field.rs	adapter_submit_judge	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
@@ -12507,6 +12510,7 @@ verification/rtdb/RTDB/Algebra/Heap.lean	-	lean	keep	r-w4-query	RTDB.Algebra (ro
 verification/rtdb/RTDB/Algebra/Join.lean	-	lean	keep	r-w4-query	RTDB.Algebra (raises_cover, raises_are_least, order_is_irrelevant): a value raised many times covers its start and every raise, is no higher than it must be, and does not depend on their order [spec/rtdb.allium]	design	active
 verification/rtdb/RTDB/Algebra/Replay.lean	-	lean	keep	r-w1-log-link	RTDB.Log.Contract.Replay (guarded_append, guarded_mono, project, replay_iff): replay of an ordered run of entries splits at every accepted prefix [spec/log.allium, rtdb-log]	design	active
 verification/rtdb/RTDB/Algebra/Rotation.lean	-	lean	keep	r-w7-erase	RTDB.Erase.Live.Archive (slot, rotation_reaches): a turn counter reaches each member of a ring within two rounds [spec/erasure.allium; rtdb-erasure]	design	active
+verification/rtdb/RTDB/Cell/AgentSchedule.lean	-	lean	keep	r-w1-core	RTDB.Cell.AgentSchedule (completion_wins, drop_after_recall, idle_suppressed, incident_after_report, stop_ends_visits, visits_in_order) [rust/crates/cell/src/agent.rs]	design	active
 verification/rtdb/RTDB/Cell/ArchiveOwner.lean	-	lean	keep	r-w1-core	RTDB.Cell.ArchiveOwner (a_counter_names_one_home_and_database, only_the_hot_revision_is_installed) [spec/control-plane.allium; rtdb-cell]	design	active
 verification/rtdb/RTDB/Cell/AudienceBytes.lean	-	lean	keep	r-w2-fold	RTDB.Cell.AudienceBytes.audience_binds: the digest a birth signs hashes exactly its audience and its explicit ceilings	design	active
 verification/rtdb/RTDB/Cell/FamilyWalk.lean	-	lean	keep	r-w2-fold	RTDB.Cell.FamilyWalk (a_parked_read_requires_coverage, one_round_cannot_open_two_cuts) [spec/read.allium; rtdb-cell]	design	active
