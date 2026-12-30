@@ -10434,6 +10434,7 @@ rust/crates/embedded/src/local.rs	checkpoint_due	shell	Checks log compaction, un
 rust/crates/embedded/src/local.rs	control	shell	Applies an entry to a clone, publishes it and takes the answer guard.
 rust/crates/embedded/src/local.rs	corrupt	shell	Constructs the journal invalid-data I/O error.
 rust/crates/embedded/src/local.rs	create	shell	Seeds the bound with the length of the initial image supplied to the log.
+rust/crates/embedded/src/local.rs	create_volatile	shell	Opens the simulation engine, draws a log incarnation from the entropy port and seeds the volatile log at the birth tip with an optional image bound.
 rust/crates/embedded/src/local.rs	current_cut	shell	Reads the engine cut under the journal guard.
 rust/crates/embedded/src/local.rs	decide	shell	Publishes prepared records under removal_only limits and updates activation_due only after successful publication.
 rust/crates/embedded/src/local.rs	decode	shell	Decodes a bounded journal slice with trailing bytes refused by the codec.
@@ -10443,6 +10444,7 @@ rust/crates/embedded/src/local.rs	encode	shell	Serializes through bincode with t
 rust/crates/embedded/src/local.rs	expiries	shell	Pages through resident expiry indexes and joins their live keys to shown row ends for collect_expiries.
 rust/crates/embedded/src/local.rs	fit_sweep	shell	submits a batch until it fits; fold_step::fewer_rows says how much of it the next try has
 rust/crates/embedded/src/local.rs	fmt	shell	Formats each submission refusal, forwarding held replies to write_withheld and wrapped errors to their formatters.
+rust/crates/embedded/src/local.rs	fork_volatile	shell	Under the answer guard, draws a fresh incarnation and copies the engine, image bound, passed expiries and activation flag into a fork at the current tip.
 rust/crates/embedded/src/local.rs	from_log	shell	Installs the root, checks replay_follows, applies each record and measures the engine at the validated replay tip.
 rust/crates/embedded/src/local.rs	guard	shell	Obtains a log guard and retains the local answer reference on a running writer.
 rust/crates/embedded/src/local.rs	guard_cut	shell	Pairs the local cut with its answer guard.
