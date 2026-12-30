@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// What the two regions of the key home answered for one keyring.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: late_writes
 pub(crate) enum Regions {
     /// Both hold it, and the recovery region holds every puncture of the serving one.
@@ -22,9 +21,8 @@ pub(crate) enum Regions {
 }
 
 /// What was destroyed before the regions were asked.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: late_writes
 pub(crate) enum Cut {
     Nothing,
@@ -72,9 +70,8 @@ pub(crate) fn after_failed_cut<E>(error: E, retired: Option<bool>) -> Result<(),
 }
 
 /// What a pass may do before it cuts the leaves of a staged payload.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: late_writes
 pub(crate) enum BeforeCut {
     Done,
@@ -111,9 +108,8 @@ pub(crate) fn before_cut(regions: Regions) -> BeforeCut {
 }
 
 /// Evidence for one name on a late writer's ring. Other read failures abort the pass.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: late_writes
 pub(crate) enum Probe {
     Upload,
@@ -122,9 +118,8 @@ pub(crate) enum Probe {
     Present,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: late_writes
 pub(crate) enum NameStep {
     Absent,

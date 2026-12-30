@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// One root of the inventory, relative to the selected root that already passed review.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: erase_review
 pub enum RetainedCopy {
     Selected,
@@ -20,9 +19,8 @@ pub enum RetainedCopy {
 }
 
 /// Whether the log of a database that owes collection needs its writer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: erase_review
 pub enum LogCheck {
     /// The writer retires its own log. `owed` says that it gave up a part that is not gone.

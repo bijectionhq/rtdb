@@ -18,7 +18,7 @@ pub(super) struct CreateDoubt {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Next {
     /// The edit is decided on what the read showed, and may send again.
     Decide,

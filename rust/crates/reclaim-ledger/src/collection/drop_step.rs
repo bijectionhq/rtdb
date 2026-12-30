@@ -21,9 +21,8 @@ pub(super) fn reservation_revision_step<R>(observed: Option<(bool, R)>) -> Optio
 }
 
 /// Only a durable record supplies a count of retired objects.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RecordAttempt {
     Created(usize),
     Unchanged(usize),
@@ -33,9 +32,8 @@ pub(super) enum RecordAttempt {
     Incompatible,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RecordConflict;
 
 /// Retry only when the occupied row disappeared or its tag changed.

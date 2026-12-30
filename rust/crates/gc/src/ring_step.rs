@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// Whether a failed swap discard exclusively owns the object under its claimed keyring.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SwapDiscardCheck {
     Exclusive,
     Conflict,
@@ -182,9 +181,8 @@ pub fn catalog_name_budget_exceeded(len: usize, max_names: usize) -> bool {
     len > max_names
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InventoryAction {
     Missing,
     Judge,

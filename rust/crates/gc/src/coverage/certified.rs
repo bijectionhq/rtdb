@@ -31,8 +31,7 @@ pub struct Certified {
 
 /// What the evidence says of a declared loss.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Loss {
     /// Whether every generation that the loss still owes is certified.
     pub known: bool,

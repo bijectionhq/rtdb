@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// Who wrote the claim, as far as it matters here.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: late_writes
 pub(super) enum By {
     /// The cut-off writer, or a rewrite of it.
@@ -92,8 +91,8 @@ pub(super) fn failure<O, E>(first: &mut Option<E>, corrupt: bool, object: O, err
     None
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum CutStep { Release, Damage, Retry }
 
 /// A failed destruction keeps custody or the claim, even when a previous failure already requires another pass.

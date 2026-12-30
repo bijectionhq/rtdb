@@ -64,9 +64,8 @@ pub fn finds(found: bool, met: bool) -> bool {
 }
 
 /// Which names a walk of a root follows.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: erase_review
 pub enum Names {
     /// All that the root keeps reachable now, with what erases put in place of its objects. A page that is gone refuses.

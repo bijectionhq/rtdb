@@ -7,8 +7,8 @@
 use vstd::prelude::*;
 
 /// What the metrics learn of a review.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 // lean-link: erase_retirement_review
 pub enum Told<T> {
     /// The review stopped at this erase.
