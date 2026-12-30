@@ -186,6 +186,11 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 PRODUCTION_ONLY_BANS = {
     ('rtdb-writer-index', 'rtdb-tx'): 'Index staging takes validated submit frames and prepares publications through tx-derive. Only tests use the transaction head fixture.',
 }
+# These pairs also forbid indirect production links, independently of other bans on the same source.
+TRANSITIVE_WORKSPACE_BANS = {
+    **PRODUCTION_ONLY_BANS,
+    ('rtdb-writer-index', 'rtdb-writer'): 'The staging directory acts on supplied pages and owns no writer seat.',
+}
 # Other edges forbidden under every dependency kind (normal, build and dev), to workspace and external crates alike.
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
@@ -209,7 +214,7 @@ FORBIDDEN = {
     ('rtdb-adapter-feeds', 'rtdb-plan'): 'Feed readers disclose typed plan receipts without linking the relational planner.',
     ('rtdb-iam', 'rtdb-keys'): 'Policy and custody share the domain key directories, purposes and wrapping contexts.',
     ('rtdb-typed-index', 'rtdb-read'): 'Query evaluates covered predicates over the postings that typed indexes produce.',
-    **PRODUCTION_ONLY_BANS,
+    **TRANSITIVE_WORKSPACE_BANS,
     ('rtdb-maintenance', 'rtdb-tx'): 'Maintenance derives typed sections through tx-derive without linking transaction admission or the query engine.',
     ('rtdb-deploy', 'rtdb-host'): 'Deployment builds process specifications and providers without linking host execution.',
     ('rtdb-deploy', 'rtdb-adapter-services'): 'Deployment dials Control through the operator client without linking server dispatch.',
@@ -265,7 +270,6 @@ FORBIDDEN = {
     ('rtdb-pool-feed', 'rtdb-cell'): 'A subscription follows keeper evidence without access to control or lifecycle state.',
     ('rtdb-dr-export', 'rtdb-writer'): 'Exports read durable history through a private replay seat and cannot reach the serving writer.',
     ('rtdb-writer-retention', 'rtdb-writer'): 'Floor projection reads a captured prefix and cannot reach a live writer.',
-    ('rtdb-writer-index', 'rtdb-writer'): 'The staging directory acts on supplied pages and owns no writer seat.',
     ('rtdb-cell-custody', 'rtdb-cell-ingress'): 'Custody implements pool ports and has no client listener.',
     ('rtdb-cell-ingress', 'rtdb-cell'): 'The ingress takes routed members and authenticated channels without control authority.',
     ('rtdb-adapter-api', 'rtdb-session'): 'The adapter API owns wire contracts and has no serving dependencies.',
@@ -709,12 +713,12 @@ def forbidden_edges(packages, meta=None):
              for src, package in packages.items()
              for dep in package['dependencies'] if (src, dep['name']) in FORBIDDEN
              if dep['kind'] != 'dev' or (src, dep['name']) not in PRODUCTION_ONLY_BANS}
-    # The embedded artifacts, client API, fold and unit contracts and production-only bans also exclude transitive workspace crates.
-    transitive = {*EMBEDDED_ARTIFACTS, 'rtdb-client-api', 'rtdb-fold-contract', 'rtdb-unit-contract', *(src for src, _ in PRODUCTION_ONLY_BANS)}
-    roots = transitive | {src for src, dst in FORBIDDEN if dst not in MAP}
+    contracts = {*EMBEDDED_ARTIFACTS, 'rtdb-client-api', 'rtdb-fold-contract', 'rtdb-unit-contract'}
+    transitive = {(src, dst) for src, dst in FORBIDDEN
+                  if src in contracts or dst not in MAP or (src, dst) in TRANSITIVE_WORKSPACE_BANS}
+    roots = {src for src, _ in transitive}
     linked = {src: production_features.closure(packages, src).reached for src in roots & packages.keys()}
-    found |= {('normal', src, dst) for src, reached in linked.items() for dst in reached
-              if (src, dst) in FORBIDDEN and (src in transitive or dst not in MAP)}
+    found |= {('normal', src, dst) for src, dst in transitive if src in linked and dst in linked[src]}
     if not meta or not meta.get('resolve'):
         return found
     workspace_ids = set(meta.get('workspace_members', ()))

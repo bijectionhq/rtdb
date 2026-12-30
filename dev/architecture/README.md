@@ -890,8 +890,10 @@ Tests of `rtdb-acceptance` and `rtdb-sim` may drive other artifacts except the C
 These modules may use their own implementation and the listed dependencies, including in tests.
 They cannot call back into their owner.
 
-Each edge below is forbidden under every dependency kind (normal, build and dev), whether its target is a workspace or an external crate.
-The bans on workspace dependencies of `rtdb-fold-contract` also apply transitively through production dependencies.
+Each edge below is forbidden under every dependency kind (normal, build and dev), except that `rtdb-writer-index` may take `rtdb-tx` as a dev-dependency for its head fixture.
+The bans on workspace dependencies of the embedded artifacts, `rtdb-client-api`, `rtdb-fold-contract` and `rtdb-unit-contract` also apply transitively through production dependencies.
+The production dependencies of `rtdb-writer-index` must never reach `rtdb-tx` or `rtdb-writer`.
+Index staging may reach `rtdb-blob` through the unit store, but it cannot depend on the provider port directly.
 A ban on an external library follows production dependencies through workspace crates and, with resolved metadata, through external packages.
 An optional external dependency counts when the checked crate enables it, including through defaults or forwarded features.
 The following boundaries distinguish what a port implements internally from what its caller may use.

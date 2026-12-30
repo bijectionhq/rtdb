@@ -1040,6 +1040,21 @@ class Architecture(unittest.TestCase):
         self.assertTrue(ideal.permits('rtdb-session', 'rtdb-writer', 'dev'),
                         'the layer rules alone admit a session test on the writer; the forbidden edge is what refuses it')
 
+    def test_index_storage_can_reach_blob_but_not_transaction_admission_or_the_writer(self):
+        index = 'rtdb-writer-index'
+        store = 'rtdb-unit-store'
+        packages = {
+            index: dict(dependencies=[dict(name=store, kind=None, optional=True), dict(name='rtdb-tx', kind='dev')],
+                        features={'storage': [f'dep:{store}']}),
+            store: dict(dependencies=[dict(name='rtdb-blob', kind=None)]),
+        }
+        self.assertEqual(ideal.forbidden_edges(packages), set())
+        packages[store]['dependencies'].extend(dict(name=name, kind=None) for name in ('rtdb-tx', 'rtdb-writer'))
+        self.assertEqual(ideal.forbidden_edges(packages), {
+            ('normal', index, 'rtdb-tx'),
+            ('normal', index, 'rtdb-writer'),
+        })
+
     def test_client_contract_cannot_enable_operator_memory_through_an_optional_feature(self):
         packages = {
             'rtdb-client-api': dict(dependencies=[dict(name='rtdb-read', kind=None)],
