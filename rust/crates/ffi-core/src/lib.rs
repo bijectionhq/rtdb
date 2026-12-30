@@ -335,7 +335,7 @@ mod boundary {
     #[forbid(unsafe_code)]
     impl<'call> Output<'call, FFI_ArrowSchema> {
         pub(super) fn empty_schema(self) -> Result<&'call mut MaybeUninit<FFI_ArrowSchema>> {
-            if self.is_owned() { return Err(invalid("Output Arrow schema is still owned")); }
+            if self.is_owned()? { return Err(invalid("Output Arrow schema is still owned")); }
             Ok(self.0)
         }
     }
@@ -345,7 +345,7 @@ mod boundary {
     #[forbid(unsafe_code)]
     impl<'call> Output<'call, FFI_ArrowArray> {
         pub(super) fn empty_batch(self, schema: Option<Output<'call, FFI_ArrowSchema>>) -> Result<BatchSlots<'call>> {
-            if self.is_owned() || schema.as_ref().is_some_and(|slot| slot.is_owned()) {
+            if self.is_owned()? || matches!(schema.as_ref(), Some(slot) if slot.is_owned()?) {
                 return Err(invalid("Output Arrow structs are still owned"));
             }
             Ok((self.0, schema.map(|slot| slot.0)))
@@ -520,11 +520,19 @@ mod boundary {
         }
     }
 
-    /// Only dispatch knows the extent of an argument. Only the schema decoder
-    /// knows how much of a producer allocation the tree lends at this step.
+    /// Dispatch supplies argument extents, the output loan supplies one callback,
+    /// and the schema decoder supplies prefixes of producer allocations.
     enum Input<'a, T> {
         Argument { pointer: *const T, count: usize, _scope: CallScope<'a> },
+        Release(super::arrow::ReleaseField<'a, T>),
         Schema(super::arrow::SchemaPrefix<'a, T>),
+    }
+
+    #[forbid(unsafe_code)]
+    impl<'a, T: 'a> super::arrow::ReleaseField<'a, T> {
+        pub(crate) fn borrow(self) -> Result<&'a T> {
+            Input::Release(self).first("Arrow release field exceeds addressable memory")
+        }
     }
 
     #[forbid(unsafe_code)]
@@ -550,6 +558,13 @@ mod boundary {
                     check_extent(pointer, count, overflow)?;
                     std::ptr::slice_from_raw_parts(pointer, count)
                 }
+                Self::Release(field) => {
+                    let pointer = field.into_ptr();
+                    if pointer.is_null() { return Ok(None); }
+                    if !pointer.is_aligned() { return Err(invalid("Arrow release field is not aligned")); }
+                    check_extent(pointer, 1, overflow)?;
+                    std::ptr::slice_from_raw_parts(pointer, 1)
+                }
                 Self::Schema(prefix) => {
                     let (pointer, count) = prefix.into_parts();
                     if count == 0 { return Ok(Some(&[])); }
@@ -561,12 +576,14 @@ mod boundary {
                     std::ptr::slice_from_raw_parts(pointer, count)
                 }
             };
-            // SAFETY: both loans cover one immutable, initialized allocation
+            // SAFETY: each loan covers one immutable, initialized range
             // for the borrow. Arguments lend the original bytes, an Arrow header,
             // or the keystore size word and, only on a size match, the table.
-            // SchemaPrefix lends the declared child slots or the metadata prefix
-            // through the current word or payload. Both paths check alignment,
-            // non-nullness, layout and end address before borrowing any elements.
+            // ReleaseField lends only the initialized callback at the matching
+            // C offset while the exclusive output is shared. SchemaPrefix lends
+            // the declared child slots or the metadata prefix through the current
+            // word or payload. All paths check alignment, non-nullness, layout
+            // and end address before borrowing any elements.
             #[allow(unsafe_code)]
             let elements = unsafe { range.as_ref() };
             Ok(elements)

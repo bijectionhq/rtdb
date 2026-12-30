@@ -314,24 +314,36 @@ const _: () = {
     assert!(align_of::<SchemaHeader>() == align_of::<FFI_ArrowSchema>());
 };
 
-fn output_owned<H: ExportHeader>(slot: &Output<'_, H::Arrow>) -> bool {
-    let release = slot.as_ptr().wrapping_byte_add(H::RELEASE_OFFSET).cast::<Option<Release<H::Arrow>>>();
-    // SAFETY: ExportHeader locates this exact callback in the matching C layout.
-    // Output guarantees it is initialized and cannot be consumed while borrowed.
-    // No reference to the rest of the possibly uninitialized header is formed.
-    #[allow(unsafe_code)]
-    let callback = unsafe { release.read() };
-    callback.is_some()
-}
+pub(crate) use outputs::ReleaseField;
 
 #[forbid(unsafe_code)]
-impl Output<'_, FFI_ArrowArray> {
-    pub(super) fn is_owned(&self) -> bool { output_owned::<ArrayHeader>(self) }
-}
+mod outputs {
+    use super::{ArrayHeader, ExportHeader, FFI_ArrowArray, FFI_ArrowSchema, Output, Release, Result, SchemaHeader};
 
-#[forbid(unsafe_code)]
-impl Output<'_, FFI_ArrowSchema> {
-    pub(super) fn is_owned(&self) -> bool { output_owned::<SchemaHeader>(self) }
+    /// Only the initialized callback is readable while the output is borrowed.
+    pub(crate) struct ReleaseField<'a, T>(*const T, std::marker::PhantomData<&'a T>);
+
+    impl<T> ReleaseField<'_, T> {
+        pub(crate) fn into_ptr(self) -> *const T { self.0 }
+    }
+
+    fn release_field<'a, H: ExportHeader>(slot: &'a Output<'_, H::Arrow>) -> ReleaseField<'a, Option<Release<H::Arrow>>> {
+        let release = slot.as_ptr().wrapping_byte_add(H::RELEASE_OFFSET).cast::<Option<Release<H::Arrow>>>();
+        ReleaseField(release, std::marker::PhantomData)
+    }
+
+    fn output_owned<H: ExportHeader>(slot: &Output<'_, H::Arrow>) -> Result<bool> {
+        let callback = release_field::<H>(slot).borrow()?;
+        Ok(callback.is_some())
+    }
+
+    impl Output<'_, FFI_ArrowArray> {
+        pub(crate) fn is_owned(&self) -> Result<bool> { output_owned::<ArrayHeader>(self) }
+    }
+
+    impl Output<'_, FFI_ArrowSchema> {
+        pub(crate) fn is_owned(&self) -> Result<bool> { output_owned::<SchemaHeader>(self) }
+    }
 }
 
 #[cfg(test)]
@@ -357,22 +369,30 @@ fn output_ownership_reads_only_the_initialized_callback_of_each_header() {
     let (mut array, mut schema) = empty_outputs();
     for (array_owned, schema_owned) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut result = None;
+        let mut separate = None;
         // SAFETY: each slot has its matching C layout. Initialize only the
         // release callbacks before lending the two slots exclusively.
-        let status = unsafe {
+        let statuses = unsafe {
             (&raw mut (*array.as_mut_ptr().cast::<ArrayHeader>()).release).write(array_owned.then_some(release_array));
             (&raw mut (*schema.as_mut_ptr().cast::<SchemaHeader>()).release).write(schema_owned.then_some(release_schema));
             let args = (0_u64, array.as_mut_ptr(), schema.as_mut_ptr(), std::ptr::null_mut::<u32>());
-            super::call::<super::RtdbEmbeddedAbi, _>(args, std::ptr::null_mut(), |_, args| {
+            let batch = super::call::<super::RtdbEmbeddedAbi, _>(args, std::ptr::null_mut(), |_, args| {
                 let (_, array, schema, _) = args.split();
                 let array = array.output()?;
                 let schema = schema.output()?;
-                let owned = (array.is_owned(), schema.is_owned());
+                let owned = (array.is_owned()?, schema.is_owned()?);
                 result = Some((owned, array.empty_batch(Some(schema)).is_ok()));
                 Ok(())
-            })
+            });
+            let individual = super::call::<super::RtdbEmbeddedAbi, _>(args, std::ptr::null_mut(), |_, args| {
+                let (_, array, schema, _) = args.split();
+                separate = Some((array.output()?.empty_batch(None).is_ok(), schema.output()?.empty_schema().is_ok()));
+                Ok(())
+            });
+            (batch, individual)
         };
-        assert_eq!(status, 0);
+        assert_eq!(statuses, (0, 0));
+        assert_eq!(separate, Some((!array_owned, !schema_owned)));
         assert_eq!(result, Some(((array_owned, schema_owned), !array_owned && !schema_owned)));
     }
 }
