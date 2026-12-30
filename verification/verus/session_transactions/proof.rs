@@ -60,6 +60,8 @@ mod txn {
 mod end_step;
 #[path = "../../../rust/crates/session/src/session/state/session_state_step.rs"]
 mod session_state_step;
+#[path = "../../../rust/crates/session/src/session/state/install_step.rs"]
+mod install_step;
 #[path = "../../../rust/crates/session/src/session/state/transaction_step.rs"]
 mod transaction_step;
 

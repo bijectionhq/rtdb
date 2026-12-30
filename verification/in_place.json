@@ -162243,16 +162243,15 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "in_part": [
-        "rust/crates/session/src/session/state.rs",
         "rust/crates/session/src/txn.rs"
       ],
       "required": {
-        "rtdb_session::session::state::install_step::charged_settings": "rust/crates/session/src/session/state.rs",
-        "rtdb_session::session::state::install_step::charged_floor": "rust/crates/session/src/session/state.rs",
-        "rtdb_session::session::state::install_step::staged_result": "rust/crates/session/src/session/state.rs",
-        "rtdb_session::session::state::install_step::submission_floor": "rust/crates/session/src/session/state.rs",
-        "rtdb_session::session::state::install_step::submission_report": "rust/crates/session/src/session/state.rs",
-        "rtdb_session::session::state::install_step::read_options": "rust/crates/session/src/session/state.rs",
+        "rtdb_session::session::state::install_step::charged_settings": "rust/crates/session/src/session/state/install_step.rs",
+        "rtdb_session::session::state::install_step::charged_floor": "rust/crates/session/src/session/state/install_step.rs",
+        "rtdb_session::session::state::install_step::staged_result": "rust/crates/session/src/session/state/install_step.rs",
+        "rtdb_session::session::state::install_step::submission_floor": "rust/crates/session/src/session/state/install_step.rs",
+        "rtdb_session::session::state::install_step::submission_report": "rust/crates/session/src/session/state/install_step.rs",
+        "rtdb_session::session::state::install_step::read_options": "rust/crates/session/src/session/state/install_step.rs",
         "rtdb_session::admission::release_step::attached_admission": "rust/crates/session/src/admission/release_step.rs",
         "rtdb_session::admission::release_step::replica_grant": "rust/crates/session/src/admission/release_step.rs",
         "rtdb_session::statement_time::poll_step::after_cancel": "rust/crates/session/src/statement_time/poll_step.rs",
@@ -163685,196 +163684,196 @@
         },
         "session_requires_rebind_on_settings_refusal": {
           "function": "rtdb_session::session::state::install_step::charged_settings",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "Err(reason) => out == Err(reason) && *final(current) == *old(current)",
           "replace": "Err(reason) => placement.is_some() && out == Err(reason) && *final(current) == *old(current)",
           "defect": "Exclude reservation failures for settings changes on the current placement."
         },
         "session_charged_settings_defect": {
           "function": "rtdb_session::session::state::install_step::charged_settings",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "if let Some(next) = placement { *service = next; }",
           "replace": "if let Some(_next) = placement {}",
           "defect": "Install settings for another database without its placement."
         },
         "session_skips_settings_without_rebind": {
           "function": "rtdb_session::session::state::install_step::charged_settings",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "if let Some(next) = placement { *service = next; }",
           "replace": "if let Some(next) = placement { *service = next; } else { return Ok(()); }",
           "defect": "Skip a charged settings update when the database placement stays the same."
         },
         "session_skips_settings_on_rebind": {
           "function": "rtdb_session::session::state::install_step::charged_settings",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "if let Some(next) = placement { *service = next; }",
           "replace": "if let Some(next) = placement { *service = next; return Ok(()); }",
           "defect": "Switch database placement but leave the previous database's settings in effect."
         },
         "session_keeps_old_settings": {
           "function": "rtdb_session::session::state::install_step::charged_settings",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "*current = settings;",
           "replace": "let _settings = settings;",
           "defect": "Report success without installing the charged settings."
         },
         "session_rebinds_on_charge_failure": {
           "function": "rtdb_session::session::state::install_step::charged_settings",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "Err(reason) => Err(reason),",
           "replace": "Err(reason) => { if let Some(next) = placement { *service = next; } Err(reason) }",
           "defect": "Change the database placement despite returning the settings reservation failure."
         },
         "session_hides_settings_charge_failure": {
           "function": "rtdb_session::session::state::install_step::charged_settings",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "Err(reason) => Err(reason),",
           "replace": "Err(_reason) => Ok(()),",
           "defect": "Report a refused settings reservation as a successful update."
         },
         "session_requires_previous_floor_on_refusal": {
           "function": "rtdb_session::session::state::install_step::charged_floor",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "Some(Err(reason)) => out == Err(reason) && *final(current) == *old(current),",
           "replace": "Some(Err(reason)) => old(current).is_some() && out == Err(reason) && *final(current) == *old(current),",
           "defect": "Exclude a refused first reservation when no read floor is installed."
         },
         "session_charged_floor_defect": {
           "function": "rtdb_session::session::state::install_step::charged_floor",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "Some(Err(reason)) => return Err(reason),",
           "replace": "Some(Err(_reason)) => {},",
           "defect": "Report success after refusing the replacement while leaving the previous floor intact."
         },
         "session_keeps_stale_floor": {
           "function": "rtdb_session::session::state::install_step::charged_floor",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "Some(Ok(floor)) => *current = Some(floor),",
           "replace": "Some(Ok(floor)) => { if current.is_none() { *current = Some(floor); } },",
           "defect": "Install the first charged floor but ignore every replacement."
         },
         "session_ignores_first_floor": {
           "function": "rtdb_session::session::state::install_step::charged_floor",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "Some(Ok(floor)) => *current = Some(floor),",
           "replace": "Some(Ok(floor)) => { if current.is_some() { *current = Some(floor); } },",
           "defect": "Replace an existing read floor but silently skip the first successful reservation."
         },
         "session_discards_charged_floor": {
           "function": "rtdb_session::session::state::install_step::charged_floor",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "Some(Ok(floor)) => *current = Some(floor),",
           "replace": "Some(Ok(_floor)) => *current = None,",
           "defect": "Discard a successfully charged replacement floor."
         },
         "session_clears_floor_on_refusal": {
           "function": "rtdb_session::session::state::install_step::charged_floor",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "Some(Err(reason)) => return Err(reason),",
           "replace": "Some(Err(reason)) => { *current = None; return Err(reason); }",
           "defect": "Lose the previous read floor while returning the correct reservation error."
         },
         "session_ignores_floor_clear": {
           "function": "rtdb_session::session::state::install_step::charged_floor",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "None => *current = None,",
           "replace": "None => {},",
           "defect": "Retain the previous read floor after an explicit clear."
         },
         "session_requires_returning_rows": {
           "function": "rtdb_session::session::state::install_step::staged_result",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "Ok(rows) => out == Ok(rows),",
           "replace": "Ok(rows) => rows.is_some() && out == Ok(rows),",
           "defect": "Require RETURNING rows even for a successful staged write without RETURNING."
         },
         "session_staged_result_defect": {
           "function": "rtdb_session::session::state::install_step::staged_result",
-          "file": "rust/crates/session/src/session/state.rs",
-          "find": "match staged {\n            Ok(rows) => Ok(rows),\n            Err(reason) => Err((session, reason)),",
-          "replace": "match staged {\n            Ok(rows) => Ok(rows),\n            Err(_reason) => Ok(None),",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
+          "find": "match staged {\n        Ok(rows) => Ok(rows),\n        Err(reason) => Err((session, reason)),",
+          "replace": "match staged {\n        Ok(rows) => Ok(rows),\n        Err(_reason) => Ok(None),",
           "defect": "Disarm the staging guard without failing the transaction after a write error."
         },
         "session_discards_staged_rows": {
           "function": "rtdb_session::session::state::install_step::staged_result",
-          "file": "rust/crates/session/src/session/state.rs",
-          "find": "match staged {\n            Ok(rows) => Ok(rows),",
-          "replace": "match staged {\n            Ok(_rows) => Ok(None),",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
+          "find": "match staged {\n        Ok(rows) => Ok(rows),",
+          "replace": "match staged {\n        Ok(_rows) => Ok(None),",
           "defect": "Drop RETURNING rows after successfully staging a write."
         },
         "session_rejects_empty_submission_floor": {
           "function": "rtdb_session::session::state::install_step::submission_floor",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "None => out.0 == empty,",
           "replace": "None => out.0 != empty,",
           "defect": "Reject the supplied empty floor on the first submission while keeping the reservation count correct."
         },
         "session_submission_floor_defect": {
           "function": "rtdb_session::session::state::install_step::submission_floor",
-          "file": "rust/crates/session/src/session/state.rs",
-          "find": "let floor = match current {\n            Some(floor) => floor,",
-          "replace": "let floor = match current {\n            Some(floor) => return (floor, 0),",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
+          "find": "let floor = match current {\n        Some(floor) => floor,",
+          "replace": "let floor = match current {\n        Some(floor) => return (floor, 0),",
           "defect": "Treat an existing read floor as sufficient room for a new database position."
         },
         "session_first_submission_without_reservation": {
           "function": "rtdb_session::session::state::install_step::submission_floor",
-          "file": "rust/crates/session/src/session/state.rs",
-          "find": "let floor = match current {\n            Some(floor) => floor,\n            None => empty,",
-          "replace": "let floor = match current {\n            Some(floor) => floor,\n            None => return (empty, 0),",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
+          "find": "let floor = match current {\n        Some(floor) => floor,\n        None => empty,",
+          "replace": "let floor = match current {\n        Some(floor) => floor,\n        None => return (empty, 0),",
           "defect": "Skip the first position reservation when the session has no read floor."
         },
         "session_overcharges_submission_floor": {
           "function": "rtdb_session::session::state::install_step::submission_floor",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "(floor, 1)",
           "replace": "(floor, 2)",
           "defect": "Reserve two positions for one submission, refusing a write when the budget has room for exactly one."
         },
         "session_resets_submission_floor": {
           "function": "rtdb_session::session::state::install_step::submission_floor",
-          "file": "rust/crates/session/src/session/state.rs",
-          "find": "let floor = match current {\n            Some(floor) => floor,",
-          "replace": "let floor = match current {\n            Some(_floor) => empty,",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
+          "find": "let floor = match current {\n        Some(floor) => floor,",
+          "replace": "let floor = match current {\n        Some(_floor) => empty,",
           "defect": "Reserve the new position against an empty floor and lose prior database positions."
         },
         "session_requires_observer_on_refusal": {
           "function": "rtdb_session::session::state::install_step::submission_report",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "Err(reason) => out == Err((reason, observer)),",
           "replace": "Err(reason) => observer.is_some() && out == Err((reason, observer)),",
           "defect": "Exclude submission failures when no execution observer is installed."
         },
         "session_submission_report_defect": {
           "function": "rtdb_session::session::state::install_step::submission_report",
-          "file": "rust/crates/session/src/session/state.rs",
-          "find": "match reply {\n            Ok(submitted) => Ok(submitted),\n            Err(reason) => Err((reason, observer)),",
-          "replace": "match reply {\n            Ok(submitted) => Ok(submitted),\n            Err(reason) => Err((reason, None)),",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
+          "find": "match reply {\n        Ok(submitted) => Ok(submitted),\n        Err(reason) => Err((reason, observer)),",
+          "replace": "match reply {\n        Ok(submitted) => Ok(submitted),\n        Err(reason) => Err((reason, None)),",
           "defect": "Drop the execution observer on a refused submission."
         },
         "session_reports_success_as_failure": {
           "function": "rtdb_session::session::state::install_step::submission_report",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "Ok(submitted) => out == Ok(submitted),",
           "replace": "Ok(_) => out.is_err(),",
           "defect": "Require an observer error report even when submission succeeded."
         },
         "session_requires_distinct_read_options": {
           "function": "rtdb_session::session::state::install_step::read_options",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "Some(options) => out == options,",
           "replace": "Some(options) => out == options && out != defaults,",
           "defect": "Reject an explicit declaration that agrees with the default read options."
         },
         "session_read_options_defect": {
           "function": "rtdb_session::session::state::install_step::read_options",
-          "file": "rust/crates/session/src/session/state.rs",
-          "find": "match declared {\n            Some(options) => options,",
-          "replace": "match declared {\n            Some(_options) => defaults,",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
+          "find": "match declared {\n        Some(options) => options,",
+          "replace": "match declared {\n        Some(_options) => defaults,",
           "defect": "Discard a declared snapshot and its floor on a fresh read."
         },
         "session_rejects_default_read_options": {
           "function": "rtdb_session::session::state::install_step::read_options",
-          "file": "rust/crates/session/src/session/state.rs",
+          "file": "rust/crates/session/src/session/state/install_step.rs",
           "find": "None => out == defaults,",
           "replace": "None => out != defaults,",
           "defect": "Forbid the default read options when no snapshot was declared."

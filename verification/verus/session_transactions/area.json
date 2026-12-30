@@ -96,7 +96,13 @@
     "proof::transaction_step::writer_key": "rust/crates/session/src/session/state/transaction_step.rs",
     "proof::transaction_step::failed_key": "rust/crates/session/src/session/state/transaction_step.rs",
     "proof::transaction_step::released_cut": "rust/crates/session/src/session/state/transaction_step.rs",
-    "proof::transaction_step::commit_access": "rust/crates/session/src/session/state/transaction_step.rs"
+    "proof::transaction_step::commit_access": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::install_step::charged_settings": "rust/crates/session/src/session/state/install_step.rs",
+    "proof::install_step::charged_floor": "rust/crates/session/src/session/state/install_step.rs",
+    "proof::install_step::staged_result": "rust/crates/session/src/session/state/install_step.rs",
+    "proof::install_step::submission_floor": "rust/crates/session/src/session/state/install_step.rs",
+    "proof::install_step::submission_report": "rust/crates/session/src/session/state/install_step.rs",
+    "proof::install_step::read_options": "rust/crates/session/src/session/state/install_step.rs"
   },
   "controls": {
     "uncertain_lookup_loses_key": {
@@ -163,6 +169,40 @@
         {
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
           "function": "submission_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_refusal_lost_without_prior_floor": {
+      "defect": "Ignore a failed first floor charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/install_step.rs",
+          "find": "Some(Err(reason)) => return Err(reason),",
+          "replace": "Some(Err(reason)) => if current.is_some() { return Err(reason); },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/install_step.rs",
+          "function": "charged_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uncharged_service_reports_success": {
+      "defect": "Accept a failed settings charge when no service change was requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/install_step.rs",
+          "find": "Err(reason) => Err(reason),",
+          "replace": "Err(reason) => if placement.is_none() { Ok(()) } else { Err(reason) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/install_step.rs",
+          "function": "charged_settings",
           "category": "postcondition not satisfied"
         }
       ]
