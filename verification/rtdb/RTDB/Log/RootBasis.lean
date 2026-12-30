@@ -12,6 +12,7 @@ A fork child therefore takes the image of its parent's root and neither the posi
 | Model | Rust |
 | --- | --- |
 | `RootBasis` | `durable_roots::RootBasis` |
+| `installedFields` | `RootCut::installed_fields` pairs the log cursor with its root digest |
 | `ownCheckpoint`, `parent`, `cut` | `own`, `parent` and `through` project the source and local position |
 
 A checkpoint is its position and its chain here. The certificates in it are Logkeeper's to verify.
@@ -20,6 +21,16 @@ A checkpoint is its position and its chain here. The certificates in it are Logk
 namespace RTDB.Log.RootBasis
 
 open _root_.Logkeeper.Ideal (ChainHash chainTo)
+
+/-- The digest names the installed bytes, independently of the chain at the cursor. -/
+def installedFields {B H : Type} (cursor : B × Nat) (digest : H) : B × Nat × H :=
+  (cursor.1, cursor.2, digest)
+
+theorem installed_fields_identify_root {B H : Type} (one two : B × Nat) (h k : H) :
+    installedFields one h = installedFields two k ↔ one = two ∧ h = k := by
+  cases one
+  cases two
+  simp [installedFields, and_assoc]
 
 structure Checkpoint (D : Type) where
   through : Nat
@@ -77,6 +88,10 @@ theorem a_parent_leaves_no_own_checkpoint (basis : RootBasis D C) (proven : Chec
   | empty => cases inherits
   | checkpoint _ => cases inherits
   | lost _ _ => cases inherits
+
+theorem a_parent_leaves_the_local_log_empty (zero : D) (basis : RootBasis D C) (proven : Checkpoint D)
+    (inherits : parent basis = some proven) : cut zero basis = (0, zero) := by
+  simp [cut, a_parent_leaves_no_own_checkpoint basis proven inherits]
 
 theorem an_own_checkpoint_is_the_cut (zero : D) (basis : RootBasis D C) (own : Checkpoint D)
     (stands : ownCheckpoint basis = some own) : cut zero basis = (own.through, own.chain) := by

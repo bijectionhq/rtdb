@@ -32,6 +32,9 @@ impl RootCut {
         out.0 == root.spec_cursor().spec_database(),
         out.1 == root.spec_cursor().spec_through(),
         out.2 == root.spec_digest(),
+        (out.0, out.1.0, out.2) == installed_fields_spec(
+            (root.spec_cursor().spec_database(), root.spec_cursor().spec_through().0), root.spec_digest(),
+        ),
     ))]
     fn installed_fields(root: &DurableRoot) -> (DatabaseId, Lsn, [u8; 32]) {
         let cursor = root.cursor();
@@ -53,10 +56,63 @@ pub enum RootBasis {
     Fork { parent: RootCut },
 }
 
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+verus! {
+
+// lean-link: stored_root_basis = RTDB.Log.RootBasis.installedFields
+pub open spec fn installed_fields_spec<B, H>(cursor: (B, u64), digest: H) -> (B, u64, H) {
+    (cursor.0, cursor.1, digest)
+}
+
+/// Keep the entire borrowed cut opaque to the choice of log.
+// lean-link: stored_root_basis
+pub enum StoredBasis<T> {
+    Empty,
+    Own(T),
+    Fork(T),
+}
+
+pub open spec fn stored_basis(basis: &RootBasis) -> StoredBasis<&RootCut> {
+    match basis {
+        RootBasis::Empty => StoredBasis::Empty,
+        RootBasis::Own(cut) => StoredBasis::Own(cut),
+        RootBasis::Fork { parent } => StoredBasis::Fork(parent),
+    }
+}
+
+// lean-link: stored_root_basis = RTDB.Log.RootBasis.ownCheckpoint
+pub open spec fn basis_own_spec<T>(basis: StoredBasis<T>) -> Option<T> {
+    match basis {
+        StoredBasis::Empty => None,
+        StoredBasis::Own(cut) => Some(cut),
+        StoredBasis::Fork(_) => None,
+    }
+}
+
+// lean-link: stored_root_basis = RTDB.Log.RootBasis.parent
+pub open spec fn basis_parent_spec<T>(basis: StoredBasis<T>) -> Option<T> {
+    match basis {
+        StoredBasis::Empty => None,
+        StoredBasis::Own(_) => None,
+        StoredBasis::Fork(parent) => Some(parent),
+    }
+}
+
+// lean-link: stored_root_basis = RTDB.Log.RootBasis.cut
+pub open spec fn basis_through_spec(own: Option<u64>) -> u64 {
+    match own {
+        Some(position) => position,
+        None => 0,
+    }
+}
+
+}
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 impl RootBasis {
     /// The cut in this database's own log.
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out == basis_own_spec(stored_basis(self)),
         out == match self {
             Self::Own(cut) => Some(cut),
             Self::Empty | Self::Fork { .. } => None,
@@ -71,6 +127,7 @@ impl RootBasis {
 
     /// The root of the parent that a child was born on.
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out == basis_parent_spec(stored_basis(self)),
         out == match self {
             Self::Fork { parent } => Some(parent),
             Self::Empty | Self::Own(_) => None,
@@ -85,6 +142,10 @@ impl RootBasis {
 
     /// Where a root on this basis stands in the log of its database.
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out.0 == basis_through_spec(match basis_own_spec(stored_basis(self)) {
+            Some(local) => Some(local.through.0),
+            None => None,
+        }),
         out.0 == match self {
             Self::Own(cut) => cut.through.0,
             Self::Empty | Self::Fork { .. } => 0,
