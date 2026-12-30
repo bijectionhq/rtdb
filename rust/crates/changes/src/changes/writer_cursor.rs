@@ -8,16 +8,18 @@ use vstd::prelude::*;
 use rtdb_storage_encoding::coord::Version;
 
 /// A hosted feed's exclusive cursor in the writer's signed receipt order.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Deserialize, serde::Serialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct WriterChangeCursor {
     version: Version,
     end: WriterCommitEnd,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Deserialize, serde::Serialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 enum WriterCommitEnd {
     Receipt([u8; 32]),
