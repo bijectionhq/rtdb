@@ -320,8 +320,8 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
-          "find": "    bytes.len() >= 33 && bytes[0] == version\n}\n\n/// The salt behind",
-          "replace": "    bytes.len() >= 33\n}\n\n/// The salt behind"
+          "find": "pub(super) fn has_opening(bytes: &[u8], version: u8) -> bool {\n    bytes.len() >= 33 && bytes[0] == version\n}",
+          "replace": "pub(super) fn has_opening(bytes: &[u8], version: u8) -> bool {\n    bytes.len() >= 33\n}"
         }
       ],
       "expect": [

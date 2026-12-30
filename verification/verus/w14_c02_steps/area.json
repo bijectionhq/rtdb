@@ -449,8 +449,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
-          "find": "    unrestricted && enabled\n}\n\n/// Whether each",
-          "replace": "    { let _ = unrestricted; enabled }\n}\n\n/// Whether each"
+          "find": "pub(crate) fn observes(unrestricted: bool, enabled: bool) -> bool {\n    unrestricted && enabled\n}",
+          "replace": "pub(crate) fn observes(unrestricted: bool, enabled: bool) -> bool {\n    { let _ = unrestricted; enabled }\n}"
         }
       ],
       "expect": [
@@ -534,8 +534,8 @@
       "mutate": [
         {
           "file": "rust/crates/database/src/handle_step.rs",
-          "find": "    ended || faulted\n}\n\n/// Only",
-          "replace": "    { let _ = faulted; ended }\n}\n\n/// Only"
+          "find": "pub(crate) fn follower_finished(ended: bool, faulted: bool) -> bool {\n    ended || faulted\n}",
+          "replace": "pub(crate) fn follower_finished(ended: bool, faulted: bool) -> bool {\n    { let _ = faulted; ended }\n}"
         }
       ],
       "expect": [
@@ -755,8 +755,8 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
-          "find": "        None => i64::MAX,\n    }\n}\n\n/// Whether a walk",
-          "replace": "        None => 0,\n    }\n}\n\n/// Whether a walk"
+          "find": "pub(crate) fn shown_through(last: Option<i64>) -> i64 {\n    match last {\n        Some(time) => time,\n        None => i64::MAX,\n    }\n}",
+          "replace": "pub(crate) fn shown_through(last: Option<i64>) -> i64 {\n    match last {\n        Some(time) => time,\n        None => 0,\n    }\n}"
         }
       ],
       "expect": [
@@ -857,8 +857,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/sql_step.rs",
-          "find": "if id >= 0 { Some(id as u64) } else { None }\n}\n\n/// The position of an event",
-          "replace": "if id > 0 { Some(id as u64) } else { None }\n}\n\n/// The position of an event"
+          "find": "pub(crate) fn transaction_position(id: i64) -> Option<u64> {\n    if id >= 0 { Some(id as u64) } else { None }\n}",
+          "replace": "pub(crate) fn transaction_position(id: i64) -> Option<u64> {\n    if id > 0 { Some(id as u64) } else { None }\n}"
         }
       ],
       "expect": [
@@ -959,8 +959,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
-          "find": "    same_cell && declared\n}\n\n/// Whether a pool",
-          "replace": "    { let _ = same_cell; declared }\n}\n\n/// Whether a pool"
+          "find": "pub(crate) fn names_local_loss(same_cell: bool, declared: bool) -> bool {\n    same_cell && declared\n}",
+          "replace": "pub(crate) fn names_local_loss(same_cell: bool, declared: bool) -> bool {\n    { let _ = same_cell; declared }\n}"
         }
       ],
       "expect": [
@@ -976,8 +976,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
-          "find": "    domain && class\n}\n\n/// The generation",
-          "replace": "    domain || class\n}\n\n/// The generation"
+          "find": "pub(crate) fn storage_described(domain: bool, class: bool) -> bool {\n    domain && class\n}",
+          "replace": "pub(crate) fn storage_described(domain: bool, class: bool) -> bool {\n    domain || class\n}"
         }
       ],
       "expect": [

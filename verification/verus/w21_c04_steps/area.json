@@ -102,8 +102,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
-          "find": "        RootSection::Statistics => RootPage::Statistics,\n        RootSection::InstantSeries | RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}\n\n#[cfg_attr",
-          "replace": "        RootSection::Statistics => RootPage::Registers,\n        RootSection::InstantSeries | RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}\n\n#[cfg_attr"
+          "find": "pub(crate) fn section_page(section: RootSection) -> RootPage {\n    match section {\n        RootSection::RowAddresses | RootSection::Definitions | RootSection::Retention\n        | RootSection::Tables => RootPage::Schema,\n        RootSection::Statistics => RootPage::Statistics,\n        RootSection::InstantSeries | RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}",
+          "replace": "pub(crate) fn section_page(section: RootSection) -> RootPage {\n    match section {\n        RootSection::RowAddresses | RootSection::Definitions | RootSection::Retention\n        | RootSection::Tables => RootPage::Schema,\n        RootSection::Statistics => RootPage::Registers,\n        RootSection::InstantSeries | RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}"
         }
       ],
       "expect": [
@@ -153,8 +153,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
-          "find": "{ held + bytes } else { usize::MAX }\n}\n\n/// The bytes of",
-          "replace": "{ bytes } else { usize::MAX }\n}\n\n/// The bytes of"
+          "find": "pub(crate) fn grown(held: usize, bytes: usize) -> usize {\n    if bytes <= usize::MAX - held { held + bytes } else { usize::MAX }\n}",
+          "replace": "pub(crate) fn grown(held: usize, bytes: usize) -> usize {\n    if bytes <= usize::MAX - held { bytes } else { usize::MAX }\n}"
         }
       ],
       "expect": [

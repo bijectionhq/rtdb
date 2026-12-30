@@ -654,8 +654,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
-          "find": "    value\n}\n\n/// The year that a sign",
-          "replace": "    0\n}\n\n/// The year that a sign"
+          "find": "    proof! { assert(digits@.take(digits@.len() as int) =~= digits@); }\n    value\n}",
+          "replace": "    proof! { assert(digits@.take(digits@.len() as int) =~= digits@); }\n    0\n}"
         }
       ],
       "expect": [
@@ -931,8 +931,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/trie/memory/memory_step.rs",
-          "find": "    pending == 0\n}\n\n/// The exclusive",
-          "replace": "    true\n}\n\n/// The exclusive"
+          "find": "pub(super) fn is_settled(pending: usize) -> bool {\n    pending == 0\n}",
+          "replace": "pub(super) fn is_settled(pending: usize) -> bool {\n    true\n}"
         }
       ],
       "expect": [

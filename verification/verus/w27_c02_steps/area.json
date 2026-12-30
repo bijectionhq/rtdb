@@ -108,8 +108,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
-          "find": "        Action::Erase => Turn::Mark,\n        Action::Resolve => Turn::Resolve,\n    }\n}\n\n/// The turn",
-          "replace": "        Action::Erase => Turn::Resolve,\n        Action::Resolve => Turn::Resolve,\n    }\n}\n\n/// The turn"
+          "find": "pub(crate) fn turn(action: Action) -> Turn {\n    match action {\n        Action::Behind => {\n            let (behind, whole, parts) = merge::hidden();\n            Turn::Hidden { behind, whole, parts }\n        }\n        Action::Erase => Turn::Mark,\n        Action::Resolve => Turn::Resolve,\n    }\n}",
+          "replace": "pub(crate) fn turn(action: Action) -> Turn {\n    match action {\n        Action::Behind => {\n            let (behind, whole, parts) = merge::hidden();\n            Turn::Hidden { behind, whole, parts }\n        }\n        Action::Erase => Turn::Resolve,\n        Action::Resolve => Turn::Resolve,\n    }\n}"
         }
       ],
       "expect": [

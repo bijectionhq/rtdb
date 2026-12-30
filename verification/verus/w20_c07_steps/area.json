@@ -437,8 +437,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
-          "find": "        None => usize::MAX,\n    }\n}\n\n/// The deadline",
-          "replace": "        None => 0,\n    }\n}\n\n/// The deadline"
+          "find": "pub(crate) fn issuer_rank(place: Option<usize>) -> usize {\n    match place {\n        Some(place) => place,\n        None => usize::MAX,\n    }\n}",
+          "replace": "pub(crate) fn issuer_rank(place: Option<usize>) -> usize {\n    match place {\n        Some(place) => place,\n        None => 0,\n    }\n}"
         }
       ],
       "expect": [

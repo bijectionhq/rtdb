@@ -675,8 +675,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
-          "find": "        None => true,\n    }\n}\n\n/// How an extremum",
-          "replace": "        None => false,\n    }\n}\n\n/// How an extremum"
+          "find": "pub(super) fn is_inline(direct: bool, scalar: Option<bool>) -> bool {\n    direct && match scalar {\n        Some(scalar) => scalar,\n        None => true,\n    }\n}",
+          "replace": "pub(super) fn is_inline(direct: bool, scalar: Option<bool>) -> bool {\n    direct && match scalar {\n        Some(scalar) => scalar,\n        None => false,\n    }\n}"
         }
       ],
       "expect": [

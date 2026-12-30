@@ -59,8 +59,8 @@
       "mutate": [
         {
           "file": "rust/crates/embedded/src/journal/journal_step.rs",
-          "find": "        Registration::Attachment => 4,\n    }\n}\n\n/// Whether an image fits",
-          "replace": "        Registration::Attachment => 3,\n    }\n}\n\n/// Whether an image fits"
+          "find": "pub(super) fn domain(registration: Registration) -> u8 {\n    match registration {\n        Registration::Family => 2,\n        Registration::Installation => 3,\n        Registration::Attachment => 4,\n    }\n}",
+          "replace": "pub(super) fn domain(registration: Registration) -> u8 {\n    match registration {\n        Registration::Family => 2,\n        Registration::Installation => 3,\n        Registration::Attachment => 3,\n    }\n}"
         }
       ],
       "expect": [
@@ -161,8 +161,8 @@
       "mutate": [
         {
           "file": "rust/crates/embedded/src/journal/journal_step.rs",
-          "find": "    } else if at == through && same_image {\n        Standing::Held\n    } else {\n        Standing::Retired\n    }\n}\n\n/// Whether the decision",
-          "replace": "    } else if at == through {\n        Standing::Held\n    } else {\n        Standing::Retired\n    }\n}\n\n/// Whether the decision"
+          "find": "pub(super) fn checkpoint_standing(at: u64, through: u64, same_image: bool) -> Standing {\n    if at > through {\n        Standing::Excluded\n    } else if at == through && same_image {\n        Standing::Held\n    } else {\n        Standing::Retired\n    }\n}",
+          "replace": "pub(super) fn checkpoint_standing(at: u64, through: u64, same_image: bool) -> Standing {\n    if at > through {\n        Standing::Excluded\n    } else if at == through {\n        Standing::Held\n    } else {\n        Standing::Retired\n    }\n}"
         }
       ],
       "expect": [
