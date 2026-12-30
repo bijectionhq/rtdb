@@ -2,11 +2,10 @@ use std::alloc::Layout;
 use std::cell::RefCell;
 use std::ptr::NonNull;
 
-use allocator_api2::alloc::Allocator;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::allocation::AllocationScope;
-use crate::credit::{BudgetAlloc, Credit, FundedVec, try_push};
+use crate::credit::{BudgetAlloc, Credit, FundedVec};
 use crate::memory::MemoryBudget;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -15,41 +14,124 @@ mod arena_step;
 /// Minimum chunk size allocated by [`FundedArena`] when no larger allocation is requested.
 pub const DEFAULT_ARENA_CHUNK_BYTES: usize = 4096;
 
-struct Chunk {
-    ptr: NonNull<u8>,
-    layout: Layout,
-    used: usize,
-    alloc: BudgetAlloc,
-}
+use chunk::Chunk;
 
-#[forbid(unsafe_code)]
-impl Chunk {
-    fn new(size: usize, align: usize, alloc: BudgetAlloc) -> Result<Self> {
-        let size = arena_step::chunk_size(size);
-        let layout = Layout::from_size_align(size, arena_step::chunk_align(align)).map_err(|_| arena_overflow())?;
-        let ptr = alloc.allocate(layout).map_err(|_| arena_budget_exceeded(size, alloc.budget()))?;
-        Ok(Self {
-            ptr: ptr.cast::<u8>(),
-            layout,
-            used: 0,
-            alloc,
-        })
+mod chunk {
+    use allocator_api2::alloc::Allocator;
+
+    use super::{ArenaState, BudgetAlloc, Layout, NonNull, Result, arena_budget_exceeded, arena_overflow, arena_step};
+    use crate::credit::try_push;
+
+    // Keep the allocation and its bump cursor private. Even arena code cannot
+    // rewind a live chunk or replace the layout or allocator used by Drop.
+    pub(super) struct Chunk {
+        ptr: NonNull<u8>,
+        layout: Layout,
+        used: usize,
+        alloc: BudgetAlloc,
     }
 
-    fn try_alloc(&mut self, layout: Layout) -> Option<NonNull<u8>> {
-        let base = self.ptr.as_ptr() as usize;
-        let (offset, end) = arena_step::place(base, self.used, layout.align() - 1, layout.size(), self.layout.size())?;
-        self.used = end;
-        // place bounded the entire layout by this chunk and aligned its start.
-        NonNull::new(self.ptr.as_ptr().wrapping_add(offset))
-    }
-}
+    #[forbid(unsafe_code)]
+    impl Chunk {
+        pub(super) fn new(size: usize, align: usize, alloc: BudgetAlloc) -> Result<Self> {
+            let size = arena_step::chunk_size(size);
+            let layout = Layout::from_size_align(size, arena_step::chunk_align(align)).map_err(|_| arena_overflow())?;
+            let ptr = alloc.allocate(layout).map_err(|_| arena_budget_exceeded(size, alloc.budget()))?;
+            Ok(Self {
+                ptr: ptr.cast::<u8>(),
+                layout,
+                used: 0,
+                alloc,
+            })
+        }
 
-impl Drop for Chunk {
-    fn drop(&mut self) {
-        // SAFETY: `self.ptr` was allocated with `self.layout` from `self.alloc` and is deallocated once here.
-        #[allow(unsafe_code)]
-        unsafe { self.alloc.deallocate(self.ptr, self.layout) };
+        pub(super) fn try_alloc(&mut self, layout: Layout) -> Option<NonNull<u8>> {
+            let base = self.ptr.as_ptr() as usize;
+            let (offset, end) = arena_step::place(base, self.used, layout.align() - 1, layout.size(), self.layout.size())?;
+            self.used = end;
+            // place bounded the entire layout by this chunk and aligned its start.
+            NonNull::new(self.ptr.as_ptr().wrapping_add(offset))
+        }
+    }
+
+    impl Drop for Chunk {
+        fn drop(&mut self) {
+            // SAFETY: new stores the base, layout and allocator together.
+            // Only used changes during bumps. Drop consumes the allocation once.
+            #[allow(unsafe_code)]
+            unsafe { self.alloc.deallocate(self.ptr, self.layout) };
+        }
+    }
+
+    #[forbid(unsafe_code)]
+    impl ArenaState {
+        /// Makes `chunk` the newest one.
+        pub(super) fn add(&mut self, chunk: Chunk) -> Result<()> {
+            let bytes = chunk.layout.size();
+            try_push(&mut self.chunks, chunk)?;
+            self.chunk_bytes = arena_step::counted(self.chunk_bytes, bytes);
+            self.next_chunk_bytes = arena_step::chunk_after(self.next_chunk_bytes);
+            Ok(())
+        }
+    }
+
+    #[cfg(test)]
+    #[forbid(unsafe_code)]
+    mod tests {
+        use super::super::{Credit, FundedArena, MemoryBudget};
+        use super::*;
+
+        #[test]
+        fn aligned_bump_can_end_exactly_at_the_chunk_boundary() {
+            let budget = MemoryBudget::new(128);
+            let credit = Credit::with_chunk(&budget, 0);
+            let mut chunk = Chunk::new(64, 32, credit.allocator()).unwrap();
+            let first = chunk.try_alloc(Layout::new::<u8>()).unwrap();
+            let aligned = Layout::from_size_align(32, 32).unwrap();
+            assert!(chunk.try_alloc(Layout::from_size_align(33, 32).unwrap()).is_none());
+            let last = chunk.try_alloc(aligned).unwrap();
+            assert_eq!(last.as_ptr().addr(), first.as_ptr().addr() + 32);
+            assert_eq!(chunk.used, 64);
+            assert!(chunk.try_alloc(Layout::new::<u8>()).is_none());
+        }
+
+        #[test]
+        fn a_refused_chunk_retries_the_layout_with_its_alignment_and_own_credit() {
+            let budget = MemoryBudget::new(128);
+            let arena = FundedArena::new(Credit::with_chunk(&budget, 0));
+            let layout = Layout::from_size_align(33, 32).unwrap();
+            let mut chunk = arena.chunk_for(layout, 256).unwrap();
+            assert_eq!(chunk.layout.size(), 65);
+            assert_eq!(chunk.layout.align(), 32);
+            assert_eq!(budget.used_bytes(), 65);
+            assert!(chunk.try_alloc(layout).is_some());
+            drop(chunk);
+            assert_eq!(budget.used_bytes(), 0);
+            let first = arena.chunk_for(layout, 96).unwrap();
+            assert_eq!(first.layout.size(), 96);
+            assert_eq!(budget.used_bytes(), 96);
+        }
+
+        #[test]
+        fn moving_chunks_keeps_each_allocation_with_its_own_credit() {
+            let small = MemoryBudget::new(64);
+            let large = MemoryBudget::new(128);
+            let small_credit = Credit::with_chunk(&small, 0);
+            let large_credit = Credit::with_chunk(&large, 0);
+            let mut chunks = [
+                Chunk::new(64, 16, small_credit.allocator()).unwrap(),
+                Chunk::new(128, 64, large_credit.allocator()).unwrap(),
+            ];
+            assert_eq!((small.used_bytes(), large.used_bytes()), (64, 128));
+            chunks.swap(0, 1);
+            let [mut first, second] = chunks;
+            let ptr = first.try_alloc(Layout::from_size_align(128, 64).unwrap()).unwrap();
+            assert_eq!(ptr.as_ptr().addr() % 64, 0);
+            drop(second);
+            assert_eq!((small.used_bytes(), large.used_bytes()), (0, 128));
+            drop(first);
+            assert_eq!(large.used_bytes(), 0);
+        }
     }
 }
 
@@ -68,15 +150,6 @@ impl ArenaState {
         let ptr = self.chunks.last_mut()?.try_alloc(layout)?;
         self.allocated_bytes = arena_step::counted(self.allocated_bytes, layout.size());
         Some(ptr)
-    }
-
-    /// Makes `chunk` the newest one.
-    fn add(&mut self, chunk: Chunk) -> Result<()> {
-        let bytes = chunk.layout.size();
-        try_push(&mut self.chunks, chunk)?;
-        self.chunk_bytes = arena_step::counted(self.chunk_bytes, bytes);
-        self.next_chunk_bytes = arena_step::chunk_after(self.next_chunk_bytes);
-        Ok(())
     }
 }
 
@@ -310,20 +383,6 @@ mod tests {
     }
 
     #[test]
-    fn aligned_bump_can_end_exactly_at_the_chunk_boundary() {
-        let budget = MemoryBudget::new(128);
-        let credit = Credit::with_chunk(&budget, 0);
-        let mut chunk = Chunk::new(64, 32, credit.allocator()).unwrap();
-        let first = chunk.try_alloc(Layout::new::<u8>()).unwrap();
-        let aligned = Layout::from_size_align(32, 32).unwrap();
-        assert!(chunk.try_alloc(Layout::from_size_align(33, 32).unwrap()).is_none());
-        let last = chunk.try_alloc(aligned).unwrap();
-        assert_eq!(last.as_ptr().addr(), first.as_ptr().addr() + 32);
-        assert_eq!(chunk.used, 64);
-        assert!(chunk.try_alloc(Layout::new::<u8>()).is_none());
-    }
-
-    #[test]
     fn arena_strings_keep_their_own_utf8_bytes_across_chunk_growth() {
         let budget = MemoryBudget::new(8192);
         let arena = FundedArena::with_chunk_size(Credit::with_chunk(&budget, 0), 64);
@@ -354,23 +413,6 @@ mod tests {
         }
         assert_eq!(credit.in_use_bytes(), 0);
         assert_eq!(budget.used_bytes(), 0);
-    }
-
-    #[test]
-    fn a_refused_chunk_retries_the_layout_with_its_alignment_and_own_credit() {
-        let budget = MemoryBudget::new(128);
-        let arena = FundedArena::new(Credit::with_chunk(&budget, 0));
-        let layout = Layout::from_size_align(33, 32).unwrap();
-        let mut chunk = arena.chunk_for(layout, 256).unwrap();
-        assert_eq!(chunk.layout.size(), 65);
-        assert_eq!(chunk.layout.align(), 32);
-        assert_eq!(budget.used_bytes(), 65);
-        assert!(chunk.try_alloc(layout).is_some());
-        drop(chunk);
-        assert_eq!(budget.used_bytes(), 0);
-        let first = arena.chunk_for(layout, 96).unwrap();
-        assert_eq!(first.layout.size(), 96);
-        assert_eq!(budget.used_bytes(), 96);
     }
 
     #[test]
