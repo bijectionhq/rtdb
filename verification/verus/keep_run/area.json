@@ -1,5 +1,5 @@
 {
-  "summary": "An evicted packet remains owed through its last record. A retry can skip a packet only when retirement or an indexed pack covers every record. Publication advances the archive frontier and discharges the packet.",
+  "summary": "Frame offsets cover the packet through its last record. When an incoming packet fits alone, eviction is necessary exactly when the combined charge exceeds the budget. An evicted packet remains owed through its last record. A retry can skip a packet only when retirement or an indexed pack covers every record. Publication advances the archive frontier and discharges the packet.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/kept_packets.rs"
   ],
@@ -11,6 +11,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::kept_packets_step::record_count": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::frame_position": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::remaining": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::evict": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
     "proof::kept_packets_step::contains": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
     "proof::kept_packets_step::covered": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
     "proof::kept_packets_step::needs_index": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
@@ -22,11 +26,58 @@
     "proof::kept_packets_step::continues": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
     "proof::kept_packets_step::full": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
     "proof::kept_packets_step::needs_full_pack": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::laws::counted_frames_map_to_packet_positions": "verification/verus/keep_run/laws.rs",
+    "proof::laws::eviction_is_needed_only_for_a_combined_excess": "verification/verus/keep_run/laws.rs",
     "proof::laws::a_skipped_packet_is_accounted_for": "verification/verus/keep_run/laws.rs",
     "proof::laws::eviction_preserves_an_owed_proof": "verification/verus/keep_run/laws.rs",
     "proof::laws::publication_discharges_the_packet": "verification/verus/keep_run/laws.rs"
   },
   "controls": {
+    "singleton_counts_as_empty": {
+      "defect": "A one-record commit contributes nothing to the pack.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "find": "{ last - first + 1 }", "replace": "{ if first == last { 0 } else { last - first + 1 } }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "function": "record_count", "category": "postcondition not satisfied"}]
+    },
+    "frame_offset_loses_packet_origin": {
+      "defect": "The reader reports a packet-relative offset as an absolute log position.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "find": "{ first + index as u64 }", "replace": "{ index as u64 }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "function": "frame_position", "category": "postcondition not satisfied"}]
+    },
+    "oversized_packet_displaces_everything": {
+      "defect": "A packet too large to hold alone triggers eviction of all held frames.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "find": "if incoming > limit { None }", "replace": "if incoming > limit { Some(0) }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "function": "remaining", "category": "postcondition not satisfied"}]
+    },
+    "reserve_the_incoming_charge_as_free_space": {
+      "defect": "The eviction budget equals the incoming charge instead of the space left after it.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "find": "else { Some(limit - incoming) }", "replace": "else { Some(incoming) }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "function": "remaining", "category": "postcondition not satisfied"}]
+    },
+    "zero_room_disables_eviction": {
+      "defect": "The writer keeps old frames when the incoming packet needs the entire budget.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "find": "{ held > available }", "replace": "{ available != 0 && held > available }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "function": "evict", "category": "postcondition not satisfied"}]
+    },
+    "lookup_skips_the_first_frame": {
+      "defect": "Lookup treats zero as a missing frame index.",
+      "mutate": [{"file": "verification/verus/keep_run/laws.rs", "find": "if (index as u64) < record_count(first, last)", "replace": "if index != 0 && (index as u64) < record_count(first, last)"}],
+      "expect": [{"file": "verification/verus/keep_run/laws.rs", "function": "counted_frames_map_to_packet_positions", "category": "postcondition not satisfied"}]
+    },
+    "lookup_always_returns_the_packet_start": {
+      "defect": "A match in a later frame resolves to the first record.",
+      "mutate": [{"file": "verification/verus/keep_run/laws.rs", "find": "Some(frame_position(first, index))", "replace": "Some(frame_position(first, 0))"}],
+      "expect": [{"file": "verification/verus/keep_run/laws.rs", "function": "counted_frames_map_to_packet_positions", "category": "postcondition not satisfied"}]
+    },
+    "eviction_checks_the_whole_limit": {
+      "defect": "The writer ignores the incoming charge when deciding whether to evict.",
+      "mutate": [{"file": "verification/verus/keep_run/laws.rs", "find": "Some(evict(held, available))", "replace": "Some(evict(held, limit))"}],
+      "expect": [{"file": "verification/verus/keep_run/laws.rs", "function": "eviction_is_needed_only_for_a_combined_excess", "category": "postcondition not satisfied"}]
+    },
+    "oversize_treated_as_a_fit": {
+      "defect": "The caller interprets an oversized packet as one it can keep without eviction.",
+      "mutate": [{"file": "verification/verus/keep_run/laws.rs", "find": "None => None,", "replace": "None => Some(false),"}],
+      "expect": [{"file": "verification/verus/keep_run/laws.rs", "function": "eviction_is_needed_only_for_a_combined_excess", "category": "postcondition not satisfied"}]
+    },
     "exclude_last_record": {
       "defect": "A pack excludes its own final record.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "find": "first <= at && at <= last", "replace": "first <= at && at < last"}],

@@ -1,9 +1,36 @@
 //! A retry may skip an owed packet only when the archive accounts for every record in it.
 
-use crate::kept_packets_step::{archive_frontier, covered, holds, needs_index, owed_through, retain_commit};
+use crate::kept_packets_step::{
+    archive_frontier, covered, evict, frame_position, holds, needs_index, owed_through, record_count,
+    remaining, retain_commit,
+};
 use vstd::prelude::*;
 
 verus! {
+
+fn counted_frames_map_to_packet_positions(first: u64, last: u64, index: usize) -> (at: Option<u64>)
+    requires first <= last, last - first < u64::MAX,
+    ensures
+        at.is_some() <==> first as int + index as int <= last,
+        at matches Some(position) ==> holds(first, last, position) && position - first == index as int,
+{
+    if (index as u64) < record_count(first, last) {
+        Some(frame_position(first, index))
+    } else {
+        None
+    }
+}
+
+fn eviction_is_needed_only_for_a_combined_excess(limit: usize, incoming: usize, held: usize) -> (decision: Option<bool>)
+    ensures
+        decision.is_none() <==> incoming > limit,
+        decision matches Some(remove) ==> (remove <==> held as int + incoming as int > limit),
+{
+    match remaining(limit, incoming) {
+        None => None,
+        Some(available) => Some(evict(held, available)),
+    }
+}
 
 fn a_skipped_packet_is_accounted_for(
     first: u64, last: u64, retired: u64, start: u64, end: u64, at: Ghost<u64>,

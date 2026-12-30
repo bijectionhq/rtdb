@@ -1188,7 +1188,7 @@ The table says what is registered. A run record says what passed.
 | [`join_push`](../verus/join_push/area.json) | 13 | 14 | `rust/crates/plan/src/join_push.rs` |
 | [`join_sides`](../verus/join_sides/area.json) | 8 | 10 | `rust/crates/query-operators/src/join_sides.rs` |
 | [`junction`](../verus/junction/area.json) | 1 | 5 | `rust/crates/lang/src/junction.rs` |
-| [`keep_run`](../verus/keep_run/area.json) | 14 | 14 | `rust/crates/writer/src/pipeline/kept_packets_step.rs` |
+| [`keep_run`](../verus/keep_run/area.json) | 20 | 23 | `rust/crates/writer/src/pipeline/kept_packets_step.rs` |
 | [`kek_rotation`](../verus/kek_rotation/area.json) | 6 | 7 | `rust/crates/cell/src/control/kek_rotation.rs` |
 | [`kek_run`](../verus/kek_run/area.json) | 3 | 6 | `rust/crates/keys/src/kek_run.rs` |
 | [`kept_arm`](../verus/kept_arm/area.json) | 4 | 4 | `rust/crates/tx-derive/src/family/request/kept_arm.rs` |

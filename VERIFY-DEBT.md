@@ -892,6 +892,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Require packet offsets and eviction decisions in keep_run (2026-12-30, unverified).**
+  Run the bindings gate and full controls for `keep_run` centrally.
+  The four writer helpers and two composition laws have nine new controls targeting postconditions.
+
 - [ ] **test(bindings): require six checkpoint helpers and add 17 controls in kept_ending (2026-12-30, unverified).**
   Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py kept_ending --full-controls` centrally.
   Each new mutation should fail the named function's postcondition.
