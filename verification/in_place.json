@@ -17973,6 +17973,20 @@
           "find": "address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
           "replace": "address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }",
           "defect": "Compare two addresses in the opposite order."
+        },
+        "pool_conserved_with_surplus": {
+          "function": "rtdb_bounds::bound::pool::conserved",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
+          "find": "=> held == owed,",
+          "replace": "=> held <= owed,",
+          "defect": "Accept a pool that lost blocks."
+        },
+        "pool_lends_smaller_share": {
+          "function": "rtdb_bounds::bound::pool::lent",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
+          "find": "Some(if need < free / 2 {",
+          "replace": "Some(if need > free / 2 {",
+          "defect": "Lend the smaller of the need and half of what is free."
         }
       }
     },
@@ -31862,6 +31876,62 @@
           "find": "(false, true, _) => HeadLineKind::Cold,",
           "replace": "(false, true, _) => HeadLineKind::Hot,",
           "defect": "Report a parked line as hot."
+        },
+        "admission_wait_ignores_remaining": {
+          "function": "rtdb_cell::agent::admission::admission_w44_step::next_wait",
+          "file": "rust/crates/cell/src/agent/admission/admission_w44_step.rs",
+          "find": "tick_nanos(remaining)))",
+          "replace": "tick_nanos(1)))",
+          "defect": "Wait one nanosecond whatever time remains."
+        },
+        "queue_owed_turn_not_spent": {
+          "function": "rtdb_cell::agent::queue_step::Queue::next_owed",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "        self.owed -= 1;\n        self.give_turn()",
+          "replace": "        self.give_turn()",
+          "defect": "Begin an owed turn without spending it."
+        },
+        "queue_pass_keeps_owed_turn": {
+          "function": "rtdb_cell::agent::queue_step::Queue::pass",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "if self.is_anothers_turn(Some(id)) || self.granted.is_none() { return None; }\n        self.next_owed()",
+          "replace": "if self.is_anothers_turn(Some(id)) || self.granted.is_none() { return None; }\n        self.give_turn()",
+          "defect": "Pass the turn on without taking it from the owed turns."
+        },
+        "loss_recheck_ignores_cell": {
+          "function": "rtdb_cell::lifecycle::region_recovery::loss_step::recheck",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+          "find": "if !cell || now < before {",
+          "replace": "if !cell && now < before {",
+          "defect": "Call an observation stable when only the cell or only the clock regressed."
+        },
+        "placed_without_receipt_blames_grant": {
+          "function": "rtdb_cell::lifecycle::placed_step::placed_step",
+          "file": "rust/crates/cell/src/lifecycle/placed_step.rs",
+          "find": "    if !shown.receipt {\n        return PlacedStep::AnotherCaller;",
+          "replace": "    if !shown.receipt {\n        return PlacedStep::NotGranted;",
+          "defect": "Report a missing receipt as a missing grant."
+        },
+        "whole_source_accepts_partial_match": {
+          "function": "rtdb_cell::lifecycle::region_recovery::partner::partner_step::whole_source",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+          "find": "    image == source && point == source\n",
+          "replace": "    image == source || point == source\n",
+          "defect": "Accept a source when only its image or only its point agrees."
+        },
+        "suspending_seat_serves": {
+          "function": "rtdb_cell::lifecycle::seats::grant_step::judge_grant",
+          "file": "rust/crates/cell/src/lifecycle/seats/grant_step.rs",
+          "find": "Stood::Suspending(retired) => Granted::ErasureOnly(retired),\n        Stood::Serving(retired) | Stood::Resuming(retired) => {",
+          "replace": "Stood::Suspending(retired) => Granted::Serving(retired),\n        Stood::Serving(retired) | Stood::Resuming(retired) => {",
+          "defect": "Let a suspending seat serve all work."
+        },
+        "entry_after_handoff": {
+          "function": "rtdb_cell::residency::entry_step::judge_entry",
+          "file": "rust/crates/cell/src/residency/entry_step.rs",
+          "find": "if serving && !handed_off {",
+          "replace": "if serving || !handed_off {",
+          "defect": "Enter a cell that was handed off or does not serve."
         }
       },
       "left_out": {
@@ -45492,6 +45562,76 @@
           "find": "Some(true) => Some(Some(&self.bytes[self.offsets[at] as usize..self.offsets[at + 1] as usize])),",
           "replace": "Some(true) => Some(None),",
           "defect": "Hide a text whose validity bit is set."
+        },
+        "message_body_swaps_start_and_length": {
+          "function": "rtdb_columnar::ipc::message_place::body_place",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "field::span(metadata_end, length, held)",
+          "replace": "field::span(length, metadata_end, held)",
+          "defect": "Start the body at its length instead of behind the metadata."
+        },
+        "cell_charge_counts_cells": {
+          "function": "rtdb_columnar::rows_only::rows_only_step::cell_charge",
+          "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+          "find": "    add_estimate(charged, bytes)\n",
+          "replace": "    add_estimate(charged, held)\n",
+          "defect": "Charge a quarter of the estimate for the copied cells."
+        },
+        "list_view_ignores_size": {
+          "function": "rtdb_columnar::rows_only::rows_only_step::list_view_step",
+          "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+          "find": "match end.checked_add(size) {",
+          "replace": "match end.checked_add(offset) {",
+          "defect": "Advance a list view by its offset instead of its size."
+        },
+        "text_view_advances_by_offset": {
+          "function": "rtdb_columnar::rows_only::rows_only_step::text_view_step",
+          "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+          "find": "match end.checked_add(length) {",
+          "replace": "match end.checked_add(offset) {",
+          "defect": "Advance a text view by its offset instead of its length."
+        },
+        "leg_map_keeps_leg": {
+          "function": "rtdb_columnar::union_legs::LegMap::there",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "        self.to[leg as usize]\n",
+          "replace": "        Some(leg)\n",
+          "defect": "Answer the leg that was asked for instead of the one it becomes."
+        },
+        "leg_kept_when_nullable": {
+          "function": "rtdb_columnar::union_legs::keeps_leg",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "    null_leg || !nullable\n",
+          "replace": "    null_leg || nullable\n",
+          "defect": "Keep a nullable value leg and rebuild one without nulls."
+        },
+        "target_slot_treats_value_as_padding": {
+          "function": "rtdb_columnar::union_legs::target_slot",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "    writing_leg(false, count, accepts)\n",
+          "replace": "    writing_leg(true, count, accepts)\n",
+          "defect": "Choose the first target without asking whether it accepts the leg."
+        },
+        "field_action_swaps_inspection": {
+          "function": "rtdb_columnar::column_presence::field_action",
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "{ FieldAction::Inspect } else { FieldAction::Declared }",
+          "replace": "{ FieldAction::Declared } else { FieldAction::Inspect }",
+          "defect": "Inspect the declared fields and trust the others."
+        },
+        "null_inspection_of_unchanged": {
+          "function": "rtdb_columnar::column_presence::inspect_nulls",
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "return false; }\n    changed\n",
+          "replace": "return false; }\n    !changed\n",
+          "defect": "Inspect the nulls of an unchanged field only."
+        },
+        "leg_review_swaps_normalize": {
+          "function": "rtdb_columnar::column_presence::review_leg",
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "{ LegReview::Normalize } else { LegReview::CheckExecution }",
+          "replace": "{ LegReview::CheckExecution } else { LegReview::Normalize }",
+          "defect": "Normalize a leg only when nothing asks for it."
         }
       },
       "left_out": {
@@ -60033,6 +60173,27 @@
           "find": "_ => Hold::Undropped,",
           "replace": "_ => Hold::OpenSegment,",
           "defect": "Report every kept frame as part of the open segment."
+        },
+        "nearest_scope_swaps_places": {
+          "function": "rtdb_erasure::passes::erasure::fold::fold_step::nearest_at",
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "return Some((rank, at))",
+          "replace": "return Some((at, rank))",
+          "defect": "Answer the place in the scopes as the rank and the rank as the place."
+        },
+        "hold_move_not_recorded": {
+          "function": "rtdb_erasure::passes::erasure::swap::hold::Hold::move_to",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "        self.until = to;\n        self.moved_at = self.reached;\n",
+          "replace": "        self.until = to;\n",
+          "defect": "Move the end without recording the reach at which it moved."
+        },
+        "hidden_only_without_roots": {
+          "function": "rtdb_erasure::passes::erasure::unseen::hidden",
+          "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+          "find": "starts <= root.until { return false; }\n        next += 1;\n    }\n    next > 0\n",
+          "replace": "starts <= root.until { return false; }\n        next += 1;\n    }\n    next == 0\n",
+          "defect": "Hide an entry only when no root is known."
         }
       },
       "left_out": {
@@ -90014,6 +90175,48 @@
           "find": "if scaled > usize::MAX - overhead {",
           "replace": "if scaled >= usize::MAX - overhead {",
           "defect": "Refuse an overhead that fits exactly."
+        },
+        "xor_window_ignores_leading": {
+          "function": "rtdb_format::float_xor::window_step::Window::named",
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "trailing: 64 - leading - len }",
+          "replace": "trailing: 64 - len }",
+          "defect": "Leave the leading zeros out of the trailing count."
+        },
+        "chunk_span_runs_to_footer": {
+          "function": "rtdb_format::parquet::pages::pages_step::chunk_span",
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "find": "{ Ok((start, end)) }",
+          "replace": "{ Ok((start, footer)) }",
+          "defect": "Extend a column chunk to the footer."
+        },
+        "footer_covers_tail": {
+          "function": "rtdb_format::parquet::tail::footer_place",
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "find": "    Ok(start..end)\n",
+          "replace": "    Ok(start..length)\n",
+          "defect": "Count the closing bytes of the file as footer."
+        },
+        "bitmap_cursor_not_advanced": {
+          "function": "rtdb_format::timeseries::retraction_frame::read_bitmap",
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "    *input = rest;\n    Ok(bitmap)\n",
+          "replace": "    Ok(bitmap)\n",
+          "defect": "Take a bitmap without moving the cursor past it."
+        },
+        "bits_all_marked": {
+          "function": "rtdb_format::timeseries::column_store::pack_bits",
+          "file": "rust/crates/format/src/timeseries/column_store.rs",
+          "find": "if items[at] { bits.mark(at); }",
+          "replace": "bits.mark(at);",
+          "defect": "Mark every bit, set or not."
+        },
+        "page_limit_needs_both_refusals": {
+          "function": "rtdb_format::trie::reach_step::may_limit",
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "if !read.projects || !beside { return false; }",
+          "replace": "if !read.projects && !beside { return false; }",
+          "defect": "Go on to the matches when the scan projects no times or no match lies beside the page."
         }
       },
       "features": [
@@ -96402,6 +96605,20 @@
           "find": "None => Err(Unnamed),",
           "replace": "None => Ok(None),",
           "defect": "Accept a kept object that names no root."
+        },
+        "seal_mark_forgets_previous": {
+          "function": "rtdb_gc::retirement_seals::retirement_seals_step::advance",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
+          "find": "Some(mark_for(previous, reason))",
+          "replace": "Some(mark_for(None, reason))",
+          "defect": "Forget the earlier reason when a second one is recorded."
+        },
+        "protected_page_inverts_remaining": {
+          "function": "rtdb_gc::catalog_candidates::protect",
+          "file": "rust/crates/gc/src/catalog_candidates.rs",
+          "find": "    Ok(!keys.is_empty())\n",
+          "replace": "    Ok(keys.is_empty())\n",
+          "defect": "Report candidates exactly when none is left."
         }
       },
       "left_out": {
@@ -106491,6 +106708,13 @@
           "find": "(face_start(face, first), last)",
           "replace": "(first, last)",
           "defect": "The lower bound does not move to the start of the face."
+        },
+        "router_activated_at_staging": {
+          "function": "rtdb_index::router_rules::activated",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "Ok(RouterGenerationState::Active { activated_at: at })",
+          "replace": "Ok(RouterGenerationState::Active { activated_at: staged_at })",
+          "defect": "Date the activation of a router at its staging."
         }
       }
     },
@@ -109801,6 +110025,13 @@
           "find": "Some(permanent) => Some(Self { permanent, record: self.record }),",
           "replace": "Some(_) => Some(Self { permanent: self.permanent, record: self.record }),",
           "defect": "Leave a permanent message out of the sum."
+        },
+        "stream_length_omits_body": {
+          "function": "rtdb_ipc::funded_step::after_message",
+          "file": "rust/crates/ipc/src/funded_step.rs",
+          "find": "match next.checked_add(marker) {",
+          "replace": "match end.checked_add(marker) {",
+          "defect": "Leave the body out of the length of the stream."
         }
       }
     },
@@ -126020,6 +126251,27 @@
           "find": "(None, None) => JoinBuildReason::UnknownInputs,",
           "replace": "(None, None) => JoinBuildReason::KnownInput,",
           "defect": "Explain a choice between unknown inputs by a known one."
+        },
+        "merged_selections_swap_tests": {
+          "function": "rtdb_plan::rule_shapes::merge_selections",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "Some(Built::Select { test: BuiltTest::Then(query.first.expr, query.test.expr)",
+          "replace": "Some(Built::Select { test: BuiltTest::Then(query.test.expr, query.first.expr)",
+          "defect": "Ask the upper test before the lower one."
+        },
+        "selected_condition_swaps_tests": {
+          "function": "rtdb_plan::rule_shapes::select_into_condition",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "Some(on) => BuiltTest::Both(on.expr, query.test.expr),\n        None => BuiltTest::Given(query.test.expr),",
+          "replace": "Some(on) => BuiltTest::Both(query.test.expr, on.expr),\n        None => BuiltTest::Given(query.test.expr),",
+          "defect": "Put the selection before the join condition."
+        },
+        "split_marks_empty_rest": {
+          "function": "rtdb_plan::tests_beneath::split_candidates",
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "let mark = if kept.is_empty() { None } else { Some(kept) };",
+          "replace": "let mark = Some(kept);",
+          "defect": "Mark a residual table that holds no candidate."
         }
       },
       "in_part": [
@@ -140248,6 +140500,27 @@
           "find": "PreparedCell::Evaluate => true,",
           "replace": "PreparedCell::Evaluate => false,",
           "defect": "Report an unevaluated column as ready."
+        },
+        "question_forgets_present": {
+          "function": "rtdb_query::judge::unchanged::Question::at",
+          "file": "rust/crates/query/src/judge/unchanged.rs",
+          "find": "Some(Self { present, until, commit })",
+          "replace": "Some(Self { present: None, until, commit })",
+          "defect": "Judge a read of the present as one over a fixed valid time."
+        },
+        "walk_omits_row_past_page": {
+          "function": "rtdb_query::sections::read::page_room::WalkCount::wants",
+          "file": "rust/crates/query/src/sections/read/page_room.rs",
+          "find": "{ left } else { left + 1 }",
+          "replace": "{ left } else { left }",
+          "defect": "Never ask for the row past the page."
+        },
+        "text_groups_take_rows": {
+          "function": "rtdb_query::operators::group_table_step::choose_group_layout",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
+          "find": "FlatKeyTag::Utf8 => GroupLayoutKind::Texts,",
+          "replace": "FlatKeyTag::Utf8 => GroupLayoutKind::Rows,",
+          "defect": "Group a single text column by whole rows."
         }
       },
       "left_out": {
@@ -151866,6 +152139,41 @@
           "find": "assert(self.visited(i as int, at));\n                }\n            }\n        }\n",
           "replace": "assert(self.visited(i as int, at));\n                }\n            }\n        }\n        history.publications.clear();\n",
           "defect": "Lose the publications of a history while its seals resume."
+        },
+        "reserved_scan_repeats_first": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::none_reserved",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "let named = name(items[at]);",
+          "replace": "let named = name(items[0]);",
+          "defect": "Ask only for the first item whether its name is reserved."
+        },
+        "taken_items_repeat_first": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::take_in",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "into.enter(items[at]);",
+          "replace": "into.enter(items[0]);",
+          "defect": "Enter the first item in place of each one."
+        },
+        "unadded_items_take_added": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::take_unadded",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "if !added.holds(&item) { into.enter(item); }",
+          "replace": "if added.holds(&item) { into.enter(item); }",
+          "defect": "Take the items that the root adds and leave the others."
+        },
+        "seal_entry_tagged_as_catalog": {
+          "function": "rtdb_reclaim_ledger::collection::codec::put_entry",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "            bytes.push(1);\n            bytes.extend_from_slice(&object);",
+          "replace": "            bytes.push(0);\n            bytes.extend_from_slice(&object);",
+          "defect": "Write a seal constraint under the catalog tag."
+        },
+        "root_digest_before_position": {
+          "function": "rtdb_reclaim_ledger::collection::codec::put_root",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    bytes.extend_from_slice(&word::encode(held.0));\n    bytes.extend_from_slice(&held.1);\n",
+          "replace": "    bytes.extend_from_slice(&held.1);\n    bytes.extend_from_slice(&word::encode(held.0));\n",
+          "defect": "Write the two parts of a root in the wrong order."
         }
       },
       "areas_only": [
@@ -209755,6 +210063,34 @@
           "find": "ensures placed(at.take(first), rows, first, says),",
           "replace": "ensures placed(at.take(first), rows, first + 1, says),",
           "defect": "Count one write more than the shorter placing has."
+        },
+        "earliest_change_keeps_later": {
+          "function": "rtdb_tx::transact::adapter_resolve::whole_change::earliest",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/whole_change.rs",
+          "find": "if held <= at { Some(held) }",
+          "replace": "if held >= at { Some(held) }",
+          "defect": "Keep the later of two changes."
+        },
+        "receipt_fields_drop_namespace": {
+          "function": "rtdb_tx::transact::receipts::body::fields",
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "let result = Fields { fingerprint, namespace, intent };",
+          "replace": "let result = Fields { fingerprint, namespace: None, intent };",
+          "defect": "Lose the namespace of a stored receipt."
+        },
+        "restored_receipt_loses_position": {
+          "function": "rtdb_tx::transact::receipts::retained::Retained::after_restore",
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "if undone { return Self::Redacted { position, system_time }; }",
+          "replace": "if undone { return Self::Redacted { position: 0, system_time }; }",
+          "defect": "Redact an undone answer at position zero."
+        },
+        "exhausted_cut_called_not_adjacent": {
+          "function": "rtdb_tx::replay::cut::replay",
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "else { return Err(Misplaced::Exhausted); };",
+          "replace": "else { return Err(Misplaced::NotAdjacent); };",
+          "defect": "Report a cut at the last position as not adjacent."
         }
       }
     },
