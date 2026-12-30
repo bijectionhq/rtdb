@@ -173700,6 +173700,13 @@
           "replace": "ensures final(self).held(key) == Some(made)",
           "defect": "Allows a successful write to erase unrelated entries."
         },
+        "keyed_contract_take_clears_neighbors": {
+          "function": "rtdb_storage_encoding::keyed::alter",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "== defined_entry(*key, other, old(self).held(other), None)",
+          "replace": "== None",
+          "defect": "Allows taking one entry to clear every unrelated key before the callback runs."
+        },
         "keyed_contract_take_retains_entry": {
           "function": "rtdb_storage_encoding::keyed::alter",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
@@ -173714,12 +173721,26 @@
           "replace": "out ==> self.has(*item)",
           "defect": "Allows membership probes to miss stored items."
         },
+        "keyed_contract_enter_leaves_set_unchanged": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_enter_pair",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "membership_transition(old(self).has(item), false, out, final(self).has(item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false)",
+          "replace": "forall|other: T| #[trigger] final(self).has(other) == old(self).has(other)",
+          "defect": "Allows either set to report a successful insertion while leaving the edited member unchanged."
+        },
         "keyed_contract_enter_drops_peer": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_enter_pair",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "== edited_member(other == item, old(self).has(other), false)",
           "replace": "== (other == item)",
           "defect": "Allows either set to lose every other member on insertion."
+        },
+        "keyed_contract_leave_leaves_set_unchanged": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_leave_pair",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "membership_transition(old(self).has(*item), true, out, final(self).has(*item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true)",
+          "replace": "forall|other: T| #[trigger] final(self).has(other) == old(self).has(other)",
+          "defect": "Allows either set to report a successful removal while leaving the edited member unchanged."
         },
         "keyed_contract_leave_drops_peer": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_leave_pair",
@@ -173762,6 +173783,20 @@
           "find": "out == old(self).held(*key)",
           "replace": "out is Some ==> out == old(self).held(*key)",
           "defect": "Allows removal of a live entry without returning its value to the callback."
+        },
+        "keyed_contract_first_where_includes_lower_cut": {
+          "function": "rtdb_storage_encoding::keyed::first_in_window",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "between(after, through, *key) && test.ensures((key, value), true)",
+          "replace": "between(None, through, *key) && test.ensures((key, value), true)",
+          "defect": "Allows a successful scan to return the excluded lower endpoint."
+        },
+        "keyed_contract_first_where_exceeds_upper_cut": {
+          "function": "rtdb_storage_encoding::keyed::first_in_window",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "between(after, through, *key) && test.ensures((key, value), true)",
+          "replace": "between(after, None, *key) && test.ensures((key, value), true)",
+          "defect": "Allows a successful scan to return a key beyond the upper endpoint."
         },
         "keyed_contract_first_where_invents_payload": {
           "function": "rtdb_storage_encoding::keyed::first_in_window",
