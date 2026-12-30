@@ -4641,6 +4641,27 @@
           "replace": "    ensures obeys_cmp::<u64>(), obeys_cmp::<&u64>(), obeys_cmp_concrete_eq::<u64>(), vstd::std_specs::cmp::OrdSpec::cmp_spec(&0u64, &1u64) is Equal,\n",
           "defect": "Treat versions zero and one as the same erase version."
         },
+        "watch_map_merges_unrelated_keys": {
+          "function": "rtdb_adapter_feeds::read_progress::watch_step::one_map_place",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
+          "find": "ensures forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) ==> other == held,",
+          "replace": "ensures forall|other: K| #[trigger] map@.contains_key(other) ==> other == held,",
+          "defect": "Require every map key to equal the watched key."
+        },
+        "watch_set_separates_equal_keys": {
+          "function": "rtdb_adapter_feeds::read_progress::watch_step::one_set_place",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
+          "find": "ensures forall|other: K| #[trigger] set@.contains(other) && same(key, other) ==> other == held,",
+          "replace": "ensures forall|other: K| #[trigger] set@.contains(other) && same(key, other) ==> other != held,",
+          "defect": "Treat a matching set member as distinct from the held key."
+        },
+        "watch_lookup_counts_an_extra_reader": {
+          "function": "rtdb_adapter_feeds::read_progress::watch_step::count_at",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
+          "find": "ensures has_count(counts, key), count_of(counts, key) == counts@[held] as int,",
+          "replace": "ensures has_count(counts, key), count_of(counts, key) == counts@[held] as int + 1,",
+          "defect": "Count one more reader than the map holds."
+        },
         "watch_all_keys_tie": {
           "function": "rtdb_adapter_feeds::read_progress::watch_step::comparison",
           "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
@@ -15944,6 +15965,55 @@
         "rtdb_budget::workspace::workspace_step::try_absorb_checked": "rust/crates/budget/src/workspace/workspace_step.rs"
       },
       "controls": {
+        "agreement_extends_to_descendants": {
+          "function": "rtdb_budget::memory::levels::same_above",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "ensures stands(level, after) == stands(level, before), covered(level, after) == covered(level, before),",
+          "replace": "ensures stands(level, after) == stands(level, before), after.held == before.held,",
+          "defect": "Extend agreement through the current level to every descendant balance."
+        },
+        "rest_includes_a_pending_byte": {
+          "function": "rtdb_budget::memory::levels::at_rest_covers",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "ensures covered(level, sheet), ahead(level, sheet, 0),",
+          "replace": "ensures covered(level, sheet), ahead(level, sheet, 1),",
+          "defect": "Attribute a pending byte to a settled budget."
+        },
+        "pending_credit_counts_as_settled": {
+          "function": "rtdb_budget::memory::levels::ahead_covers",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "ensures covered(level, sheet), more == 0 ==> stands(level, sheet),",
+          "replace": "ensures covered(level, sheet), stands(level, sheet),",
+          "defect": "Treat outstanding parent credit as fully settled."
+        },
+        "observation_exceeds_its_floor": {
+          "function": "rtdb_budget::memory::levels::one_step",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "ensures watched(level, before, seen, seen.push(now), least),",
+          "replace": "ensures watched(level, before, seen, seen.push(now), least + 1),",
+          "defect": "Demand an extra byte from a sample that may meet the minimum exactly."
+        },
+        "joined_history_runs_backwards": {
+          "function": "rtdb_budget::memory::levels::then_watched",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "ensures watched(level, first, one, three, least),",
+          "replace": "ensures watched(level, first, three, one, least),",
+          "defect": "Require the combined observation history to be a prefix of its starting history."
+        },
+        "child_inherits_parent_floor": {
+          "function": "rtdb_budget::memory::levels::seen_from_below",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "ensures watched(level, before, earlier, later, before.held[level.depth as int]),",
+          "replace": "ensures watched(level, before, earlier, later, least),",
+          "defect": "Assign the entire parent minimum to one child even when siblings hold credit."
+        },
+        "lower_sibling_totals_are_frozen": {
+          "function": "rtdb_budget::memory::levels::others_below_do_not_matter",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "ensures stands(level, after),",
+          "replace": "ensures stands(level, after), after.others == before.others,",
+          "defect": "Forbid changes to sibling totals below the protected ancestors."
+        },
         "overdeep_parent_restarts_chain": {
           "function": "rtdb_budget::memory::levels::depth_under",
           "file": "rust/crates/budget/src/memory/levels.rs",
@@ -20374,6 +20444,41 @@
           "find": "    ensures obeys_cmp::<u128>(), obeys_cmp_concrete_eq::<u128>(),\n",
           "replace": "    ensures obeys_cmp::<u128>(), obeys_cmp_concrete_eq::<u128>(), vstd::std_specs::cmp::OrdSpec::cmp_spec(&0u128, &18446744073709551616u128) is Equal,\n",
           "defect": "Collapse evidence IDs that differ in bit 64."
+        },
+        "director_merges_distinct_workers": {
+          "function": "rtdb_cell::dues::due_runner::director::one_place",
+          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
+          "find": "ensures forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) ==> other == held,",
+          "replace": "ensures forall|other: K| #[trigger] map@.contains_key(other) && !same(key, other) ==> other == held,",
+          "defect": "Identify a worker with a key that compares unequal."
+        },
+        "empty_tally_starts_at_one": {
+          "function": "rtdb_cell::dues::due_runner::director::tally_of_none",
+          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
+          "find": "ensures #[trigger] tally(Seq::<E>::empty().to_multiset(), f) == 0,",
+          "replace": "ensures #[trigger] tally(Seq::<E>::empty().to_multiset(), f) == 1,",
+          "defect": "Count a match in an empty sequence."
+        },
+        "combined_tally_repeats_left": {
+          "function": "rtdb_cell::dues::due_runner::director::tally_of_sum",
+          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
+          "find": "ensures #[trigger] tally(a.add(b), f) == tally(a, f) + tally(b, f),",
+          "replace": "ensures #[trigger] tally(a.add(b), f) == tally(a, f) + tally(a, f),",
+          "defect": "Count the left multiset twice and omit the right."
+        },
+        "removal_charges_nonmatches": {
+          "function": "rtdb_cell::dues::due_runner::director::tally_without",
+          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
+          "find": "ensures tally(a.remove(e), f) == tally(a, f) - one(f(e)),",
+          "replace": "ensures tally(a.remove(e), f) == tally(a, f) - one(!f(e)),",
+          "defect": "Reduce the tally only when the removed item fails the filter."
+        },
+        "push_counts_every_item": {
+          "function": "rtdb_cell::dues::due_runner::director::tally_of_push",
+          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
+          "find": "ensures #[trigger] tally(s.push(e).to_multiset(), f) == tally(s.to_multiset(), f) + one(f(e)),",
+          "replace": "ensures #[trigger] tally(s.push(e).to_multiset(), f) == tally(s.to_multiset(), f) + 1,",
+          "defect": "Increment the tally even for an item rejected by the filter."
         },
         "director_ties_adjacent_keys": {
           "function": "rtdb_cell::dues::due_runner::director::comparison",
@@ -33687,6 +33792,27 @@
         "rust/crates/changes/src/interest/ordered_key.rs"
       ],
       "controls": {
+        "meeting_position_is_history_position": {
+          "function": "rtdb_changes::changes::window_step::first_listed_is_newest",
+          "file": "rust/crates/changes/src/changes/window_step.rs",
+          "find": "ensures newest(history, meeting[k].0 as int, at),",
+          "replace": "ensures newest(history, k, at),",
+          "defect": "Use the filtered position as the original history index."
+        },
+        "newest_versions_are_neighbors": {
+          "function": "rtdb_changes::changes::window_step::one_is_newest",
+          "file": "rust/crates/changes/src/changes/window_step.rs",
+          "find": "ensures i == j,",
+          "replace": "ensures i == j + 1,",
+          "defect": "Place two witnesses for the newest version one index apart."
+        },
+        "newest_must_head_the_window": {
+          "function": "rtdb_changes::changes::window_step::newest_is_listed",
+          "file": "rust/crates/changes/src/changes/window_step.rs",
+          "find": "ensures 0 <= k < meeting.len(), meeting[k].0 == i, meeting[k].1 == history[i],",
+          "replace": "ensures k == 0, k < meeting.len(), meeting[k].0 == i, meeting[k].1 == history[i],",
+          "defect": "Require the newest version at any instant to be the first entry for the whole window."
+        },
         "slice_starts_at_window": {
           "function": "rtdb_changes::changes::window_step::a_bound_starts_the_slice",
           "file": "rust/crates/changes/src/changes/window_step.rs",
@@ -50751,6 +50877,20 @@
           "replace": "MarkRegister { erase: raised, entries: held.entries, closed: false }",
           "defect": "Raises the mark without counting the erase that raised it."
         },
+        "census_prefix_counts_a_match_twice": {
+          "function": "rtdb_erase_ledger::purge_archive::log_census::one_more",
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "times(all.take(at), x) + (if all[at] == x { 1nat } else { 0nat }),",
+          "replace": "times(all.take(at), x) + (if all[at] == x { 2nat } else { 0nat }),",
+          "defect": "Add two occurrences for one matching log entry."
+        },
+        "census_push_increments_other_ids": {
+          "function": "rtdb_erase_ledger::purge_archive::log_census::pushed",
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "times(all, x) + (if item == x { 1nat } else { 0nat }),",
+          "replace": "times(all, x) + (if item != x { 1nat } else { 0nat }),",
+          "defect": "Increment every identifier except the appended one."
+        },
         "an_empty_census_is_out_of_order": {
           "function": "rtdb_erase_ledger::purge_archive::log_census::is_ascending",
           "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
@@ -56945,6 +57085,69 @@
           "find": "TableClass::StreamLocal => None,",
           "replace": "TableClass::StreamLocal => Some(Self(table)),",
           "defect": "Allow a stream-local table to enter a placed path."
+        },
+        "insertion_leaves_length_unchanged": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::characterize_insert",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "ensures inserted(before, after, index, value)",
+          "replace": "ensures inserted(before, after, index, value), after.len() == before.len()",
+          "defect": "Treat an insertion as a replacement with no length increase."
+        },
+        "split_forbids_adjacent_ticks": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::split_keeps_order",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "ensures increasing(after_bounds)",
+          "replace": "ensures increasing(after_bounds), before_bounds[index - 1].0 + 1 < at.0",
+          "defect": "Require an unused tick between the left boundary and the split."
+        },
+        "split_changes_the_ceiling": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::split_preserves",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "==> before_ceilings[i] == after_ceilings[j],",
+          "replace": "==> before_ceilings[i] != after_ceilings[j],",
+          "defect": "Require a split to change the ceiling at every covered point."
+        },
+        "point_on_boundary_goes_left": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::point_cell",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "if point < bounds[low + 1].0 {",
+          "replace": "if point <= bounds[low + 1].0 {",
+          "defect": "Return the preceding cell for a point on its exclusive end."
+        },
+        "overwrite_includes_upper_endpoint": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::overwritten",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "forall|point: i64, j: int| lower <= point < upper && #[trigger] covers(bounds, j, point)",
+          "replace": "forall|point: i64, j: int| lower <= point <= upper && #[trigger] covers(bounds, j, point)",
+          "defect": "Extend the overwrite to the first point beyond the half-open interval."
+        },
+        "overwrite_preserves_first_replaced_tick": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::overwrite_preserves",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "(p < split_bounds[start].0 || p >= split_bounds[end].0)\n                && #[trigger] covers(original_bounds, i, p)",
+          "replace": "(p <= split_bounds[start].0 || p >= split_bounds[end].0)\n                && #[trigger] covers(original_bounds, i, p)",
+          "defect": "Keep the old ceiling at the first tick of the overwrite."
+        },
+        "backward_search_returns_right_boundary": {
+          "function": "rtdb_fold_core::temporal::row_ceiling::a_cell_covers",
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "if bounds[last - 1].0 <= point { last - 1 }",
+          "replace": "if bounds[last - 1].0 <= point { last }",
+          "defect": "Return the index of the cell end instead of its start."
+        },
+        "row_returns_first_cell_for_every_end": {
+          "function": "rtdb_fold_core::temporal::row_ceiling::its_cell_tells",
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "disjoint_cells(bounds, cell, chosen, point);\n    cell\n",
+          "replace": "disjoint_cells(bounds, cell, chosen, point);\n    0\n",
+          "defect": "Return the first cell even when a later cell contains the point."
+        },
+        "row_overwrite_skips_lower_endpoint": {
+          "function": "rtdb_fold_core::temporal::row_ceiling::laid_over",
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "== if lower.0 <= point < upper.0 { from.0 } else { ends_in(old_bounds, old_ends, point) },",
+          "replace": "== if lower.0 < point < upper.0 { from.0 } else { ends_in(old_bounds, old_ends, point) },",
+          "defect": "Retain the previous end time at the inclusive lower bound."
         },
         "fold_boundary_ignores_equality": {
           "function": "rtdb_fold_core::temporal::ceiling_step::boundary_index",
