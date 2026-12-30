@@ -15,6 +15,11 @@
     "proof::laws::a_page_is_gone_at_its_second_turn": "verification/verus/page_age/laws.rs"
   },
   "controls": {
+    "page_evicted_on_first_turn": {
+      "defect": "Evict the page after the first turn following a read.",
+      "mutate": [{"file": "verification/verus/page_age/laws.rs", "find": "ran(steps).ended >= 2 ==> !ran(steps).here", "replace": "ran(steps).ended >= 1 ==> !ran(steps).here"}],
+      "expect": [{"file": "verification/verus/page_age/laws.rs", "function": "a_page_is_gone_at_its_second_turn", "category": "postcondition not satisfied"}]
+    },
     "no_page_leaves": {
       "defect": "A page that is used all the time stays for ever.",
       "mutate": [

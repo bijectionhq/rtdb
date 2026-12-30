@@ -37,6 +37,21 @@
     "proof::laws::a_day_lies_in_one_week": "verification/verus/civil_date/laws.rs"
   },
   "controls": {
+    "week_number_follows_year": {
+      "defect": "Compare the week number with the other year.",
+      "mutate": [{"file": "verification/verus/civil_date/laws.rs", "find": "year == other_year, week == other_week,", "replace": "year == other_year, week == other_year,"}],
+      "expect": [{"file": "verification/verus/civil_date/laws.rs", "function": "a_day_lies_in_one_week", "category": "postcondition not satisfied"}]
+    },
+    "first_thursday_excludes_new_year": {
+      "defect": "Exclude January 1 when it is a Thursday.",
+      "mutate": [{"file": "verification/verus/civil_date/laws.rs", "find": "day_number(year, 1, 1) <= thursday_of(day) < day_number(year, 1, 1) + 7,", "replace": "day_number(year, 1, 1) < thursday_of(day) < day_number(year, 1, 1) + 7,"}],
+      "expect": [{"file": "verification/verus/civil_date/laws.rs", "function": "the_first_week_has_the_first_thursday", "category": "postcondition not satisfied"}]
+    },
+    "january_first_always_in_week_one": {
+      "defect": "Assign January 1 to week one even when it belongs to the previous week year.",
+      "mutate": [{"file": "verification/verus/civil_date/laws.rs", "find": "ensures in_week(day_number(year, 1, 4), year, 1),", "replace": "ensures in_week(day_number(year, 1, 1), year, 1),"}],
+      "expect": [{"file": "verification/verus/civil_date/laws.rs", "function": "the_fourth_of_january_lies_in_the_first_week", "category": "postcondition not satisfied"}]
+    },
     "year_always_has_365_days": {
       "defect": "Treat the interval between consecutive January starts as a common year even across a leap day.",
       "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","find":"+ year_days(a + 1),\n{","replace":"+ year_days(a + 1),\n        day_number(a + 2, 1, 1) == day_number(a + 1, 1, 1) + 365,\n{"}],

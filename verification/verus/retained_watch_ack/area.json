@@ -285,6 +285,11 @@
     "proof::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
   },
   "controls": {
+    "ack_must_advance": {
+      "defect": "Require strict acknowledgement progress even for the full prefix.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "acked_end(start, epoch, run.take(k)) <= acked_end(start, epoch, run),", "replace": "acked_end(start, epoch, run.take(k)) < acked_end(start, epoch, run),"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "acked_monotone", "category": "postcondition not satisfied"}]
+    },
     "all_retry_slots_are_equal": {
       "defect": "Claim that the order of retry slots tells no two of them apart.",
       "mutate": [{"file": "rust/crates/tx-contract/src/slot_order.rs", "find": "            obeys_cmp::<TxKey>(),\n            obeys_cmp_deep_eq::<TxKey>(),", "replace": "            obeys_cmp::<TxKey>(),\n            obeys_cmp_deep_eq::<TxKey>(), forall|a: TxKey, b: TxKey| #[trigger] compare(a, b) == Ordering::Equal,"}],

@@ -36,6 +36,11 @@
     "proof::laws::min_and_max_take_only_what_has_a_place": "verification/verus/written_order/laws.rs"
   },
   "controls": {
+    "written_order_reverses_same_pair": {
+      "defect": "Reverse the written order without exchanging operands.",
+      "mutate": [{"file": "verification/verus/written_order/laws.rs", "find": "ensures written(a, b) == reversed(written(b, a)),", "replace": "ensures written(a, b) == reversed(written(a, b)),"}],
+      "expect": [{"file": "verification/verus/written_order/laws.rs", "function": "the_written_order_is_mirrored", "category": "postcondition not satisfied"}]
+    },
     "minimum_is_also_maximum": {
       "defect": "The transitive winner must also win in the opposite direction.",
       "mutate": [{"file": "verification/verus/written_order/laws.rs", "find": "ensures stands(a, c, minimum),", "replace": "ensures stands(a, c, minimum), stands(a, c, !minimum),"}],

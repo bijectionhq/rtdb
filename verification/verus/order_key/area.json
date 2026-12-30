@@ -25,6 +25,16 @@
     "proof::laws::only_dates_have_a_place": "verification/verus/order_key/laws.rs"
   },
   "controls": {
+    "lower_rank_shares_family": {
+      "defect": "Group a lower ranked key with every higher ranked key.",
+      "mutate": [{"file": "verification/verus/order_key/laws.rs", "find": "rank_of(left) == rank_of(right) <==> one_family(left, right),", "replace": "rank_of(left) <= rank_of(right) <==> one_family(left, right),"}],
+      "expect": [{"file": "verification/verus/order_key/laws.rs", "function": "one_rank_is_one_family", "category": "postcondition not satisfied"}]
+    },
+    "date_needs_buffer": {
+      "defect": "Require a byte buffer for a key with a date position.",
+      "mutate": [{"file": "verification/verus/order_key/laws.rs", "find": "place_of(key) is Some ==> buffer_of(key) is None,", "replace": "place_of(key) is Some ==> buffer_of(key) is Some,"}],
+      "expect": [{"file": "verification/verus/order_key/laws.rs", "function": "only_dates_have_a_place", "category": "postcondition not satisfied"}]
+    },
     "local_key_has_no_place": {
       "defect": "A local timestamp falls through to the non-date hash path.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/order/key.rs", "find": "Self::Local(local) => Some(local.place()),", "replace": "Self::Local(_) => None,"}],

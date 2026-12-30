@@ -43,6 +43,11 @@
     "proof::laws::storing_refuses_exactly_a_widened_integer": "verification/verus/operator_row/laws.rs"
   },
   "controls": {
+    "decimal_has_plain_column": {
+      "defect": "Assign plain columns only to decimal numbers.",
+      "mutate": [{"file": "verification/verus/operator_row/laws.rs", "find": "column_of(number) is None <==> number is Decimal,", "replace": "column_of(number) is Some <==> number is Decimal,"}],
+      "expect": [{"file": "verification/verus/operator_row/laws.rs", "function": "a_column_of_numbers_has_their_type", "category": "postcondition not satisfied"}]
+    },
     "an_integer_of_the_plan_is_refused": {
       "defect": "Refuse an integer that has the planned width.",
       "mutate": [{"file": "verification/verus/operator_row/laws.rs", "find": "<==> width_of(actual) != Some(plan),", "replace": "<==> width_of(actual) == Some(plan),"}],

@@ -16,6 +16,16 @@
     "proof::laws::completed_work_survives_the_next_position": "verification/verus/w51_a03_steps/laws.rs"
   },
   "controls": {
+    "reset_progress_before_next_position": {
+      "defect": "Skip the completed position when carrying progress to the next position.",
+      "mutate": [{"file": "verification/verus/w51_a03_steps/laws.rs", "find": "ensures made_progress_spec(made_progress_spec(earlier, complete, reached), next_complete, next_reached),", "replace": "ensures made_progress_spec(earlier, next_complete, next_reached),"}],
+      "expect": [{"file": "verification/verus/w51_a03_steps/laws.rs", "function": "completed_work_survives_the_next_position", "category": "postcondition not satisfied"}]
+    },
+    "waiting_counts_as_completed": {
+      "defect": "Treat a waiting position as completed while claiming the pass made no progress.",
+      "mutate": [{"file": "verification/verus/w51_a03_steps/laws.rs", "find": "ensures !made_progress_spec(made_progress_spec(false, false, wait_reached), covered_complete, false),", "replace": "ensures !made_progress_spec(made_progress_spec(false, true, wait_reached), covered_complete, false),"}],
+      "expect": [{"file": "verification/verus/w51_a03_steps/laws.rs", "function": "waiting_then_covered", "category": "postcondition not satisfied"}]
+    },
     "lose_completed_position": {
       "defect": "Ignore a completed position that reached a member.",
       "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs", "find": "earlier || (complete && reached)", "replace": "earlier"}],

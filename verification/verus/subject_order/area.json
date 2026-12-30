@@ -23,6 +23,11 @@
     "proof::laws::two_positions_compare_by_their_values": "verification/verus/subject_order/laws.rs"
   },
   "controls": {
+    "equal_subject_precedes_itself": {
+      "defect": "Require a strict ordering even for identical subjects.",
+      "mutate": [{"file": "verification/verus/subject_order/laws.rs", "find": "key_before(a, b) == (a != b && !key_before(b, a)),", "replace": "key_before(a, b) == !key_before(b, a),"}],
+      "expect": [{"file": "verification/verus/subject_order/laws.rs", "function": "one_of_two_values_comes_first", "category": "postcondition not satisfied"}]
+    },
     "chain_reverses_endpoints": {
       "defect": "Place the last of three ascending keys before the first.",
       "mutate": [{"file": "verification/verus/subject_order/laws.rs", "find": "ensures key_before(a, c),", "replace": "ensures key_before(c, a),"}],

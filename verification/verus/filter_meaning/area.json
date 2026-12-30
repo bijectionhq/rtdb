@@ -135,6 +135,21 @@
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "live_at_expiry": {
+      "defect": "Keep a row live at its expiry instant.",
+      "mutate": [{"file": "verification/verus/filter_meaning/expiry.rs", "find": "(end matches Some(end) ==> at < end),", "replace": "(end matches Some(end) ==> at <= end),"}],
+      "expect": [{"file": "verification/verus/filter_meaning/expiry.rs", "function": "a_live_term_keeps_what_lives", "category": "postcondition not satisfied"}]
+    },
+    "window_omits_last_expiry": {
+      "defect": "Exclude expiries exactly at the upper bound.",
+      "mutate": [{"file": "verification/verus/filter_meaning/expiry.rs", "find": "(end matches Some(end) && from < end <= through),", "replace": "(end matches Some(end) && from < end < through),"}],
+      "expect": [{"file": "verification/verus/filter_meaning/expiry.rs", "function": "a_window_keeps_what_ends_in_it", "category": "postcondition not satisfied"}]
+    },
+    "present_expiry_is_null": {
+      "defect": "Make a present expiry satisfy IS NULL.",
+      "mutate": [{"file": "verification/verus/filter_meaning/expiry.rs", "find": "truth(Filter::IsNull(Column::Expires), row) == Some(end is None),", "replace": "truth(Filter::IsNull(Column::Expires), row) == Some(end is Some),"}],
+      "expect": [{"file": "verification/verus/filter_meaning/expiry.rs", "function": "only_a_missing_expiry_is_null", "category": "postcondition not satisfied"}]
+    },
     "a_cell_holds_null": {
       "defect": "A cell is said to hold null whatever value it was made of.",
       "mutate": [{"file": "verification/verus/filter_meaning/leaf.rs", "find": "closed spec fn held(&self) -> Value { self.value }", "replace": "closed spec fn held(&self) -> Value { Value::Null }"}],

@@ -37,6 +37,16 @@
     "proof::laws::a_tie_is_written_alike": "verification/verus/every_value_order/laws.rs"
   },
   "controls": {
+    "one_byte_tie_equalizes_chain": {
+      "defect": "Treat one adjacent tie as equality of both endpoints.",
+      "mutate": [{"file": "verification/verus/every_value_order/laws.rs", "find": "(by_bytes(a, b) == Ordering::Equal && by_bytes(b, c) == Ordering::Equal),", "replace": "(by_bytes(a, b) == Ordering::Equal || by_bytes(b, c) == Ordering::Equal),"}],
+      "expect": [{"file": "verification/verus/every_value_order/laws.rs", "function": "three_by_their_bytes", "category": "postcondition not satisfied"}]
+    },
+    "byte_order_is_symmetric": {
+      "defect": "Keep the byte comparison unchanged when the operands trade places.",
+      "mutate": [{"file": "verification/verus/every_value_order/laws.rs", "find": "ensures by_bytes(a, b) == reversed(by_bytes(b, a)),", "replace": "ensures by_bytes(a, b) == by_bytes(b, a),"}],
+      "expect": [{"file": "verification/verus/every_value_order/laws.rs", "function": "two_by_their_bytes", "category": "postcondition not satisfied"}]
+    },
     "rank_eight_has_a_key": {
       "defect": "The first kind ordered by bytes is treated as a keyed kind.",
       "mutate": [

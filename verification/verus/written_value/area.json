@@ -32,6 +32,11 @@
     "proof::laws::a_distinct_value_has_one_entry": "verification/verus/written_value/laws.rs"
   },
   "controls": {
+    "held_order_reuses_second_value": {
+      "defect": "Compare the second value with itself in the reverse direction.",
+      "mutate": [{"file": "verification/verus/written_value/laws.rs", "find": "ensures held_order(a, b) == reversed(held_order(b, a)),", "replace": "ensures held_order(a, b) == reversed(held_order(b, b)),"}],
+      "expect": [{"file": "verification/verus/written_value/laws.rs", "function": "two_values", "category": "postcondition not satisfied"}]
+    },
     "every_pair_has_one_entry": {
       "defect": "Two values always share one entry of a distinct count.",
       "mutate": [

@@ -16,6 +16,21 @@
     "proof::day_carry::carried": "rust/crates/storage-encoding/src/day_carry.rs"
   },
   "controls": {
+    "carry_loses_remainder": {
+      "defect": "Drop the subday remainder from the reconstructed duration.",
+      "mutate": [{"file": "verification/verus/interval_cut/laws.rs", "find": "carry(days, nanos).0 * DAY + carry(days, nanos).1 == days * DAY + nanos,", "replace": "carry(days, nanos).0 * DAY == days * DAY + nanos,"}],
+      "expect": [{"file": "verification/verus/interval_cut/laws.rs", "function": "a_carry_keeps_the_length", "category": "postcondition not satisfied"}]
+    },
+    "carry_keeps_remainder_sign": {
+      "defect": "Preserve the remainder sign when negating the duration.",
+      "mutate": [{"file": "verification/verus/interval_cut/laws.rs", "find": "carry(-days, -nanos).1 == -carry(days, nanos).1,", "replace": "carry(-days, -nanos).1 == carry(days, nanos).1,"}],
+      "expect": [{"file": "verification/verus/interval_cut/laws.rs", "function": "a_sign_does_not_move_a_carry", "category": "postcondition not satisfied"}]
+    },
+    "negative_cut_keeps_sign": {
+      "defect": "Round opposite signed durations to the same tick value.",
+      "mutate": [{"file": "verification/verus/interval_cut/laws.rs", "find": "cut_of(-nanos, tick, Cut::TowardZero) == -cut_of(nanos, tick, Cut::TowardZero),", "replace": "cut_of(-nanos, tick, Cut::TowardZero) == cut_of(nanos, tick, Cut::TowardZero),"}],
+      "expect": [{"file": "verification/verus/interval_cut/laws.rs", "function": "a_sign_does_not_move_a_cut", "category": "postcondition not satisfied"}]
+    },
     "the_most_days_are_refused": {
       "defect": "An interval of the most days that fit is refused.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/day_carry.rs", "find": "all > i32::MAX as i64", "replace": "all >= i32::MAX as i64"}],

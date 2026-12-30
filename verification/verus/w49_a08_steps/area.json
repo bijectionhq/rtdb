@@ -36,6 +36,16 @@
     "proof::offline_w49_step::image_identity": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs"
   },
   "controls": {
+    "both_local_markers_required": {
+      "defect": "Require both keeper and register markers for incomplete keys.",
+      "mutate": [{"file": "verification/verus/w49_a08_steps/laws.rs", "find": "has_local_markers(true, primary, secondary, keeper, register) <==> keeper || register,", "replace": "has_local_markers(true, primary, secondary, keeper, register) <==> keeper && register,"}],
+      "expect": [{"file": "verification/verus/w49_a08_steps/laws.rs", "function": "incomplete_keys_need_next", "category": "postcondition not satisfied"}]
+    },
+    "stage_requires_both_names": {
+      "defect": "Require a staged file to have both root and image names.",
+      "mutate": [{"file": "verification/verus/w49_a08_steps/laws.rs", "find": "(image_entry(valid, true, root, image) is Staged) <==> valid && (root || image),", "replace": "(image_entry(valid, true, root, image) is Staged) <==> valid && root && image,"}],
+      "expect": [{"file": "verification/verus/w49_a08_steps/laws.rs", "function": "staging_never_publishes", "category": "postcondition not satisfied"}]
+    },
     "w49-a08-one-key": {
       "defect": "Recognize an incomplete key pair without a next marker.",
       "mutate": [

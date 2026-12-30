@@ -26,6 +26,11 @@
     "proof::laws::a_tie_has_the_same_bytes": "verification/verus/settled_keys/laws.rs"
   },
   "controls": {
+    "any_two_buffers_tie": {
+      "defect": "Treat two present buffers as equal regardless of their bytes.",
+      "mutate": [{"file": "verification/verus/settled_keys/laws.rs", "find": "settled_order(left, right) == Some(Order::Equal) <==> buffer_of(left) == buffer_of(right),", "replace": "settled_order(left, right) == Some(Order::Equal) <==> buffer_of(right) is Some,"}],
+      "expect": [{"file": "verification/verus/settled_keys/laws.rs", "function": "a_tie_has_the_same_bytes", "category": "postcondition not satisfied"}]
+    },
     "an_instant_has_no_seconds": {
       "defect": "Read every instant as one in the first second.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/instant_text/instant.rs", "find": "pub fn seconds(self) -> i64 { self.seconds }", "replace": "pub fn seconds(self) -> i64 { 0 }"}],

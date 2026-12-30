@@ -19,6 +19,11 @@
     "proof::stock_step::can_measure": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs"
   },
   "controls": {
+    "stock_must_exceed_last_raise": {
+      "defect": "Demand a floor strictly above the last raise.",
+      "mutate": [{"file": "verification/verus/kept_stock/laws.rs", "find": "ensures floor <= run(stock, events).floor,", "replace": "ensures floor < run(stock, events).floor,"}],
+      "expect": [{"file": "verification/verus/kept_stock/laws.rs", "function": "the_stock_knows_every_raise", "category": "postcondition not satisfied"}]
+    },
     "an_opening_writer_has_a_current_measure": {
       "defect": "The writer skips the initial scan of evidence left by its predecessor.",
       "mutate": [{

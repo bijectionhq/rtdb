@@ -25,6 +25,16 @@
     "proof::coefficient::zero_is_all_zeros": "rust/crates/storage-encoding/src/order/coefficient.rs"
   },
   "controls": {
+    "append_shifts_seven_bits": {
+      "defect": "Shift the signed prefix by seven bits when appending a byte.",
+      "mutate": [{"file": "verification/verus/decimal_coefficient/laws.rs", "find": "spelled(bytes.push(byte)) == spelled(bytes) * 256 + byte,", "replace": "spelled(bytes.push(byte)) == spelled(bytes) * 128 + byte,"}],
+      "expect": [{"file": "verification/verus/decimal_coefficient/laws.rs", "function": "a_byte_more", "category": "postcondition not satisfied"}]
+    },
+    "sign_bit_alone_is_positive": {
+      "defect": "Decode 0x80 as positive 128.",
+      "mutate": [{"file": "verification/verus/decimal_coefficient/laws.rs", "find": "spelled(seq![byte]) == (if byte >= 128 { byte - 256 } else { byte as int }),", "replace": "spelled(seq![byte]) == (if byte > 128 { byte - 256 } else { byte as int }),"}],
+      "expect": [{"file": "verification/verus/decimal_coefficient/laws.rs", "function": "one_byte_is_signed", "category": "postcondition not satisfied"}]
+    },
     "a_narrow_front_is_wide": {
       "defect": "A coefficient is claimed to be wide although its front still fits an i128.",
       "mutate": [
