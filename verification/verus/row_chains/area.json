@@ -9,6 +9,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::row_chains::the_ends_stay": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Runs::its_chains_are_sound": "rust/crates/query-operators/src/row_chains.rs",
     "proof::row_chains::a_walk_is_not_empty": "rust/crates/query-operators/src/row_chains.rs",
     "proof::row_chains::a_walk_grows_at_its_end": "rust/crates/query-operators/src/row_chains.rs",
     "proof::row_chains::an_item_moves_no_link": "rust/crates/query-operators/src/row_chains.rs",

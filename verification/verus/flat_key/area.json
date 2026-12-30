@@ -27,6 +27,19 @@
     "word_step"
   ],
   "required_functions": {
+    "proof::node::key_heads_meet_on": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::key_heads_exchange": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::key_heads_chain": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::equal_heads_share_rank": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::three_byte_strings": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::heads_stand_in_one_order": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::the_ways_of_keys_stand": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::a_key_is_whole": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::keys_that_tie_are_of_one_family": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::keys_group_by_an_equivalence": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::gather::equal_members_gather_the_same": "rust/crates/storage-encoding/src/gather.rs",
+    "proof::gather::runs_agree": "rust/crates/storage-encoding/src/gather.rs",
+    "proof::gather::run_folds": "rust/crates/storage-encoding/src/gather.rs",
     "proof::date_order::utc_shows_each_reading": "rust/crates/storage-encoding/src/order/date_order.rs",
     "proof::date_order::local_times_follow_their_rungs": "rust/crates/storage-encoding/src/order/date_order.rs",
     "proof::date_order::dates_follow_their_rungs": "rust/crates/storage-encoding/src/order/date_order.rs",
@@ -59,6 +72,51 @@
     "proof::gather::a_sum_forgets_the_order": "rust/crates/storage-encoding/src/gather.rs"
   },
   "controls": {
+    "byte_order_is_symmetric": {
+      "defect": "Keep the comparison direction when exchanging unequal byte strings.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "        bytes_order(b, a) == reverse_order(bytes_order(a, b)),", "replace": "        bytes_order(b, a) == reverse_order(bytes_order(a, b)), bytes_order(b, a) == bytes_order(a, b),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "function": "three_byte_strings", "category": "postcondition not satisfied"}]
+    },
+    "every_family_contains_pair": {
+      "defect": "Require every lawful family to include the pair marker.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "    ensures lawful(place_rule(rest), among),", "replace": "    ensures lawful(place_rule(rest), among), among(KeyHead::Pair),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "function": "heads_stand_in_one_order", "category": "postcondition not satisfied"}]
+    },
+    "no_family_contains_pair": {
+      "defect": "Exclude the pair marker from all lawful key families.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "    ensures stand(key_ways(rest, among)),", "replace": "    ensures stand(key_ways(rest, among)), !among(KeyHead::Pair),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "function": "the_ways_of_keys_stand", "category": "postcondition not satisfied"}]
+    },
+    "whole_keys_are_lists": {
+      "defect": "Require a complete key to be a list even for scalar keys.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "    ensures every(whole(among), key_tree(key)),", "replace": "    ensures every(whole(among), key_tree(key)), key is List,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "function": "a_key_is_whole", "category": "postcondition not satisfied"}]
+    },
+    "only_lists_tie": {
+      "defect": "Rule out ties between equal scalar keys.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "    ensures rank_of(a) == rank_of(b),", "replace": "    ensures rank_of(a) == rank_of(b), a is List,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "function": "keys_that_tie_are_of_one_family", "category": "postcondition not satisfied"}]
+    },
+    "one_match_groups_every_key": {
+      "defect": "Group a third key without requiring a match to the second.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "        &&& one(a, b) && one(b, c) ==> one(a, c)", "replace": "        &&& one(a, b) && one(b, c) ==> one(a, c)\n        &&& one(a, b) ==> one(a, c)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "function": "keys_group_by_an_equivalence", "category": "postcondition not satisfied"}]
+    },
+    "equal_suffix_starts_at_zero": {
+      "defect": "Require a matching suffix to start at the first member.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/gather.rs", "find": "    ensures forall|i: int| at <= i < a.len() ==> gathered(by, #[trigger] a[i]) == gathered(by, b[i]),", "replace": "    ensures forall|i: int| at <= i < a.len() ==> gathered(by, #[trigger] a[i]) == gathered(by, b[i]), at == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/gather.rs", "function": "equal_members_gather_the_same", "category": "postcondition not satisfied"}]
+    },
+    "agreement_requires_complete_run": {
+      "defect": "Require an equal running hash to cover the entire sequence.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/gather.rs", "find": "    ensures run(by, step, a, upto) == run(by, step, b, upto),", "replace": "    ensures run(by, step, a, upto) == run(by, step, b, upto), upto == a.len(),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/gather.rs", "function": "runs_agree", "category": "postcondition not satisfied"}]
+    },
+    "empty_hash_starts_at_one": {
+      "defect": "Seed the hash fold with one even for an empty prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/gather.rs", "find": "    ensures run(by, step, members, upto) == hashes(by, members).take(upto).fold_left(0u32, step),", "replace": "    ensures run(by, step, members, upto) == hashes(by, members).take(upto).fold_left(0u32, step), run(by, step, members, upto) == hashes(by, members).take(upto).fold_left(1u32, step),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/gather.rs", "function": "run_folds", "category": "postcondition not satisfied"}]
+    },
     "two_key_heads_are_one": {
       "defect": "Claim that two heads that are judged together are one.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "ensures meets_on(group_rule(rest), key_ways(rest, among), x, y, z),", "replace": "ensures meets_on(group_rule(rest), key_ways(rest, among), x, y, z), x == y,"}],
@@ -76,7 +134,7 @@
     },
     "only_keys_share_a_rank": {
       "defect": "Claim that two heads that tie are keys and never field names.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "            _ => true,\n        },", "replace": "            _ => true,\n        }, a is Key,"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "        a is Key <==> b is Key,\n        a is Name <==> b is Name,", "replace": "        a is Key <==> b is Key,\n        a is Name <==> b is Name, a is Key,"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "function": "equal_heads_share_rank", "category": "postcondition not satisfied"}]
     },
     "utc_discards_fractional_seconds": {

@@ -109737,6 +109737,8 @@
         "rtdb_plan::index_read::side_index_step::same_iid": "rust/crates/plan/src/side_index_step.rs",
         "rtdb_plan::index_read::side_index_step::span": "rust/crates/plan/src/side_index_step.rs",
         "rtdb_plan::join_order::nothing_is_held": "rust/crates/plan/src/join_order.rs",
+        "rtdb_plan::join_order::empty_stack": "rust/crates/plan/src/join_order.rs",
+        "rtdb_plan::join_order::holds_one_more": "rust/crates/plan/src/join_order.rs",
         "rtdb_plan::join_order::besides": "rust/crates/plan/src/join_order.rs",
         "rtdb_plan::join_order::further_tests": "rust/crates/plan/src/join_order.rs",
         "rtdb_plan::join_order::place_of": "rust/crates/plan/src/join_order.rs",
@@ -110053,6 +110055,20 @@
           "find": "if at != column && labels[at] == labels[column] {",
           "replace": "if at != column && labels[at] != labels[column] {",
           "defect": "Infer a constant for a column in another equality class."
+        },
+        "join_order_an_empty_stack_has_no_plan": {
+          "function": "rtdb_plan::join_order::empty_stack",
+          "file": "rust/crates/plan/src/join_order.rs",
+          "find": "        held_size(nodes, pending) == 0,",
+          "replace": "        held_size(nodes, pending) == 0, nodes.len() == 0,",
+          "defect": "Claim that a plan without pending nodes has no nodes."
+        },
+        "join_order_a_pushed_node_has_no_size": {
+          "function": "rtdb_plan::join_order::holds_one_more",
+          "file": "rust/crates/plan/src/join_order.rs",
+          "find": "held_size(nodes, pending.push(node)) == held_size(nodes, pending) + size_of_run(nodes, node as int),",
+          "replace": "held_size(nodes, pending.push(node)) == held_size(nodes, pending) + size_of_run(nodes, node as int), held_size(nodes, pending.push(node)) == held_size(nodes, pending),",
+          "defect": "Push a node without its size."
         },
         "join_surplus_repeats_input": {
           "function": "rtdb_plan::join_order::besides",
@@ -120033,6 +120049,7 @@
         "rtdb_query_operators::row_chains::Chains::item": "rust/crates/query-operators/src/row_chains.rs",
         "rtdb_query_operators::row_chains::Chains::keep": "rust/crates/query-operators/src/row_chains.rs",
         "rtdb_query_operators::row_chains::Chains::len": "rust/crates/query-operators/src/row_chains.rs",
+        "rtdb_query_operators::row_chains::Runs::its_chains_are_sound": "rust/crates/query-operators/src/row_chains.rs",
         "rtdb_query_operators::row_chains::Chains::new": "rust/crates/query-operators/src/row_chains.rs",
         "rtdb_query_operators::row_chains::Chains::reserve": "rust/crates/query-operators/src/row_chains.rs",
         "rtdb_query_operators::row_chains::Runs::extend": "rust/crates/query-operators/src/row_chains.rs",
@@ -120062,6 +120079,7 @@
         "rtdb_query_operators::row_tiles::a_row_has_one_tile": "rust/crates/query-operators/src/row_tiles.rs",
         "rtdb_query_operators::row_tiles::starts_after": "rust/crates/query-operators/src/row_tiles.rs",
         "rtdb_query_operators::row_tiles::tiles": "rust/crates/query-operators/src/row_tiles.rs",
+        "rtdb_query_operators::run_starts::rising_descends": "rust/crates/query-operators/src/run_starts.rs",
         "rtdb_query_operators::run_starts::part": "rust/crates/query-operators/src/run_starts.rs",
         "rtdb_query_operators::run_starts::partition": "rust/crates/query-operators/src/run_starts.rs",
         "rtdb_query_operators::run_starts::place": "rust/crates/query-operators/src/run_starts.rs",
@@ -120408,6 +120426,13 @@
           "find": "requires one.1 != other.1,",
           "replace": "requires one.1 == other.1,",
           "defect": "Claim a unique winner even when both value and tie breaker coincide."
+        },
+        "row_chains_sound_runs_hold_no_row": {
+          "function": "rtdb_query_operators::row_chains::Runs::its_chains_are_sound",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "        ensures self.chains().sound(),",
+          "replace": "        ensures self.chains().sound(), self.chains().count() == 0,",
+          "defect": "Claim that a sound index holds no row."
         },
         "chains_start_with_row": {
           "function": "rtdb_query_operators::row_chains::Chains::new",
@@ -122602,6 +122627,13 @@
           "file": "rust/crates/query-operators/src/keys/member_hash.rs",
           "find": "fold_member(fold_member(months, days), nanos)",
           "replace": "fold_member(fold_member(days, months), nanos)"
+        },
+        "run_starts_rising_starts_are_never_absent": {
+          "function": "rtdb_query_operators::run_starts::rising_descends",
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "find": "    ensures cut::descends(starts, |start: usize| start <= index, 0, starts.len() as int),",
+          "replace": "    ensures cut::descends(starts, |start: usize| start <= index, 0, starts.len() as int), starts.len() > 0,",
+          "defect": "Claim that a rising list of starts has a run."
         },
         "the_last_partition_ends_early": {
           "function": "rtdb_query_operators::run_starts::partition",
@@ -151583,6 +151615,9 @@
         "rtdb_storage_encoding::order::node::key_heads_meet_on": "rust/crates/storage-encoding/src/order/node.rs",
         "rtdb_storage_encoding::order::node::KeyNode::count": "rust/crates/storage-encoding/src/order/node.rs",
         "rtdb_storage_encoding::order::node::KeyNode::member": "rust/crates/storage-encoding/src/order/node.rs",
+        "rtdb_storage_encoding::order::node::key_heads_exchange": "rust/crates/storage-encoding/src/order/node.rs",
+        "rtdb_storage_encoding::order::node::key_heads_chain": "rust/crates/storage-encoding/src/order/node.rs",
+        "rtdb_storage_encoding::order::node::equal_heads_share_rank": "rust/crates/storage-encoding/src/order/node.rs",
         "rtdb_storage_encoding::order::node::a_key_is_whole": "rust/crates/storage-encoding/src/order/node.rs",
         "rtdb_storage_encoding::order::node::decide": "rust/crates/storage-encoding/src/order/node.rs",
         "rtdb_storage_encoding::order::node::equal": "rust/crates/storage-encoding/src/order/node.rs",
@@ -151705,6 +151740,12 @@
         "rtdb_storage_encoding::page_layout::layout_step::next_fixed_page_len": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
         "rtdb_storage_encoding::page_merge::nothing_is_shared": "rust/crates/storage-encoding/src/page_merge.rs",
         "rtdb_storage_encoding::page_merge::Part::default": "rust/crates/storage-encoding/src/page_merge.rs",
+        "rtdb_storage_encoding::page_merge::all_past": "rust/crates/storage-encoding/src/page_merge.rs",
+        "rtdb_storage_encoding::page_merge::takes": "rust/crates/storage-encoding/src/page_merge.rs",
+        "rtdb_storage_encoding::page_merge::still_fits": "rust/crates/storage-encoding/src/page_merge.rs",
+        "rtdb_storage_encoding::page_merge::split_at": "rust/crates/storage-encoding/src/page_merge.rs",
+        "rtdb_storage_encoding::page_merge::not_after": "rust/crates/storage-encoding/src/page_merge.rs",
+        "rtdb_storage_encoding::page_merge::before_all": "rust/crates/storage-encoding/src/page_merge.rs",
         "rtdb_storage_encoding::page_merge::Part::merge": "rust/crates/storage-encoding/src/page_merge.rs",
         "rtdb_storage_encoding::page_merge::Part::moved_on": "rust/crates/storage-encoding/src/page_merge.rs",
         "rtdb_storage_encoding::page_merge::comes_first": "rust/crates/storage-encoding/src/page_merge.rs",
@@ -152670,6 +152711,48 @@
           "find": "ensures self.since_epoch() == self.second() * 1_000_000_000 + self.nano(),",
           "replace": "ensures self.since_epoch() == self.second() * 1_000_000 + self.nano(),",
           "defect": "Use the microsecond multiplier for the whole seconds of a nanosecond instant."
+        },
+        "page_merge_a_page_past_the_cursor_has_a_row": {
+          "function": "rtdb_storage_encoding::page_merge::all_past",
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "    ensures past(rows, after, first),",
+          "replace": "    ensures past(rows, after, first), rows.len() > 0,",
+          "defect": "Claim that a page behind the cursor is never empty."
+        },
+        "page_merge_a_merge_takes_one_row": {
+          "function": "rtdb_storage_encoding::page_merge::takes",
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "        told.push(rows[count]).to_multiset() == told.to_multiset().insert(rows[count]),",
+          "replace": "        told.push(rows[count]).to_multiset() == told.to_multiset().insert(rows[count]), told.len() == 0,",
+          "defect": "Claim that a merge takes a row only before it told any."
+        },
+        "page_merge_a_full_page_takes_no_tied_row": {
+          "function": "rtdb_storage_encoding::page_merge::still_fits",
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "ensures fits(told.push(row), size, first),",
+          "replace": "ensures fits(told.push(row), size, first), told.len() < size,",
+          "defect": "Claim that a page is never full when a tied row joins it."
+        },
+        "page_merge_a_page_stops_where_it_was_held": {
+          "function": "rtdb_storage_encoding::page_merge::split_at",
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "ensures splits(rows, count, stop, first),",
+          "replace": "ensures splits(rows, count, stop, first), stop == held,",
+          "defect": "Claim that a page never stops at its own last row."
+        },
+        "page_merge_two_keys_in_order_are_equal": {
+          "function": "rtdb_storage_encoding::page_merge::not_after",
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "ensures !less(first, c, a),",
+          "replace": "ensures !less(first, c, a), !less(first, a, c),",
+          "defect": "Promise that of two keys in order the first is not before the second."
+        },
+        "page_merge_a_key_no_earlier_is_later": {
+          "function": "rtdb_storage_encoding::page_merge::before_all",
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "ensures less(first, a, c),",
+          "replace": "ensures less(first, a, c), less(first, b, c),",
+          "defect": "Take a key that is not before another for one behind it."
         },
         "merge_compares_heads_backwards": {
           "function": "rtdb_storage_encoding::page_merge::Part::merge",
@@ -154126,6 +154209,27 @@
           "find": "key.skip(42) == shortest::text(sequence),",
           "replace": "key.skip(41) == shortest::text(sequence),",
           "defect": "Include the separator in the hexadecimal sequence suffix."
+        },
+        "node_only_keys_exchange": {
+          "function": "rtdb_storage_encoding::order::node::key_heads_exchange",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
+          "find": "    ensures exchanges(place_rule(rest), a, b),",
+          "replace": "    ensures exchanges(place_rule(rest), a, b), a is Key,",
+          "defect": "Claim that a head that exchanges with another is a key and never a field name."
+        },
+        "node_only_keys_chain": {
+          "function": "rtdb_storage_encoding::order::node::key_heads_chain",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
+          "find": "    ensures chains(place_rule(rest), a, b, c),",
+          "replace": "    ensures chains(place_rule(rest), a, b, c), a is Key,",
+          "defect": "Claim that a head that chains with others is a key and never a field name."
+        },
+        "node_only_keys_share_a_rank": {
+          "function": "rtdb_storage_encoding::order::node::equal_heads_share_rank",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
+          "find": "        a is Key <==> b is Key,\n        a is Name <==> b is Name,",
+          "replace": "        a is Key <==> b is Key,\n        a is Name <==> b is Name, a is Key,",
+          "defect": "Claim that two heads that tie are keys and never field names."
         },
         "whole_rejects_valid_key": {
           "function": "rtdb_storage_encoding::order::node::a_key_is_whole",

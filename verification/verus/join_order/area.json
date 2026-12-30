@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::join_order::nothing_is_held": "rust/crates/plan/src/join_order.rs",
+    "proof::join_order::empty_stack": "rust/crates/plan/src/join_order.rs",
+    "proof::join_order::holds_one_more": "rust/crates/plan/src/join_order.rs",
     "proof::join_order::run_of": "rust/crates/plan/src/join_order.rs",
     "proof::join_order::place_of": "rust/crates/plan/src/join_order.rs",
     "proof::join_order::besides": "rust/crates/plan/src/join_order.rs",

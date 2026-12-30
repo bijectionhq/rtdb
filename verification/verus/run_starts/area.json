@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::run_starts::rising_descends": "rust/crates/query-operators/src/run_starts.rs",
     "proof::run_starts::started": "rust/crates/query-operators/src/run_starts.rs",
     "proof::run_starts::place": "rust/crates/query-operators/src/run_starts.rs",
     "proof::run_starts::partition": "rust/crates/query-operators/src/run_starts.rs",

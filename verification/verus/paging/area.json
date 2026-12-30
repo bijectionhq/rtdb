@@ -15,6 +15,13 @@
     "rust/crates/store/src/register.rs"
   ],
   "required_functions": {
+    "proof::page_merge::nothing_is_shared": "rust/crates/storage-encoding/src/page_merge.rs",
+    "proof::page_merge::all_past": "rust/crates/storage-encoding/src/page_merge.rs",
+    "proof::page_merge::takes": "rust/crates/storage-encoding/src/page_merge.rs",
+    "proof::page_merge::still_fits": "rust/crates/storage-encoding/src/page_merge.rs",
+    "proof::page_merge::split_at": "rust/crates/storage-encoding/src/page_merge.rs",
+    "proof::page_merge::not_after": "rust/crates/storage-encoding/src/page_merge.rs",
+    "proof::page_merge::before_all": "rust/crates/storage-encoding/src/page_merge.rs",
     "proof::page::PageSize::most": "rust/crates/storage-encoding/src/page.rs",
     "proof::page::PageSize::ask": "rust/crates/storage-encoding/src/page.rs",
     "proof::page::Page::cut": "rust/crates/storage-encoding/src/page.rs",

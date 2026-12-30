@@ -14346,6 +14346,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Run the bindings gate and the controls for `decimal_row`, including the 24 new controls for byte encoding and signed arithmetic.
   Verify `rust/crates/lang` and `rust/crates/scalar` in place and confirm that the six new language controls and five wide arithmetic controls fail their named postconditions.
   Only `git diff --check` ran locally.
+- [ ] **test(bindings) (2026-12-30)** Confirm the 26 newly required proofs in `flat_key`, `join_order`, `paging`, `row_chains` and `run_starts` with the bindings gate and area baselines.
+  Check the nine new flat key controls and the revised rank control against their named postconditions.
+  Verify the 13 new in-place bindings and controls in `rtdb-plan`, `rtdb-query-operators` and `rtdb-storage-encoding`.
+  Only `git diff --check` ran locally.
 - [ ] **test(bindings) (2026-12-30)** Run the bindings gate and the baselines and controls for `batch_frames`, `history_tiling`, `packed_cells` and `feed_spans`.
   Confirm that the 15 newly required proofs also pass in place and that each new control fails in its named proof, six in `rtdb-format` and four in `rtdb-fold-persisted`.
   Only `git diff --check` ran locally.
