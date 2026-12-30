@@ -6378,6 +6378,36 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_issuer_is_local": {
+      "defect": "A receipt of any issuer is taken for one of the local history.",
+      "mutate": [{"file": "rust/crates/fold-core/src/ancestry.rs", "find": "on_history(own, inherited, position)", "replace": "on_history(true, inherited, position)"}],
+      "expect": [{"file": "rust/crates/fold-core/src/ancestry.rs", "function": "contains_origin", "category": "postcondition not satisfied"}]
+    },
+    "an_inherited_receipt_has_no_bound": {
+      "defect": "A receipt past the shared prefix counts as inherited.",
+      "mutate": [{"file": "rust/crates/domain/src/cut_selection.rs", "find": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => position <= cap,", "replace": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => true,"}],
+      "expect": [{"file": "rust/crates/domain/src/cut_selection.rs", "function": "on_history", "category": "postcondition not satisfied"}]
+    },
+    "a_cut_names_the_zero_database": {
+      "defect": "A cut names the zero database.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "find": "        self.database.0\n", "replace": "        [0; 16]\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "function": "database_id", "category": "postcondition not satisfied"}]
+    },
+    "any_two_databases_are_the_same": {
+      "defect": "Two different databases count as one.",
+      "mutate": [{"file": "rust/crates/value/src/database/identity.rs", "find": "        same\n    }", "replace": "        true\n    }"}],
+      "expect": [{"file": "rust/crates/value/src/database/identity.rs", "function": "same", "category": "postcondition not satisfied"}]
+    },
+    "a_cut_is_at_position_zero": {
+      "defect": "A cut tells the position zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "find": "pub fn position(self) -> u64 {\n        self.version.0", "replace": "pub fn position(self) -> u64 {\n        0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "function": "position", "category": "postcondition not satisfied"}]
+    },
+    "a_cut_tells_version_zero": {
+      "defect": "A cut tells the version zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "find": "        self.version\n", "replace": "        Version(0)\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "function": "version", "category": "postcondition not satisfied"}]
     }
   }
 }

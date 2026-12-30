@@ -404,6 +404,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_source_row_forgets_its_place": {
+      "defect": "Every row of a run is read from the first row of its source.",
+      "mutate": [{"file": "rust/crates/columnar/src/spans_step.rs", "find": "    Some(first) => first + place,", "replace": "    Some(first) => first,"}],
+      "expect": [{"file": "rust/crates/columnar/src/spans_step.rs", "function": "source_row", "category": "postcondition not satisfied"}]
+    },
+    "a_run_without_a_source_is_covered": {
+      "defect": "A run is covered when only one of its two conditions holds.",
+      "mutate": [{"file": "rust/crates/columnar/src/spans_step.rs", "find": "    reaches && source.is_some()\n", "replace": "    reaches || source.is_some()\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/spans_step.rs", "function": "covered", "category": "postcondition not satisfied"}]
     }
   }
 }

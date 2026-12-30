@@ -445,6 +445,11 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_led_log_names_no_database": {
+      "defect": "The evidence of a led log names the zero database.",
+      "mutate": [{"file": "rust/crates/writer/src/log_end.rs", "find": "fn shown(database: DatabaseId) -> Self { Self { database } }", "replace": "fn shown(database: DatabaseId) -> Self { Self { database: DatabaseId([0; 16]) } }"}],
+      "expect": [{"file": "rust/crates/writer/src/log_end.rs", "function": "shown", "category": "postcondition not satisfied"}]
     }
   }
 }

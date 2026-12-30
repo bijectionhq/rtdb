@@ -396,6 +396,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_first_byte_is_not_compared": {
+      "defect": "A stored value that differs from its encoding in the first byte alone is accepted.",
+      "mutate": [{"file": "rust/crates/value/src/canonical.rs", "find": "if stored[at] != encoded[at] {", "replace": "if at > 0 && stored[at] != encoded[at] {"}],
+      "expect": [{"file": "rust/crates/value/src/canonical.rs", "function": "is_encoding", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "trees_of_two_widths_agree": {
+      "defect": "Two trees with different numbers of members agree.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/tree.rs", "find": "if many != right.count() { return Some(false); }", "replace": "if many != right.count() { return Some(true); }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/tree.rs", "function": "agree", "category": "postcondition not satisfied"}]
     }
   }
 }

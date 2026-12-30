@@ -377,6 +377,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_changed_row_is_not_put_back": {
+      "defect": "What a change makes of a row is dropped.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    if let Some(made) = change(held) { map.set(key, made); }\n", "replace": "    let _ = change(held);\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "alter", "category": "postcondition not satisfied"}]
     }
   }
 }

@@ -597,6 +597,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_word_ends_where_it_starts": {
+      "defect": "A word that something follows is read as empty.",
+      "mutate": [{"file": "rust/crates/sql-syntax/src/lexer/lexer_step.rs", "find": "        if !in_tag(bytes[at]) && bytes[at] != 36 {\n            return at;\n", "replace": "        if !in_tag(bytes[at]) && bytes[at] != 36 {\n            return from;\n"}],
+      "expect": [{"file": "rust/crates/sql-syntax/src/lexer/lexer_step.rs", "function": "word_end", "category": "postcondition not satisfied"}]
+    },
+    "a_parameter_is_read_as_a_dollar_quote": {
+      "defect": "A dollar sign before a digit opens a quoted text in place of a parameter.",
+      "mutate": [{"file": "rust/crates/sql-syntax/src/lexer/lexer_step.rs", "find": "if digit_next { Lead::Parameter } else { Lead::Dollar }", "replace": "if digit_next { Lead::Dollar } else { Lead::Dollar }"}],
+      "expect": [{"file": "rust/crates/sql-syntax/src/lexer/lexer_step.rs", "function": "lead", "category": "postcondition not satisfied"}]
     }
   }
 }

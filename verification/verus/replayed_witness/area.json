@@ -82,6 +82,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_earlier_witness_is_kept": {
+      "defect": "The earlier of two witnessed times is kept.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/witness.rs", "find": "if prior.0 >= lo.0 { return; }", "replace": "if prior.0 <= lo.0 { return; }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/witness.rs", "function": "witness", "category": "postcondition not satisfied"}]
     }
   }
 }

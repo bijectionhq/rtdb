@@ -107,6 +107,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_section_of_another_generation_is_the_same": {
+      "defect": "Sections of two generations of one index count as the same.",
+      "mutate": [{"file": "rust/crates/index-section/src/section/key.rs", "find": "identity && self.generation == other.generation", "replace": "identity"}],
+      "expect": [{"file": "rust/crates/index-section/src/section/key.rs", "function": "same", "category": "postcondition not satisfied"}]
     }
   }
 }

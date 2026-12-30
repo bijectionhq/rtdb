@@ -392,6 +392,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "any_number_of_alternatives_fits": {
+      "defect": "A list of alternatives fits whatever its limit is.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "find": "    count <= limit\n", "replace": "    true\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "function": "alternatives_fit", "category": "postcondition not satisfied"}]
     }
   }
 }

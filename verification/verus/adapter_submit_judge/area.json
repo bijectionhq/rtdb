@@ -3242,6 +3242,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_nan_keeps_its_own_bits": {
+      "defect": "A NaN keeps its own bits in place of the one quiet word.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "pub const fn canonical(bits: u64) -> u64 { if is_nan(bits) { QUIET_NAN } else { bits } }", "replace": "pub const fn canonical(bits: u64) -> u64 { if false && is_nan(bits) { QUIET_NAN } else { bits } }"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "canonical", "category": "postcondition not satisfied"}]
     }
   }
 }

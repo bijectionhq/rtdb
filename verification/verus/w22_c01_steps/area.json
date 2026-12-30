@@ -628,6 +628,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_located_event_is_not_recovered": {
+      "defect": "An event whose mark was found again is still refused.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "find": "=> Ok((event, mark, refusal)),", "replace": "=> Err(refusal),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "function": "recover", "category": "postcondition not satisfied"}]
     }
   }
 }

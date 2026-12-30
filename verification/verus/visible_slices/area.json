@@ -1269,6 +1269,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "commits_without_a_position_tie": {
+      "defect": "Events without a position lose their commit order.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/time/event_order.rs", "find": "None => (0, commit as u64)", "replace": "None => (0, 0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time/event_order.rs", "function": "precedence", "category": "postcondition not satisfied"}]
+    },
+    "a_joined_span_starts_late": {
+      "defect": "A joined span starts at the later of the two starts.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/valid_coverage.rs", "find": "(left.0.min(right.0), left.1.max(right.1))", "replace": "(left.0.max(right.0), left.1.max(right.1))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/valid_coverage.rs", "function": "join_connected", "category": "postcondition not satisfied"}]
     }
   }
 }

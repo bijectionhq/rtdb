@@ -2513,6 +2513,36 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_replay_skips_a_position": {
+      "defect": "The position after a head is taken for the one after that.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "head.checked_add(1)", "replace": "head.checked_add(2)"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "following", "category": "postcondition not satisfied"}]
+    },
+    "an_image_at_the_start_is_refused": {
+      "defect": "An image exactly at the start of the replay is refused.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "if image < start {", "replace": "if image <= start {"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "opened", "category": "postcondition not satisfied"}]
+    },
+    "a_visit_keeps_the_epoch_before": {
+      "defect": "A visited record leaves the epoch of the record before it.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "head: position,\n            epoch,", "replace": "head: position,\n            epoch: self.epoch,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "next", "category": "postcondition not satisfied"}]
+    },
+    "a_covering_root_resets_the_epoch": {
+      "defect": "A covering root resets the epoch of the last visited record.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "epoch: self.epoch,\n            covered,", "replace": "epoch: 0,\n            covered,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "covering", "category": "postcondition not satisfied"}]
+    },
+    "a_finished_replay_takes_its_start_for_the_floor": {
+      "defect": "A finished replay tells its start as the retention floor.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "            floor,\n            covered,", "replace": "            floor: self.start,\n            covered,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "replayed", "category": "postcondition not satisfied"}]
+    },
+    "a_finished_replay_covers_no_root": {
+      "defect": "A finished replay tells no covered root.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "        self.covered\n    }", "replace": "        None\n    }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "covered", "category": "postcondition not satisfied"}]
     }
   }
 }

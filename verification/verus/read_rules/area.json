@@ -105,6 +105,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_wider_id_is_admitted": {
+      "defect": "An id column of more than 16 bytes is admitted.",
+      "mutate": [{"file": "rust/crates/columnar/src/read_rules.rs", "find": "{ width == 16 }", "replace": "{ width >= 16 }"}],
+      "expect": [{"file": "rust/crates/columnar/src/read_rules.rs", "function": "iid_width", "category": "postcondition not satisfied"}]
     }
   }
 }

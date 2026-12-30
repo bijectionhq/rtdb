@@ -205,6 +205,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_joined_cell_loses_its_last_bit": {
+      "defect": "The number of a cell drops the last bit of its coordinate.",
+      "mutate": [{"file": "rust/crates/domain/src/cell/number.rs", "find": "    cell\n}", "replace": "    cell & !1\n}"}],
+      "expect": [{"file": "rust/crates/domain/src/cell/number.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
+    "a_place_is_read_backwards": {
+      "defect": "The bytes of a place are read in the reverse order.",
+      "mutate": [{"file": "rust/crates/domain/src/cell/number.rs", "find": "    out\n}", "replace": "    [out[3], out[2], out[1], out[0]]\n}"}],
+      "expect": [{"file": "rust/crates/domain/src/cell/number.rs", "function": "place", "category": "postcondition not satisfied"}]
+    },
+    "every_coordinate_is_zero": {
+      "defect": "Every cell has the coordinate zero.",
+      "mutate": [{"file": "rust/crates/domain/src/cell/number.rs", "find": "        assert(bytes32(low) =~= bytes(cell).skip(4));\n    }\n    low\n}", "replace": "        assert(bytes32(low) =~= bytes(cell).skip(4));\n    }\n    0\n}"}],
+      "expect": [{"file": "rust/crates/domain/src/cell/number.rs", "function": "coordinate", "category": "postcondition not satisfied"}]
     }
   }
 }

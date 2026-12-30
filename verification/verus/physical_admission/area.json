@@ -864,6 +864,36 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_field_that_ends_the_input_is_refused": {
+      "defect": "A field that takes all of the bytes left is refused.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "if size > data.len() as u64 { return None; }", "replace": "if size >= data.len() as u64 { return None; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "a_field_loses_its_tag": {
+      "defect": "A field is written under the tag zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "out.push(tag);", "replace": "out.push(0);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "the_last_byte_of_a_number_is_zero": {
+      "defect": "The last byte of every number is written as zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "out.push(value as u8);", "replace": "out.push(0);"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "the_number_128_counts_one_byte": {
+      "defect": "The first number of two bytes is counted as one byte long.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "while left >= 128 {", "replace": "while left > 128 {"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "encoded_len", "category": "postcondition not satisfied"}]
+    },
+    "an_empty_input_overflows": {
+      "defect": "An input without a byte is told as an overflow, not as cut short.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "if input.is_empty() { return Err(Issue::Truncated); }", "replace": "if input.is_empty() { return Err(Issue::Overflow); }"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "take", "category": "postcondition not satisfied"}]
+    },
+    "the_greatest_number_is_refused": {
+      "defect": "The greatest number of 64 bits is refused.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "take(input, u64::MAX)", "replace": "take(input, u64::MAX - 1)"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "split", "category": "postcondition not satisfied"}]
     }
   }
 }

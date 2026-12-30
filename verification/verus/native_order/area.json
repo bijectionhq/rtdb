@@ -206,6 +206,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_infinity_is_a_nan": {
+      "defect": "Both infinities are taken for a NaN.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "bits & MAGNITUDE > INFINITE", "replace": "bits & MAGNITUDE >= INFINITE"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "is_nan", "category": "postcondition not satisfied"}]
+    },
+    "the_signs_of_a_retained_word_are_exchanged": {
+      "defect": "A negative float is kept as a positive one is, and the reverse.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "pub const fn retained(bits: u64) -> u64 { if bits & SIGN == 0 { bits ^ SIGN } else { !bits } }", "replace": "pub const fn retained(bits: u64) -> u64 { if bits & SIGN != 0 { bits ^ SIGN } else { !bits } }"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "retained", "category": "postcondition not satisfied"}]
+    },
+    "a_negative_word_keeps_its_magnitude": {
+      "defect": "A negative word is read back by its sign bit alone.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "if word & SIGN == 0 { !word } else { word ^ SIGN }", "replace": "word ^ SIGN"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "from_retained", "category": "postcondition not satisfied"}]
     }
   }
 }

@@ -470,6 +470,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_cut_at_the_floor_is_retired": {
+      "defect": "The cut exactly at the floor counts as retired.",
+      "mutate": [{"file": "rust/crates/domain/src/cut_selection.rs", "find": "pub fn cut_retired(floor: u64, position: u64) -> bool {\n    position < floor", "replace": "pub fn cut_retired(floor: u64, position: u64) -> bool {\n    position <= floor"}],
+      "expect": [{"file": "rust/crates/domain/src/cut_selection.rs", "function": "cut_retired", "category": "postcondition not satisfied"}]
+    },
+    "a_retired_cut_is_admitted": {
+      "defect": "A cut below the floor is admitted.",
+      "mutate": [{"file": "rust/crates/domain/src/cut_selection.rs", "find": "if cut_retired(floor, position) {\n        CutSelection::Retired", "replace": "if cut_retired(floor, position) {\n        CutSelection::Admitted"}],
+      "expect": [{"file": "rust/crates/domain/src/cut_selection.rs", "function": "select_cut", "category": "postcondition not satisfied"}]
     }
   }
 }

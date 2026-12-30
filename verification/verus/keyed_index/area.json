@@ -9554,6 +9554,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_present_row_is_not_found": {
+      "defect": "A lookup misses every row that the map holds.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    map.get(key)\n}", "replace": "    None\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "map_probe", "category": "postcondition not satisfied"}]
+    },
+    "a_replaced_row_is_not_returned": {
+      "defect": "A replacement never returns the row that it displaced.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    map.insert(key, made)\n}", "replace": "    map.insert(key, made);\n    None\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "map_replace", "category": "postcondition not satisfied"}]
+    },
+    "two_ids_compare_backwards": {
+      "defect": "The order of two different ids is reversed.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/iid_order.rs", "find": "self.0.cmp(&other.0)", "replace": "other.0.cmp(&self.0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/iid_order.rs", "function": "cmp", "category": "postcondition not satisfied"}]
     }
   }
 }

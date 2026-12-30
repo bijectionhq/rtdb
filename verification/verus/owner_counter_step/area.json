@@ -693,6 +693,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_fixed_field_is_read_as_zeros": {
+      "defect": "A field of the right width is read as zero bytes.",
+      "mutate": [{"file": "rust/crates/value/src/record_field.rs", "find": "    Some(field)\n", "replace": "    Some([0u8; N])\n"}],
+      "expect": [{"file": "rust/crates/value/src/record_field.rs", "function": "fixed", "category": "postcondition not satisfied"}]
     }
   }
 }

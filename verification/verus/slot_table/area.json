@@ -614,6 +614,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "true_hashes_as_false": {
+      "defect": "True has the fixed hash of false.",
+      "mutate": [{"file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs", "find": "Some(true) => 0x243f_6a88_85a3_08d3,", "replace": "Some(true) => 0x1319_8a2e_0370_7344,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs", "function": "fixed_hash", "category": "postcondition not satisfied"}]
     }
   }
 }

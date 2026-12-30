@@ -212,6 +212,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_instant_tells_no_seconds": {
+      "defect": "An instant tells zero for its seconds.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/instant_text/instant.rs", "find": "pub fn seconds(self) -> i64 { self.seconds }", "replace": "pub fn seconds(self) -> i64 { 0 }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/instant_text/instant.rs", "function": "seconds", "category": "postcondition not satisfied"}]
+    },
+    "an_instant_tells_no_nanoseconds": {
+      "defect": "An instant tells zero for its nanoseconds.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/instant_text/instant.rs", "find": "pub fn nanos(self) -> u32 { self.nanos }", "replace": "pub fn nanos(self) -> u32 { 0 }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/instant_text/instant.rs", "function": "nanos", "category": "postcondition not satisfied"}]
     }
   }
 }

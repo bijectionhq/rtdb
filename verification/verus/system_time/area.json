@@ -2775,6 +2775,26 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_replay_accepts_another_version": {
+      "defect": "A replay accepts a recorded version that is not its own.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/boundary.rs", "find": "if local.0 == through.0 => Some(self.0)", "replace": "=> Some(self.0)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/boundary.rs", "function": "replay", "category": "postcondition not satisfied"}]
+    },
+    "an_erasure_id_loses_its_first_byte": {
+      "defect": "The id of an erasure drops the high byte of its position.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/erasure.rs", "find": "p[0], p[1], p[2],", "replace": "0, p[1], p[2],"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/erasure.rs", "function": "erasure_id", "category": "assertion failed"}]
+    },
+    "an_erasure_of_another_position_is_accepted": {
+      "defect": "The ordinal of an erasure is told for a position that did not issue it.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/erasure.rs", "find": "issued.0 != position.0", "replace": "issued.0 == 0"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/erasure.rs", "function": "erasure_at", "category": "postcondition not satisfied"}]
+    },
+    "a_longer_erasure_id_is_accepted": {
+      "defect": "An erasure id with bytes past its width is copied.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/erasure.rs", "find": "data.len() != 16", "replace": "data.len() < 16"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/erasure.rs", "function": "erasure_bytes", "category": "precondition not satisfied"}]
     }
   }
 }

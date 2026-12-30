@@ -255,6 +255,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_greater_number_comes_first": {
+      "defect": "The order of two different numbers is reversed.",
+      "mutate": [{"file": "rust/crates/read/src/filter/tuple_expr/value_order.rs", "find": "if left < right { Ordering::Less } else if left == right { Ordering::Equal } else { Ordering::Greater }", "replace": "if left > right { Ordering::Less } else if left == right { Ordering::Equal } else { Ordering::Greater }"}],
+      "expect": [{"file": "rust/crates/read/src/filter/tuple_expr/value_order.rs", "function": "numbers", "category": "postcondition not satisfied"}]
+    },
+    "two_instants_always_tie": {
+      "defect": "Any two instants compare as equal.",
+      "mutate": [{"file": "rust/crates/read/src/filter/tuple_expr/value_order.rs", "find": "(Value::Timestamp(left), Value::Timestamp(right)) => numbers(*left, *right),", "replace": "(Value::Timestamp(left), Value::Timestamp(_)) => numbers(*left, *left),"}],
+      "expect": [{"file": "rust/crates/read/src/filter/tuple_expr/value_order.rs", "function": "compare_values", "category": "postcondition not satisfied"}]
     }
   }
 }

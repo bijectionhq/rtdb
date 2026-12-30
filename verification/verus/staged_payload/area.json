@@ -886,6 +886,11 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "differing_bytes_compare_backwards": {
+      "defect": "The first two bytes that differ are compared in the reverse order.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "return left[i].cmp(&right[i]);", "replace": "return right[i].cmp(&left[i]);"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare", "category": "postcondition not satisfied"}]
     }
   }
 }

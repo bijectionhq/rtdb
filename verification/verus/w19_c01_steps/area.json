@@ -658,6 +658,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_epoch_of_the_writer_is_wrong": {
+      "defect": "An image is exact when its epoch is not the one of its writer.",
+      "mutate": [{"file": "rust/crates/dr-export/src/image_export/cut_step.rs", "find": "Some(e) if e == writer => Verdict::Exact,", "replace": "Some(e) if e != writer => Verdict::Exact,"}],
+      "expect": [{"file": "rust/crates/dr-export/src/image_export/cut_step.rs", "function": "certify", "category": "postcondition not satisfied"}]
     }
   }
 }

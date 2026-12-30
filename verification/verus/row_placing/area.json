@@ -232,6 +232,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_place_is_home": {
+      "defect": "A row placed elsewhere is told as one at home.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/place.rs", "find": "matches!(self, Self::Home)", "replace": "true"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/place.rs", "function": "is_home", "category": "postcondition not satisfied"}]
     }
   }
 }

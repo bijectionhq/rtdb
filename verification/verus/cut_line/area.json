@@ -369,6 +369,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_database_is_read_as_zero": {
+      "defect": "Every identity of the right width is read as the zero database.",
+      "mutate": [{"file": "rust/crates/value/src/database/identity.rs", "find": "Some(Self(crate::record_field::fixed(bytes)?))", "replace": "if bytes.len() == 16 { Some(Self([0; 16])) } else { None }"}],
+      "expect": [{"file": "rust/crates/value/src/database/identity.rs", "function": "from_slice", "category": "postcondition not satisfied"}]
     }
   }
 }
