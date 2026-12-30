@@ -37,6 +37,8 @@
     "proof::pool_watch_step::includes_database": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::needs_audience": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::head_progress": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::resume_scope": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::resume_cuts": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::retry_limit": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::laws::retry_bounds": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::observe_head": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -573,6 +575,40 @@
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
           "function": "unheld_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_accepts_foreign_reference": {
+      "defect": "A resumed head can name another database in the same pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    matches!(scope, Some((true, true, Some(true))))",
+          "replace": "    matches!(scope, Some((true, true, Some(_))))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "resume_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_accepts_malformed_commit": {
+      "defect": "A committed cut with no position can suppress delivery.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "        && matches!(committed, None | Some((true, true)))",
+          "replace": "        && matches!(committed, None | Some((true, _)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "resume_cuts",
           "category": "postcondition not satisfied"
         }
       ]

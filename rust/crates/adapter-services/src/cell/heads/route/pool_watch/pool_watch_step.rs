@@ -20,6 +20,24 @@ pub(super) enum Applied {
     PageFull,
 }
 
+/// A resumed head must name the requested place and the cursor's database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (scope == Some((true, true, Some(true)))),
+))]
+pub(super) fn resume_scope(scope: Option<(bool, bool, Option<bool>)>) -> bool {
+    matches!(scope, Some((true, true, Some(true))))
+}
+
+/// Only the committed cut may be absent. Each present cut must belong to the database and decode.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (head == Some((true, true))
+        && (committed == None || committed == Some((true, true)))),
+))]
+pub(super) fn resume_cuts(head: Option<(bool, bool)>, committed: Option<(bool, bool)>) -> bool {
+    matches!(head, Some((true, true)))
+        && matches!(committed, None | Some((true, true)))
+}
+
 /// The first item fits or is refused. A spill can only follow a nonempty prefix.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures (out is Some) <==> (0 < index < limit),

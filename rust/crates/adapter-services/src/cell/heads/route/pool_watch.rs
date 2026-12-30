@@ -76,11 +76,14 @@ type DatabaseCursors = BTreeMap<Bytes, HeldCursor>;
 /// A resumed head can suppress a delivery, so check its scope before comparing progress.
 fn cursor_in_scope(cursor: &proto::PoolWatchDatabaseCursor, cell: &str, pool: &str) -> bool {
     let Some(head) = &cursor.head else { return false };
-    let (Some(scope), Some(cut)) = (&head.scope, &head.cut) else { return false };
-    let belongs = |cut: &proto::Cut| cut.database_id == cursor.database_id && cut.told().is_ok();
-    scope.cell == cell && scope.pool == pool
-        && scope.r#ref.as_ref().is_some_and(|id| id.database_id == cursor.database_id)
-        && belongs(cut) && cursor.committed.as_ref().is_none_or(belongs)
+    let scope = head.scope.as_ref().map(|scope| (
+        scope.cell == cell,
+        scope.pool == pool,
+        scope.r#ref.as_ref().map(|id| id.database_id == cursor.database_id),
+    ));
+    let cut = |cut: &proto::Cut| (cut.database_id == cursor.database_id, cut.told().is_ok());
+    pool_watch_step::resume_scope(scope)
+        && pool_watch_step::resume_cuts(head.cut.as_ref().map(cut), cursor.committed.as_ref().map(cut))
 }
 
 fn requested_cursors(cursors: Vec<proto::PoolWatchDatabaseCursor>, cell: &str, pool: &str) -> Reply<DatabaseCursors> {
@@ -709,6 +712,17 @@ mod page_changes_tests {
         assert!(cursor_in_scope(&cursor, "cell", "pool"));
         assert!(!cursor_in_scope(&cursor, "elsewhere", "pool"));
         assert!(!cursor_in_scope(&cursor, "cell", "other"));
+        let mut partial = cursor.clone();
+        partial.committed = None;
+        assert!(cursor_in_scope(&partial, "cell", "pool"));
+        partial.head.as_mut().unwrap().cut = None;
+        assert!(!cursor_in_scope(&partial, "cell", "pool"));
+        let mut malformed = cursor.clone();
+        malformed.committed.as_mut().unwrap().position = None;
+        assert!(requested_cursors(vec![malformed, cursor.clone()], "cell", "pool").is_err());
+        let mut unnamed = cursor.clone();
+        unnamed.head.as_mut().unwrap().scope.as_mut().unwrap().r#ref = None;
+        assert!(!cursor_in_scope(&unnamed, "cell", "pool"));
         let foreign = Bytes::from_static(&[8; 16]);
         let mut changed = cursor.clone();
         changed.committed.as_mut().unwrap().database_id = foreign.clone();

@@ -6497,6 +6497,8 @@
         "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::ranges_present": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::read_grant": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::resume_allowed": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::resume_scope": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::resume_cuts": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::retry_limit": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::takes_cut": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::transport_failure": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -10607,6 +10609,18 @@
           "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
           "find": "    if overdue { Err(incomplete) } else { Ok(change) }",
           "replace": "    Ok(change)"
+        },
+        "watch_accepts_foreign_reference": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::resume_scope",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    matches!(scope, Some((true, true, Some(true))))",
+          "replace": "    matches!(scope, Some((true, true, Some(_))))"
+        },
+        "watch_accepts_malformed_commit": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::resume_cuts",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "        && matches!(committed, None | Some((true, true)))",
+          "replace": "        && matches!(committed, None | Some((true, _)))"
         },
         "watch_retries_without_progress": {
           "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::retry_limit",
