@@ -299,7 +299,7 @@
       "require": {
         "only the provider's word that it has no such object reads as none": "fn found<T>\\([^{]*\\{\\s*unless\\(read, \\|error\\| matches!\\(error, Error::MissingObject\\(_\\)\\)\\)\\s*\\}",
         "only a copy that its bucket gave up for good counts as withdrawn": "fn withdrawn\\(error: &Error\\) -> bool \\{ matches!\\(error, Error::ErasedUnderView\\) \\}[\\s\\S]*?Ok\\(unless\\(history\\.read\\(root\\)\\.await, withdrawn\\)\\?\\.is_some\\(\\)\\)[\\s\\S]*?unless\\(history\\.read\\(key\\)\\.await, withdrawn\\)\\?\\.flatten\\(\\) else \\{ return Ok\\(false\\) \\};",
-        "only another content under the name reads as occupied": "Ok\\(match unless\\(written, \\|error\\| matches!\\(error, Error::ConflictingObject\\(_\\)\\)\\)\\? \\{\\s*Some\\(\\(\\)\\) => UnitCreate::Created\\(unit\\.stored\\),\\s*None => UnitCreate::Occupied\\(unit\\.layout\\),"
+        "only another content under the name reads as occupied": "let written = self\\.store_announced\\(key, self\\.inner\\.put_sealed\\(key, unit\\.body\\.clone\\(\\)\\)\\)\\.await;\\s*Ok\\(match unless\\(written, \\|error\\| matches!\\(error, Error::ConflictingObject\\(_\\)\\)\\)\\? \\{\\s*Some\\(\\(\\)\\) => \\{\\s*if let Some\\(cache\\) = &self\\.nvme \\{\\s*cache\\.keep\\(key, None, &unit\\.body, CacheHint::Normal\\);\\s*\\}\\s*UnitCreate::Created\\(unit\\.stored\\)\\s*\\}\\s*None => UnitCreate::Occupied\\(unit\\.layout\\),\\s*\\}\\)"
       }
     }
   ]
