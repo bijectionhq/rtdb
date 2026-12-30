@@ -34,4 +34,39 @@ proof fn a_pin_at_a_time_has_no_cursor(feed: Option<(u64, i64)>, expires: i64)
 {
 }
 
+enum CursorCheck {
+    PastHead,
+    Covered,
+    OutsideHistory,
+    BeforeFirstCommit,
+    LookupTime,
+}
+
+/// A covered acknowledgement can bypass the floor check only after the head check.
+/// The caller still checks that the covering pin holds at the pending time.
+fn cursor_checks_before_history(ack: bool, covers: bool, cursor: u64, floor: u64, head: u64)
+    -> (out: CursorCheck)
+    ensures
+        out is PastHead <==> (ack && head < cursor),
+        out is Covered <==> (ack && covers && cursor <= head),
+        out is BeforeFirstCommit <==> (!(ack && covers) && floor == 0 && cursor == 0),
+        out is LookupTime <==> (!(ack && covers) && floor <= cursor <= head && cursor > 0),
+{
+    let past = backup_w33_step::acknowledgement_past_head_step(ack, cursor, head);
+    if past {
+        CursorCheck::PastHead
+    } else if ack && covers {
+        CursorCheck::Covered
+    } else {
+        let retained = backup_w33_step::retained_cursor_step(cursor, floor, head);
+        if !retained {
+            CursorCheck::OutsideHistory
+        } else if backup_w33_step::names_commit(cursor) {
+            CursorCheck::LookupTime
+        } else {
+            CursorCheck::BeforeFirstCommit
+        }
+    }
+}
+
 }

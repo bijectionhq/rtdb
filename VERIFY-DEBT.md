@@ -906,6 +906,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Eight new controls change production bodies, one swaps the calls of a harness law and one strengthens a law to a false claim.
   Confirm that each control fails only the function it names.
 
+- [ ] **test(bindings) Bind writer cursor checks and witnessed expiry (2026-12-30, unverified).**
+  Run the bindings gate and full controls for `w33_c03_steps` and `log_retirement_row` centrally.
+  Confirm the two new required functions, six cursor postcondition failures and four expiry assertion failures.
+  The caller supplies pin coverage, retention bounds, the optional deadline and the clock reading.
+
 - [ ] **test(bindings) Bind writer cursors to feed scans and full-page admission (2026-12-30, unverified).**
   Run the bindings gate and full controls for `feed_delivery` centrally.
   Three laws cover the saturated scan start, draining a split commit through an inclusive cut, and admitting repeated fragments at the delivery limit.

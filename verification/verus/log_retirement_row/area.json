@@ -14,6 +14,7 @@
     "rust/crates/reclaim-ledger/src/deadline.rs"
   ],
   "required_functions": {
+    "proof::laws::expiry_needs_a_deadline_and_a_reading": "verification/verus/log_retirement_row/laws.rs",
     "proof::laws::a_live_retry_needs_the_winning_basis": "verification/verus/log_retirement_row/laws.rs",
     "proof::laws::ending_debt_never_authorizes_a_prefix": "verification/verus/log_retirement_row/laws.rs",
     "proof::laws::only_the_due_root_can_supply_a_confirmation": "verification/verus/log_retirement_row/laws.rs",
@@ -33,6 +34,26 @@
     "proof::log_retirement_step::first_retained": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs"
   },
   "controls": {
+    "prune_without_reading": {
+      "defect": "Treat the absence of a clock observation as permission to prune.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "let expired = witnessed_past_step(verdict);", "replace": "let expired = reading.is_none() || witnessed_past_step(verdict);"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "expiry_needs_a_deadline_and_a_reading", "category": "assertion failed"}]
+    },
+    "sweep_without_deadline": {
+      "defect": "Allow a late sweep when the deadline cannot be represented.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "let expired = witnessed_past_step(verdict);", "replace": "let expired = deadline.is_none() || witnessed_past_step(verdict);"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "expiry_needs_a_deadline_and_a_reading", "category": "assertion failed"}]
+    },
+    "judge_by_possible_time": {
+      "defect": "Use the upper time bound as a witness that the deadline has passed.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "Some(judged(at, lower, upper))", "replace": "Some(judged(at, upper, upper))"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "expiry_needs_a_deadline_and_a_reading", "category": "assertion failed"}]
+    },
+    "discard_witnessed_expiry": {
+      "defect": "Drop a conclusive observation before testing for expiry.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "let expired = witnessed_past_step(verdict);", "replace": "let expired = witnessed_past_step(None);"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "expiry_needs_a_deadline_and_a_reading", "category": "assertion failed"}]
+    },
     "retry_compares_winner_to_itself": {
       "defect": "A stale retry uses the winning intent as its own cursor.",
       "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "let due = trim_due_step(owed, false, requested, through);", "replace": "let due = trim_due_step(owed, false, requested, requested);"}],

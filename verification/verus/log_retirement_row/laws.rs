@@ -1,6 +1,6 @@
 //! What a tagged trim edit changes for the next reader.
 
-use super::deadline_step::judged;
+use super::deadline_step::{judged, witnessed_past_step};
 use super::log_retirement_step::{
     Edit, finish_edit, first_retained, observation_step, retirement_owed_step, trim_due_step,
     trim_intent, trim_receipt_step,
@@ -8,6 +8,19 @@ use super::log_retirement_step::{
 use vstd::prelude::*;
 
 verus! {
+
+/// Pruning can lack a reading and a late sweep can lack a representable deadline.
+fn expiry_needs_a_deadline_and_a_reading(deadline: Option<i64>, reading: Option<(i64, i64)>) {
+    let verdict = match (deadline, reading) {
+        (Some(at), Some((lower, upper))) => Some(judged(at, lower, upper)),
+        _ => None,
+    };
+    let expired = witnessed_past_step(verdict);
+    assert(expired <==> (match (deadline, reading) {
+        (Some(at), Some((lower, _))) => at <= lower,
+        _ => false,
+    }));
+}
 
 fn a_live_retry_needs_the_winning_basis(confirmed: u64, winner: u64, through: u64)
     requires confirmed <= winner,

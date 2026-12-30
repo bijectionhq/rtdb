@@ -12,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::cursor_checks_before_history": "verification/verus/w33_c03_steps/laws.rs",
     "proof::append_w33_step::carries_batch": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
     "proof::append_w33_step::reads_trust": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
     "proof::append_w33_step::is_application": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
@@ -30,6 +31,36 @@
     "proof::append_w33_step::encoding": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs"
   },
   "controls": {
+    "covered_ack_skips_head": {
+      "defect": "Let a covering pin bypass the past-head refusal.",
+      "mutate": [{"file": "verification/verus/w33_c03_steps/laws.rs", "find": "if past {", "replace": "if past && !covers {"}],
+      "expect": [{"file": "verification/verus/w33_c03_steps/laws.rs", "function": "cursor_checks_before_history", "category": "postcondition not satisfied"}]
+    },
+    "enrollment_gets_ack_refusal": {
+      "defect": "Apply the acknowledgement refusal to a new enrollment beyond the head.",
+      "mutate": [{"file": "verification/verus/w33_c03_steps/laws.rs", "find": "acknowledgement_past_head_step(ack, cursor, head)", "replace": "acknowledgement_past_head_step(true, cursor, head)"}],
+      "expect": [{"file": "verification/verus/w33_c03_steps/laws.rs", "function": "cursor_checks_before_history", "category": "postcondition not satisfied"}]
+    },
+    "covered_ack_requires_retention": {
+      "defect": "Require an already covered acknowledgement to reopen retired history.",
+      "mutate": [{"file": "verification/verus/w33_c03_steps/laws.rs", "find": "else if ack && covers {", "replace": "else if ack && covers && floor <= cursor {"}],
+      "expect": [{"file": "verification/verus/w33_c03_steps/laws.rs", "function": "cursor_checks_before_history", "category": "postcondition not satisfied"}]
+    },
+    "grant_ignores_floor": {
+      "defect": "Look up a commit below the retention floor for a new grant.",
+      "mutate": [{"file": "verification/verus/w33_c03_steps/laws.rs", "find": "retained_cursor_step(cursor, floor, head)", "replace": "retained_cursor_step(cursor, 0, head)"}],
+      "expect": [{"file": "verification/verus/w33_c03_steps/laws.rs", "function": "cursor_checks_before_history", "category": "postcondition not satisfied"}]
+    },
+    "grant_ignores_head": {
+      "defect": "Open history beyond the head for a new enrollment.",
+      "mutate": [{"file": "verification/verus/w33_c03_steps/laws.rs", "find": "retained_cursor_step(cursor, floor, head)", "replace": "retained_cursor_step(cursor, floor, cursor)"}],
+      "expect": [{"file": "verification/verus/w33_c03_steps/laws.rs", "function": "cursor_checks_before_history", "category": "postcondition not satisfied"}]
+    },
+    "zero_cursor_uses_head_time": {
+      "defect": "Use a nonzero head to justify a commit time lookup at cursor zero.",
+      "mutate": [{"file": "verification/verus/w33_c03_steps/laws.rs", "find": "backup_w33_step::names_commit(cursor)", "replace": "backup_w33_step::names_commit(head)"}],
+      "expect": [{"file": "verification/verus/w33_c03_steps/laws.rs", "function": "cursor_checks_before_history", "category": "postcondition not satisfied"}]
+    },
     "read_undecoded_trust": {
       "defect": "Use a trust-only flag from an undecoded entry.",
       "mutate": [{"file": "verification/verus/w33_c03_steps/laws.rs", "find": "let told = batch && !(decided || undecoded) && trust_only;", "replace": "let told = batch && !decided && trust_only;"}],
