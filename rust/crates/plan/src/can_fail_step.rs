@@ -38,6 +38,48 @@ pub open spec fn capped(stage: int) -> int {
 
 }
 
+/// A recognized backfill is total independently of its representation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !backfill ==> call_requires(inspect, ()),
+    ensures backfill ==> out, !backfill ==> call_ensures(inspect, (), out),
+))]
+pub(super) fn infallible_step<F: FnOnce() -> bool>(backfill: bool, inspect: F) -> bool {
+    backfill || inspect()
+}
+
+/// Only a literal pattern with no dangling escape permits a total LIKE.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires dangling == Some(false) ==> call_requires(text, ()),
+    ensures
+        out ==> dangling == Some(false),
+        dangling == Some(false) ==> call_ensures(text, (), out),
+))]
+pub(super) fn like_step<F: FnOnce() -> bool>(dangling: Option<bool>, text: F) -> bool {
+    matches!(dangling, Some(false)) && text()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires comparable ==> call_requires(values, ()),
+    ensures out ==> comparable, comparable ==> call_ensures(values, (), out),
+))]
+pub(super) fn simple_case_step<F: FnOnce() -> bool>(comparable: bool, values: F) -> bool {
+    comparable && values()
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn totality_checks_only_reachable_operands() {
+    assert!(infallible_step(true, || panic!()));
+    assert!(!infallible_step(false, || false));
+    assert!(!like_step(None, || panic!()));
+    assert!(!like_step(Some(true), || panic!()));
+    assert!(!like_step(Some(false), || false));
+    assert!(like_step(Some(false), || true));
+    assert!(!simple_case_step(false, || panic!()));
+    assert!(!simple_case_step(true, || false));
+    assert!(simple_case_step(true, || true));
+}
+
 /// Whether an operator looks at the type of an operand: only where the operand has a value and the operator takes not just any.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (answers && !any_value)))]
 pub(super) fn type_matters(answers: bool, any_value: bool) -> bool {

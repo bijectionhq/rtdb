@@ -18,43 +18,7 @@ use can_fail_step::{self as step, Totality};
 /// [`crate::failure_step::never_fails`] decides each operator.
 pub fn infallible(expression: &Expr) -> bool {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
-        if crate::backfill::shows_backfill(expression) {
-            return true;
-        }
-        match expression {
-            Expr::Literal(_)
-            | Expr::Column { .. }
-            | Expr::Parameter { .. }
-            | Expr::Correlated { .. }
-            | Expr::DurationLiteral(_) => never_fails(Asks::Nothing, &[]),
-            Expr::Unary { op, expr } => {
-                let asks = asked_of_one(*op);
-                never_fails(asks, &[known(asks, expr)])
-            }
-            Expr::Binary { op, left, right } => match asked_of_two_kind(*op) {
-                Asks::Unknown => never_fails(Asks::Unknown, &[]),
-                asks => never_fails(asks, &[known(asks, left), known(asks, right)]),
-            },
-            Expr::Between { operand, low, high, .. } => never_fails(
-                Asks::Bounds,
-                &[known(Asks::Bounds, operand), known(Asks::Bounds, low), known(Asks::Bounds, high)],
-            ),
-            Expr::Field { expr, .. } => never_fails(Asks::Values, &[known(Asks::Values, expr)]),
-            Expr::Cast { expr, plan } => {
-                let asks = Asks::Cast { total: plan.is_total_for(&expr.data_type()) };
-                never_fails(asks, &[known(asks, expr)])
-            }
-            Expr::Like { expr, pattern, escape, .. }
-                if matches!(pattern.as_ref(), Expr::Literal(Value::Utf8(pattern)) if !escapes_its_end(pattern, *escape)) =>
-            {
-                never_fails(Asks::Texts, &[known(Asks::Texts, expr)])
-            }
-            Expr::Like { .. } => never_fails(Asks::Unknown, &[]),
-            _ => asked(expression).into_iter().all(|(asks, operands)| {
-                let operands: Vec<_> = operands.into_iter().map(|operand| known(asks, operand)).collect();
-                never_fails(asks, &operands)
-            }),
-        }
+        step::infallible_step(crate::backfill::shows_backfill(expression), || asked(expression))
     })
 }
 
@@ -79,17 +43,19 @@ fn asked_of_two_kind(op: BinaryOp) -> Asks {
     )
 }
 
-/// What `expression` asks of its operands. A CASE with an operand compares it, and then has one of its values.
-fn asked(expression: &Expr) -> Vec<(Asks, Vec<&Expr>)> {
+/// Keep the facts for fixed-arity operators on the stack.
+fn asked(expression: &Expr) -> bool {
+    let single = |asks, expr: &Expr| never_fails(asks, &[known(asks, expr)]);
     match expression {
-        Expr::SimpleCase { operand, branches, otherwise } => vec![
-            (Asks::Comparison, [operand.as_ref()].into_iter().chain(branches.iter().map(|(candidate, _)| candidate)).collect()),
-            (Asks::Values, branches.iter().map(|(_, value)| value).chain([otherwise.as_ref()]).collect()),
-        ],
-        Expr::Unary { op, expr } => vec![(asked_of_one(*op), vec![expr.as_ref()])],
-        Expr::Binary { op, left, right } => vec![asked_of_two(*op, left, right)],
-        Expr::In { .. } | Expr::Between { .. } | Expr::Like { .. } | Expr::Call { .. } => vec![asked_by_test(expression)],
-        _ => vec![asked_of_parts(expression)],
+        Expr::Literal(_) | Expr::Column { .. } | Expr::Parameter { .. } | Expr::Correlated { .. } | Expr::DurationLiteral(_) =>
+            never_fails(Asks::Nothing, &[]),
+        Expr::Unary { op, expr } => single(asked_of_one(*op), expr),
+        Expr::Binary { op, left, right } => crate::failure_step::binary_step(asked_of_two_kind(*op), |asks| {
+            never_fails(asks, &[known(asks, left), known(asks, right)])
+        }),
+        Expr::Field { expr, .. } => single(Asks::Values, expr),
+        Expr::Cast { expr, plan } => single(Asks::Cast { total: plan.is_total_for(&expr.data_type()) }, expr),
+        _ => asked_by_test(expression),
     }
 }
 
@@ -102,40 +68,42 @@ fn asked_of_one(op: UnaryOp) -> Asks {
     }
 }
 
-fn asked_of_two<'e>(op: BinaryOp, left: &'e Expr, right: &'e Expr) -> (Asks, Vec<&'e Expr>) {
-    match asked_of_two_kind(op) {
-        Asks::Unknown => (Asks::Unknown, Vec::new()),
-        asks => (asks, vec![left, right]),
+fn asked_of_many<'e>(asks: Asks, operands: impl Iterator<Item = &'e Expr>) -> bool {
+    let facts: Vec<_> = operands.map(|operand| known(asks, operand)).collect();
+    never_fails(asks, &facts)
+}
+
+fn asked_by_test(expression: &Expr) -> bool {
+    match expression {
+        Expr::In { expr, values, .. } => asked_of_many(Asks::Comparison, std::iter::once(expr.as_ref()).chain(values)),
+        Expr::Between { operand, low, high, .. } => never_fails(
+            Asks::Bounds,
+            &[known(Asks::Bounds, operand), known(Asks::Bounds, low), known(Asks::Bounds, high)],
+        ),
+        Expr::Like { expr, pattern, escape, .. } => {
+            let dangling = match pattern.as_ref() {
+                Expr::Literal(Value::Utf8(text)) => Some(escapes_its_end(text, *escape)),
+                _ => None,
+            };
+            step::like_step(dangling, || never_fails(Asks::Texts, &[known(Asks::Texts, expr)]))
+        }
+        Expr::Call { dispatch, args, .. } if dispatch.is_total() => asked_of_many(Asks::Texts, args.iter()),
+        _ => asked_of_parts(expression),
     }
 }
 
-/// What a membership, a range, a pattern or a function asks of its operands.
-fn asked_by_test(expression: &Expr) -> (Asks, Vec<&Expr>) {
+/// A simple CASE first compares its operand with each candidate and then asks for the result values.
+fn asked_of_parts(expression: &Expr) -> bool {
     match expression {
-        Expr::In { expr, values, .. } => (Asks::Comparison, [expr.as_ref()].into_iter().chain(values).collect()),
-        // The symmetric form can compare its bounds with each other.
-        Expr::Between { operand, low, high, .. } => (Asks::Bounds, vec![operand, low, high]),
-        Expr::Like { expr, pattern, escape, .. } if matches!(pattern.as_ref(),
-            Expr::Literal(Value::Utf8(pattern)) if !escapes_its_end(pattern, *escape)) => (Asks::Texts, vec![expr]),
-        Expr::Call { dispatch, args, .. } if dispatch.is_total() => (Asks::Texts, args.iter().collect()),
-        _ => (Asks::Unknown, Vec::new()),
-    }
-}
-
-/// What an expression that takes its value from its parts asks of them.
-fn asked_of_parts(expression: &Expr) -> (Asks, Vec<&Expr>) {
-    match expression {
-        Expr::Literal(_) | Expr::Column { .. } | Expr::Parameter { .. } | Expr::Correlated { .. } | Expr::DurationLiteral(_) =>
-            (Asks::Nothing, Vec::new()),
-        Expr::List(items) | Expr::Coalesce(items) => (Asks::Values, items.iter().collect()),
-        // A condition that is no truth value is unknown.
-        Expr::Case { branches, otherwise } =>
-            (Asks::Values, branches.iter().flat_map(|(condition, value)| [condition, value]).chain([otherwise.as_ref()]).collect()),
-        // A member that is absent is NULL, and so is a member of a value that is no record.
-        Expr::Field { expr, .. } => (Asks::Values, vec![expr]),
-        Expr::Cast { expr, plan } => (Asks::Cast { total: plan.is_total_for(&expr.data_type()) }, vec![expr]),
-        Expr::Struct(fields) => (Asks::Values, fields.iter().map(|(_, value)| value).collect()),
-        _ => (Asks::Unknown, Vec::new()),
+        Expr::SimpleCase { operand, branches, otherwise } => step::simple_case_step(
+            asked_of_many(Asks::Comparison, std::iter::once(operand.as_ref()).chain(branches.iter().map(|(test, _)| test))),
+            || asked_of_many(Asks::Values, branches.iter().map(|(_, value)| value).chain([otherwise.as_ref()])),
+        ),
+        Expr::List(items) | Expr::Coalesce(items) => asked_of_many(Asks::Values, items.iter()),
+        Expr::Case { branches, otherwise } => asked_of_many(Asks::Values,
+            branches.iter().flat_map(|(condition, value)| [condition, value]).chain([otherwise.as_ref()])),
+        Expr::Struct(fields) => asked_of_many(Asks::Values, fields.iter().map(|(_, value)| value)),
+        _ => never_fails(Asks::Unknown, &[]),
     }
 }
 

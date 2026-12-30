@@ -21969,11 +21969,11 @@ rust/crates/plan/src/backfill.rs	within	shell	Renders the comparisons, byte lite
 rust/crates/plan/src/can_fail.rs	aggregates_infallibly	shell	aggregate_answers decides over the kind of the aggregate
 rust/crates/plan/src/can_fail.rs	any	shell	asks the given predicate of each conjunct
 rust/crates/plan/src/can_fail.rs	any_open	shell	asks open of each expression
-rust/crates/plan/src/can_fail.rs	asked	shell	hands each kind of expression to the function that reads its operands
-rust/crates/plan/src/can_fail.rs	asked_by_test	shell	names what a membership, a range, a pattern and a function ask; escape_open decides the pattern
+rust/crates/plan/src/can_fail.rs	asked	shell	Passes fixed operand facts to never_fails and the binary demand to binary_step
+rust/crates/plan/src/can_fail.rs	asked_by_test	shell	Reads membership, range and total function operands and supplies literal escape status to like_step
 rust/crates/plan/src/can_fail.rs	asked_of_one	shell	names what each operator over one operand asks
-rust/crates/plan/src/can_fail.rs	asked_of_parts	shell	names what an expression over its parts asks of them
-rust/crates/plan/src/can_fail.rs	asked_of_two	shell	names what each operator over two operands asks
+rust/crates/plan/src/can_fail.rs	asked_of_parts	shell	Collects component values and passes comparisons and lazy results to simple_case_step
+rust/crates/plan/src/can_fail.rs	asked_of_many	shell	Collects operand facts in expression order for never_fails
 rust/crates/plan/src/can_fail.rs	asked_of_two_kind	shell	Projects logical, distinct and relational operator tests into binary_demand.
 rust/crates/plan/src/can_fail.rs	condition	shell	in_order decides the order of the stages
 rust/crates/plan/src/can_fail.rs	decides	shell	never_fails decides over one operand
@@ -21981,7 +21981,7 @@ rust/crates/plan/src/can_fail.rs	escapes_its_end	shell	folds escape_open over th
 rust/crates/plan/src/can_fail.rs	holds_no_interval	shell	inner_free decides each inner type; names the types that hold no interval
 rust/crates/plan/src/can_fail.rs	holds_only	shell	leg_is decides each leg of the type
 rust/crates/plan/src/can_fail.rs	in_stages	shell	runs_behind decides each stage
-rust/crates/plan/src/can_fail.rs	infallible	shell	never_fails decides each operator over what asked and known read
+rust/crates/plan/src/can_fail.rs	infallible	shell	Supplies backfill recognition and lazy operator inspection to infallible_step
 rust/crates/plan/src/can_fail.rs	into_conjuncts	shell	held_before and stands_alone decide what each conjunct holds
 rust/crates/plan/src/can_fail.rs	keeps	shell	sole_kind and surely_of_type decide over the legs of the type
 rust/crates/plan/src/can_fail.rs	known	shell	type_matters decides; copies what the type of the operand says
@@ -22355,7 +22355,7 @@ rust/crates/plan/src/optimize.rs	order_join_run	shell	applies order_run before r
 rust/crates/plan/src/optimize.rs	order_joins	shell	lowers child plans before ordering each join run
 rust/crates/plan/src/optimize.rs	order_with_statistics	shell	lowers the prepared relation with table statistics
 rust/crates/plan/src/optimize.rs	over_scan	shell	merges adjacent selections over scans
-rust/crates/plan/src/optimize.rs	prepare	shell	runs bounded rewrite passes until plan convergence
+rust/crates/plan/src/optimize.rs	prepare	shell	Runs the passes selected by preparation_step before bounded convergence
 rust/crates/plan/src/optimize.rs	projected_column	shell	resolves a projected column reference
 rust/crates/plan/src/optimize.rs	push	shell	Passes pushdown_barrier and outer_join_run decisions to the bottom-up traversal and dispatches each visited node through push_node.
 rust/crates/plan/src/optimize.rs	push_node	shell	dispatches each relational operator to its pushdown rule

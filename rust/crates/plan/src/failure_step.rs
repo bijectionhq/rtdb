@@ -131,6 +131,25 @@ fn comparable(first: Operand, other: Operand) -> bool {
     first.no_interval && other.no_interval && !(first.open && other.open)
 }
 
+/// An unknown binary operation cannot be certified by the types of its children.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !(asks is Unknown) ==> call_requires(check, (asks,)),
+    ensures
+        asks is Unknown ==> !out,
+        !(asks is Unknown) ==> call_ensures(check, (asks,), out),
+))]
+pub(crate) fn binary_step<F: FnOnce(Asks) -> bool>(asks: Asks, check: F) -> bool {
+    !matches!(asks, Asks::Unknown) && check(asks)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn unknown_binary_demand_skips_both_operands() {
+    assert!(!binary_step(Asks::Unknown, |_| panic!()));
+    assert!(binary_step(Asks::Comparison, |asks| matches!(asks, Asks::Comparison)));
+    assert!(!binary_step(Asks::Truths, |_| false));
+}
+
 /// Whether the operator has a value for every row whose operands are as `operands` says.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out ==> forall|gots: Seq<Got>| #[trigger] all_described(operands@, gots) ==> !may_fail(asks, gots),

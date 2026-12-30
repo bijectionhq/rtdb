@@ -9,6 +9,46 @@ use rtdb_storage_encoding::logical::ScalarType;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Mark candidates must be separated even when decorrelation is disabled.
+/// The dependent pass already separates join conditions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Preparation {
+    Marks { decorrelate: bool },
+    Applies,
+    Conditions,
+    Unchanged,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    flags.0 ==> out == Preparation::Marks { decorrelate },
+    out is Marks <==> flags.0,
+    out is Applies <==> (!flags.0 && decorrelate && flags.1),
+    out is Conditions <==> (!flags.0 && decorrelate && !flags.1 && flags.2),
+    out is Unchanged <==> (!flags.0 && (!decorrelate || (!flags.1 && !flags.2))),
+))]
+pub(super) fn preparation_step(flags: (bool, bool, bool), decorrelate: bool) -> Preparation {
+    let (mark, apply, condition) = flags;
+    if mark { Preparation::Marks { decorrelate } }
+    else if !decorrelate { Preparation::Unchanged }
+    else if apply { Preparation::Applies }
+    else if condition { Preparation::Conditions }
+    else { Preparation::Unchanged }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn marks_take_priority_and_only_decorrelation_needs_the_other_passes() {
+    use Preparation::*;
+    for decorrelate in [false, true] {
+        assert_eq!(preparation_step((true, true, true), decorrelate), Marks { decorrelate });
+        assert_eq!(preparation_step((false, false, false), decorrelate), Unchanged);
+    }
+    assert_eq!(preparation_step((false, true, true), false), Unchanged);
+    assert_eq!(preparation_step((false, true, true), true), Applies);
+    assert_eq!(preparation_step((false, false, true), true), Conditions);
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn explains(reason: JoinBuildReason, build: Option<u64>, probe: Option<u64>) -> bool {

@@ -119332,6 +119332,9 @@
         "rtdb_plan::can_fail::can_fail_step::stands_alone": "rust/crates/plan/src/can_fail_step.rs",
         "rtdb_plan::can_fail::can_fail_step::surely_of_type": "rust/crates/plan/src/can_fail_step.rs",
         "rtdb_plan::can_fail::can_fail_step::test_falls": "rust/crates/plan/src/can_fail_step.rs",
+        "rtdb_plan::can_fail::can_fail_step::infallible_step": "rust/crates/plan/src/can_fail_step.rs",
+        "rtdb_plan::can_fail::can_fail_step::simple_case_step": "rust/crates/plan/src/can_fail_step.rs",
+        "rtdb_plan::can_fail::can_fail_step::like_step": "rust/crates/plan/src/can_fail_step.rs",
         "rtdb_plan::can_fail::can_fail_step::type_matters": "rust/crates/plan/src/can_fail_step.rs",
         "rtdb_plan::candidates::candidates_step::empty": "rust/crates/plan/src/candidates_step.rs",
         "rtdb_plan::candidates::candidates_step::payload_bytes": "rust/crates/plan/src/candidates_step.rs",
@@ -119431,6 +119434,7 @@
         "rtdb_plan::expr_step::visit_push_action": "rust/crates/plan/src/expr_step.rs",
         "rtdb_plan::failure_step::accepted": "rust/crates/plan/src/failure_step.rs",
         "rtdb_plan::failure_step::comparable": "rust/crates/plan/src/failure_step.rs",
+        "rtdb_plan::failure_step::binary_step": "rust/crates/plan/src/failure_step.rs",
         "rtdb_plan::failure_step::never_fails": "rust/crates/plan/src/failure_step.rs",
         "rtdb_plan::filter_carry::build_operand": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::filter_carry::carry": "rust/crates/plan/src/filter_carry.rs",
@@ -119502,6 +119506,7 @@
         "rtdb_plan::optimize::optimize_step::opposing_keys": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::order_pair": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::order_run": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::preparation_step": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::outer_join_run": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::record_evidence": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::reorder_without_stats": "rust/crates/plan/src/optimize_step.rs",
@@ -119792,6 +119797,12 @@
           "find": "first.no_interval && other.no_interval && !(first.open && other.open)",
           "replace": "other.no_interval && !(first.open && other.open)",
           "defect": "Compares an operand that can be an interval with an open one."
+        },
+        "plan_certifies_unknown_binary": {
+          "function": "rtdb_plan::failure_step::binary_step",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "!matches!(asks, Asks::Unknown) && check(asks)",
+          "replace": "matches!(asks, Asks::Unknown) || check(asks)"
         },
         "a_comparison_compares_nothing": {
           "function": "rtdb_plan::failure_step::never_fails",
@@ -121908,6 +121919,12 @@
           "find": "    outermost && reorderable",
           "replace": "    reorderable"
         },
+        "plan_skips_mark_without_decorrelation": {
+          "function": "rtdb_plan::optimize::optimize_step::preparation_step",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "if mark { Preparation::Marks { decorrelate } }",
+          "replace": "if mark && decorrelate { Preparation::Marks { decorrelate } }"
+        },
         "w13_c01_optimize_outer_join_run": {
           "function": "rtdb_plan::optimize::optimize_step::outer_join_run",
           "file": "rust/crates/plan/src/optimize_step.rs",
@@ -122069,6 +122086,24 @@
           "file": "rust/crates/plan/src/can_fail_step.rs",
           "find": "    conjunction || truth\n",
           "replace": "    conjunction\n"
+        },
+        "plan_rejects_total_backfill": {
+          "function": "rtdb_plan::can_fail::can_fail_step::infallible_step",
+          "file": "rust/crates/plan/src/can_fail_step.rs",
+          "find": "backfill || inspect()",
+          "replace": "if backfill { false } else { inspect() }"
+        },
+        "plan_ignores_failing_case_value": {
+          "function": "rtdb_plan::can_fail::can_fail_step::simple_case_step",
+          "file": "rust/crates/plan/src/can_fail_step.rs",
+          "find": "comparable && values()",
+          "replace": "comparable && !values()"
+        },
+        "plan_accepts_dangling_escape": {
+          "function": "rtdb_plan::can_fail::can_fail_step::like_step",
+          "file": "rust/crates/plan/src/can_fail_step.rs",
+          "find": "matches!(dangling, Some(false)) && text()",
+          "replace": "matches!(dangling, Some(true)) || (matches!(dangling, Some(false)) && text())"
         },
         "w16_c09_can_fail_type_matters": {
           "function": "rtdb_plan::can_fail::can_fail_step::type_matters",

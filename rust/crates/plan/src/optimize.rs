@@ -18,22 +18,21 @@ use optimize_step as step;
 use crate::join_evidence::{JoinBuildReason, JoinPlanEvidence};
 
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
-    let (has_mark, has_apply, has_join_cond) = relation_rewrite_flags(&relation);
-    let mut rewrite = if has_mark {
-        let mut ids = Ids::after(&relation)?;
-        let mut rewrite = Rewrite::from_the_leaves(&relation, (), &|_, _, ()| Some(()),
-            &mut |query, ()| Ok(or_same(query, rules::failing_candidates_apart(query, &mut ids)?)))?;
-        if decorrelates {
-            rewrite = rewrite.then(select_memberships)?.then(|query| dependent_plans_as_joins(query, &mut ids))?;
+    use step::Preparation;
+    let rewrite = match step::preparation_step(relation_rewrite_flags(&relation), decorrelates) {
+        Preparation::Marks { decorrelate } => {
+            let mut ids = Ids::after(&relation)?;
+            let split = Rewrite::from_the_leaves(&relation, (), &|_, _, ()| Some(()),
+                &mut |query, ()| Ok(or_same(query, rules::failing_candidates_apart(query, &mut ids)?)))?;
+            if decorrelate {
+                split.then(select_memberships)?.then(|query| dependent_plans_as_joins(query, &mut ids))?
+            } else {
+                split
+            }
         }
-        rewrite
-    } else if decorrelates && has_apply {
-        let mut ids = Ids::after(&relation)?;
-        dependent_plans_as_joins(&relation, &mut ids)?
-    } else if decorrelates && has_join_cond {
-        take_conditions_apart(&relation)?
-    } else {
-        Rewrite::same(&relation)
+        Preparation::Applies => dependent_plans_as_joins(&relation, &mut Ids::after(&relation)?)?,
+        Preparation::Conditions => take_conditions_apart(&relation)?,
+        Preparation::Unchanged => Rewrite::same(&relation),
     };
     converge(rewrite)
 }
