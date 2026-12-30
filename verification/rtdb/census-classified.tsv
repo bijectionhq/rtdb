@@ -10214,6 +10214,8 @@ rust/crates/effects/src/deterministic.rs	stream_fault_decision	shell	thin determ
 rust/crates/effects/src/deterministic.rs	stream_rule_from_trace	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	stream_rule_matches	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	suspend	shell	SuspendClock adds the supplied span to the locked duration without advancing Tokio time, retaining the counter on lock poisoning
+rust/crates/guidance/src/replay.rs	sampled	shell	reads and parses RTDB_DST_REPLAY_RATE before calling selected
+rust/crates/guidance/src/replay.rs	selected	shell	converts the floating-point rate to an exclusive integer cutoff for replay_step::replay_selected
 rust/crates/guidance/src/replay.rs	sweep_stage	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
 rust/crates/effects/src/deterministic.rs	through_suspend	shell	VirtualTime adds elapsed Tokio time to its inherited duration and SuspendClock adds the mutex-protected suspend total to elapsed Tokio time
 rust/crates/guidance/src/replay.rs	try_chunks	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides

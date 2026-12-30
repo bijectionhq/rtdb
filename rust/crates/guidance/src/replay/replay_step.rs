@@ -1,4 +1,4 @@
-//! The bounds of a ddmin reduction: where a plan is cut, how fine the cuts get, and when its trials are spent.
+//! Fleet replay sampling and the partition and trial bounds of a ddmin reduction.
 //!
 //! `verification/verus/w9_we_steps` mounts this file and `rust/crates/guidance` verifies it in place.
 
@@ -6,6 +6,30 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// The high 53 bits of the mixed seed are exactly representable in binary64.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (seed.wrapping_mul(0x9e37_79b9_7f4a_7c15u64) >> 11u64),
+        out < 0x20_0000_0000_0000u64,
+))]
+pub fn replay_fraction(seed: u64) -> u64 {
+    let mixed = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15u64);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(mixed >> 11u64 < 0x20_0000_0000_0000u64) by (bit_vector); }
+    mixed >> 11u64
+}
+
+/// Select the seed exactly when its sample lies below the exclusive cutoff.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == ((seed.wrapping_mul(0x9e37_79b9_7f4a_7c15u64) >> 11u64) < cutoff),
+        (cutoff == 0) ==> !out,
+        (cutoff >= 0x20_0000_0000_0000u64) ==> out,
+))]
+pub fn replay_selected(seed: u64, cutoff: u64) -> bool {
+    replay_fraction(seed) < cutoff
+}
 
 /// Computes partition boundary `i` when splitting `len` steps into `parts` balanced chunks.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

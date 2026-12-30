@@ -7,8 +7,24 @@ pub fn sampled(seed: u64) -> bool {
 }
 
 fn selected(seed: u64, rate: f64) -> bool {
-    let fraction = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 11;
-    (fraction as f64) < rate * ((1_u64 << 53) as f64)
+    // For integral samples, x < threshold iff x < ceil(threshold).
+    // The saturating cast maps negative rates and NaN to zero.
+    let cutoff = (rate * ((1_u64 << 53) as f64)).ceil() as u64;
+    replay_step::replay_selected(seed, cutoff)
+}
+
+#[test]
+fn replay_selection_matches_the_strict_float_threshold() {
+    for seed in [0_u64, 1, 2, 7, u64::MAX] {
+        let fraction = (seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 11) as f64;
+        let scale = (1_u64 << 53) as f64;
+        let boundary = fraction / scale;
+        for rate in [
+            -1.0, 0.0, f64::from_bits(1), boundary, boundary.next_up(), 1.0, f64::INFINITY, f64::NAN,
+        ] {
+            assert_eq!(selected(seed, rate), fraction < rate * scale);
+        }
+    }
 }
 
 #[test]

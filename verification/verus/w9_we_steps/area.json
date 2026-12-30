@@ -67,6 +67,8 @@
     "proof::deterministic_step::sample_stream_policy": "rust/crates/effects/src/deterministic_step.rs",
     "proof::deterministic_step::dynamic_faults_is_empty": "rust/crates/effects/src/deterministic_step.rs",
     "proof::deterministic_step::fault_plan_is_empty": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::replay_step::replay_fraction": "rust/crates/guidance/src/replay/replay_step.rs",
+    "proof::replay_step::replay_selected": "rust/crates/guidance/src/replay/replay_step.rs",
     "proof::replay_step::ddmin_boundary": "rust/crates/guidance/src/replay/replay_step.rs",
     "proof::replay_step::ddmin_next_parts": "rust/crates/guidance/src/replay/replay_step.rs",
     "proof::replay_step::ddmin_bisect": "rust/crates/guidance/src/replay/replay_step.rs",
@@ -895,6 +897,40 @@
         {
           "file": "rust/crates/effects/src/deterministic_step.rs",
           "function": "fault_plan_is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_replay_fraction_drops_sample_bit": {
+      "defect": "Retain only 52 bits of the mixed seed.",
+      "mutate": [
+        {
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
+          "find": "    mixed >> 11u64\n}",
+          "replace": "    mixed >> 12u64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
+          "function": "replay_fraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_replay_selected_includes_cutoff": {
+      "defect": "Select a sample equal to the exclusive cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
+          "find": "    replay_fraction(seed) < cutoff",
+          "replace": "    replay_fraction(seed) <= cutoff"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
+          "function": "replay_selected",
           "category": "postcondition not satisfied"
         }
       ]

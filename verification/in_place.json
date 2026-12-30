@@ -93615,6 +93615,8 @@
         "rtdb_guidance::guidance_step::is_json_value_delimiter": "rust/crates/guidance/src/guidance_step.rs",
         "rtdb_guidance::guidance_step::is_json_whitespace": "rust/crates/guidance/src/guidance_step.rs",
         "rtdb_guidance::guidance_step::merge_edge_slot": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::replay::replay_step::replay_fraction": "rust/crates/guidance/src/replay/replay_step.rs",
+        "rtdb_guidance::replay::replay_step::replay_selected": "rust/crates/guidance/src/replay/replay_step.rs",
         "rtdb_guidance::replay::replay_step::ddmin_bisect": "rust/crates/guidance/src/replay/replay_step.rs",
         "rtdb_guidance::replay::replay_step::ddmin_boundary": "rust/crates/guidance/src/replay/replay_step.rs",
         "rtdb_guidance::replay::replay_step::ddmin_next_parts": "rust/crates/guidance/src/replay/replay_step.rs",
@@ -93732,6 +93734,20 @@
           "find": "(bucket, EdgeMergeKind::NewEdge)",
           "replace": "(bucket, EdgeMergeKind::NewBucket)",
           "defect": "Report an edge that was never hit as a new bucket of a known edge."
+        },
+        "w9_guidance_replay_fraction_drops_sample_bit": {
+          "function": "rtdb_guidance::replay::replay_step::replay_fraction",
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
+          "find": "    mixed >> 11u64\n}",
+          "replace": "    mixed >> 12u64\n}",
+          "defect": "Retain only 52 bits of the mixed seed."
+        },
+        "w9_guidance_replay_selected_includes_cutoff": {
+          "function": "rtdb_guidance::replay::replay_step::replay_selected",
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
+          "find": "    replay_fraction(seed) < cutoff",
+          "replace": "    replay_fraction(seed) <= cutoff",
+          "defect": "Select a sample equal to the exclusive cutoff."
         },
         "w9_det_ddmin_bisect_wrong_left": {
           "function": "rtdb_guidance::replay::replay_step::ddmin_bisect",
