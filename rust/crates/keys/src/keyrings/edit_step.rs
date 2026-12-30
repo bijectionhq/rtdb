@@ -15,9 +15,8 @@ use std::collections::BTreeMap;
 use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 
 /// What the keyring does with a name for an ordinal.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum NameStep {
     Name,
     /// The ordinal has this name.
@@ -27,9 +26,8 @@ pub(super) enum NameStep {
 }
 
 /// What the keyring does with a change of a leaf's successors.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: keyring_edit
 pub(super) enum SuccessorStep {
     /// The leaf shows that the change landed.

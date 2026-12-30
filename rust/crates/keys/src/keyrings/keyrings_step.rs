@@ -12,9 +12,8 @@
 use vstd::prelude::*;
 
 /// The distinctions needed for both storage errors and swap refusals.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HomeErrorTag {
     Punctured,
     Denied,
@@ -27,9 +26,8 @@ pub enum HomeErrorTag {
 }
 
 /// Coarse storage error class produced by `home_error`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HomeErrorClass {
     Availability,
     Integrity,
@@ -37,9 +35,8 @@ pub enum HomeErrorClass {
 }
 
 /// Pure refusal classification mirroring `swap_answer::HomeRefusal`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HomeRefusalClass {
     Missing,
     Retired,
@@ -49,9 +46,8 @@ pub enum HomeRefusalClass {
 }
 
 /// Precheck gate before mutating a keyring with a batch of edits or folds.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BatchEditGate<T> {
     NoEdits,
     ForeignKeyring(T),
@@ -59,9 +55,8 @@ pub enum BatchEditGate<T> {
 }
 
 /// A conflict carries the home error until the update supplies its specific cause.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Write<T, C, E> {
     Success(T),
     Conflict(C),
@@ -69,18 +64,16 @@ pub enum Write<T, C, E> {
 }
 
 /// Keyring read mode dispatch.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyringReadStep {
     Leased,
     Fresh,
 }
 
 /// Action on unnamed ordinals during `UnitKeyrings::withdraw`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnnamedWithdrawAction {
     PunctureUnnamed,
     KeepUnnamed,

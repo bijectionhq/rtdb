@@ -13,9 +13,8 @@
 use vstd::prelude::*;
 
 /// What the loop does with the base that it just read.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: keyring_edit
 pub(super) enum BaseStep {
     /// Apply the change to the base and send it.
@@ -89,9 +88,8 @@ pub(super) fn base_step(closed: bool, spent: bool, in_doubt: bool) -> BaseStep {
 }
 
 /// What the loop does when a send had no answer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Unanswered {
     /// The bytes of the change tell whether it landed.
     ReadBack,

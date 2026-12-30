@@ -11,9 +11,8 @@
 use vstd::prelude::*;
 
 /// Coarse authentication configuration mode for pure policy and password routing.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuthModeKind {
     Disabled,
     SingleRoot,
@@ -23,9 +22,8 @@ pub enum AuthModeKind {
 }
 
 /// Which password-verification branch handles a password login attempt.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PasswordAuthRoute {
     SingleRoot,
     UserList,
@@ -34,9 +32,8 @@ pub enum PasswordAuthRoute {
 }
 
 /// Which grant-id collection mode computes the canonical configured policy digest.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicyDigestRoute {
     Empty,
     Superuser,
@@ -45,9 +42,8 @@ pub enum PolicyDigestRoute {
 }
 
 /// Where a caller's remote address stands relative to an optional rule CIDR block.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemotePlaceKind {
     Anywhere,
     Unknown,

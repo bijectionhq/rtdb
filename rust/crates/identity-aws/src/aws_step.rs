@@ -8,9 +8,8 @@
 use vstd::prelude::*;
 
 /// Classified task role derived from an AWS assumed-role name.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TaskRoleKind {
     Control,
     Ingress,
@@ -125,9 +124,8 @@ pub fn issuance_http_status(ok: bool, is_forbidden: bool) -> u16 {
 }
 
 /// Validation result for Private CA certificate leaf and chain parts.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CertPartsCheck {
     Complete,
     MissingLeaf,
@@ -166,9 +164,8 @@ pub fn function_url_valid(
 }
 
 /// Classification of an HTTP response status from the Lambda Function URL.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FunctionResponseAction {
     Success,
     Refused,
@@ -201,9 +198,8 @@ pub fn register_size_valid(has_len: bool, len: i64, max_bytes: i64) -> bool {
 }
 
 /// Outcome of an S3 `GetObject` error on an issuer register.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegisterUnreadAction {
     PermissionDenied,
     Absent,

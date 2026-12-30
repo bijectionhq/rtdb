@@ -9,9 +9,8 @@ use vstd::prelude::*;
 use super::grant_types::Principal;
 
 /// The Terraform module a section is rendered in.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Root {
     /// The cell module, `aws/terraform/rtdb-cell`: the cell-wide roles and the bucket policies, over no pool.
     Cell,
@@ -47,9 +46,8 @@ impl Root {
 }
 
 /// What a template covers, and the root whose module renders it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Policy {
     /// RTDB's register grants and the bucket policies for both registers buckets.
     Registers(Root),
