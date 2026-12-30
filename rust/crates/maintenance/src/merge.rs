@@ -290,25 +290,25 @@ impl IndexSurvivors {
         for trie in tries {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
             let reader = PageReader::for_trie(storage, trie)?;
-            let (mut file, _res) = match reader.open_event_file(memory).await {
-                Ok(opened) => opened,
-                Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => continue,
-                Err(error) => return Err(error),
-            };
+            let Some((mut file, _res)) = Self::readable_index_unit(reader.open_event_file(memory).await)? else { continue };
             let pages = file.page_count();
             let cap = trie.fork_cap;
             for page in 0..pages {
                 if cancellation.is_cancelled() { return Err(crate::closed()); }
-                let funded = match read_event_page(&mut file, page, memory) {
-                    Ok(funded) => funded,
-                    Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => continue,
-                    Err(error) => return Err(error),
-                };
+                let Some(funded) = Self::readable_index_unit(read_event_page(&mut file, page, memory))? else { continue };
                 let batch = EventBatch::new(funded.as_record_batch().clone())?;
                 self.collect_index_page(&batch, cap, mask, table, memory)?;
             }
         }
         Ok(())
+    }
+
+    fn readable_index_unit<T>(read: Result<T>) -> Result<Option<T>> {
+        match read {
+            Ok(unit) => Ok(Some(unit)),
+            Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     fn collect_index_page(

@@ -5607,6 +5607,8 @@ class WriterShellTests(ShellCase):
         scan = "continued replay checks its next position before decoding"
         for law, original, mutant in (
             (reopen, "state.stream_fixed.then_some(state.stream)", "None"),
+            (reopen, "Self::reopen_after_stop(state, log, codec, catalogs, receipt_retention, end, error, collected)",
+             "Self::reopen_after_stop(state, log, codec, catalogs, receipt_retention, end, error, true)"),
             (reopen, "if !replay_step::opening_advances(state.opened.0, newer.opened.0) {", "if false {"),
             (reopen, "if collected && !replay_step::opening_advances(state.opened.0, newer.opened.0)", "if collected"),
             (reopen, "if !replay_order::admits_checkpoint(through.0, end.0) {\n            return Ok(None);",

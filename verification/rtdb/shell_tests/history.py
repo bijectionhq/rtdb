@@ -2071,7 +2071,7 @@ class HistoryShellTests(ShellCase):
             ("a rebuild weighs the cut and excludes ended or independently erased versions",
              "after_cut: above(event, last.system_time, last.basis.position())?,", ("after_cut: false,",)),
             ("a rebuild weighs the cut and excludes ended or independently erased versions",
-             "newest_image(emptied, self.slot(table, newest).is_some())", ("newest_image(false, false)",)),
+             "newest_image(self.emptied(table, newest), self.slot(table, newest).is_some())", ("newest_image(false, false)",)),
             ("a rebuild weighs the cut and excludes ended or independently erased versions",
              "slot == Some(Slot::Erased), slot == Some(Slot::Tombstone)", ("false, false",)),
         ):

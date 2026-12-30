@@ -1333,24 +1333,31 @@ impl Committed {
                 Err(WarmStop::Regressed(error)) => return Err(ReplayError::Regressed(error)),
                 Err(WarmStop::Extension(at, kind)) => return Err(ReplayError::extension(state, at, end, kind)),
             };
-            let expected = state.stream_fixed.then_some(state.stream);
-            let mut newer = Self::open(log, codec, catalogs, receipt_retention, end, expected).await
-                .map_err(|error| ReplayError::failed(error, None))?;
-            // A superseded root above the installed one can be collected as soon as a newer root is
-            // published in the register, even while unarchived log packets keep the installed durable
-            // root behind. Reopen from the newest published root at or below `end` when the installed
-            // root did not advance.
-            if collected && !replay_step::opening_advances(state.opened.0, newer.opened.0)
-                && let Some(published) = Self::open_published(codec, catalogs, receipt_retention, end, expected).await
-                    .map_err(|error| ReplayError::failed(error, None))?
-            {
-                newer = published;
-            }
-            // Each opening starts from a newer root than the last, so this ends.
-            if !replay_step::opening_advances(state.opened.0, newer.opened.0) { return Err(ReplayError::failed(error, None)); }
-            state = newer;
+            state = Self::reopen_after_stop(state, log, codec, catalogs, receipt_retention, end, error, collected).await?;
             verify = None;
         }
+    }
+
+    async fn reopen_after_stop(
+        state: Self, log: &dyn RtdbLog, codec: &RecordCodec, catalogs: &ReplayCatalogs,
+        receipt_retention: std::time::Duration, end: Lsn, error: Anomaly, collected: bool,
+    ) -> std::result::Result<Self, ReplayError> {
+        let expected = state.stream_fixed.then_some(state.stream);
+        let mut newer = Self::open(log, codec, catalogs, receipt_retention, end, expected).await
+            .map_err(|error| ReplayError::failed(error, None))?;
+        // A superseded root above the installed one can be collected as soon as a newer root is
+        // published in the register, even while unarchived log packets keep the installed durable
+        // root behind. Reopen from the newest published root at or below `end` when the installed
+        // root did not advance.
+        if collected && !replay_step::opening_advances(state.opened.0, newer.opened.0)
+            && let Some(published) = Self::open_published(codec, catalogs, receipt_retention, end, expected).await
+                .map_err(|error| ReplayError::failed(error, None))?
+        {
+            newer = published;
+        }
+        // Each opening starts from a newer root than the last, so this ends.
+        if !replay_step::opening_advances(state.opened.0, newer.opened.0) { return Err(ReplayError::failed(error, None)); }
+        Ok(newer)
     }
 
     async fn resume(

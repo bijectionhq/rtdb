@@ -343,12 +343,21 @@ impl ErasureWork<'_> {
     ///
     /// Nothing is decided either while the masks lack an erase of this database's own log ([`Self::mask_own_erase`]).
     pub(crate) async fn hold_family_closure(&mut self) -> Result<()> {
-        let own = *self.database.options.database.as_bytes();
         let reading = self.database.erasure_reader.reading();
         let has_unresolved = reading.as_ref().is_some_and(|read| read.erasures().has_unresolved());
         if !has_unresolved {
             self.mask_own_erase().await?;
         }
+        if self.local_closure_ready() {
+            return Ok(());
+        }
+        let resolved = Box::pin(self.hold_family_closure_slow()).await;
+        resolved.map_err(|error| self.stopped_by_family_erase(error))?;
+        self.mask_own_erase().await
+    }
+
+    fn local_closure_ready(&self) -> bool {
+        let own = *self.database.options.database.as_bytes();
         let reading = self.database.erasure_reader.reading();
         let single_member = self.database.seat.phase.prefix().is_some_and(|state| {
             let meta = &state.transactions.head().meta;
@@ -356,12 +365,7 @@ impl ErasureWork<'_> {
         });
         let all_own = single_member && reading.as_ref().is_some_and(|read| read.mark().0.iter().all(|(database, _)| *database == own));
         let has_unresolved = reading.as_ref().is_some_and(|read| read.erasures().has_unresolved());
-        if erasure_step::fast_closure_ready(reading.is_some(), all_own, has_unresolved) {
-            return Ok(());
-        }
-        let resolved = Box::pin(self.hold_family_closure_slow()).await;
-        resolved.map_err(|error| self.stopped_by_family_erase(error))?;
-        self.mask_own_erase().await
+        erasure_step::fast_closure_ready(reading.is_some(), all_own, has_unresolved)
     }
 
     /// What a caller is told when an attempt to resolve a family erase failed with `cause`. It names the cause by its code

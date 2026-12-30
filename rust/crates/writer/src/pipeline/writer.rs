@@ -1389,23 +1389,31 @@ impl WriterHandle {
             if plan.requests.is_empty() {
                 break;
             }
-            let mut applied = false;
-            for request in plan.requests {
-                // The other files are rewritten all the same. The one an erase waits for can be among them.
-                match self.rewrite_inherited_file(jobs, &request, &cancellation).await {
-                    Ok(did_apply) => applied |= did_apply,
-                    Err(error) => {
-                        jobs.note_refusal(&request, &error);
-                        failure.get_or_insert(error);
-                    }
-                }
-            }
+            let applied = self.rewrite_inherited_batch(jobs, plan.requests, &cancellation, &mut failure).await;
             self.retained_root(None).await?;
             if !applied {
                 break;
             }
         }
         failure.map_or(Ok(()), Err)
+    }
+
+    async fn rewrite_inherited_batch(
+        &self, jobs: &rtdb_maintenance::jobs::DomainJobs, requests: Vec<rtdb_maintenance::jobs::JobRequest>,
+        cancellation: &CancellationToken, failure: &mut Option<Anomaly>,
+    ) -> bool {
+        let mut applied = false;
+        for request in requests {
+            // The other files are rewritten all the same. The one an erase waits for can be among them.
+            match self.rewrite_inherited_file(jobs, &request, cancellation).await {
+                Ok(did_apply) => applied |= did_apply,
+                Err(error) => {
+                    jobs.note_refusal(&request, &error);
+                    failure.get_or_insert(error);
+                }
+            }
+        }
+        applied
     }
 
     async fn rewrite_inherited_file(

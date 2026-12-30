@@ -711,8 +711,20 @@ impl Collector {
             }
             superseded.extend(record.retired_keys());
         }
+        self.review_retired_keys(member, retired_keys, superseded).await
+    }
+
+    async fn shared_retired_rows(&self, member: Uuid, retired_keys: &[ObjectKey]) -> Result<BTreeSet<ObjectKey>> {
+        // Only known row families enter the reachability walk.
+        // The ordered review checks every unshared key with holds_rows again and propagates classification errors.
         let row_keys: Vec<ObjectKey> = retired_keys.iter().filter(|key| holds_rows(key).unwrap_or(false)).cloned().collect();
-        let shared = live_relative_reads(&self.storage, self.time.clone(), member, &row_keys).await?;
+        live_relative_reads(&self.storage, self.time.clone(), member, &row_keys).await
+    }
+
+    async fn review_retired_keys(
+        &self, member: Uuid, retired_keys: Vec<ObjectKey>, mut superseded: BTreeSet<ObjectKey>,
+    ) -> Result<std::result::Result<BTreeSet<ObjectKey>, ImagesHeld>> {
+        let shared = self.shared_retired_rows(member, &retired_keys).await?;
         for key in retired_keys {
             if shared.contains(&key) && self.stores(&key).await? {
                 superseded.insert(key);

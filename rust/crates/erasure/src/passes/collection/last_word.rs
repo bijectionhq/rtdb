@@ -179,11 +179,15 @@ impl Reclamation<'_> {
         }
         let said = self.judged(records, issuer, committed, &missing, Remains { held, destroyed, read }).await?;
         if said != Word::Unproven { return Ok(said); }
-        Ok(match records.record_unproven(committed, missing, judged).await? {
+        Ok(Self::recorded_word(records.record_unproven(committed, missing, judged).await?))
+    }
+
+    fn recorded_word(outcome: Option<GaveUp>) -> Word {
+        match outcome {
             Some(GaveUp::GivenUp) => Word::Unproven,
             Some(GaveUp::OwedSince) => Word::Wait,
             Some(GaveUp::Published) | None => Word::Proved,
-        })
+        }
     }
 
     /// The word on an erase whose open lines are `missing`.

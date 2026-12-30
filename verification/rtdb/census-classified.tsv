@@ -11436,6 +11436,7 @@ rust/crates/erasure/src/passes/collection/last_word.rs	owing	shell	Reads the las
 rust/crates/erasure/src/passes/collection/last_word.rs	predecessor_destroyed	shell	Checks the recorded loss, retired keys and inventory before judging the settled log lease against witnessed time.
 rust/crates/erasure/src/passes/collection/last_word.rs	predecessor_rows_gone	shell	Reads fresh presence and retirement state for each row key and requires retired_row_gone for every pair.
 rust/crates/erasure/src/passes/collection/last_word.rs	record_repair	shell	Projects damage, key loss and format errors for word::repair
+rust/crates/erasure/src/passes/collection/last_word.rs	recorded_word	shell	Translates the archive outcome into the last word, pinned by shared-reach.
 rust/crates/erasure/src/passes/collection/last_word.rs	relatives	shell	keeps the databases that last_word_step::relative admits
 rust/crates/erasure/src/passes/collection/last_word.rs	remains	shell	reads whether a loss waits, takes an unrecorded ending as held, and looks for content only without a hold
 rust/crates/erasure/src/passes/collection/last_word.rs	set_aside	shell	propagates errors without a record_repair and reports the unread ledger before returning Wait
@@ -11759,10 +11760,12 @@ rust/crates/erasure/src/passes/erasure/images.rs	resolutions	shell	Reads ledgers
 rust/crates/erasure/src/passes/erasure/images.rs	resolved	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	retired_sealed_object	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	review_images	shell	passes the call to review_member_images; open callees: review_member_images (this file)
+rust/crates/erasure/src/passes/erasure/images.rs	review_retired_keys	shell	Requires stored shared rows or settled removal for retired row keys, pinned by purge-receipt.
 rust/crates/erasure/src/passes/erasure/images.rs	root_catalog	shell	installs the catalog of the root
 rust/crates/erasure/src/passes/erasure/images.rs	root_image	shell	opens the head of root_catalog
 rust/crates/erasure/src/passes/erasure/images.rs	roots_hold	shell	passes the newest root to images_step and images_w34_step
 rust/crates/erasure/src/passes/erasure/images.rs	settle_images	shell	reads the entries of the history that images_w34_step::history_left leaves
+rust/crates/erasure/src/passes/erasure/images.rs	shared_retired_rows	shell	Projects row candidates for live_relative_reads before the ordered fallible key review.
 rust/crates/erasure/src/passes/erasure/images.rs	shares_erase	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	shown	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	stored_images	shell	reads pages, claims and roots in the order an object moves in, pinned by purge-receipt
@@ -11835,7 +11838,7 @@ rust/crates/erasure/src/passes/erasure/plan.rs	members	shell	thin erasure planne
 rust/crates/erasure/src/passes/erasure/plan.rs	new	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	newest_head	shell	opens the head of the catalog that the member carries
 rust/crates/erasure/src/passes/erasure/plan.rs	newest_image	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
-rust/crates/erasure/src/passes/erasure/plan.rs	newest_protected_image	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
+rust/crates/erasure/src/passes/erasure/plan.rs	newest_protected_image	shell	Compares publication with the newest edge or birth pin, preferring publication on ties, pinned by erase-shards.
 rust/crates/erasure/src/passes/erasure/plan.rs	note_reading	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	note_unnamed	shell	passes the caps of each file to search_step, pinned by held-image-erasure
 rust/crates/erasure/src/passes/erasure/plan.rs	of	shell	PassCoverage copies owed roots and keeps prior judgments and coverage only under the audited mask. ReceiptDependencies indexes subject and aggregate digests by first_dependency_source and adds the withheld digest to the filter.
@@ -11847,6 +11850,7 @@ rust/crates/erasure/src/passes/erasure/plan.rs	ordering	shell	thin erasure plann
 rust/crates/erasure/src/passes/erasure/plan.rs	outgoing_page	shell	passes the call to the probes
 rust/crates/erasure/src/passes/erasure/plan.rs	outside_reach	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	over	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
+rust/crates/erasure/src/passes/erasure/plan.rs	pinned_image	shell	Opens the exact catalog and rechecks publication only on a missing object, pinned by erase-shards.
 rust/crates/erasure/src/passes/erasure/plan.rs	reach_tables	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	read	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	read_parents	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
@@ -15671,6 +15675,7 @@ rust/crates/fold-persisted/src/persisted/read_set/scan.rs	at	shell	counts_table 
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	count_in	shell	counted rows go to the census as the answer of row says
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	count_rows_erased_after	shell	count_in counts the rows of each table that rows_erased_above names
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	count_table	shell	census_counts, grown and splits_span decide
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	emptied	shell	Projects the operation and tombstone slot for image_emptied.
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	exhausted	shell	asks an error whether memory ran out
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	file_row_groups	shell	streams the groups that next_group reads
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	file_rows	shell	judged_row and grown decide for each row of the file
@@ -21060,6 +21065,7 @@ rust/crates/maintenance/src/merge.rs	collect_index_page	shell	Reads events throu
 rust/crates/maintenance/src/merge.rs	index_source_tries	shell	Collects snapshot tries and reads the cold manifests for the indexed table.
 rust/crates/maintenance/src/merge.rs	index_survivors	shell	Resolves the index, mask and storage and delegates the scan to scan_index_tries.
 rust/crates/maintenance/src/merge.rs	keeps	shell	Decodes a place or row reference and passes its membership to keep_index_entry.
+rust/crates/maintenance/src/merge.rs	readable_index_unit	shell	Maps only UNIT_UNREADABLE to an absent index file or page and propagates every other error.
 rust/crates/maintenance/src/merge.rs	scan_index_tries	shell	Opens each trie, skips unreadable units and passes pages to collect_index_page with cancellation checks.
 rust/crates/maintenance/src/merge.rs	judge_unread	shell	row_fate and met_cell decide; tells or refuses the file
 rust/crates/maintenance/src/merge.rs	keep_page	shell	one_page and page_has_room decide
@@ -30180,6 +30186,7 @@ rust/crates/tx/src/replay.rs	read_stream	shell	thin orchestration shell delegati
 rust/crates/tx/src/replay.rs	read_through	shell	Passes the requested end and previous state to read_prefix.
 rust/crates/tx/src/replay.rs	refused_publication	shell	reads each fact of a publication off the applied head for roots::refused
 rust/crates/tx/src/replay.rs	releases_log	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	reopen_after_stop	shell	Reopens the fixed stream at a bounded root and requires opening_advances before returning it.
 rust/crates/tx/src/replay.rs	replayed_anchor	shell	Uses decode_anchor to decide whether readback needs the decoded entry or the held tail.
 rust/crates/tx/src/replay.rs	require_base_entry	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	require_depth	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -35825,6 +35832,7 @@ rust/crates/writer/src/pipeline/erasure.rs	into_settled	shell	thin writer erasur
 rust/crates/writer/src/pipeline/erasure.rs	is_collection_pending	shell	Logs unreadable standing, rechecks the serving seat and passes missing evidence to floor_collection_pending.
 rust/crates/writer/src/pipeline/erasure.rs	leave_settled_rows	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	load_lost_mark	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	local_closure_ready	shell	Projects membership, mark issuers and unresolved erases from the refreshed reading for fast_closure_ready.
 rust/crates/writer/src/pipeline/erasure.rs	lost_mark_incident	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	lost_mark_outcome	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	marks	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
@@ -36619,6 +36627,7 @@ rust/crates/writer/src/pipeline/writer.rs	retire_erased_routers	shell	finds the 
 rust/crates/writer/src/pipeline/writer.rs	retirement_owners	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	retry_conflict	shell	Propagates a pending masking mark for the writer’s own erase before returning KeyConflict with the recorded receipt.
 rust/crates/writer/src/pipeline/writer.rs	retry_receipt	shell	Reads the admitted durable ledger through retry_ledger_matches or a budgeted read task and tags the result at the applied prefix.
+rust/crates/writer/src/pipeline/writer.rs	rewrite_inherited_batch	shell	Runs every request, records each refusal and retains the first failure and any progress.
 rust/crates/writer/src/pipeline/writer.rs	rewrite_inherited_file	shell	builds one rewrite and accepts it
 rust/crates/writer/src/pipeline/writer.rs	rewrite_inherited_files	shell	plans the rewrites and keeps the first failure
 rust/crates/writer/src/pipeline/writer.rs	router_order	shell	projects the retry key and the table of a router request
