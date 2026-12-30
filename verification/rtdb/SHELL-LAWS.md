@@ -407,7 +407,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`terminal-disposal`](shells/terminal-disposal.json) | 23 | 0 | - | `cell`, `erasure`, `keys`, `reclaim`, `unit-store`, `writer` |
 | [`terminal-principal-revocations`](shells/terminal-principal-revocations.json) | 21 | 0 | - | `cell-bridge`, `cell-registers`, `domain`, `fold-persisted`, `iam`, `identity` |
 | [`terminal-split`](shells/terminal-split.json) | 8 | 0 | - | `cell-registers`, `cell`, `fold-persisted` |
-| [`terminal-successor`](shells/terminal-successor.json) | 59 | 3 | - | `cell-registers`, `cell`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `unit-store`, `writer`, every crate |
+| [`terminal-successor`](shells/terminal-successor.json) | 61 | 3 | - | `cell-registers`, `cell`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `unit-store`, `writer`, every crate |
 | [`terraform-outputs`](shells/terraform-outputs.json) | 0 | 0 | `terraform_outputs` | `**/terraform` |
 | [`text-labels`](shells/text-labels.json) | 5 | 0 | - | `tx` |
 | [`text-scoring`](shells/text-scoring.json) | 23 | 0 | - | `text` |
@@ -438,6 +438,15 @@ Every section after this one records what became of an earlier law at the commit
 | [`xact-grouped`](shells/xact-grouped.json) | 2 | 0 | - | `writer` |
 
 <!-- end index: live-shells -->
+
+## Ledger refusals before writer takeover
+
+`terminal-successor` follows the observed standing through `Seats::read_seat`, the seat decision and takeover.
+Only a settled refusal from the lost or unread entry lookup stops the seat on ledger evidence.
+An error while looking up that evidence leaves the ledger check to opening.
+The seat rejects a changed revision, an ended standing or a refused permit before inspecting the root.
+The writer core and the tagged record travel together through takeover.
+Only a returning log skips inspection because it cannot serve this pool until adoption.
 
 ## Cancellation during membership and idle reclamation
 

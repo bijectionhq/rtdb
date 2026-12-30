@@ -4612,6 +4612,30 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (mutant,))
 
+    def test_writer_takeover_checks_the_ledger_and_keeps_the_judged_standing(self):
+        take = "takeover uses the writer core and tagged standing of the database inspected before opening"
+        read = "a wake judges ledger evidence and permission against the same observed standing"
+        ledger = "a seat asks for a lost entry and for one that cannot be read"
+        evidence = "only a settled ledger refusal supplies evidence against opening"
+        judge = "the seat rejects stale, ended or refused observations before inspecting and taking the log"
+        for law, original, changes in (
+            (read, "seat_run::begin(expected_version)", ("seat_run::begin(0)",)),
+            (read, "observed.record.value.require_not_moving()?;", ("",)),
+            (read, ".refusal(db, observed.life()).await;", (".lost_entry(db, observed.life()).await;",)),
+            (read, "lost: seating_step::ledger_evidence(refusal),", ("lost: None,", "lost: refusal?,")),
+            (read, "SealOver::admit(&self.me, observed.version(), observed.writer().map(|writer| writer.key), permit)", ("SealOver::admit(&self.me, observed.version(), None, permit)",)),
+            (evidence, "Ok(Some(reason)) => Some(reason),", ("Ok(Some(_)) => None,",)),
+            (judge, "if found.version != expected { return Next::Done(Err(Unfinished::Moved(found.version))); }", ("",)),
+            (judge, "if found.ended { return Next::Done(Err(Unfinished::Ended)); }", ("",)),
+            (judge, "(Some(why), _) => Next::Done(Err(Unfinished::Failed(why))),", ("(Some(_), Ok(over)) => go(expected, Act::Look(read), Stage::Looking(over)), (Some(why), Err(_)) => Next::Done(Err(Unfinished::Failed(why))),",)),
+            (judge, "let out = go(expected, Act::Take { look, over }, Stage::Taking);", ("let out = go(expected, Act::Read, Stage::Reading);",)),
+            (take, "if observed.log != LogPlace::Returning {", ("if false {",)),
+            (take, "core.seat_lifecycle().look().await.inspect_err(|refused| self.report_damaged_root(db, refused))?;", ("",)),
+            (take, "judged: observed.record, write, taken: Taken", ("judged: self.observe(observed.db).await?.ok_or_else(no_head)?.record, write, taken: Taken",)),
+            (ledger, "None => self.unread_entry(db, life).await,", ("None => Ok(None),",)),
+        ):
+            self.check_rejected_replacements("terminal-successor", law, original, changes)
+
     def test_terminal_successor_and_expected_time_keep_their_full_coordinates(self):
         for law, original, changes in (
             ("the terminal successor must match the position and optional time floor",
@@ -4671,16 +4695,6 @@ class ControlPlaneShellTests(ShellCase):
              "if self.heads.needs_empty_epoch(db, expected_version, evidence, ledgers).await? {", ("if false {",)),
             ("a Drop ends a Hot head directly only where no writer can park it and never over a writer that can still park",
              "let (_, epoch) = self.seats.seal_unopened", ("let (epoch, _) = self.seats.seal_unopened",)),
-            ("a wake reads the erase ledgers before it moves the head, and an entry that is lost or cannot be read stops it",
-             "lost: match refusal { Ok(refused) => refused, Err(_) => None },", ("lost: None,", "lost: refusal?,")),
-            ("a wake reads the erase ledgers before it moves the head, and an entry that is lost or cannot be read stops it",
-             "ledgers.refusal(db, &current.head.value),", ("ledgers.lost_entry(db, &current.head.value),",)),
-            ("a wake reads the erase ledgers before it moves the head, and an entry that is lost or cannot be read stops it",
-             "Err(unread) => (None, Some(unread)),", ("Err(_) => (None, None),",)),
-            ("a seat reads the way below the head before any seal replaces it, and the seal is over that head",
-             "None => self.look(db, &log, &current.head, parked).await?,", ("None => todo!(),",)),
-            ("a seat reads the way below the head before any seal replaces it, and the seal is over that head",
-             "if !way.is_of(decided.version) {", ("if false {",)),
             # A key home that can be repaired would end a database, or an operator would have no way to its end.
             ("an undisputed Drop takes over the open log only where no writer can park",
              "match (ledger_word(unread_ledgers(unread.as_ref()), !waits_for_counters(evidence)), unread) {",
@@ -4691,8 +4705,6 @@ class ControlPlaneShellTests(ShellCase):
             ("an order over a head that nobody can suspend ends only an epoch without a commit",
              "may_precede_commits(unparkable, suspended, record.origin.scope_epoch.is_some(), opened_at.0, tip.0)",
              ("may_precede_commits(unparkable, suspended, record.origin.scope_epoch.is_some(), tip.0, tip.0)", "false")),
-            ("a seat asks for a lost entry and for one that cannot be read",
-             "None => self.unread_entry(db, head).await,", ("None => Ok(None),",)),
             ("a listed entry under a mark at no position refuses every open unless it opens or is gone",
              "Err(error) => return Ok(Some(unnumbered(issuer, position, error))),", ("Err(_) => {}", "Err(error) => return Err(error),")),
             ("the mark of an ended database is closed at no position only over a ledger that never had another one",
