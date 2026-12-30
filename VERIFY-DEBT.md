@@ -214,6 +214,9 @@ No proofs or negative controls ran.
   A read-only Python audit found all 611 locked packages reachable and matched all 4,327 dependency references to declarations in workspace and cached manifests or the registry index (`termcolor` 1.2.0).
   All 455 registry checksums matched the local index, and the 23 Git packages matched the Datum and Logkeeper pins.
   Applying `ideal.forbidden_edges` to those locked paths found no additional forbidden library dependencies.
+  At `59dee5e6c439` (2026-12-30), the manifest-only `ideal.py --meta -` check passed again.
+  A read-only Python audit matched all 4,327 locked edges to version requirements in the workspace manifests, pinned Git manifests and local registry index.
+  Including weak feature references (`dep?/feature`) in the traversal accounted for 24 additional edges and seven additional packages, covering all 611 locked packages.
   Cargo feature resolution and the resolved graph remain unverified until `cargo metadata --locked --format-version 1` and `python3 -I -B tools/crate-graph/ideal.py --check` run.
 - [ ] `lake build` in `verification/rtdb`, with `RTDB.Trust.ReceiptScope`, and the `lean-authz-receipt-scope-*` cases in `verification/cases/lean-AuthzReceiptScope.json`.
   Needs a machine: the cases run through `verification/run.py`, with its artifacts. The queue builds the module.
