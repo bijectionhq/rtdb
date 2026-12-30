@@ -14513,3 +14513,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **fix(preflight): bind exact cut evidence to the authenticated batch member (2026-12-30, by reading).** The replacement for the obsolete span comparison requires the frame of the stated version and rejects covering seals on this path.
   The thirty mutation cases and the new shell bindings are unverified.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write` to refresh the generated shell index.
+- **test(bindings): 46 planted errors, one in each of 46 contracted functions (2026-12-30, by reading).** Each function had exactly one control in `verification/in_place.json`, and the new edit breaks a decision that this control leaves alone, or breaks it in another way.
+  A text search found no contracted function without any control, so each edit plants an error that no register held for a function whose contract states its result. Many of these functions also have controls in an area.
+  They cover 26 crates: `adapter-api`, `adapter-services`, `catalog`, `deploy`, `deploy-config`, `eval`, `format`, `iam`, `identity`, `identity-aws`, `ipc`, `lang`, `pg-codec`, `plan`, `query-operators`, `read`, `series`, `sql`, `sql-syntax`, `storage-encoding`, `store-fs`, `tx-derive`, `value`, `wire`, `writer` and `xtql`.
+  A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 26 crates.
