@@ -177,6 +177,76 @@
     "proof::live_runs::Charged::of": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs"
   },
   "controls": {
+    "longer_prefix_first": {
+      "defect": "Put an extension before its proper prefix.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "left.len().cmp(&right.len())", "replace": "right.len().cmp(&left.len())"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare", "category": "postcondition not satisfied"}]
+    },
+    "earlier_order_witness": {
+      "defect": "Require the ordering witness to precede the first difference.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "assert(i == j);", "replace": "assert(j < i);"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "first_difference", "category": "assertion failed"}]
+    },
+    "later_difference_decides": {
+      "defect": "Use the later of two first differences to compare the outer keys.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "assert(smaller(a, c, k));", "replace": "assert(smaller(a, c, if i < j { j } else { i }));"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "transitive", "category": "assertion failed"}]
+    },
+    "weak_chain_is_strict": {
+      "defect": "Claim strict order even when all three keys coincide.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "if a != b && before(c, a) { transitive(c, a, b); }", "replace": "if a != b && before(c, a) { transitive(c, a, b); }\n    assert(before(a, c));"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "chained", "category": "assertion failed"}]
+    },
+    "strict_second_link": {
+      "defect": "Exclude equality at the weak end of a strictly increasing first link.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "if b != c { transitive(a, b, c); }", "replace": "assert(b != c);\n    if b != c { transitive(a, b, c); }"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "leads", "category": "assertion failed"}]
+    },
+    "strict_first_link": {
+      "defect": "Exclude equality at the weak start of a strictly increasing last link.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "if a != b { transitive(a, b, c); }", "replace": "assert(a != b);\n    if a != b { transitive(a, b, c); }"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "trails", "category": "assertion failed"}]
+    },
+    "ignore_shared_prefix_length": {
+      "defect": "Keep the old difference index after prepending the same bytes to both keys.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "assert(smaller(x, y, n + i));", "replace": "assert(smaller(x, y, i));"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "shifted", "category": "assertion failed"}]
+    },
+    "one_exhausted_side_means_equal": {
+      "defect": "Infer equality when only one key ends at the shared prefix.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "if i == a.len() && i == b.len() { assert(a =~= b); }", "replace": "if i == a.len() || i == b.len() { assert(a =~= b); }"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare_at", "category": "assertion failed"}]
+    },
+    "force_strict_trichotomy": {
+      "defect": "Require one key to precede the other even for identical keys.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "compare_at(a, b, 0);", "replace": "compare_at(a, b, 0);\n    assert(before(a, b) || before(b, a));"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "order", "category": "assertion failed"}]
+    },
+    "collapse_slices": {
+      "defect": "Treat every slice of the same key as equal.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/primary_order.rs", "find": "Ordering::Equal => from.cmp(&at),", "replace": "Ordering::Equal => Ordering::Equal,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/primary_order.rs", "function": "compare", "category": "postcondition not satisfied"}]
+    },
+    "reverse_slice_times": {
+      "defect": "Reverse slice order inside a key during reverse traversal.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/primary_order.rs", "find": "if reverse { compare(bound, from, key, at) }", "replace": "if reverse { compare(bound, at, key, from) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/primary_order.rs", "function": "primary_cmp", "category": "postcondition not satisfied"}]
+    },
+    "omit_successor_increment": {
+      "defect": "Copy the last nonmaximal byte without advancing the exclusive bound.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "find": "end.push(last + 1);", "replace": "end.push(last);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "function": "successor", "category": "assertion failed"}]
+    },
+    "carry_without_increment": {
+      "defect": "Keep the last byte unchanged when there is room to increment it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "find": "assert(end == front.push((prefix.last() + 1) as u8));", "replace": "assert(end == front.push(prefix.last()));"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "function": "below_successor", "category": "assertion failed"}]
+    },
+    "every_extension_is_proper": {
+      "defect": "Exclude a key equal to its own prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "find": "if key.len() == prefix.len() { assert(key =~= prefix); }", "replace": "assert(key.len() > prefix.len());"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "function": "extension_is_not_before", "category": "assertion failed"}]
+    },
     "tag-reverses-payload-order": {
       "defect": "Reverse the order of two payloads under a shared tag.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "find": "ensures comes(reverse, a, b),", "replace": "ensures comes(reverse, a, b), comes(reverse, b, a),"}],

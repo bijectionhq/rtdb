@@ -117,6 +117,41 @@
     "proof::status_admission::unread_detail": "rust/crates/adapter-api/src/status/admission/step.rs"
   },
   "controls": {
+    "missing_optional_cell_backfills": {
+      "defect": "Treat every missing cell in the current table as a required backfill.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill_span.rs", "find": "required && dropped.is_none()", "replace": "dropped.is_none()"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill_span.rs", "function": "missing_means_backfill", "category": "postcondition not satisfied"}]
+    },
+    "lose_drop_bound_on_return": {
+      "defect": "Return only the upper version bound after proving both bounds.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill_span.rs", "find": "        out\n", "replace": "        SpanBytes { from: None, added: out.added }\n"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill_span.rs", "function": "bytes", "category": "postcondition not satisfied"}]
+    },
+    "guard_current_reads": {
+      "defect": "Apply the historical drop guard even at default time.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill_span.rs", "find": "if before == 0 || default_time { None } else { Some(before) }", "replace": "if before == 0 { None } else { Some(before) }"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill_span.rs", "function": "reachable_drop", "category": "postcondition not satisfied"}]
+    },
+    "allow_missing_system_column": {
+      "defect": "Permit a row from an older table to omit system columns.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill_span.rs", "find": "dropped.is_some() && !system", "replace": "dropped.is_some()"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill_span.rs", "function": "may_lack_column", "category": "postcondition not satisfied"}]
+    },
+    "charge_only_retyped_name": {
+      "defect": "Omit the per-entry overhead for a historical name.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill_span.rs", "find": "named_bytes(prior, name, 128)", "replace": "named_bytes(prior, name, 0)"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill_span.rs", "function": "retyped_bytes", "category": "postcondition not satisfied"}]
+    },
+    "omit_stored_type_bytes": {
+      "defect": "Omit the stored type when charging a backfilled column.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill_span.rs", "find": ".saturating_add(value).saturating_add(stored)", "replace": ".saturating_add(value)"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill_span.rs", "function": "column_bytes", "category": "postcondition not satisfied"}]
+    },
+    "zero_fixed_field": {
+      "defect": "Return the initial zero bytes for every field of the right length.",
+      "mutate": [{"file": "rust/crates/value/src/record_field.rs", "find": "    Some(field)\n", "replace": "    Some([0u8; N])\n"}],
+      "expect": [{"file": "rust/crates/value/src/record_field.rs", "function": "fixed", "category": "postcondition not satisfied"}]
+    },
     "cursor_returns_header": {
       "defect": "Return the header instead of the key after skipping the header.",
       "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "ensures (header + after).skip(header.len() as int) == after", "replace": "ensures (header + after).skip(header.len() as int) == header"}],

@@ -104,6 +104,16 @@
     "proof::sum_step::sum_fits": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs"
   },
   "controls": {
+    "consume_incoming_slot": {
+      "defect": "Allow the retained rows to occupy the slot reserved for the incoming batch.",
+      "mutate": [{"file": "rust/crates/query-operators/src/sort/top_rows.rs", "find": "limit != 0 && limit < u32::MAX as usize", "replace": "limit != 0 && limit <= u32::MAX as usize"}],
+      "expect": [{"file": "rust/crates/query-operators/src/sort/top_rows.rs", "function": "heap_layout", "category": "postcondition not satisfied"}]
+    },
+    "charge_one_key": {
+      "defect": "Charge one key even when the layout has several keys.",
+      "mutate": [{"file": "rust/crates/query-operators/src/sort/top_rows.rs", "find": "let layout = match keys.checked_mul(key) {", "replace": "let layout = match 1usize.checked_mul(key) {"}],
+      "expect": [{"file": "rust/crates/query-operators/src/sort/top_rows.rs", "function": "heap_bytes", "category": "postcondition not satisfied"}]
+    },
     "scale_excludes_zero": {
       "defect": "Exclude scale zero after all 38 places are removed.",
       "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "0 <= 38 - sum_step::lost_zeros(trailing)", "replace": "0 < 38 - sum_step::lost_zeros(trailing)"}],
