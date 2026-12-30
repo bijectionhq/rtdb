@@ -14837,3 +14837,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The patterns were compared with their source by reading, and a text search found the text of each new planted error once. No gate, compiler, prover or test ran.
   Still red, because the source and not the law may have to change: `log-progress-coordinates` (the writer publishes the applied LSN), `tenure-fences` (a takeover reports a contradicted fence) and `inherited-restore` (the durable birth copy). The decisions noted above are still owed.
   - [ ] Run `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- **test(controls): 51 planted errors, 30 in `history`, 10 in `catalog`, 5 in `session` and 6 in two codec areas (2026-12-30, by reading).** The three functions of `Pair` in `canonical_codec` and the `exact` proofs of `Listed`, `Text` and `Rounds` in `idle_codec` had no control that names them.
+  Each has one now.
+  The other 45 edits break a second arm or condition of a function for which `in_place.json` held one planted error, and equal no single edit that a register held before.
+  A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `history`, `catalog` and `session`, and the controls of the areas `canonical_codec` and `idle_codec`.

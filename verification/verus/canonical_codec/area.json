@@ -93,6 +93,21 @@
     "proof::laws::each_tree_record_reads_back": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
+    "a_pair_binds_only_its_first_half": {
+      "defect": "Bind the first field of a pair and leave the second one, with its end, open.",
+      "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "        self.1.exact(&other.1, rest, tail);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/value/src/codec.rs", "function": "exact", "category": "postcondition not satisfied"}]
+    },
+    "a_pair_writes_its_second_half_twice": {
+      "defect": "Write the second field of a pair two times.",
+      "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "        second.commit(out);\n", "replace": "        second.commit(out);\n        second.commit(out);\n"}],
+      "expect": [{"file": "rust/crates/value/src/codec.rs", "function": "commit", "category": "assertion failed"}]
+    },
+    "a_pair_leaves_its_second_half_unread": {
+      "defect": "Give back the bytes behind the first field as those behind the pair.",
+      "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "        Ok((value, rest))\n", "replace": "        Ok((value, middle))\n"}],
+      "expect": [{"file": "rust/crates/value/src/codec.rs", "function": "restore", "category": "postcondition not satisfied"}]
+    },
     "versioned_form_rejects_own_tag": {
       "defect": "A versioned record is rejected with its own tag.",
       "mutate": [{"file": "verification/verus/canonical_codec/laws.rs", "find": "a_written_record_reads_back(versioned);", "replace": "let bytes = image(versioned);\n    let read = read_image::<Versioned>(bytes.as_slice());\n    assert(read is Err);"}],

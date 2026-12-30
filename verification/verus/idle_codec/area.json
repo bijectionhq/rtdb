@@ -45,6 +45,21 @@
     "proof::laws::a_longer_beacon_is_refused": "verification/verus/idle_codec/laws.rs"
   },
   "controls": {
+    "equal_lists_may_hold_other_items": {
+      "defect": "Bind the number of items of a list and none of the items.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs", "find": "        list_exact(self@, other@, rest, tail);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs", "function": "exact", "category": "postcondition not satisfied"}]
+    },
+    "equal_texts_may_hold_other_bytes": {
+      "defect": "Bind the length of a text and none of its bytes.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs", "find": "        big_endian::heads(self@, other@, rest, tail);\n    }\n", "replace": "    }\n"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs", "function": "exact", "category": "postcondition not satisfied"}]
+    },
+    "the_last_round_is_not_bound": {
+      "defect": "Bind every round of a beacon but the last.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs", "find": "        self.last().exact(&other.last(), rest, tail);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs", "function": "exact", "category": "postcondition not satisfied"}]
+    },
     "count_consumes_the_suffix": {
       "defect": "Assume a decoded count leaves no trailing bytes.",
       "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs", "find": "    ensures a == b, rest == tail,\n", "replace": "    ensures a == b, rest == tail, rest.len() == 0,\n"}],

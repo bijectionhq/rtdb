@@ -18615,6 +18615,76 @@
         "rtdb_catalog::unit_set::unit_set_step::least_following": "rust/crates/catalog/src/unit_set_step.rs"
       },
       "controls": {
+        "one_grant_of_a_mask_is_enough": {
+          "function": "rtdb_catalog::account::Grants::and",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "mask: self.mask && other.mask",
+          "replace": "mask: self.mask",
+          "defect": "Grant a mask that only one side grants."
+        },
+        "rows_without_a_count_are_recorded": {
+          "function": "rtdb_catalog::account::Written::recorded",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "Some(rows) => rows == self.rows, None => false }",
+          "replace": "Some(rows) => rows == self.rows, None => true }",
+          "defect": "Take files that record no count for whole."
+        },
+        "an_unknown_tag_reads_as_absent": {
+          "function": "rtdb_catalog::manifest::cold_manifest_step::option_tag_kind",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+          "find": "        OptionTagKind::Invalid\n",
+          "replace": "        OptionTagKind::None\n",
+          "defect": "Read an unknown tag as an absent field."
+        },
+        "backfills_of_another_view_are_merged": {
+          "function": "rtdb_catalog::manifest::cold_manifest_step::read_through_action",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+          "find": "    if has_view && !same_metadata && view_matches {\n        ReadThroughAction::MergeBackfills",
+          "replace": "    if has_view && !same_metadata {\n        ReadThroughAction::MergeBackfills",
+          "defect": "Merge the backfills of a view that does not match."
+        },
+        "a_full_total_stops_growing": {
+          "function": "rtdb_catalog::manifest::cold_manifest_step::saturating_byte_total",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+          "find": "        acc + added\n    } else {\n        u64::MAX\n",
+          "replace": "        acc + added\n    } else {\n        acc\n",
+          "defect": "Leave out the bytes that would pass the largest total."
+        },
+        "a_run_with_a_row_of_the_generation_answers": {
+          "function": "rtdb_catalog::manifest::recorded_sections::run_answers",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
+          "find": "    advertised || match last_written { Some(last) => last < generation, None => false }\n}",
+          "replace": "    advertised || match last_written { Some(last) => last <= generation, None => false }\n}",
+          "defect": "Let a run without the section answer for a row of the generation."
+        },
+        "a_throttled_table_is_recovered": {
+          "function": "rtdb_catalog::erasure_behind::erasure_behind_step::entered",
+          "file": "rust/crates/catalog/src/erasure_behind_step.rs",
+          "find": "ErasureStage::Throttled => ErasureStep::Throttled,\n        ErasureStage::Reprioritized => if rank",
+          "replace": "ErasureStage::Throttled => ErasureStep::Recovered,\n        ErasureStage::Reprioritized => if rank",
+          "defect": "Report a recovery on entering the throttled stage."
+        },
+        "every_version_up_to_the_cut_is_named": {
+          "function": "rtdb_catalog::fork_cap::ForkCap::last_version",
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "if through <= self.position { through } else { self.position }\n    }",
+          "replace": "self.position\n    }",
+          "defect": "Name a version past the one asked for."
+        },
+        "a_row_past_the_cut_stays": {
+          "function": "rtdb_catalog::fork_cap::ForkCap::leaves",
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "            self.clip(lower, upper)\n        } else {\n            None\n",
+          "replace": "            self.clip(lower, upper)\n        } else {\n            Some((lower, upper))\n",
+          "defect": "Show a row that was recorded past the cut."
+        },
+        "a_restore_takes_only_the_births": {
+          "function": "rtdb_catalog::fork_cap::ForkCap::of_file",
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "else { Self::tightest(caps, capped_at) }",
+          "replace": "else { Self::tightest(births, capped_at) }",
+          "defect": "Forget the caps of restores for a file that does not survive them."
+        },
         "masked_rows_need_no_mask": {
           "function": "rtdb_catalog::account::agrees",
           "file": "rust/crates/catalog/src/account.rs",
@@ -93462,6 +93532,216 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "a_declared_loss_is_keyed_as_a_fork_birth": {
+          "function": "rtdb_history::proto::restore_scope_change::evidence_key",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Evidence::DeclaredLoss => 90,",
+          "replace": "Evidence::DeclaredLoss => 82,",
+          "defect": "Write a declared loss under the key of a fork birth."
+        },
+        "a_declared_loss_reads_as_a_fork_birth": {
+          "function": "rtdb_history::proto::restore_scope_change::evidence_field",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "11 => Some(Evidence::DeclaredLoss),",
+          "replace": "11 => Some(Evidence::ForkBirth),",
+          "defect": "Read the tag of a declared loss as a fork birth."
+        },
+        "a_frame_is_keyed_as_a_seal": {
+          "function": "rtdb_history::proto::restore_scope_change::seal_key",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Seal::Frame => 26,",
+          "replace": "Seal::Frame => 18,",
+          "defect": "Write a frame under the key of its seal."
+        },
+        "a_field_of_bytes_reads_as_zero": {
+          "function": "rtdb_history::proto::wire::Field::number",
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "_ => Err(\"Expected a varint field\")",
+          "replace": "_ => Ok(0)",
+          "defect": "Read a field that is no number as zero."
+        },
+        "a_wire_kind_loses_a_bit": {
+          "function": "rtdb_history::proto::wire::field_key",
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "Some((key >> 3, key & 7))",
+          "replace": "Some((key >> 3, key & 3))",
+          "defect": "Read the wire kind of a field from two bits."
+        },
+        "any_field_of_the_tag_closes_the_group": {
+          "function": "rtdb_history::proto::wire::closes_group",
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "    kind == 4 && child == tag",
+          "replace": "    child == tag",
+          "defect": "Close a group at a field that is no group end."
+        },
+        "an_epoch_need_not_repeat_the_point": {
+          "function": "rtdb_history::archive::archive_step::continues",
+          "file": "rust/crates/history/src/archive_step.rs",
+          "find": "    extended && names_tip && repeats_point\n",
+          "replace": "    extended && names_tip\n",
+          "defect": "Continue an epoch that starts from another point."
+        },
+        "an_entry_may_end_before_it_starts": {
+          "function": "rtdb_history::archive::archive_step::follows",
+          "file": "rust/crates/history/src/archive_step.rs",
+          "find": "seq > prior.0 && first >= prior.1 && first <= last",
+          "replace": "seq > prior.0 && first >= prior.1",
+          "defect": "Take an entry whose last time lies before its first."
+        },
+        "a_first_epoch_needs_no_root": {
+          "function": "rtdb_history::archive::archive_step::is_admitted",
+          "file": "rust/crates/history/src/archive_step.rs",
+          "find": "        None => rooted,\n",
+          "replace": "        None => true,\n",
+          "defect": "Admit a first epoch whose base cannot stand."
+        },
+        "an_own_cut_roots_nothing": {
+          "function": "rtdb_history::archive::archive_step::is_rooted",
+          "file": "rust/crates/history/src/archive_step.rs",
+          "find": "    one_instant && (linked || own_cut)\n}\n\n/// Whether an epoch continues",
+          "replace": "    one_instant && linked\n}\n\n/// Whether an epoch continues",
+          "defect": "Refuse a base that stands on its own cut."
+        },
+        "the_last_item_lies_past_the_end": {
+          "function": "rtdb_history::archive::archive_step::last_of",
+          "file": "rust/crates/history/src/archive_step.rs",
+          "find": "Some(count - 1)",
+          "replace": "Some(count)",
+          "defect": "Name the place after the last item."
+        },
+        "an_owed_rewrite_reads_as_a_retirement": {
+          "function": "rtdb_history::attachment::due::due_step::evidence_fields",
+          "file": "rust/crates/history/src/attachment/due/due_step.rs",
+          "find": "Evidence::Rewrite(r) => (Owed::Rewrite, Some(r), None),",
+          "replace": "Evidence::Rewrite(r) => (Owed::Retire, Some(r), None),",
+          "defect": "Record an owed rewrite as a retirement."
+        },
+        "a_reclaim_fires_at_once": {
+          "function": "rtdb_history::attachment::due::due_step::firing_time",
+          "file": "rust/crates/history/src/attachment/due/due_step.rs",
+          "find": "Deadline::Reclaim(due) => due,",
+          "replace": "Deadline::Reclaim(_) => None,",
+          "defect": "Fire a reclaim at once, whatever its time."
+        },
+        "each_follow_up_belongs_to_the_member": {
+          "function": "rtdb_history::attachment::due::due_step::follow_up_pair",
+          "file": "rust/crates/history/src/attachment/due/due_step.rs",
+          "find": "    if rewrite { (member, issuer) } else { (issuer, member) }\n}",
+          "replace": "    (member, issuer)\n}",
+          "defect": "Give the member a follow-up that is no rewrite."
+        },
+        "a_foreign_owner_closes_a_hold": {
+          "function": "rtdb_history::attachment::due::due_step::hold_close_scope",
+          "file": "rust/crates/history/src/attachment/due/due_step.rs",
+          "find": "pub(crate) fn hold_close_scope(owner: u32, home: u32, erase: u64) -> bool {\n    owner == home && erase == 0\n}",
+          "replace": "pub(crate) fn hold_close_scope(owner: u32, home: u32, erase: u64) -> bool {\n    erase == 0\n}",
+          "defect": "Close a hold for an owner that is not at home."
+        },
+        "a_pool_job_wakes_the_database": {
+          "function": "rtdb_history::attachment::due::due_step::pool_level",
+          "file": "rust/crates/history/src/attachment/due/due_step.rs",
+          "find": "    pool_job || archive_review\n}",
+          "replace": "    archive_review\n}",
+          "defect": "Leave a job of the pool to the database."
+        },
+        "a_scheduled_duty_precedes_an_immediate_one": {
+          "function": "rtdb_history::attachment::due::first_step::fires_no_later",
+          "file": "rust/crates/history/src/attachment/due/first_step.rs",
+          "find": "(Some(_), None) => false,",
+          "replace": "(Some(_), None) => true,",
+          "defect": "Put a scheduled duty before one that is due now."
+        },
+        "a_rewrite_forgets_its_issuer": {
+          "function": "rtdb_history::attachment::due::purpose::AfterErase::issuer",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
+          "find": "AfterErasePurpose::RewriteCondemned { issuer, .. } => Some(issuer),",
+          "replace": "AfterErasePurpose::RewriteCondemned { .. } => None,",
+          "defect": "Name the own database as the issuer of a foreign rewrite."
+        },
+        "an_erase_loses_its_time": {
+          "function": "rtdb_history::attachment::due::purpose::DuePurpose::due_at",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
+          "find": "Self::Erase { due_at_micros } | Self::Collect { due_at_micros } => Deadline::Reclaim(*due_at_micros),",
+          "replace": "Self::Erase { .. } | Self::Collect { .. } => Deadline::Immediate,",
+          "defect": "Forget the time at which an erase is due."
+        },
+        "only_a_review_is_pool_level": {
+          "function": "rtdb_history::attachment::due::purpose::DuePurpose::is_pool_level",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
+          "find": "due_step::pool_level(pool_job, review)",
+          "replace": "due_step::pool_level(false, review)",
+          "defect": "Wake a database for a job of its pool."
+        },
+        "the_held_entry_always_stays": {
+          "function": "rtdb_history::attachment::due::purpose::DuePurpose::join",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
+          "find": "if fires_no_later(self.due_at(), other.due_at()) { self } else { other }",
+          "replace": "self",
+          "defect": "Keep the held entry where the other one fires first."
+        },
+        "a_rewrite_of_the_own_database_is_invited": {
+          "function": "rtdb_history::attachment::due::purpose::invitation",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
+          "find": "Some((payload, true, true)), None) => Ok(Evidence::Rewrite(payload))",
+          "replace": "Some((payload, _, true)), None) => Ok(Evidence::Rewrite(payload))",
+          "defect": "Accept a rewrite whose issuer is not distinct."
+        },
+        "an_unchanged_join_is_written": {
+          "function": "rtdb_history::attachment::due::report_step::joined_update",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
+          "find": "if unchanged { None } else { Some((held, merged)) }",
+          "replace": "Some((held, merged))",
+          "defect": "Write a join that changed nothing."
+        },
+        "a_retained_key_is_superseded": {
+          "function": "rtdb_history::attachment::due::report_step::superseded_key",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
+          "find": "if retained { None } else { Some(key) }",
+          "replace": "Some(key)",
+          "defect": "Supersede a key that the replacement retains."
+        },
+        "a_tenure_of_another_database_continues": {
+          "function": "rtdb_history::attachment::placement::AttachmentGeneration::continues",
+          "file": "rust/crates/history/src/attachment/placement.rs",
+          "find": "self.writer_epoch == earlier.writer_epoch && self.database.same(earlier.database)",
+          "replace": "self.writer_epoch == earlier.writer_epoch",
+          "defect": "Continue the placement of another database."
+        },
+        "a_read_bound_to_a_writer_goes_to_a_replica": {
+          "function": "rtdb_history::attachment::read_bound::ReadConsistency::of",
+          "file": "rust/crates/history/src/attachment/read_bound.rs",
+          "find": "if writer_epoch.is_some() {",
+          "replace": "if writer_epoch.is_none() {",
+          "defect": "Send a read that is bound to a writer epoch to a replica."
+        },
+        "an_exact_point_has_no_basis": {
+          "function": "rtdb_history::attachment::read_selector::ReadSelector::exact_basis",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
+          "find": "ReadPoint::Exact(basis) => Some(basis),\n            _ => None,",
+          "replace": "ReadPoint::Exact(_) => None,\n            _ => None,",
+          "defect": "Forget the basis of an exact read."
+        },
+        "an_exact_read_without_a_floor_requires_nothing": {
+          "function": "rtdb_history::attachment::read_selector::ReadSelector::required_basis",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
+          "find": "(None, ReadPoint::Exact(exact)) => Some(exact),",
+          "replace": "(None, ReadPoint::Exact(_)) => None,",
+          "defect": "Require no basis for an exact read without a floor."
+        },
+        "a_line_starts_at_a_taken_version": {
+          "function": "rtdb_history::basis::line_start::line_start",
+          "file": "rust/crates/history/src/basis/line_start.rs",
+          "find": "Some(highest + 1)",
+          "replace": "Some(highest)",
+          "defect": "Start the line of a child at a version that is taken."
+        },
+        "a_restore_without_a_time_keeps_its_cap": {
+          "function": "rtdb_history::basis::restored_at::restored",
+          "file": "rust/crates/history/src/basis/restored_at.rs",
+          "find": "None => Timestamp(i64::MIN),",
+          "replace": "None => cap,",
+          "defect": "Keep a cap where the restore goes back to no time."
+        },
         "a_lapsed_pin_still_charges": {
           "function": "rtdb_history::history_pin::charged",
           "file": "rust/crates/history/src/history_pin.rs",
@@ -153143,6 +153423,41 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "a_buffered_entry_absorbs_nothing": {
+          "function": "rtdb_session::session::state::transaction_step::append_operation",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(entry) => merge(entry, operation),",
+          "replace": "Some(_) => Ok(Some(operation)),",
+          "defect": "Append an operation without asking the last entry to absorb it."
+        },
+        "a_refused_floor_is_released": {
+          "function": "rtdb_session::session::state::transaction_step::charge_floor",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "            Ok(held) => Ok(Some(held)),\n            Err(reason) => Err(reason),\n",
+          "replace": "            Ok(held) => Ok(Some(held)),\n            Err(_) => Ok(None),\n",
+          "defect": "Drop a read floor whose memory was refused, and say nothing."
+        },
+        "an_ordinary_setting_is_reset": {
+          "function": "rtdb_session::session::state::transaction_step::parameter_target",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        Parameter::Setting(value)\n",
+          "replace": "        Parameter::Setting(None)\n",
+          "defect": "Reset an ordinary parameter that was given a value."
+        },
+        "a_sound_snapshot_fails": {
+          "function": "rtdb_session::session::state::transaction_step::snapshot_failure",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "snapshot_refused(judgement) { Some(FailedBy::Snapshot) } else { None }",
+          "replace": "snapshot_refused(judgement) { Some(FailedBy::Snapshot) } else { Some(FailedBy::Snapshot) }",
+          "defect": "Fail a transaction whose snapshot still stands."
+        },
+        "a_request_without_a_capability_is_allowed": {
+          "function": "rtdb_session::admission::admission_step::request_source",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "        None => configured(),\n",
+          "replace": "        None => Ok(()),\n",
+          "defect": "Allow a request that no configured grant was asked about."
+        },
         "session_append_operation_defect": {
           "function": "rtdb_session::session::state::transaction_step::append_operation",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
