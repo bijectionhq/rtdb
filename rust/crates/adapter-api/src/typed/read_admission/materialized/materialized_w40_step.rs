@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// What the rows of a page can show of its order.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: adapter_read_page
 pub(super) enum RowOrder {
     /// The rows are in the order of their storage keys, which every row carries.

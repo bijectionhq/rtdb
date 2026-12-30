@@ -11,18 +11,16 @@ use vstd::prelude::*;
 
 /// The end of the last batch a writer signed, and how far it signed that its log was committed. Both are versions of the
 /// database, or log positions, which are never above the versions they hold.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SignedTip {
     pub last: u64,
     pub commit: u64,
 }
 
 /// How a writer's signature reaches a cut.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CutStanding {
     /// The writer signed that its log was committed at or past the cut.
     Committed,
@@ -32,8 +30,8 @@ pub enum CutStanding {
 }
 
 /// What a pool signer states about one answer.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnswerClaim {
     /// The signer's activation version.
     pub activation: u64,

@@ -21,9 +21,8 @@ pub(super) fn is_in_scope(named: &[u8], database: &[u8; 16], cell: &str, expecte
 }
 
 /// Identity is checked before looking for evidence of a recorded refusal.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum UnsignedHeader {
     Foreign,
     RecordedEvidence,
@@ -113,9 +112,8 @@ pub(super) const NOT_APPLIED: i32 = 1;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const MAY_HAVE_APPLIED: i32 = 2;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Refusal {
     Malformed,
     NotApplied,

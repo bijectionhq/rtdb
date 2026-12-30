@@ -13,9 +13,8 @@
 use vstd::prelude::*;
 
 /// Decoded shape of a described stage's optional stall code and failed row.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StageFailureShape {
     None,
     Waits,
@@ -24,9 +23,8 @@ pub enum StageFailureShape {
 }
 
 /// Consistency verdict for index-kind-specific wire options.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IndexOptionsVerdict {
     Valid,
     RequiresText,
@@ -35,9 +33,8 @@ pub enum IndexOptionsVerdict {
 }
 
 /// Mutual-exclusion classification of a wire `Staged` overlay.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StagedOverlayKind {
     InstantSeries,
     ArrowIpc,
@@ -47,9 +44,8 @@ pub enum StagedOverlayKind {
 }
 
 /// Classification of a decoded `ChangeProjection` wire specification.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeProjectionKind {
     Full,
     Ids,

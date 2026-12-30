@@ -22,9 +22,8 @@ pub const DIGEST_BYTES: usize = 32;
 pub const UUID_BYTES: usize = 16;
 
 /// Pure classification of `Stale` observation refusal causes (`0..=4`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StaleCause {
     Unanswered,
     OtherChallenge,
@@ -34,9 +33,8 @@ pub enum StaleCause {
 }
 
 /// Pure mirror of `HeldRows` for wire-tag conversion.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeldRowsTag {
     NotKnown,
     None,
