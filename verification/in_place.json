@@ -174090,6 +174090,90 @@
           "replace": "ensures agrees(leaves, lo + at, run, first),",
           "defect": "Use the right subtree origin for the entire joined sequence."
         },
+        "matching_checks_only_first_tie": {
+          "function": "rtdb_storage_encoding::order::matching::members_that_tie",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "        members_that_tie(ties, a, b, at + 1);\n",
+          "replace": "",
+          "defect": "Stop after the first tied pair without checking the remaining lengths and ties."
+        },
+        "matching_omits_self_order": {
+          "function": "rtdb_storage_encoding::order::matching::a_value_is_with_itself",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "    a_value_ties_with_itself(ways.ties, ways.among, a);\n",
+          "replace": "",
+          "defect": "Establish the kind of a value without proving it ties with itself."
+        },
+        "matching_skips_set_symmetry": {
+          "function": "rtdb_storage_encoding::order::matching::together_is_mutual",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "        Kinds::InAnyOrder => { sets_are_mutual(ways, a, b); }\n",
+          "replace": "        Kinds::InAnyOrder => {}\n",
+          "defect": "Leave unordered members out of the symmetry proof."
+        },
+        "matching_omits_inverse_member_tie": {
+          "function": "rtdb_storage_encoding::order::matching::sets_are_mutual",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "        together_is_mutual(ways, a.members[i], b.members[j]);\n",
+          "replace": "",
+          "defect": "Invert the permutation without reversing the relation for each matched pair."
+        },
+        "matching_skips_set_transitivity": {
+          "function": "rtdb_storage_encoding::order::matching::together_carries",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "        Kinds::InAnyOrder => { sets_carry(ways, a, b, c); }\n",
+          "replace": "        Kinds::InAnyOrder => {}\n",
+          "defect": "Skip composition for values whose members may match in any order."
+        },
+        "matching_composes_only_indices": {
+          "function": "rtdb_storage_encoding::order::matching::sets_carry",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "        together_carries(ways, a.members[i], b.members[j], c.members[k]);\n",
+          "replace": "",
+          "defect": "Compose the permutations without carrying the relation through the intermediate member."
+        },
+        "matching_ignores_conjunction_tail": {
+          "function": "rtdb_storage_encoding::order::matching::all_hold",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "        all_hold(equals, a, b, at + 1);\n",
+          "replace": "",
+          "defect": "Unfold the first comparison without relating the suffix to its member comparisons."
+        },
+        "matching_omits_truth_walk": {
+          "function": "rtdb_storage_encoding::order::matching::members_are_grouped",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "        all_hold(equals, a.members, b.members, 0);\n",
+          "replace": "",
+          "defect": "Treat aggregate truth as memberwise truth without proving the correspondence."
+        },
+        "matching_skips_recursive_self_group": {
+          "function": "rtdb_storage_encoding::order::matching::a_group_is_reflexive",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "            a_group_is_reflexive(equals, ways, whole, a.members[i]);\n",
+          "replace": "",
+          "defect": "Use head reflexivity alone for values whose members determine equality."
+        },
+        "matching_skips_recursive_group_reversal": {
+          "function": "rtdb_storage_encoding::order::matching::a_group_is_symmetric",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "            a_group_is_symmetric(equals, ways, whole, a.members[i], b.members[i]);\n",
+          "replace": "",
+          "defect": "Keep the original member order when deriving the reverse grouping."
+        },
+        "matching_skips_recursive_group_chain": {
+          "function": "rtdb_storage_encoding::order::matching::a_group_is_transitive",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "            a_group_is_transitive(equals, ways, whole, a.members[i], b.members[i], c.members[i]);\n",
+          "replace": "",
+          "defect": "Leave the two member groupings uncomposed."
+        },
+        "matching_omits_group_reflexivity": {
+          "function": "rtdb_storage_encoding::order::matching::a_group_is_an_equivalence",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "    a_group_is_reflexive(equals, ways, whole, a);\n",
+          "replace": "",
+          "defect": "Establish symmetry and transitivity without self membership."
+        },
         "self_grouping_requires_a_head_decision": {
           "function": "rtdb_storage_encoding::order::matching::a_group_is_reflexive",
           "file": "rust/crates/storage-encoding/src/order/matching.rs",
@@ -195179,6 +195263,132 @@
           "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "find": "else if second < falls(yearly[from], year)",
           "replace": "else if second <= falls(yearly[from], year)"
+        },
+        "zone_omits_year_start_spacing": {
+          "function": "rtdb_storage_encoding::zone::yearly::new_years_rise",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    year_starts_rise(a - 1, b - 1);\n",
+          "replace": "",
+          "defect": "Drop the lower bound on the distance between year starts."
+        },
+        "zone_skips_date_bounds": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_date_lies_in_its_year",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    within_its_year(year, month, day);\n",
+          "replace": "",
+          "defect": "Use year spacing alone to place a calendar date in its year."
+        },
+        "zone_stops_after_current_year": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_later_year_holds",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    if day < new_year(year + 1) { assert(holds(year, day)); } else { a_later_year_holds(day, year + 1); }\n",
+          "replace": "    if day < new_year(year + 1) { assert(holds(year, day)); }\n",
+          "defect": "Stop searching when the day falls beyond the current year."
+        },
+        "zone_stops_after_previous_year": {
+          "function": "rtdb_storage_encoding::zone::yearly::an_earlier_year_holds",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    if new_year(year - 1) <= day { assert(holds(year - 1, day)); } else { an_earlier_year_holds(day, year - 1); }\n",
+          "replace": "    if new_year(year - 1) <= day { assert(holds(year - 1, day)); }\n",
+          "defect": "Stop searching when the day precedes the previous year."
+        },
+        "zone_ignores_pre_epoch_days": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_day_has_its_year",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    if new_year(1970) <= day { a_later_year_holds(day, 1970); } else { an_earlier_year_holds(day, 1970); }\n",
+          "replace": "    if new_year(1970) <= day { a_later_year_holds(day, 1970); }\n",
+          "defect": "Produce a year witness only for days from 1970 onward."
+        },
+        "zone_skips_chosen_year_membership": {
+          "function": "rtdb_storage_encoding::zone::yearly::the_year_is",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    a_day_has_its_year(day);\n    let other = year_of(day);\n",
+          "replace": "    let other = year_of(day);\n",
+          "defect": "Compare year starts without establishing that the chosen year contains the day."
+        },
+        "zone_omits_forward_same_year_gap": {
+          "function": "rtdb_storage_encoding::zone::yearly::yearly_changes_lie_apart",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "        if a < b { rules_fall_in_order(yearly, a, b, one); }\n",
+          "replace": "",
+          "defect": "Skip spacing for two rules in increasing order in the same year."
+        },
+        "zone_bounds_only_last_offset": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_listed_offset_is_within",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "        a_listed_offset_is_within(initial, rest, second);\n",
+          "replace": "",
+          "defect": "Leave earlier offsets unbounded when the final change is still in the future."
+        },
+        "zone_stops_at_passed_rule": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_year_turns_at_a_change",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "            a_year_turns_at_a_change(yearly, year, second, from + 1);\n",
+          "replace": "",
+          "defect": "Stop looking for the transition after a rule that has already taken effect."
+        },
+        "zone_skips_remaining_rules": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_past_year_leaves_its_last_offset",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "        a_past_year_leaves_its_last_offset(yearly, year, second, from + 1);\n",
+          "replace": "",
+          "defect": "Check only the first elapsed rule when deriving the final offset."
+        },
+        "zone_loses_earlier_turn_witness": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_list_turns_at_its_changes",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "            let rest = listed.drop_last();\n            a_list_turns_at_its_changes(initial, rest, second);\n            let at = choose|at: int| 0 <= at < rest.len() && (#[trigger] rest[at]).0 == second;\n            assert(listed[at].0 == second);\n",
+          "replace": "",
+          "defect": "Ignore transitions in the prefix when the final change is still in the future."
+        },
+        "zone_skips_outgoing_year_offset": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_new_year_turns_nothing",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    a_past_year_leaves_its_last_offset(yearly, year - 1, second - 1, 0);\n",
+          "replace": "",
+          "defect": "Leave the offset immediately before New Year unrelated to the final rule."
+        },
+        "zone_skips_handoff_offset": {
+          "function": "rtdb_storage_encoding::zone::yearly::the_yearly_changes_take_over",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    a_past_year_leaves_its_last_offset(yearly, year, last + 1, 0);\n",
+          "replace": "",
+          "defect": "Establish the handoff time without deriving the offset left by the last rule."
+        },
+        "zone_ignores_listed_turns": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_calm_zone_turns_only_at_a_change",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "        a_list_turns_at_its_changes(initial, listed, second);\n",
+          "replace": "",
+          "defect": "Account for recurring changes alone when identifying offset transitions."
+        },
+        "zone_skips_mixed_change_spacing": {
+          "function": "rtdb_storage_encoding::zone::yearly::changes_lie_apart",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "            yearly_changes_lie_apart(yearly, yearly.len() - 1, last, b, late);\n",
+          "replace": "",
+          "defect": "Omit the gap between the last listed change and a later recurring change."
+        },
+        "zone_skips_steadiness_deduction": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_calm_zone_is_steady",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    apart_changes_are_steady(zone);\n",
+          "replace": "",
+          "defect": "Stop after bounding offsets and spacing turns without deriving steadiness."
+        },
+        "zone_drops_prefix_lookup": {
+          "function": "rtdb_storage_encoding::zone::yearly::the_last_by_is_listed",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "        the_last_by_is_listed(initial, rest, second, at);\n",
+          "replace": "",
+          "defect": "Leave the selected offset unresolved when a later entry is in the future."
+        },
+        "zone_drops_initial_offset_induction": {
+          "function": "rtdb_storage_encoding::zone::yearly::before_all_that_is_listed",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "        before_all_that_is_listed(initial, rest, second);\n",
+          "replace": "",
+          "defect": "Discard the last future change without proving the prefix retains the initial offset."
         },
         "zone_every_year_is_leap": {
           "function": "rtdb_storage_encoding::zone::yearly::new_years_rise",
