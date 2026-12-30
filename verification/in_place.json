@@ -15694,6 +15694,48 @@
           "find": "ensures runs(disk, depth, left + right) == runs(disk, depth, left) + runs(disk, depth, right),",
           "replace": "ensures runs(disk, depth, left + right) == runs(disk, depth, right) + runs(disk, depth, left),",
           "defect": "The points of the right children come before those of the left ones."
+        },
+        "appended_scalar_is_dropped": {
+          "function": "rtdb_bounds::bound::scope::list_push",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "ensures list_bytes(parts.push(part)) == list_bytes(parts) + part_bytes(part),",
+          "replace": "ensures list_bytes(parts.push(part)) == list_bytes(parts),",
+          "defect": "Drop the encoding of the appended scalar."
+        },
+        "smaller_digit_orders_later": {
+          "function": "rtdb_bounds::bound::timeline::place::next_digit",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "digit(a, depth) < digit(b, depth) ==> a < b,",
+          "replace": "digit(a, depth) < digit(b, depth) ==> b < a,",
+          "defect": "Order two instants against their first differing digit."
+        },
+        "full_depth_prefix_is_zero": {
+          "function": "rtdb_bounds::bound::timeline::place::range_of",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "depth == DEPTHS ==> prefix(at, depth) == at,",
+          "replace": "depth == DEPTHS ==> prefix(at, depth) == 0,",
+          "defect": "Clear every digit of an instant at the full depth."
+        },
+        "agreement_reaches_one_digit_deeper": {
+          "function": "rtdb_bounds::bound::timeline::place::agree_before",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "    ensures prefix(a, depth) == prefix(b, depth),\n    decreases deeper - depth,",
+          "replace": "    ensures prefix(a, deeper + 1) == prefix(b, deeper + 1),\n    decreases deeper - depth,",
+          "defect": "Extend the agreement one digit past the shared ones."
+        },
+        "empty_prefix_holds_something": {
+          "function": "rtdb_bounds::bound::exposure::held_prefix",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
+          "find": "ensures 0 <= held(listed.take(n)) <= held(listed),",
+          "replace": "ensures 0 < held(listed.take(n)) <= held(listed),",
+          "defect": "Require a positive sum even of an empty prefix."
+        },
+        "every_listed_block_is_missing": {
+          "function": "rtdb_bounds::bound::exposure::unread_block",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
+          "find": "ensures missing(listed).len() > 0,",
+          "replace": "ensures missing(listed).len() == listed.len(),",
+          "defect": "Count every listed block as missing when one is unread."
         }
       }
     },
@@ -17220,6 +17262,27 @@
           "find": "if !memory { return ReadRefusal::Unchanged; }",
           "replace": "if memory { return ReadRefusal::Unchanged; }",
           "defect": "Adds sizes to every refusal except one for memory."
+        },
+        "half_done_claim_stands": {
+          "function": "rtdb_budget::memory::levels::ahead_covers",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "ensures covered(level, sheet), more == 0 ==> stands(level, sheet),",
+          "replace": "ensures covered(level, sheet), more > 0 ==> stands(level, sheet),",
+          "defect": "Call the books settled exactly while a claim is half done."
+        },
+        "joined_watch_runs_backwards": {
+          "function": "rtdb_budget::memory::levels::then_watched",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "ensures watched(level, first, one, three, least),",
+          "replace": "ensures watched(level, first, three, one, least),",
+          "defect": "Swap the start and the end of the joined watch."
+        },
+        "single_step_runs_backwards": {
+          "function": "rtdb_budget::memory::levels::one_step",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "ensures watched(level, before, seen, seen.push(now), least),",
+          "replace": "ensures watched(level, before, seen.push(now), seen, least),",
+          "defect": "Lose the sheet that was just seen."
         }
       },
       "left_out": {
@@ -28403,6 +28466,34 @@
           "find": "            \"rtdb.cell/peer-identity\",",
           "replace": "            \"rtdb.cell/peer\",",
           "defect": "A peer without a certificate is refused under another code name."
+        },
+        "push_counts_the_other_kinds": {
+          "function": "rtdb_cell::dues::due_runner::director::tally_of_push",
+          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
+          "find": "ensures #[trigger] tally(s.push(e).to_multiset(), f) == tally(s.to_multiset(), f) + one(f(e)),",
+          "replace": "ensures #[trigger] tally(s.push(e).to_multiset(), f) == tally(s.to_multiset(), f) + one(!f(e)),",
+          "defect": "Count a pushed effect only when it is of another kind."
+        },
+        "sum_subtracts_the_second_tally": {
+          "function": "rtdb_cell::dues::due_runner::director::tally_of_sum",
+          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
+          "find": "ensures #[trigger] tally(a.add(b), f) == tally(a, f) + tally(b, f),",
+          "replace": "ensures #[trigger] tally(a.add(b), f) == tally(a, f) - tally(b, f),",
+          "defect": "Subtract the tally of the second part from the first."
+        },
+        "removal_raises_the_tally": {
+          "function": "rtdb_cell::dues::due_runner::director::tally_without",
+          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
+          "find": "ensures tally(a.remove(e), f) == tally(a, f) - one(f(e)),",
+          "replace": "ensures tally(a.remove(e), f) == tally(a, f) + one(f(e)),",
+          "defect": "Raise the tally when an effect is removed."
+        },
+        "whole_life_ends_before_the_term": {
+          "function": "rtdb_cell::store_admission::store_admission_step::a_live_observation_is_within_its_term",
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "find": "ensures upper + passed < lower + term,",
+          "replace": "ensures upper + life < lower + term,",
+          "defect": "End the whole life strictly before the term, although it may end with the term."
         }
       },
       "left_out": {
@@ -34584,6 +34675,27 @@
           "find": "seen.ended { PutTold::Delete }",
           "replace": "seen.ended { PutTold::Erased }",
           "defect": "Tells of a row that ended as one that was erased."
+        },
+        "added_span_excludes_its_last_version": {
+          "function": "rtdb_changes::changes::erase_marks::spanned_by_one_more",
+          "file": "rust/crates/changes/src/changes/erase_marks.rs",
+          "find": "ensures spanned(spans.push(span), at) <==> spanned(spans, at) || span.first <= at <= span.last,",
+          "replace": "ensures spanned(spans.push(span), at) <==> spanned(spans, at) || span.first <= at < span.last,",
+          "defect": "Leave the last version out of an added span."
+        },
+        "listed_place_read_as_history_place": {
+          "function": "rtdb_changes::changes::window_step::first_listed_is_newest",
+          "file": "rust/crates/changes/src/changes/window_step.rs",
+          "find": "ensures newest(history, meeting[k].0 as int, at),",
+          "replace": "ensures newest(history, k, at),",
+          "defect": "Use the place in the window list as a place in the history."
+        },
+        "listed_span_read_at_its_list_place": {
+          "function": "rtdb_changes::changes::window_step::newest_is_listed",
+          "file": "rust/crates/changes/src/changes/window_step.rs",
+          "find": "ensures 0 <= k < meeting.len(), meeting[k].0 == i, meeting[k].1 == history[i],",
+          "replace": "ensures 0 <= k < meeting.len(), meeting[k].0 == i, meeting[k].1 == history[k],",
+          "defect": "Compare a listed span with the history at its list place."
         }
       }
     },
@@ -41176,6 +41288,13 @@
           "find": "ensures opened(joins, i) <= opened(joins, j), i > 0 ==> opened(joins, i) >= 1,",
           "replace": "ensures opened(joins, i) <= opened(joins, j), opened(joins, i) >= 1,",
           "defect": "Says that a run is open before the first row."
+        },
+        "rounded_length_keeps_its_remainder": {
+          "function": "rtdb_columnar::ipc::message_frame::least_multiple",
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "find": "next_multiple_of(length, alignment) % alignment == 0,\n        length <=",
+          "replace": "next_multiple_of(length, alignment) % alignment == length % alignment,\n        length <=",
+          "defect": "Keep the remainder of the length after rounding up."
         }
       },
       "left_out": {
@@ -41585,6 +41704,13 @@
           "find": "            split_width(count, max) <= max,",
           "replace": "            split_width(count, max) < max,",
           "defect": "Says that no page of an even cut is ever full."
+        },
+        "joined_pages_drop_the_last": {
+          "function": "rtdb_cow_tree::split_step::joined_push",
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "ensures joined(pages.push(page)) == joined(pages) + page@,",
+          "replace": "ensures joined(pages.push(page)) == joined(pages),",
+          "defect": "Drop the rows of the appended page."
         }
       }
     },
@@ -48040,6 +48166,13 @@
           "find": "match PerpetualIdentity::from_digest(digest) {",
           "replace": "match PerpetualIdentity::from_digest([0u8; 32]) {",
           "defect": "Reads zeros, so every digest is refused."
+        },
+        "longer_overflow_condemns_the_shorter_bound": {
+          "function": "rtdb_domain::lapse::deadline::a_deadline_grows_with_its_bound",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "fence(at, bound) > i64::MAX ==> fence(at, longer) > i64::MAX,",
+          "replace": "fence(at, longer) > i64::MAX ==> fence(at, bound) > i64::MAX,",
+          "defect": "Let an overflow of the longer bound imply one of the shorter bound."
         }
       },
       "areas_only": [
@@ -50869,6 +51002,20 @@
           "find": "if position > record.through { return Lookup::Outside; }",
           "replace": "if position >= record.through { return Lookup::Outside; }",
           "defect": "Leaves the last retired position out of the retired prefix."
+        },
+        "every_name_counts_the_next_item": {
+          "function": "rtdb_erase_ledger::purge_archive::log_census::one_more",
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "== times(all.take(at), x) + (if all[at] == x { 1nat } else { 0nat }),",
+          "replace": "== times(all.take(at), x) + 1nat,",
+          "defect": "Count the next item for every name."
+        },
+        "pushed_item_counts_twice": {
+          "function": "rtdb_erase_ledger::purge_archive::log_census::pushed",
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "== times(all, x) + (if item == x { 1nat } else { 0nat }),",
+          "replace": "== times(all, x) + (if item == x { 2nat } else { 0nat }),",
+          "defect": "Count a pushed item twice."
         }
       }
     },
@@ -58040,6 +58187,55 @@
           "find": "==> exists|k: int| 0 <= k < all.len()",
           "replace": "==> exists|k: int| 0 < k < all.len()",
           "defect": "Says that every item stands behind the first place of the walk."
+        },
+        "next_key_must_be_met_already": {
+          "function": "rtdb_fold_core::erasure::join_step::one_more_is_met",
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "ensures forall|key: K| #[trigger] met(all, upto + 1, key) == (met(all, upto, key) || key == *all[upto].0),",
+          "replace": "ensures forall|key: K| #[trigger] met(all, upto + 1, key) == (met(all, upto, key) && key == *all[upto].0),",
+          "defect": "Meet a key only if it is both earlier and next."
+        },
+        "issuer_line_must_come_first": {
+          "function": "rtdb_fold_core::erasure::ledger_mark::a_line_stands",
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "Some(newest) => exists|k: int| 0 <= k < rows.len() && #[trigger] rows[k] == (issuer, newest),\n        None",
+          "replace": "Some(newest) => rows[0] == (issuer, newest),\n        None",
+          "defect": "Expect the line of the issuer to be the first one."
+        },
+        "insertion_lands_one_place_late": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::characterize_insert",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "ensures inserted(before, after, index, value)\n",
+          "replace": "ensures inserted(before, after, index + 1, value)\n",
+          "defect": "Place the inserted bound one place too late."
+        },
+        "point_falls_in_the_next_cell": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::point_cell",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "ensures covers(bounds, cell, point)\n        decreases high - low",
+          "replace": "ensures covers(bounds, cell + 1, point)\n        decreases high - low",
+          "defect": "Give a point to the cell after its own."
+        },
+        "row_point_falls_in_the_next_cell": {
+          "function": "rtdb_fold_core::temporal::row_ceiling::a_cell_covers",
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "ensures covers(bounds, cell, point),\n    decreases last,",
+          "replace": "ensures covers(bounds, cell + 1, point),\n    decreases last,",
+          "defect": "Give a point to the cell after its own."
+        },
+        "row_ends_where_its_cell_begins": {
+          "function": "rtdb_fold_core::temporal::row_ceiling::its_cell_tells",
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "ensures covers(bounds, cell, point), ends_in(bounds, ceilings, point) == ceilings[cell].0,",
+          "replace": "ensures covers(bounds, cell, point), ends_in(bounds, ceilings, point) == bounds[cell].0,",
+          "defect": "Answer with the start of the cell instead of its ceiling."
+        },
+        "overwrite_includes_its_upper_end": {
+          "function": "rtdb_fold_core::temporal::row_ceiling::laid_over",
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "== if lower.0 <= point < upper.0 { from.0 } else { ends_in(old_bounds, old_ends, point) },\n",
+          "replace": "== if lower.0 <= point <= upper.0 { from.0 } else { ends_in(old_bounds, old_ends, point) },\n",
+          "defect": "Overwrite the ceiling at the excluded upper end too."
         }
       },
       "left_out": {
@@ -73969,6 +74165,41 @@
           "find": "    version < floor",
           "replace": "    version > floor",
           "defect": "Retires the versions above the floor and keeps those below it."
+        },
+        "part_length_counts_the_whole_name": {
+          "function": "rtdb_fold_persisted::history::group_counts::name_parts::a_part_fits",
+          "file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+          "find": "ensures id.len() >= 8, big_endian::value(id) == part.len(),",
+          "replace": "ensures id.len() >= 8, big_endian::value(id) == id.len(),",
+          "defect": "Read the length word as the length of the whole string."
+        },
+        "no_leaves_hold_a_row": {
+          "function": "rtdb_fold_persisted::persisted::page_routes::rows_grow",
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "find": "ensures 0 <= rows_of(leaves, from) <= rows_of(leaves, to),",
+          "replace": "ensures 0 < rows_of(leaves, from) <= rows_of(leaves, to),",
+          "defect": "Count a row before the first leaf."
+        },
+        "chunk_starts_descend": {
+          "function": "rtdb_fold_persisted::row_address::starts_ordered_between",
+          "file": "rust/crates/fold-persisted/src/row_address.rs",
+          "find": "ensures chunks[left].0 <= chunks[right].0,",
+          "replace": "ensures chunks[right].0 <= chunks[left].0,",
+          "defect": "Order chunk starts from the last to the first."
+        },
+        "later_mask_skips_its_own_version": {
+          "function": "rtdb_fold_persisted::timeseries_store::slot_end::later_grows",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+          "find": "(new.1 as int == slot && new.0.0 <= cut)),",
+          "replace": "(new.1 as int == slot && new.0.0 < cut)),",
+          "defect": "Ignore a later mask at a cut equal to its version."
+        },
+        "new_sealed_slot_is_ignored": {
+          "function": "rtdb_fold_persisted::timeseries_store::slot_end::sealed_grows",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+          "find": "== (masked(sealed, later, slot, cut) || new as int == slot),",
+          "replace": "== masked(sealed, later, slot, cut),",
+          "defect": "Ignore a slot that is newly sealed."
         }
       }
     },
@@ -83171,6 +83402,48 @@
           "find": "ensures hidden(deltas, names, cut) == among(deltas, names, seen),",
           "replace": "ensures hidden(deltas, names, cut) == !among(deltas, names, seen),",
           "defect": "A row is hidden where no seen delta names it."
+        },
+        "next_multiple_keeps_the_remainder": {
+          "function": "rtdb_format::catalog_time::grain::between_multiples",
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "find": "(micros - micros % grain + grain) % grain == 0,",
+          "replace": "(micros + grain) % grain == 0,",
+          "defect": "Add a grain without removing the remainder first."
+        },
+        "next_multiple_is_excluded": {
+          "function": "rtdb_format::catalog_time::grain::no_multiple_between",
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "find": "ensures other <= micros - micros % grain || other >= micros - micros % grain + grain,",
+          "replace": "ensures other <= micros - micros % grain || other > micros - micros % grain + grain,",
+          "defect": "Exclude the next multiple itself."
+        },
+        "merged_delta_waits_past_its_version": {
+          "function": "rtdb_format::timeseries::retraction_cut::a_merged_delta_hides",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "== (hidden(deltas, names, cut) || (names(delta) && deltas[at].0.0 <= cut)),",
+          "replace": "== (hidden(deltas, names, cut) || (names(delta) && deltas[at].0.0 < cut)),",
+          "defect": "Hide a merged delta only after its own version."
+        },
+        "inserted_delta_waits_past_its_version": {
+          "function": "rtdb_format::timeseries::retraction_cut::an_inserted_delta_hides",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "== (hidden(deltas, names, cut) || (names(delta.1) && delta.0.0 <= cut)),",
+          "replace": "== (hidden(deltas, names, cut) || (names(delta.1) && delta.0.0 < cut)),",
+          "defect": "Hide an inserted delta only after its own version."
+        },
+        "first_delta_cannot_hide": {
+          "function": "rtdb_format::timeseries::retraction_cut::hidden_by",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "ensures 0 <= i < deltas.len(), names(deltas[i].1), deltas[i].0.0 <= cut,",
+          "replace": "ensures 0 < i < deltas.len(), names(deltas[i].1), deltas[i].0.0 <= cut,",
+          "defect": "Never find the first delta as the one that hides."
+        },
+        "insertion_keeps_the_delta_count": {
+          "function": "rtdb_format::timeseries::retraction_cut::inserted_at",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "inserted(deltas, at, delta).len() == deltas.len() + 1,\n            forall |k: int| 0 <= k <= deltas.len() ==> #[trigger] inserted(deltas, at, delta)[k]",
+          "replace": "inserted(deltas, at, delta).len() == deltas.len(),\n            forall |k: int| 0 <= k <= deltas.len() ==> #[trigger] inserted(deltas, at, delta)[k]",
+          "defect": "Leave the number of deltas unchanged after an insertion."
         }
       },
       "features": [
@@ -84389,6 +84662,13 @@
           "find": "    ensures reading(bytes) matches Some(family) ==> written(family) == bytes,",
           "replace": "    ensures reading(bytes) matches Some(family) ==> written(family) != bytes,",
           "defect": "Says that a family is read from bytes that it is not written as."
+        },
+        "one_mark_counts_as_two": {
+          "function": "rtdb_format_keys::trie::filter_step::marks_first_step",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
+          "find": "ensures marks_first(after, probe, (count + 1) as u64),",
+          "replace": "ensures marks_first(after, probe, (count + 2) as u64),",
+          "defect": "Advance two probes for a single mark."
         }
       }
     },
@@ -92986,6 +93266,13 @@
           "find": "    rtdb_domain::lapse::lapsed(settling.fence, witnessed_lo)",
           "replace": "    !rtdb_domain::lapse::lapsed(settling.fence, witnessed_lo)",
           "defect": "Refuses a request before its fence and keeps one that is past it."
+        },
+        "four_bits_scale_by_eight": {
+          "function": "rtdb_history::change_positions::prefix::four_more_bits",
+          "file": "rust/crates/history/src/change_positions/prefix.rs",
+          "find": "(1u64 << bits) * 16 == 1u64 << ((bits + 4) as u32),",
+          "replace": "(1u64 << bits) * 8 == 1u64 << ((bits + 4) as u32),",
+          "defect": "Scale by eight for four more bits."
         }
       }
     },
@@ -99487,6 +99774,48 @@
           "file": "rust/crates/index-witness/src/witness/witness_step.rs",
           "find": "    hi_nonempty && hi_le_end\n}",
           "replace": "    hi_le_end\n}"
+        },
+        "outer_ranges_swap_their_order": {
+          "function": "rtdb_index_witness::cover::ahead_of_all",
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "ensures ahead(left, right),",
+          "replace": "ensures ahead(right, left),",
+          "defect": "Reverse the order of the outer ranges."
+        },
+        "settled_order_is_reversed": {
+          "function": "rtdb_index_witness::cover::three",
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "!lex::before(b, a) && lex::before(b, c) ==> lex::before(a, c),",
+          "replace": "!lex::before(b, a) && lex::before(b, c) ==> lex::before(c, a),",
+          "defect": "Reverse the order that the first two comparisons settle."
+        },
+        "last_range_must_repeat_the_cover": {
+          "function": "rtdb_index_witness::cover::covers_popped",
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "ensures covers(ranges, key) == (covers(ranges.drop_last(), key) || lies_in(ranges.last(), key)),",
+          "replace": "ensures covers(ranges, key) == (covers(ranges.drop_last(), key) && lies_in(ranges.last(), key)),",
+          "defect": "Cover a key only if the last range and an earlier one both hold it."
+        },
+        "pushed_range_forgets_the_others": {
+          "function": "rtdb_index_witness::cover::covers_pushed",
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "ensures covers(ranges.push(range), key) == (covers(ranges, key) || lies_in(range, key)),",
+          "replace": "ensures covers(ranges.push(range), key) == lies_in(range, key),",
+          "defect": "Forget the earlier ranges when one is pushed."
+        },
+        "merged_range_forgets_the_right_one": {
+          "function": "rtdb_index_witness::cover::meets",
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "ensures lies_in(both, key) == (lies_in(left, key) || lies_in(right, key)),",
+          "replace": "ensures lies_in(both, key) == lies_in(left, key),",
+          "defect": "Forget the keys of the right range after a merge."
+        },
+        "reversed_list_reads_forward": {
+          "function": "rtdb_index_witness::cover::behind",
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "==> ahead(#[trigger] all[j], #[trigger] all[i]),\n",
+          "replace": "==> ahead(#[trigger] all[i], #[trigger] all[j]),\n",
+          "defect": "Read a back-to-front list as ascending."
         }
       }
     },
@@ -101021,6 +101350,34 @@
           "find": "ensures 0 <= pages_total(bounds, encoded, some) <= pages_total(bounds, encoded, all),",
           "replace": "ensures 0 <= pages_total(bounds, encoded, some) < pages_total(bounds, encoded, all),",
           "defect": "Counts more bytes for the same pages."
+        },
+        "mask_ignores_the_requested_count": {
+          "function": "rtdb_ipc::validity::a_masked_byte_counts_its_front",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "ensures front(byte & mask, count) == front(byte, if count < kept { count } else { kept }),",
+          "replace": "ensures front(byte & mask, count) == front(byte, kept),",
+          "defect": "Count every kept bit even when fewer were asked for."
+        },
+        "clear_bits_of_the_next_byte_are_lost": {
+          "function": "rtdb_ipc::validity::one_byte_more",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "+ front(bitmap[byte], count) == cleared(flags(bitmap, 8 * byte)) + count,",
+          "replace": "+ front(bitmap[byte], count) == cleared(flags(bitmap, 8 * byte)),",
+          "defect": "Omit the rows of the next byte."
+        },
+        "top_bit_has_a_phantom_neighbour": {
+          "function": "rtdb_ipc::validity::halved",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "== on(byte, at as int) + if at == 7 { 0 } else {",
+          "replace": "== on(byte, at as int) + if at == 7 { 1 } else {",
+          "defect": "Count a ninth bit above the top one."
+        },
+        "byte_count_misses_the_top_bit": {
+          "function": "rtdb_ipc::validity::a_byte_counts_its_bits",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "ensures nat_count_ones(byte as nat) == front(byte, 8),",
+          "replace": "ensures nat_count_ones(byte as nat) == front(byte, 7),",
+          "defect": "Leave the top bit out of the count."
         }
       }
     },
@@ -102662,6 +103019,34 @@
           "find": "match compare(last.head, next.head) {\n        Ordering::Less => true,\n        Ordering::Greater => false,",
           "replace": "match compare(last.head, next.head) {\n        Ordering::Less => true,\n        Ordering::Greater => true,",
           "defect": "Admits a keyring entry whose head is before the last one."
+        },
+        "upper_subtree_keeps_the_lower_prefix": {
+          "function": "rtdb_keys::keyrings::ggm::cut::a_leaf_has_one_subtree_at_each_depth",
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "find": "ensures leaf / width(above) == prefix / pow2((depth - above) as nat),",
+          "replace": "ensures leaf / width(above) == prefix,",
+          "defect": "Use the prefix of the lower subtree at the depth above."
+        },
+        "new_node_must_repeat_the_cover": {
+          "function": "rtdb_keys::keyrings::ggm::cut::one_more_node",
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "find": "<==> covers(nodes, leaf) || reaches(node, leaf),",
+          "replace": "<==> covers(nodes, leaf) && reaches(node, leaf),",
+          "defect": "Cover a leaf only if the new node and an earlier one both reach it."
+        },
+        "new_step_must_repeat_the_left_half": {
+          "function": "rtdb_keys::keyrings::ggm::cut::one_more_step",
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "find": "<==> left_by(steps, leaf) || reaches(step.left, leaf),",
+          "replace": "<==> left_by(steps, leaf) && reaches(step.left, leaf),",
+          "defect": "Leave a leaf only if the new step and an earlier one both do."
+        },
+        "new_part_must_repeat_the_cover": {
+          "function": "rtdb_keys::keyrings::ggm::cut::one_more_part",
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "find": "<==> parts_cover(nodes, parts, leaf) || part_reaches(nodes, part, leaf),",
+          "replace": "<==> parts_cover(nodes, parts, leaf) && part_reaches(nodes, part, leaf),",
+          "defect": "Cover a leaf only if the new part and an earlier one both reach it."
         }
       }
     },
@@ -106786,6 +107171,20 @@
           "find": "finer_unit(TimeUnit::Microsecond, by), zoned: false }",
           "replace": "finer_unit(TimeUnit::Microsecond, by), zoned: true }",
           "defect": "Turns a date moved by a duration into an instant."
+        },
+        "zero_digits_scale_past_one": {
+          "function": "rtdb_lang::aggregate_inputs::tens_rise",
+          "file": "rust/crates/lang/src/aggregate_inputs.rs",
+          "find": "ensures 1 <= tens(few) <= tens(many),",
+          "replace": "ensures 1 < tens(few) <= tens(many),",
+          "defect": "Require a scale above one even for zero digits."
+        },
+        "part_offset_is_forgotten": {
+          "function": "rtdb_lang::like_runs::shifted",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "ensures inside(s.subrange(a, b), from, to, runs) == inside(s, a + from, a + to, runs),",
+          "replace": "ensures inside(s.subrange(a, b), from, to, runs) == inside(s, from, to, runs),",
+          "defect": "Forget where the part begins in the whole text."
         }
       }
     },
