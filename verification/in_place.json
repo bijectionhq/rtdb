@@ -121545,6 +121545,7 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::physical::build_reason_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::operator_name_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::trace_keys_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::replay_all_step": "rust/crates/plan/src/physical.rs",
@@ -122038,6 +122039,13 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_unknown_join_reports_tie": {
+          "function": "rtdb_plan::physical::build_reason_step",
+          "file": "rust/crates/plan/src/physical.rs",
+          "find": "JoinBuildReason::UnknownInputs => \"unknown-inputs\",",
+          "replace": "JoinBuildReason::UnknownInputs => \"stable-tie\",",
+          "defect": "Report missing cardinality estimates as an equal-size join in EXPLAIN and query traces."
+        },
         "plan_mark_ignores_arguments": {
           "function": "rtdb_plan::physical::operator_name_step",
           "file": "rust/crates/plan/src/physical.rs",
@@ -123720,6 +123728,13 @@
           "file": "rust/crates/plan/src/rewrite/edges.rs",
           "find": "Ok(Mapped { reused: same(&child), child })",
           "replace": "Ok(Mapped { reused: !same(&child), child })"
+        },
+        "plan_rewrite_drops_unary_edge": {
+          "function": "rtdb_plan::rewrite::edges::map_inputs_step",
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "find": "let (end, value) = map(state, child)?;\n            Ok((end, ChildInputs::One(value)))",
+          "replace": "let (end, _value) = map(state, child)?;\n            Ok((end, ChildInputs::Leaf))",
+          "defect": "Lose the only rewritten child while retaining the final traversal state."
         },
         "plan_rewrite_maps_right_edge_first": {
           "function": "rtdb_plan::rewrite::edges::map_inputs_step",

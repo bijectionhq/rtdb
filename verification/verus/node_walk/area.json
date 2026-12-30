@@ -71,6 +71,23 @@
       "mutate": [{"file": "rust/crates/plan/src/rewrite/edges.rs", "find": "ChildInputs::Leaf => None,", "replace": "ChildInputs::Leaf => Some(ChildInputs::Leaf),"}],
       "expect": [{"file": "rust/crates/plan/src/rewrite/edges.rs", "function": "changed_inputs_step", "category": "postcondition not satisfied"}]
     },
+    "plan_rewrite_drops_unary_edge": {
+      "defect": "Lose the only rewritten child while retaining the final traversal state.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "find": "let (end, value) = map(state, child)?;\n            Ok((end, ChildInputs::One(value)))",
+          "replace": "let (end, _value) = map(state, child)?;\n            Ok((end, ChildInputs::Leaf))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "function": "map_inputs_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "rewrite_maps_right_first": {
       "defect": "Thread traversal state through the right child first while retaining output positions.",
       "mutate": [{"file": "rust/crates/plan/src/rewrite/edges.rs", "find": "let (mid, first) = map(state, left)?;\n            let (end, second) = map(mid, right)?;", "replace": "let (mid, second) = map(state, right)?;\n            let (end, first) = map(mid, left)?;"}],

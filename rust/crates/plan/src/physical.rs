@@ -284,13 +284,27 @@ fn scan_replay_source(scan: &Scan, source: TableSource) -> Option<(bool, bool)> 
 
 impl JoinBuildReason {
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::SmallerInput => "smaller-input",
-            Self::KnownInput => "known-input",
-            Self::StableTie => "stable-tie",
-            Self::UnknownInputs => "unknown-inputs",
-            Self::ExistingOrder => "existing-order",
-        }
+        build_reason_step(self)
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == match reason {
+        JoinBuildReason::SmallerInput => "smaller-input"@,
+        JoinBuildReason::KnownInput => "known-input"@,
+        JoinBuildReason::StableTie => "stable-tie"@,
+        JoinBuildReason::UnknownInputs => "unknown-inputs"@,
+        JoinBuildReason::ExistingOrder => "existing-order"@,
+    },
+))]
+fn build_reason_step(reason: JoinBuildReason) -> &'static str {
+    match reason {
+        JoinBuildReason::SmallerInput => "smaller-input",
+        JoinBuildReason::KnownInput => "known-input",
+        JoinBuildReason::StableTie => "stable-tie",
+        JoinBuildReason::UnknownInputs => "unknown-inputs",
+        JoinBuildReason::ExistingOrder => "existing-order",
     }
 }
 
@@ -475,6 +489,19 @@ mod tests {
     fn field_emission_reads_only_the_requested_representation() {
         assert_eq!(field_type_step(EmissionMode::ArrowFields, || 3, || panic!()), 3);
         assert_eq!(field_type_step(EmissionMode::Execution, || panic!(), || 7), 7);
+    }
+
+    #[test]
+    fn join_build_evidence_keeps_its_explain_and_trace_label() {
+        for (reason, label) in [
+            (JoinBuildReason::SmallerInput, "smaller-input"),
+            (JoinBuildReason::KnownInput, "known-input"),
+            (JoinBuildReason::StableTie, "stable-tie"),
+            (JoinBuildReason::UnknownInputs, "unknown-inputs"),
+            (JoinBuildReason::ExistingOrder, "existing-order"),
+        ] {
+            assert_eq!(reason.as_str(), label);
+        }
     }
 
     #[test]

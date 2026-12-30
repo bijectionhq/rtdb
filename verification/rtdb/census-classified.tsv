@@ -22380,6 +22380,7 @@ rust/crates/plan/src/patch.rs	from_value	shell	Reads date or timestamp tags and 
 rust/crates/plan/src/patch.rs	invalid_endpoint	shell	Builds the fixed PATCH_ENDPOINT anomaly for an invalid temporal value
 rust/crates/plan/src/patch.rs	resolve	shell	Dispatches dates and local datetimes to the session zone, passing absolute instants through
 rust/crates/plan/src/patch.rs	to_expr	shell	Renders date_literal and clock results or projects the parameter and delegates microsecond conversion to Instant
+rust/crates/plan/src/physical.rs	as_str	shell	Passes the join evidence reason to build_reason_step for its EXPLAIN and trace label.
 rust/crates/plan/src/physical.rs	bind	shell	Passes scalar metadata to layout_step or numeric_storage_step and supplies order columns for numeric_order
 rust/crates/plan/src/physical.rs	field_type	shell	Supplies the declared type and execution conversion to field_type_step
 rust/crates/plan/src/physical.rs	literal_rows	shell	Supplies each row and its literal cell checks to replay_all_step.

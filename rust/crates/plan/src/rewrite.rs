@@ -162,6 +162,19 @@ mod tests {
     }
 
     #[test]
+    fn rewriting_a_unary_parent_installs_the_exact_replacement() {
+        let input = Arc::new(Relation::unit());
+        let parent = Arc::new(input.clone().limit(None, Some(crate::Expr::Literal(rtdb_storage_encoding::value::Value::I64(1)))).unwrap());
+        let replacement = Arc::new(Relation::unit());
+        let rewritten = with_children(&parent, |child| {
+            assert!(Arc::ptr_eq(child, &input));
+            Ok(Arc::clone(&replacement))
+        }).unwrap();
+        assert!(!Arc::ptr_eq(&parent, &rewritten));
+        assert!(matches!(rewritten.children().as_slice(), [only] if Arc::ptr_eq(only, &replacement)));
+    }
+
+    #[test]
     fn a_rewrite_keeps_the_unchanged_side_and_only_reuses_an_unchanged_parent() {
         let left = Arc::new(Relation::unit());
         let right = Arc::new(Relation::unit());
