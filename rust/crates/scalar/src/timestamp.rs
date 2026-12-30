@@ -5,10 +5,9 @@ use vstd::prelude::*;
 
 /// Signed microseconds since the Unix epoch, with the extrema reserved as unbounded endpoints. `timestamp_order.rs` orders them.
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the number alone.")]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(all(feature = "verus", feature = "serde"))), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Hash)]
 #[cfg_attr(all(feature = "serde", any(not(verus_keep_ghost), feature = "verus")), derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(all(verus_keep_ghost, not(all(feature = "verus", feature = "serde"))), vstd::prelude::verus_verify)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus", feature = "serde"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 // lean-link: witnessed_floor
 // lean-link: window_opening
