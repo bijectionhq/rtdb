@@ -531,17 +531,21 @@ impl BranchOracle {
         self.floor.max(limit)
     }
 
-    fn live_units_present(&self) -> u16 {
+    fn live_units_by_table(&self) -> (u16, u16) {
         let truth = self.head_truth();
-        let mut mask = 0u16;
-        for u in 0..NUM_UNITS {
-            if truth.has_live_unit(false, u as u8, self.closed_mask)
-                || truth.has_live_unit(true, u as u8, self.closed_mask)
-            {
-                mask |= 1u16 << u;
-            }
-        }
-        mask
+        let mask = |table: &imbl::OrdMap<(u8, u8), Arc<EntityTimeline>>| {
+            table.values()
+                .flat_map(|timeline| &timeline.segments)
+                .filter_map(|segment| segment.payload.as_ref())
+                .fold(0u16, |units, payload| units | (1u16 << payload.unit_idx))
+                & !self.closed_mask
+        };
+        (mask(&truth.notes), mask(&truth.ledger))
+    }
+
+    fn live_units_present(&self) -> u16 {
+        let (notes, ledger) = self.live_units_by_table();
+        notes | ledger
     }
 }
 
@@ -705,13 +709,17 @@ impl Universe {
             if !o.pending_ancestral_erases.is_empty() || o.purged_ancestral_units != 0 {
                 mask |= Feature::CompoundErasureReinsertDifferentUnitAfterPurge.bit();
             }
-            if o.entity_meta.values().any(|m| m.backdated) && o.live_units_present() != 0 {
+            let (notes, ledger) = o.live_units_by_table();
+            let has_live_units = (notes | ledger) != 0;
+            if has_live_units && o.entity_meta.values().any(|m| m.backdated) {
                 mask |= Feature::CompoundTripleSplitWithPartialErasure.bit();
             }
-            if o.head.saturating_sub(o.floor) >= 4 && o.live_units_present() != 0 {
+            if o.head.saturating_sub(o.floor) >= 4 && has_live_units {
                 mask |= Feature::CompoundNestedGrandchildLineageErasure.bit();
             }
-            if o.pin_waterfall_stage >= 1 || o.distinct_pin_cuts().len() >= 2 {
+            let mut pins = o.pins.values();
+            let multiple_cuts = pins.next().is_some_and(|first| pins.any(|pin| pin.after != first.after));
+            if o.pin_waterfall_stage >= 1 || multiple_cuts {
                 mask |= Feature::CompoundDualPinWaterfallReclaimBoundary.bit();
             }
             if o.entity_meta
@@ -720,12 +728,7 @@ impl Universe {
             {
                 mask |= Feature::CompoundRetractEraseReinsertHistoricalDiff.bit();
             }
-            let truth = o.head_truth();
-            let has_cross_table_unit = (0..NUM_UNITS).any(|u| {
-                truth.has_live_unit(false, u as u8, o.closed_mask)
-                    && truth.has_live_unit(true, u as u8, o.closed_mask)
-            });
-            if has_cross_table_unit {
+            if notes & ledger != 0 {
                 mask |= Feature::CompoundCrossTableErasureAtomicMask.bit();
             }
             if o.lifecycle_stage >= 3 {
@@ -793,7 +796,8 @@ impl Universe {
         h.write_u64(u64::from(self.precursor_mask()));
         h.write_bool(self.fired_divergence_compound);
 
-        let mut branch_sigs: Vec<u64> = Vec::with_capacity(self.branches.len());
+        let mut signatures = [0; MAX_BRANCHES];
+        let branch_sigs = &mut signatures[..self.branches.len()];
         for (idx, slot) in self.branches.iter().enumerate() {
             let o = &slot.oracle;
             let truth = o.head_truth();
@@ -834,13 +838,13 @@ impl Universe {
             bh.write_u64(log2_bucket(live_notes + live_ledger));
             bh.write_u64(log2_bucket(history_span));
             bh.write_u64(log2_bucket(u64::from(o.diverged_writes)));
-            branch_sigs.push(bh.finish());
+            branch_sigs[idx] = bh.finish();
         }
         // Keep root first and sort child branch signatures so slot permutations collapse.
         if branch_sigs.len() > 2 {
             branch_sigs[1..].sort_unstable();
         }
-        for sig in branch_sigs {
+        for &sig in branch_sigs.iter() {
             h.write_u64(sig);
         }
         h.finish()
@@ -3624,5 +3628,23 @@ fn embedded_fork_cow_isolates_writes_and_retains_historical_reads() {
     for branch in [&current, &child] {
         assert_eq!(read(branch, Some(earlier.basis.version())), (earlier, "earlier".into()));
         assert_eq!(read(branch, Some(shared.basis.version())), (shared, "shared".into()));
+    }
+}
+
+#[test]
+fn live_unit_masks_match_individual_probes_after_a_split_and_erasure() {
+    let mut world = Universe::new();
+    world.exec_put_notes(0, 0, 1, 15);
+    world.exec_put_ledger(0, 0, 1, 10, Some(40), 15);
+    world.exec_put_ledger(0, 0, 1, 20, Some(30), 0);
+    for closed in [0, 1, 1 << 15, u16::MAX] {
+        let oracle = &mut world.branches[0].oracle;
+        oracle.closed_mask = closed;
+        let (notes, ledger) = oracle.live_units_by_table();
+        for (is_ledger, mask) in [(false, notes), (true, ledger)] {
+            for unit in 0..NUM_UNITS {
+                assert_eq!(mask & (1 << unit) != 0, oracle.head_truth().has_live_unit(is_ledger, unit as u8, closed));
+            }
+        }
     }
 }
