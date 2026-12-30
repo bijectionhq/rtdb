@@ -14948,7 +14948,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A text search found no contracted function with a body, outside tests, that a control could be added to for the first time.
   They cover 14 crates: `adapter-api`, `domain`, `fold-persisted`, `frame-evidence`, `history`, `index-section`, `local-log`, `log`, `plan`, `reclaim-ledger`, `session`, `tx-derive`, `value` and `wire`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 14 crates.
+  At `6c0bb7a6834` on 2026-12-30, Verus rejected the `value` control `a_canonical_nan_is_infinite`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 13 crates.
 - **test(bindings): 46 planted errors, one in each of 46 contracted functions (2026-12-30, by reading).** Each function had exactly one control over `verification/in_place.json` and the area registers, and the new edit breaks a decision that this control leaves alone, or breaks it in another way.
   A text search found no contracted function with a body that is required and lacks a control.
   They cover 8 crates: `cell`, `domain`, `fold-persisted`, `frame-evidence`, `reclaim-ledger`, `session`, `sql` and `text`.
@@ -14965,7 +14966,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **test(bindings): 49 planted errors, one in each of 49 contracted functions (2026-12-30, by reading).** A text search found no function that is required, here or in an area, and lacks a control. So each edit goes to a function that had one control over `verification/in_place.json` and the area registers, and breaks its contract in another way.
   They cover 16 crates: `adapter-api`, `blob`, `bounds`, `cell`, `format`, `grpc-transport`, `history`, `index-section`, `log`, `plan`, `reclaim-ledger`, `scalar`, `served`, `tx-derive`, `value` and `writer`.
   A text search found each edit once, inside the function that must fail, and equal to no edit registered before in `in_place.json`. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 16 crates.
+  At `6c0bb7a6834` on 2026-12-30, Verus rejected all 3 `value` controls in this group.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 15 crates.
 - **tidy(bindings): five mutation matches leave the comments, and three repeated controls go (2026-12-30, by reading).** The matches in `label_slots`, `leaf_walk`, `requirement_step`, `unbound_run` and `w27_c07_steps` now quote only code of the function that must fail.
   Two controls of `retained_watch_ack` and one of `whole_walk` planted the same edit as another control of their area, with the same expected failure; the one that states its defect stays.
   A text search found each new match once. Nothing was compiled, tested or proved, and no gate ran.
@@ -15013,7 +15015,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   So each edit goes to a function whose only control in these registers was one planted error, and breaks its contract in another way.
   They cover 7 crates: `domain`, `fold-persisted`, `history`, `index-section`, `session`, `storage-encoding` and `value`.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 7 crates.
+  At `6c0bb7a6834` on 2026-12-30, Verus rejected both `value` controls in this group.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 6 crates.
 - **test(in-place): 26 planted errors in `in_place.json`, one in each of 26 executable functions that one control had challenged (2026-12-30, by reading).** A text search over `in_place.json` and the area registers found no contracted function with a body, outside test code, that lacks a control. Only trait declarations lack one.
   So each edit goes to a function with several branches or clauses whose only control was one planted error, and breaks its contract in another way.
   They cover 3 crates: `fold-persisted`, `frame-evidence` and `reclaim-ledger`.
