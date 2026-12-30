@@ -1100,8 +1100,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
-          "find": "out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { self.database }\n\n    #[cfg_attr",
-          "replace": "out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }\n\n    #[cfg_attr"
+          "find": "impl Leaving {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { self.database }",
+          "replace": "impl Leaving {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
         }
       ],
       "expect": [
@@ -1212,8 +1212,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
-          "find": "    pub fn database(&self) -> DatabaseId { self.database }\n\n    /// Which segments keep",
-          "replace": "    pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }\n\n    /// Which segments keep"
+          "find": "impl TableLeaving {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { self.database }",
+          "replace": "impl TableLeaving {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
         }
       ],
       "expect": [
@@ -1324,8 +1324,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
-          "find": "        stays\n    }\n}\n\n/// Evidence that the rows of one table",
-          "replace": "        None\n    }\n}\n\n/// Evidence that the rows of one table"
+          "find": "    /// Which segments stay: those above the cut. A segment that the cut would split refuses the step, since the rows above\n    /// the cut are in no file.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires forall|segment: &S| #[trigger] span.requires((segment,)),\n        ensures retention(span, segments@, self.cut(), out),\n    ))]\n    pub fn stays<S, F: Fn(&S) -> Option<(u64, u64)>>(&self, segments: &[S], span: F) -> Option<Vec<bool>> {\n        let stays = beyond(self.through, segments, span);\n        stays",
+          "replace": "    /// Which segments stay: those above the cut. A segment that the cut would split refuses the step, since the rows above\n    /// the cut are in no file.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires forall|segment: &S| #[trigger] span.requires((segment,)),\n        ensures retention(span, segments@, self.cut(), out),\n    ))]\n    pub fn stays<S, F: Fn(&S) -> Option<(u64, u64)>>(&self, segments: &[S], span: F) -> Option<Vec<bool>> {\n        let stays = beyond(self.through, segments, span);\n        None"
         }
       ],
       "expect": [
@@ -1341,8 +1341,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
-          "find": "        stays\n    }\n}\n\n/// Which segments lie above `cut`",
-          "replace": "        None\n    }\n}\n\n/// Which segments lie above `cut`"
+          "find": "    /// Which segments keep the table's rows: those above the cut. `span` answers None for a segment that holds none.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires forall|segment: &S| #[trigger] span.requires((segment,)),\n        ensures retention(span, segments@, self.cut(), out),\n    ))]\n    pub fn stays<S, F: Fn(&S) -> Option<(u64, u64)>>(&self, segments: &[S], span: F) -> Option<Vec<bool>> {\n        let stays = beyond(self.through, segments, span);\n        stays",
+          "replace": "    /// Which segments keep the table's rows: those above the cut. `span` answers None for a segment that holds none.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires forall|segment: &S| #[trigger] span.requires((segment,)),\n        ensures retention(span, segments@, self.cut(), out),\n    ))]\n    pub fn stays<S, F: Fn(&S) -> Option<(u64, u64)>>(&self, segments: &[S], span: F) -> Option<Vec<bool>> {\n        let stays = beyond(self.through, segments, span);\n        None"
         }
       ],
       "expect": [

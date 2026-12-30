@@ -23,8 +23,8 @@
   {
     "name": "serves_unnamed",
     "file": "rust/crates/cell/src/tenure.rs",
-    "find": "        Some(held) => match named { Some(at) => held == at, None => false },\n        None => false,\n    },\n))]\n// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.serves\nfn serves(",
-    "replace": "        Some(held) => true,\n        None => false,\n    },\n))]\n// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.serves\nfn serves(",
+    "find": "    ensures out == match occupied {\n        Some(held) => match named { Some(at) => held == at, None => false },",
+    "replace": "    ensures out == match occupied {\n        Some(held) => true,"
     "theorem": "link_serves"
   },
   {

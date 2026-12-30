@@ -253,8 +253,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/entity_history/directory.rs",
-          "find": "requires self.ends().1 <= u64::MAX,\n        ensures out.start == self.ends().0, out.end == self.ends().1,\n    ))]\n    pub fn range(self) -> Range<u64> { self.offset..self.offset + self.length as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl HistoryRange",
-          "replace": "requires self.ends().1 <= u64::MAX,\n        ensures out.start == self.ends().0, out.end == self.ends().1,\n    ))]\n    pub fn range(self) -> Range<u64> { 0..self.offset + self.length as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl HistoryRange"
+          "find": "    /// Where the directory lies. [`Self::read`] refuses a root whose end is no `u64`.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires self.ends().1 <= u64::MAX,\n        ensures out.start == self.ends().0, out.end == self.ends().1,\n    ))]\n    pub fn range(self) -> Range<u64> { self.offset..self.offset + self.length as u64 }",
+          "replace": "    /// Where the directory lies. [`Self::read`] refuses a root whose end is no `u64`.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires self.ends().1 <= u64::MAX,\n        ensures out.start == self.ends().0, out.end == self.ends().1,\n    ))]\n    pub fn range(self) -> Range<u64> { 0..self.offset + self.length as u64 }"
         }
       ],
       "expect": [
@@ -270,8 +270,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/entity_history/directory.rs",
-          "find": "    pub fn range(self) -> Range<u64> { self.offset..self.offset + self.length as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a@ == b@)))]",
-          "replace": "    pub fn range(self) -> Range<u64> { self.offset..self.offset + self.rows as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a@ == b@)))]"
+          "find": "    /// Where the rows lie. [`check`] refuses a range whose end is no `u64`.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires self.ends().1 <= u64::MAX,\n        ensures out.start == self.ends().0, out.end == self.ends().1,\n    ))]\n    pub fn range(self) -> Range<u64> { self.offset..self.offset + self.length as u64 }",
+          "replace": "    /// Where the rows lie. [`check`] refuses a range whose end is no `u64`.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires self.ends().1 <= u64::MAX,\n        ensures out.start == self.ends().0, out.end == self.ends().1,\n    ))]\n    pub fn range(self) -> Range<u64> { self.offset..self.offset + self.rows as u64 }"
         }
       ],
       "expect": [

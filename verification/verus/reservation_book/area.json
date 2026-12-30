@@ -210,8 +210,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx-contract/src/reservation/ticket.rs",
-          "find": "out == self.of()))]\n    pub fn database(&self) -> [u8; 16] { self.database }\n\n    /// The principal",
-          "replace": "out == self.of()))]\n    pub fn database(&self) -> [u8; 16] { [0; 16] }\n\n    /// The principal"
+          "find": "    /// The database the conflicting attempt ran on.\n    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == self.of()))]\n    pub fn database(&self) -> [u8; 16] { self.database }",
+          "replace": "    /// The database the conflicting attempt ran on.\n    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == self.of()))]\n    pub fn database(&self) -> [u8; 16] { [0; 16] }"
         }
       ],
       "expect": [
@@ -278,8 +278,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx-contract/src/reservation/ticket.rs",
-          "find": "    pub fn database(&self) -> [u8; 16] { self.database }\n\n    /// Its place",
-          "replace": "    pub fn database(&self) -> [u8; 16] { [0; 16] }\n\n    /// Its place"
+          "find": "    /// The database whose ordering owner issued it.\n    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == self.of()))]\n    pub fn database(&self) -> [u8; 16] { self.database }",
+          "replace": "    /// The database whose ordering owner issued it.\n    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == self.of()))]\n    pub fn database(&self) -> [u8; 16] { [0; 16] }"
         }
       ],
       "expect": [
