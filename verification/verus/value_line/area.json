@@ -44,6 +44,36 @@
     "proof::value_line::ValueLine::forget_first": "rust/crates/fold-persisted/src/history/value_line.rs"
   },
   "controls": {
+    "subrange_starts_at_zero": {
+      "defect": "Ignore the start offset when mapping the first index of a subrange.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "find": "assert(part[i] == entries[from + i]);", "replace": "assert(part[i] == entries[i]);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "function": "part_rises", "category": "assertion failed"}]
+    },
+    "append_preserves_the_old_tail": {
+      "defect": "Treat the last old entry as the newly appended entry.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "find": "assert(next[j] == entry);", "replace": "assert(next[j] == entries.last());"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "function": "entry_rises", "category": "assertion failed"}]
+    },
+    "drop_loses_the_reached_entry": {
+      "defect": "Read the first entry instead of the last one reached after dropping a future version.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "find": "if count > 0 { assert(rest[count - 1] == entries[count - 1]); }", "replace": "if count > 0 { assert(rest[count - 1] == entries[0]); }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "function": "reached_stands", "category": "assertion failed"}]
+    },
+    "dropping_the_tail_shifts_the_prefix": {
+      "defect": "Shift every surviving entry by one when comparing cuts after dropping the last version.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "find": "assert(rest[i] == entries[i]);\n        }\n        same_side(rest, a, b);", "replace": "assert(rest[i] == entries[i + 1]);\n        }\n        same_side(rest, a, b);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "function": "same_side", "category": "assertion failed"}]
+    },
+    "rewind_keeps_the_whole_remainder": {
+      "defect": "Keep every remaining version after dropping just one above the cap.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "find": "assert(rest.take(count) =~= entries.take(count));", "replace": "assert(rest =~= entries.take(count));"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "function": "rewound", "category": "assertion failed"}]
+    },
+    "trim_discards_the_floor_entry": {
+      "defect": "Skip the entry in force at the floor along with older entries.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "find": "assert(seq![entries.last()] =~= entries.skip(last));", "replace": "assert(seq![entries.last()] =~= entries.skip(count));"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "function": "kept_from", "category": "assertion failed"}]
+    },
     "a_trim_passes_the_floor": {
       "defect": "The line is trimmed below the last version instead of the floor.",
       "mutate": [

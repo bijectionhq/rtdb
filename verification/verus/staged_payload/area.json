@@ -80,6 +80,31 @@
     "proof::balance::prefix_cost": "rust/crates/writer-index/src/publication/balance.rs"
   },
   "controls": {
+    "reference_omits_pair_width": {
+      "defect": "Omit the encoded pair layout when accounting for the reference width.",
+      "mutate": [{"file": "rust/crates/cow-tree/src/cow_page/reference.rs", "find": "reveal(Pair::__ahead);", "replace": ""}],
+      "expect": [{"file": "rust/crates/cow-tree/src/cow_page/reference.rs", "function": "one_width", "category": "postcondition not satisfied"}]
+    },
+    "reference_compares_itself": {
+      "defect": "Compare the first reference only with itself and its own suffix.",
+      "mutate": [{"file": "rust/crates/cow-tree/src/cow_page/reference.rs", "find": "a.exact(&b, rest, tail);", "replace": "a.exact(&a, rest, rest);"}],
+      "expect": [{"file": "rust/crates/cow-tree/src/cow_page/reference.rs", "function": "one_reference", "category": "postcondition not satisfied"}]
+    },
+    "allocation_compares_itself": {
+      "defect": "Use one allocation twice when recovering identity from equal images.",
+      "mutate": [{"file": "rust/crates/cow-tree/src/cow_page/reference.rs", "find": "if image_spec(&a) == image_spec(&b) { a.exact(&b, Seq::empty(), Seq::empty()); }", "replace": "if image_spec(&a) == image_spec(&b) { a.exact(&a, Seq::empty(), Seq::empty()); }"}],
+      "expect": [{"file": "rust/crates/cow-tree/src/cow_page/reference.rs", "function": "one_allocation", "category": "postcondition not satisfied"}]
+    },
+    "charge_sign_stops_at_one": {
+      "defect": "Establish the sign of a single charge without descending through longer lists.",
+      "mutate": [{"file": "rust/crates/writer-index/src/publication/balance.rs", "find": "if charges.len() > 0 { nonnegative(charges.drop_last()); }", "replace": "if charges.len() == 1 { nonnegative(charges.drop_last()); }"}],
+      "expect": [{"file": "rust/crates/writer-index/src/publication/balance.rs", "function": "nonnegative", "category": "postcondition not satisfied"}]
+    },
+    "prefix_includes_next_charge": {
+      "defect": "Count one extra charge in the prefix before removing the last charge.",
+      "mutate": [{"file": "rust/crates/writer-index/src/publication/balance.rs", "find": "assert(charges.take(n) =~= charges.drop_last().take(n));", "replace": "assert(charges.take(n + 1) =~= charges.drop_last().take(n));"}],
+      "expect": [{"file": "rust/crates/writer-index/src/publication/balance.rs", "function": "prefix_cost", "category": "assertion failed"}]
+    },
     "round_trip_clears_mark": {
       "defect": "Drop the through mark when opening a freshly written prefix.",
       "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "assert(read matches Some((id, mark)) && id@ == database@ && mark == through);", "replace": "assert(read matches Some((id, mark)) && id@ == database@ && mark is None);"}],

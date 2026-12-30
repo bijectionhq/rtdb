@@ -71,6 +71,56 @@
     "proof::laws::a_refused_input_stores_no_retractions": "verification/verus/retraction_cut/laws.rs"
   },
   "controls": {
+    "fold_reuses_the_output": {
+      "defect": "Use the result of the new step as its input.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "find": "assert(call_ensures(op, (prev, &deltas[(count + 1) - 1].1), out)", "replace": "assert(call_ensures(op, (out, &deltas[(count + 1) - 1].1), out)"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "function": "one_more_step", "category": "assertion failed"}]
+    },
+    "subtraction_forgets_the_prefix": {
+      "defect": "Reason only about the last subtraction without accounting for earlier masks.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "find": "remaining_rows(less, first, deltas, count - 1, prev, names);", "replace": ""}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "function": "remaining_rows", "category": "postcondition not satisfied"}]
+    },
+    "next_mask_hides_the_row": {
+      "defect": "Use the following mask as the witness for a later reader.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "find": "hides(deltas, names, late, i);", "replace": "hides(deltas, names, late, i + 1);"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "function": "what_is_gone_stays_gone", "category": "precondition not satisfied"}]
+    },
+    "opening_misses_equal_version": {
+      "defect": "Require a hiding delta to precede the opening strictly.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "find": "assert(names(deltas[i].1) && deltas[i].0.0 <= opening);", "replace": "assert(names(deltas[i].1) && deltas[i].0.0 < opening);"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "function": "a_reader_misses_what_was_retracted_by_its_opening", "category": "assertion failed"}]
+    },
+    "insertion_reverses_the_prefix": {
+      "defect": "Reverse the order of two versions before the insertion point.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "find": "assert(deltas[a].0.0 < deltas[b].0.0);", "replace": "assert(deltas[b].0.0 < deltas[a].0.0);"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "inserted_ascends", "category": "assertion failed"}]
+    },
+    "append_overwrites_an_earlier_delta": {
+      "defect": "Put the appended delta in a slot of the old prefix.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "find": "assert(out[b] == deltas[b]);", "replace": "assert(out[b] == delta);"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "pushed_ascends", "category": "assertion failed"}]
+    },
+    "length_skips_the_bitmap": {
+      "defect": "Place the length directly before the tail, skipping the bitmap payload.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_frame.rs", "find": "varint::prepend(bitmap.len() as u64, bitmap + tail, u64::MAX);", "replace": "varint::prepend(bitmap.len() as u64, tail, u64::MAX);"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_frame.rs", "function": "a_stored_bitmap_reads_back", "category": "postcondition not satisfied"}]
+    },
+    "bitmap_length_has_no_unique_encoding": {
+      "defect": "Drop the canonical encoding argument for the bitmap length.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_frame.rs", "find": "varint::canonical(input, u64::MAX);", "replace": ""}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_frame.rs", "function": "a_bitmap_has_one_stored_form", "category": "postcondition not satisfied"}]
+    },
+    "delta_loses_the_bitmap_tail": {
+      "defect": "Read the bitmap with an empty suffix even when another frame follows.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_frame.rs", "find": "a_stored_bitmap_reads_back(delta.bitmap, tail);", "replace": "a_stored_bitmap_reads_back(delta.bitmap, Seq::empty());"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_frame.rs", "function": "a_stored_delta_reads_back", "category": "postcondition not satisfied"}]
+    },
+    "delta_checks_bitmap_before_version": {
+      "defect": "Check the bitmap at the start of the frame instead of after the version.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_frame.rs", "find": "a_bitmap_has_one_stored_form(rest);", "replace": "a_bitmap_has_one_stored_form(input);"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_frame.rs", "function": "a_delta_has_one_stored_form", "category": "postcondition not satisfied"}]
+    },
     "exclude_delta_at_cut": {
       "defect": "Exclude a delta committed exactly at the read cut.",
       "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "assert((i < seen) == (deltas@[i as int].0.0 <= cut.0));", "replace": "assert((i < seen) == (deltas@[i as int].0.0 < cut.0));"}],

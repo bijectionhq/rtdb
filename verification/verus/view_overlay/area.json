@@ -32,6 +32,26 @@
     "proof::laws::an_overlay_has_one_key": "verification/verus/view_overlay/laws.rs"
   },
   "controls": {
+    "key_append_omits_the_name": {
+      "defect": "Omit the final encoded key from the sequence of parts.",
+      "mutate": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "find": "assert(Seq::new(keys.push(next).len(), |i: int| named(keys.push(next)[i])) =~= parts.push(named(next)));", "replace": "assert(Seq::new(keys.push(next).len(), |i: int| named(keys.push(next)[i])) =~= parts);"}],
+      "expect": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "function": "one_more_key", "category": "assertion failed"}]
+    },
+    "page_append_counts_twice": {
+      "defect": "Count the bytes of the appended page entry twice.",
+      "mutate": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "find": "assert(Seq::new(entries.push(next).len(), |i: int| entry_bytes(entries.push(next)[i])) =~= parts.push(entry_bytes(next)));", "replace": "assert(Seq::new(entries.push(next).len(), |i: int| entry_bytes(entries.push(next)[i])) =~= parts.push(entry_bytes(next)).push(entry_bytes(next)));"}],
+      "expect": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "function": "one_more_page", "category": "assertion failed"}]
+    },
+    "patch_page_replaces_page": {
+      "defect": "Split the entry on its patch page number instead of its page number.",
+      "mutate": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "find": "heads(bytes32(a.page), bytes32(b.page), p, q);", "replace": "heads(bytes32(a.patch_page), bytes32(b.page), p, q);"}],
+      "expect": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "function": "one_entry", "category": "precondition not satisfied"}]
+    },
+    "prior_patch_prefix_includes_current": {
+      "defect": "Include the current entry when counting earlier patch names.",
+      "mutate": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "find": "assert(next.drop_last() =~= entries.take(at));", "replace": "assert(next.drop_last() =~= entries.take(at + 1));"}],
+      "expect": [{"file": "rust/crates/unit-store/src/page_view/overlay.rs", "function": "names_one_more", "category": "assertion failed"}]
+    },
     "an_entry_consumes_the_bytes_behind_it": {
       "defect": "Consume the bytes behind an entry when it is read back.",
       "mutate": [{"file": "verification/verus/view_overlay/laws.rs", "find": "&& input.rest() == rest@);", "replace": "&& input.rest() == Seq::<u8>::empty());"}],
