@@ -225,6 +225,81 @@
     "proof::path::ObjectKey::clone": "rust/crates/blob/src/key/path.rs"
   },
   "controls": {
+    "incomparable_self": {
+      "defect": "Treat a key as incomparable with itself.",
+      "mutate": [{"file": "rust/crates/scalar/src/comparison.rs", "find": "assert(a.partial_cmp_spec(&a) == Some(a.cmp_spec(&a)));", "replace": "assert(a.partial_cmp_spec(&a) == None);"}],
+      "expect": [{"file": "rust/crates/scalar/src/comparison.rs", "function": "comparison", "category": "assertion failed"}]
+    },
+    "catalog_identity_by_representation": {
+      "defect": "Require the matching catalog entry to be the very same value as the lookup key.",
+      "mutate": [{"file": "rust/crates/gc/src/catalog_candidates.rs", "find": "assert(same(b, k));", "replace": "assert(b == k);"}],
+      "expect": [{"file": "rust/crates/gc/src/catalog_candidates.rs", "function": "congruent", "category": "assertion failed"}]
+    },
+    "catalog_insert_already_present": {
+      "defect": "Assume the original set already contains the inserted key.",
+      "mutate": [{"file": "rust/crates/gc/src/catalog_candidates.rs", "find": "assert(s.insert(key).contains(key));", "replace": "assert(s.insert(key).contains(key));\n        assert(s.contains(key));"}],
+      "expect": [{"file": "rust/crates/gc/src/catalog_candidates.rs", "function": "more", "category": "assertion failed"}]
+    },
+    "catalog_lookup_by_representation": {
+      "defect": "Require a successful lookup to find the exact representation of the query.",
+      "mutate": [{"file": "rust/crates/gc/src/catalog_candidates.rs", "find": "ensures result == member(keys@, *key),", "replace": "ensures result == member(keys@, *key), result ==> keys@.contains(*key),"}],
+      "expect": [{"file": "rust/crates/gc/src/catalog_candidates.rs", "function": "checked", "category": "postcondition not satisfied"}]
+    },
+    "catalog_remove_always_shrinks": {
+      "defect": "Count a removal of an absent key as a successful deletion.",
+      "mutate": [{"file": "rust/crates/gc/src/catalog_candidates.rs", "find": "btree_set_inv(after), after@.len() <= before@.len(),", "replace": "btree_set_inv(after), after@.len() < before@.len(),"}],
+      "expect": [{"file": "rust/crates/gc/src/catalog_candidates.rs", "function": "exclude", "category": "postcondition not satisfied"}]
+    },
+    "hex_decimal_radix": {
+      "defect": "Grow the range by a factor of ten per hexadecimal digit.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "assert(extent(size + 1) == 16 * extent(size));", "replace": "assert(extent(size + 1) == 10 * extent(size));"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "room", "category": "assertion failed"}]
+    },
+    "hex_last_decimal_digit": {
+      "defect": "Read the last hexadecimal digit as a decimal remainder.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "assert(text.last() == ascii((a % 16) as int));", "replace": "assert(text.last() == ascii((a % 10) as int));"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "unique", "category": "assertion failed"}]
+    },
+    "hex_equal_values_fit_fifteen_digits": {
+      "defect": "Assume equal full-width spellings leave the leading digit unused.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "unique(a, b, 16);", "replace": "unique(a, b, 16);\n        assert(a < extent(15));"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "same", "category": "assertion failed"}]
+    },
+    "hex_skip_second_digit": {
+      "defect": "Place the second digit two positions after the first.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "assert(i == n + 1);", "replace": "assert(i == n + 2);"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "width", "category": "assertion failed"}]
+    },
+    "hex_repeat_low_nibble": {
+      "defect": "Use the low nibble again when recovering the high digit.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "assert(text.drop_last().last() == ascii(right.last() as int / 16));", "replace": "assert(text.drop_last().last() == ascii(right.last() as int % 16));"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "equal_bytes", "category": "assertion failed"}]
+    },
+    "ascii_prepend": {
+      "defect": "Place the new ASCII byte before the existing text.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "assert(encode_utf8(text.push(code as char)) =~= encode_utf8(text).push(code));", "replace": "assert(encode_utf8(text.push(code as char)) =~= seq![code] + encode_utf8(text));"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "ascii_push", "category": "assertion failed"}]
+    },
+    "joined_key_ends_in_directory": {
+      "defect": "Take the last byte of a joined path from the directory.",
+      "mutate": [{"file": "rust/crates/blob/src/key/path.rs", "find": "assert(raw.last() == suffix.last());", "replace": "assert(raw.last() == dir.last());"}],
+      "expect": [{"file": "rust/crates/blob/src/key/path.rs", "function": "combine", "category": "assertion failed"}]
+    },
+    "relative_key_needs_two_bytes": {
+      "defect": "Exclude one-byte names after the separator.",
+      "mutate": [{"file": "rust/crates/blob/src/key/path.rs", "find": "assert(skip < raw.len());", "replace": "assert(skip + 1 < raw.len());"}],
+      "expect": [{"file": "rust/crates/blob/src/key/path.rs", "function": "relative", "category": "assertion failed"}]
+    },
+    "slash_is_two_bytes": {
+      "defect": "Advance two UTF-8 bytes over an initial slash.",
+      "mutate": [{"file": "rust/crates/blob/src/key/path.rs", "find": "assert(n == 1);", "replace": "assert(n == 2);"}],
+      "expect": [{"file": "rust/crates/blob/src/key/path.rs", "function": "after_separator", "category": "assertion failed"}]
+    },
+    "listing_order_distinguishes_equal_text": {
+      "defect": "Deny that string comparison respects the content of continuation tokens.",
+      "mutate": [{"file": "rust/crates/blob/src/object/listing.rs", "find": "reveal(obeys_cmp_deep_eq);", "replace": "reveal(obeys_cmp_deep_eq);\n        assert(!obeys_cmp_deep_eq::<String>());"}],
+      "expect": [{"file": "rust/crates/blob/src/object/listing.rs", "function": "compare", "category": "assertion failed"}]
+    },
     "page_reach_representable_readback": {
       "defect": "Takes a cut one past the available bits.",
       "mutate": [{"file": "rust/crates/catalog/src/page_names/readback.rs", "find": "TOP_PAGE_SEQ.checked_add(through).is_some()", "replace": "through <= 0x4000_0000_0000_0000u64"}],
