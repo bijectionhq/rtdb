@@ -15069,3 +15069,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Each new edit matched once in the Rust source.
   The expected postcondition failures await central verification.
   - [ ] Run `python3 verification/rtdb/run_area.py w10_wte_steps --full-controls` centrally.
+- **test(controls): plant 58 errors in unit-store and adapter-services decisions (2026-12-30, by reading).**
+  Every required function already had a control, so these change decisions that no control of the crate changed: 34 in `unit-store` and 24 in `adapter-services`, one for each function.
+  Each edits the body, never the contract.
+  A text search found each edit once, inside its function. Nothing was compiled, tested or proved, so each expected failure is a claim.
+  - [ ] Run the 58 new controls of these two crates centrally and confirm that each breaks the postcondition of its function.

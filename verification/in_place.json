@@ -8086,6 +8086,174 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "exact_floor_loses_its_frame": {
+          "function": "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::write_floor",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "FloorProof::Exact((seal, frame)) => (FloorProof::Exact(seal), Some(frame)),",
+          "replace": "FloorProof::Exact((seal, _)) => (FloorProof::Exact(seal), None),",
+          "defect": "Write an exact floor without its frame."
+        },
+        "genesis_floor_is_refused": {
+          "function": "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::read_floor",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "(Some(FloorProof::Genesis(genesis)), None) => Some(FloorProof::Genesis(genesis)),",
+          "replace": "(Some(FloorProof::Genesis(_)), None) => None,",
+          "defect": "Refuse a floor that rests on the genesis."
+        },
+        "unscanned_restore_is_retried": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::restore_window",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "Some(marker) => RestoreWindow::Publish(marker),",
+          "replace": "Some(_) => RestoreWindow::Retry,",
+          "defect": "Retry a restore marker although no touch scan is open."
+        },
+        "full_page_is_cut": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::last_commit",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "if commits <= limit {\n        None",
+          "replace": "if commits < limit {\n        None",
+          "defect": "Cut a page whose commits fill the limit exactly."
+        },
+        "partial_last_commit_ends_a_whole_page": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::prefix_end",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "if count == total { return None; }",
+          "replace": "if count > total { return None; }",
+          "defect": "Accept a whole page whose last commit is partial."
+        },
+        "empty_turn_reads_on": {
+          "function": "rtdb_adapter_services::verbs::answer_step::proceed",
+          "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+          "find": "Met::Nothing => Next::Wait,",
+          "replace": "Met::Nothing => Next::ReadOn,",
+          "defect": "Read on after a turn that met nothing."
+        },
+        "latest_rows_need_no_position": {
+          "function": "rtdb_adapter_services::protocol::interests::admission_step::registers",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "find": "InterestKind::LatestRows => form.positioned,",
+          "replace": "InterestKind::LatestRows => true,",
+          "defect": "Register an interest in the latest rows on a feed without a position."
+        },
+        "fork_path_restores": {
+          "function": "rtdb_adapter_services::admin::admin_step::call_named",
+          "file": "rust/crates/adapter-services/src/admin/admin_step.rs",
+          "find": "Some(Call::Fork)\n",
+          "replace": "Some(Call::Restore)\n",
+          "defect": "Restore a database that was asked to fork."
+        },
+        "owner_chain_is_not_verified": {
+          "function": "rtdb_adapter_services::cell::heads::route::owner_feed_step::owner_interest_auth_action",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+          "find": "OwnerInterestAuthAction::VerifyChain\n",
+          "replace": "OwnerInterestAuthAction::ReuseOpener\n",
+          "defect": "Reuse the opener instead of verifying the chain that came with the interest."
+        },
+        "refused_feed_waits": {
+          "function": "rtdb_adapter_services::cell::heads::route::owner_feed_step::classify_owner_certify",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+          "find": "CertifyStep::Refused\n",
+          "replace": "CertifyStep::Waiting\n",
+          "defect": "Wait for a certificate that would not help the refused feed."
+        },
+        "told_head_is_missing": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_feed::pool_feed_step::first_read",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "find": "Ok(None) if !told => FirstRead::Missing,",
+          "replace": "Ok(None) if told => FirstRead::Missing,",
+          "defect": "Call a head missing that the reader was told of."
+        },
+        "unjudged_pool_read_is_served": {
+          "function": "rtdb_adapter_services::cell::heads::route::reach_step::pool_reach",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/reach_step.rs",
+          "find": "Some(PoolHeld { cell: true, pool: true, reads: None }) => PoolReach::Unjudged,",
+          "replace": "Some(PoolHeld { cell: true, pool: true, reads: None }) => PoolReach::Served,",
+          "defect": "Serve a pool read whose right nobody judged."
+        },
+        "journal_needs_no_right": {
+          "function": "rtdb_adapter_services::cell::heads::route::reach_step::cell_reach",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/reach_step.rs",
+          "find": "CellRead::Journal => held.cell_wide && held.right,",
+          "replace": "CellRead::Journal => held.cell_wide,",
+          "defect": "Show the journal to a caller without the right."
+        },
+        "parent_without_a_route_is_forbidden": {
+          "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::copy_parent_route_admitted",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+          "find": "CopyParentRoute::MissingRoute\n",
+          "replace": "CopyParentRoute::Forbidden\n",
+          "defect": "Forbid a parent whose route is only missing."
+        },
+        "replayed_fork_changes_its_audience": {
+          "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::fork_replay_terms_conflict",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+          "find": "} else if statement_mismatch || audience_mismatch {",
+          "replace": "} else if statement_mismatch {",
+          "defect": "Accept a replayed fork that names another audience."
+        },
+        "unsigned_parent_replays": {
+          "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::replay_parent",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+          "find": "Some(true) => true,\n        Some(false) | None => false,",
+          "replace": "Some(true) | None => true,\n        Some(false) => false,",
+          "defect": "Replay under a hosted parent that nobody signed or recorded."
+        },
+        "head_without_a_time_was_judged": {
+          "function": "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::is_judged",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "find": "(Some(_), None) => false,",
+          "replace": "(Some(_), None) => true,",
+          "defect": "Accept a stopped head without a time as the judged one."
+        },
+        "same_time_is_the_same_head": {
+          "function": "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::is_same",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "find": "same_time && one.0 == other.0",
+          "replace": "same_time",
+          "defect": "Compare two heads by their times alone."
+        },
+        "order_reaches_past_its_cover": {
+          "function": "rtdb_adapter_services::cell::lifecycle::reach_step::reaches",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
+          "find": "Some(born) => match wants {\n            Wants::Order => born.admits && born.covers,",
+          "replace": "Some(born) => match wants {\n            Wants::Order => born.admits,",
+          "defect": "Let an order reach a database that its grant does not cover."
+        },
+        "early_wake_is_not_clamped": {
+          "function": "rtdb_adapter_services::data::adapter::change_feed::change_feed_step::translated_wake",
+          "file": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "{ i64::MIN }",
+          "replace": "{ 0 }",
+          "defect": "Translate a wake before every wall time to zero."
+        },
+        "late_retry_is_already_due": {
+          "function": "rtdb_adapter_services::data::adapter::change_feed::change_feed_step::fallback_wake",
+          "file": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "{ i64::MAX } else { retry as i64 }",
+          "replace": "{ wall } else { retry as i64 }",
+          "defect": "Make a retry that passes the last wall time due now."
+        },
+        "missing_record_is_fused": {
+          "function": "rtdb_adapter_services::data::adapter_step::fused_records",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "if components != queries { return false; }\n    match records {\n        Some(count) => !shared && count == queries,",
+          "replace": "if components != queries { return false; }\n    match records {\n        Some(count) => !shared && count <= queries,",
+          "defect": "Fuse the records although a query has none."
+        },
+        "unplaced_seal_is_unavailable": {
+          "function": "rtdb_adapter_services::data::adapter_step::read_cut_refusal_kind",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "} else if seal_unavail && has_seal_pos {",
+          "replace": "} else if seal_unavail {",
+          "defect": "Report an unavailable seal whose position is unknown."
+        },
+        "long_challenge_is_accepted": {
+          "function": "rtdb_adapter_services::data::service::call_step::recovery_request",
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "if challenge != 32 {",
+          "replace": "if challenge < 32 {",
+          "defect": "Accept a recovery challenge that is longer than 32 bytes."
+        },
         "a_whole_page_may_split_its_last_commit": {
           "function": "rtdb_adapter_services::protocol::pages::pages_step::prefix_end",
           "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
@@ -210195,6 +210363,244 @@
         "rtdb_unit_store::writer_kind::announcement": "rust/crates/unit-store/src/writer_kind.rs"
       },
       "controls": {
+        "admitted_entry_is_withheld": {
+          "function": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::held",
+          "file": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
+          "find": "} else if admitted {\n        Held::Serves",
+          "replace": "} else if admitted {\n        Held::Withheld",
+          "defect": "Withhold a live entry that was admitted."
+        },
+        "sealed_recovery_reads_as_absent": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::recovery_format",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "Some(_) => Some(1),",
+          "replace": "Some(_) => Some(0),",
+          "defect": "Give a recovery record with bytes the format of an absent one."
+        },
+        "widest_range_is_refused": {
+          "function": "rtdb_unit_store::cache::cache_step::checked_range_length",
+          "file": "rust/crates/unit-store/src/cache/cache_step.rs",
+          "find": "if bytes <= usize::MAX as u64 {",
+          "replace": "if bytes < usize::MAX as u64 {",
+          "defect": "Refuse a range of exactly the widest length."
+        },
+        "latency_below_the_floor_is_kept": {
+          "function": "rtdb_unit_store::cache::cache_step::clamp_latency_sample",
+          "file": "rust/crates/unit-store/src/cache/cache_step.rs",
+          "find": "if micros < MIN_LATENCY_MICROS {\n        MIN_LATENCY_MICROS",
+          "replace": "if micros < MIN_LATENCY_MICROS {\n        micros",
+          "defect": "Keep a latency sample that lies below the least one."
+        },
+        "scan_rate_has_no_floor": {
+          "function": "rtdb_unit_store::cache::cache_step::scan_rate_sample",
+          "file": "rust/crates/unit-store/src/cache/cache_step.rs",
+          "find": "if rate < MIN_BYTES_PER_MS {\n        MIN_BYTES_PER_MS",
+          "replace": "if rate < MIN_BYTES_PER_MS {\n        rate",
+          "defect": "Report a scan rate below the floor."
+        },
+        "unlinked_tail_stays_the_tail": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::ends_after_unlink",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "Some(_) => tail,\n        None => prev,",
+          "replace": "Some(_) => tail,\n        None => tail,",
+          "defect": "Keep an unlinked last entry as the tail."
+        },
+        "equal_floor_is_written_again": {
+          "function": "rtdb_unit_store::ephemeral::fence_step::WitnessFence::changed",
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "if floor <= self.floor { return Changed::Stands; }",
+          "replace": "if floor < self.floor { return Changed::Stands; }",
+          "defect": "Write a fence again whose floor did not rise."
+        },
+        "hold_instance_claims_all_units": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::instance_units_sound",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "HeldUnitsKind::All => !is_hold_phase && !is_of_hold,",
+          "replace": "HeldUnitsKind::All => !is_hold_phase,",
+          "defect": "Let an instance of a hold claim every unit."
+        },
+        "last_admission_retry_goes_on": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::cas_conflict_step",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "} else if remaining_budget <= 1 {",
+          "replace": "} else if remaining_budget == 0 {",
+          "defect": "Retry an admission whose last attempt was spent."
+        },
+        "restore_progress_is_not_written": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::restore_party_edit_action",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "RestoreEditAction::Write\n",
+          "replace": "RestoreEditAction::Keep\n",
+          "defect": "Keep the stored entry although the restore party progressed."
+        },
+        "unchanged_queue_is_written": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::queue_head_busy_action",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "QueueBusyAction::KeepOnly\n",
+          "replace": "QueueBusyAction::WriteOnly\n",
+          "defect": "Write a queued party again that did not change."
+        },
+        "reached_phase_advances_again": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::advance_phase_action",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "AdvancePhaseAction::AlreadyTarget\n",
+          "replace": "AdvancePhaseAction::Transition\n",
+          "defect": "Advance an instance that already reached the target."
+        },
+        "unrestricted_group_is_gated": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::gate_group",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "if unrestricted {\n        GroupGate::Admit",
+          "replace": "if unrestricted {\n        GroupGate::HoldGated",
+          "defect": "Gate a group that nothing restricts."
+        },
+        "absent_marks_reload_closures": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::keeps_closures",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "(None, None) => true,",
+          "replace": "(None, None) => false,",
+          "defect": "Drop the closures although neither read found a mark."
+        },
+        "own_epoch_fences_the_lease": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::lease_opening",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "if stored > epoch {\n        return",
+          "replace": "if stored >= epoch {\n        return",
+          "defect": "Fence a lease that its own epoch wrote."
+        },
+        "source_birth_is_a_loss": {
+          "function": "rtdb_unit_store::lineage::lineage_step::birth_route",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if at_source { BirthRoute::Terminal } else { BirthRoute::Loss }",
+          "replace": "if at_source { BirthRoute::Loss } else { BirthRoute::Terminal }",
+          "defect": "Exchange a birth at its source with one after a loss."
+        },
+        "absent_child_is_unsettled": {
+          "function": "rtdb_unit_store::lineage::lineage_step::expired_edge_step",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "ExpiredEdgeStep::IgnoreAbsent\n",
+          "replace": "ExpiredEdgeStep::RecordUnsettled\n",
+          "defect": "Record an expired edge as unsettled although its child is absent."
+        },
+        "pinned_edge_is_pinned_again": {
+          "function": "rtdb_unit_store::lineage::lineage_step::pin_edge_gate",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "PinEdgeGate::AlreadyPinned\n",
+          "replace": "PinEdgeGate::PinNewest\n",
+          "defect": "Pin the newest root for an edge that already has one."
+        },
+        "disposal_ends_before_its_last_page": {
+          "function": "rtdb_unit_store::lineage::lineage_step::family_edges_next",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "FamilyEdgesNext::ContinueDisposing\n",
+          "replace": "FamilyEdgesNext::Done\n",
+          "defect": "End the disposal while another page follows."
+        },
+        "written_record_checks_the_reference": {
+          "function": "rtdb_unit_store::lineage::lineage_step::lost_record_probe",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if !has_written && catalog_owned_by_parent {\n",
+          "replace": "if catalog_owned_by_parent {\n",
+          "defect": "Check the reference of a child whose birth record was written."
+        },
+        "finished_edit_runs_again": {
+          "function": "rtdb_unit_store::lineage::lineage_step::finish_edit_step",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if finished_ok {\n        FinishEditStep::ReturnOk",
+          "replace": "if finished_ok {\n        FinishEditStep::RetryMoved",
+          "defect": "Run an edit again that finished."
+        },
+        "withdrawn_link_is_held": {
+          "function": "rtdb_unit_store::lineage::lineage_w29_step::change_end",
+          "file": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
+          "find": "if link { ChangeEnd::Refused } else { ChangeEnd::Held }",
+          "replace": "if link { ChangeEnd::Held } else { ChangeEnd::Refused }",
+          "defect": "Hold a withdrawn link and refuse a withdrawn hold."
+        },
+        "earlier_erase_is_the_same": {
+          "function": "rtdb_unit_store::lineage::lost_mark::lost_mark_step::same_erase",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+          "find": "(Some(left), Some(right)) => left == right,",
+          "replace": "(Some(left), Some(right)) => left <= right,",
+          "defect": "Take an earlier erase for the same one."
+        },
+        "absent_debt_is_damaged": {
+          "function": "rtdb_unit_store::lineage::owed_erase::owed_erase_step::record_value",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+          "find": "        None => Ok(None),\n        Some(Ok(value))",
+          "replace": "        None => Err(()),\n        Some(Ok(value))",
+          "defect": "Read an absent record of an owed erase as a damaged one."
+        },
+        "child_with_its_root_is_unsettled": {
+          "function": "rtdb_unit_store::lineage::settled_children::settled_children_step::standing",
+          "file": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
+          "find": "Some(ChildShown { disposed: false, own_root: Some(through) }) => ChildStanding::OwnRoot { through },",
+          "replace": "Some(ChildShown { disposed: false, own_root: Some(_) }) => ChildStanding::Unsettled,",
+          "defect": "Call a child unsettled that has a root of its own."
+        },
+        "rewrite_claim_is_a_tail": {
+          "function": "rtdb_unit_store::publication::claims::claims_step::segment",
+          "file": "rust/crates/unit-store/src/publication/claims_step.rs",
+          "find": "} else if same_tag(tag, rewrite_tag()) {\n        Some(Segment::Rewrite)",
+          "replace": "} else if same_tag(tag, rewrite_tag()) {\n        Some(Segment::Tail)",
+          "defect": "Read the claim of a rewrite as one of the log tail."
+        },
+        "lone_seal_is_numbered_as_opened": {
+          "function": "rtdb_unit_store::recovery_point::recovery_point_step::kind_of",
+          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "find": "Recorded::SealAlone => 3,\n    }\n}\n\n/// The recorded digest",
+          "replace": "Recorded::SealAlone => 2,\n    }\n}\n\n/// The recorded digest",
+          "defect": "Number a seal that stands alone as a point that is open until an erase."
+        },
+        "digest_until_erased_is_lost": {
+          "function": "rtdb_unit_store::recovery_point::recovery_point_step::digest_or",
+          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "find": "Recorded::OpenedUntilErased(digest) => *digest,",
+          "replace": "Recorded::OpenedUntilErased(_) => none,",
+          "defect": "Lose the digest of a point that is open until an erase."
+        },
+        "local_history_is_an_invalid_family": {
+          "function": "rtdb_unit_store::unit_store_step::recovery_ship_gate",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "if !has_history {\n        RecoveryShipGate::LocalHistory",
+          "replace": "if !has_history {\n        RecoveryShipGate::InvalidFamily",
+          "defect": "Refuse a unit of a store without a remote history."
+        },
+        "failed_hold_looks_for_a_copy": {
+          "function": "rtdb_unit_store::unit_store_step::recovery_record_outcome",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "RecoveryRecordOutcome::PropagateError\n",
+          "replace": "RecoveryRecordOutcome::CheckExistingCopy\n",
+          "defect": "Look for a copy after a hold failed for another reason."
+        },
+        "untagged_upload_is_ready": {
+          "function": "rtdb_unit_store::unit_store_step::sealer_precheck",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "SealerPrecheck::UntaggedUpload\n",
+          "replace": "SealerPrecheck::Ready\n",
+          "defect": "Accept an upload into a sealed family without a seal."
+        },
+        "register_is_published": {
+          "function": "rtdb_unit_store::unit_store_step::put_space_action",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "PutSpace::Register => PutSpaceAction::CreateRegister,",
+          "replace": "PutSpace::Register => PutSpaceAction::PublishImmutable,",
+          "defect": "Publish a register as an immutable object."
+        },
+        "longer_read_is_exact": {
+          "function": "rtdb_unit_store::unit_store_step::verify_read_outcome",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "if observed_len == expected_len {",
+          "replace": "if observed_len >= expected_len {",
+          "defect": "Accept a read that is longer than the exact length."
+        },
+        "named_space_lists_all": {
+          "function": "rtdb_unit_store::unit_store_step::list_dispatch",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "ListDispatch::OneSpace\n",
+          "replace": "ListDispatch::AllSpaces\n",
+          "defect": "List every space when one was named."
+        },
         "an_edge_of_an_unlinked_child_blocks": {
           "function": "rtdb_unit_store::lineage::lineage_step::closed_fork_edge_blocks",
           "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
