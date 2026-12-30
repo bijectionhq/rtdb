@@ -3,7 +3,7 @@ unit	tier	items	verified	linked	glue	trusted	open	schedule	shell	out-of-scope	ty
 bench/filesystem-observer	out-of-scope	101	0	0	0	0	0	0	0	101	0	-	0	-	0
 lang/rust	test	9	0	0	0	0	0	0	0	9	0	-	0	-	0
 rust/crates/acceptance	out-of-scope	285	0	0	0	0	0	0	0	285	0	-	0	-	0
-rust/crates/adapter-api	kernel	2030	400	94	41	0	9	0	973	381	132	35.27	494	32.56	0
+rust/crates/adapter-api	kernel	2033	400	94	41	0	10	0	973	382	133	35.24	494	32.54	0
 rust/crates/adapter-feeds	kernel	1118	229	29	90	0	0	1	589	133	47	37.10	258	27.51	0
 rust/crates/adapter-server	kernel	18	0	0	3	0	0	1	13	1	0	17.65	0	0.00	0
 rust/crates/adapter-services	kernel	3111	596	30	110	0	0	26	1221	969	159	37.12	625	31.52	0
@@ -14,7 +14,7 @@ rust/crates/bounds	kernel	279	147	9	7	0	0	0	61	37	18	72.77	156	69.64	0
 rust/crates/budget	kernel	651	177	11	108	0	0	1	207	124	23	58.73	185	36.71	0
 rust/crates/buggify	kernel	13	0	0	1	0	0	0	9	3	0	10.00	0	0.00	0
 rust/crates/catalog	kernel	1052	220	14	126	0	0	1	450	199	42	44.39	234	28.85	0
-rust/crates/cell	kernel+out-of-scope	6051	1195	97	283	0	0	65	2281	1624	506	40.17	1268	32.34	0
+rust/crates/cell	kernel+out-of-scope	6053	1196	97	283	0	0	65	2281	1625	506	40.18	1269	32.36	0
 rust/crates/cell-custody	kernel	159	42	0	8	0	0	4	56	40	9	45.45	40	36.36	0
 rust/crates/cell-ingress	kernel	54	15	0	4	0	0	2	18	11	4	48.72	15	38.46	0
 rust/crates/cell-membership	kernel	485	93	3	37	0	0	12	189	120	31	39.82	95	28.44	0
@@ -44,14 +44,14 @@ rust/crates/erase-ledger	kernel	829	138	36	48	0	0	0	345	229	33	39.15	174	30.69	0
 rust/crates/erasure	kernel	2244	307	98	92	0	0	1	1188	470	88	29.48	403	23.90	0
 rust/crates/eval	kernel	697	141	0	17	0	0	0	443	59	37	26.29	141	23.46	0
 rust/crates/ffi	out-of-scope	3	0	0	0	0	0	0	0	3	0	-	0	-	0
-rust/crates/ffi-core	out-of-scope	625	0	0	0	0	0	0	0	625	0	-	0	-	0
+rust/crates/ffi-core	out-of-scope	626	0	0	0	0	0	0	0	626	0	-	0	-	0
 rust/crates/ffi-ephemeral	kernel	2	0	0	0	0	0	0	1	1	0	0.00	0	0.00	0
 rust/crates/ffi-sql	out-of-scope	3	0	0	0	0	0	0	0	3	0	-	0	-	0
 rust/crates/file-rewrite	kernel	116	34	0	7	0	0	0	29	44	2	58.57	34	48.57	0
 rust/crates/flight-sql	kernel	549	114	0	31	0	0	5	313	58	28	31.32	114	24.62	0
 rust/crates/fold-contract	kernel	28	4	0	0	0	0	0	15	4	5	21.05	4	21.05	0
 rust/crates/fold-core	kernel	628	185	28	56	0	0	0	175	159	25	60.59	213	47.97	0
-rust/crates/fold-persisted	kernel	7936	1888	159	663	0	0	5	3362	1571	288	44.59	2046	33.67	0
+rust/crates/fold-persisted	kernel	7940	1890	159	663	0	0	5	3362	1573	288	44.61	2048	33.69	0
 rust/crates/format	kernel	3368	875	102	183	0	0	0	1333	752	123	46.53	974	39.07	0
 rust/crates/format-keys	kernel	329	117	6	39	0	0	0	98	48	21	62.31	123	47.31	0
 rust/crates/frame-evidence	kernel	719	290	8	20	0	0	0	188	168	45	62.85	292	57.71	0
@@ -86,16 +86,16 @@ rust/crates/observe	kernel	114	13	0	21	0	0	1	55	16	8	37.78	13	14.44	0
 rust/crates/operator-client	kernel	120	27	0	4	0	0	0	75	12	2	29.25	27	25.47	0
 rust/crates/outbound	kernel	174	34	0	25	0	0	2	67	38	8	46.09	34	26.56	0
 rust/crates/pgwire	kernel+out-of-scope	1067	117	0	8	0	0	0	307	597	38	28.94	117	27.08	0
-rust/crates/plan	kernel	2058	392	56	79	0	12	0	919	451	149	36.15	447	30.66	0
+rust/crates/plan	kernel	2062	392	56	79	0	14	0	918	454	149	36.12	447	30.64	0
 rust/crates/pool-feed	kernel	187	42	0	10	0	0	2	55	60	18	47.71	41	37.61	0
 rust/crates/query	kernel	4162	748	77	227	0	0	9	1726	1237	138	37.75	822	29.49	0
-rust/crates/query-operators	kernel	3429	842	46	116	0	0	2	1468	792	163	40.58	886	35.81	0
+rust/crates/query-operators	kernel	3438	846	46	116	0	0	2	1468	796	164	40.68	890	35.92	0
 rust/crates/query-scan	kernel	568	132	4	45	0	0	3	250	116	18	41.71	136	31.34	0
 rust/crates/read	kernel	1659	424	104	49	0	0	1	657	296	128	46.72	528	42.75	0
 rust/crates/read-tiers	kernel	221	67	0	14	0	0	2	115	15	8	40.91	67	33.84	0
 rust/crates/read-token	kernel	19	5	0	3	0	0	0	5	6	0	61.54	5	38.46	0
 rust/crates/reclaim	kernel	412	120	16	27	0	0	0	69	126	54	70.26	136	58.62	0
-rust/crates/reclaim-ledger	kernel	829	231	24	61	0	7	0	300	153	53	50.72	252	40.45	0
+rust/crates/reclaim-ledger	kernel	839	236	24	61	0	7	0	300	157	54	51.11	257	40.92	0
 rust/crates/recovery-proof	kernel	268	72	16	29	0	0	0	112	23	16	51.09	88	38.43	0
 rust/crates/register-schema	kernel	71	30	0	25	0	0	0	4	6	6	93.22	30	50.85	0
 rust/crates/resolve	kernel	413	92	0	23	0	0	1	204	78	15	35.94	92	28.75	0
@@ -111,7 +111,7 @@ rust/crates/series	kernel	349	84	5	23	0	0	0	140	75	22	44.44	89	35.32	0
 rust/crates/served	kernel	108	52	0	6	0	1	3	17	18	11	73.42	52	65.82	0
 rust/crates/session	kernel	2158	391	58	239	0	118	11	886	297	158	40.40	449	26.37	0
 rust/crates/sim	not-shipped	253	14	20	18	0	0	3	57	134	7	46.43	34	30.36	0
-rust/crates/sql	kernel	1923	220	3	48	0	5	0	622	924	101	30.18	223	24.83	0
+rust/crates/sql	kernel	1930	220	3	48	0	9	0	622	927	101	30.04	223	24.72	0
 rust/crates/sql-indexes	kernel	332	75	0	9	0	0	1	171	57	19	32.81	75	29.30	0
 rust/crates/sql-syntax	kernel	535	97	4	23	0	0	0	320	31	60	27.93	101	22.75	0
 rust/crates/storage-encoding	kernel	4273	2350	204	118	0	86	0	901	475	139	73.03	2544	69.53	12
@@ -134,10 +134,10 @@ rust/crates/unit-store	kernel	1951	351	23	120	0	0	7	900	414	136	35.26	370	26.41	
 rust/crates/value	kernel	474	239	25	32	0	0	0	73	63	42	80.22	243	65.85	0
 rust/crates/wire	kernel	261	74	10	8	0	0	4	94	43	28	48.42	84	44.21	0
 rust/crates/wire-build	kernel	3	0	0	0	0	0	0	0	3	0	-	0	-	0
-rust/crates/writer	kernel	5616	946	124	265	0	1	29	1869	2113	269	41.28	1053	32.56	0
+rust/crates/writer	kernel	5620	948	124	265	0	1	29	1869	2115	269	41.32	1055	32.60	0
 rust/crates/writer-index	kernel	135	44	0	6	0	0	0	58	22	5	46.30	44	40.74	0
 rust/crates/writer-retention	kernel	106	17	16	22	0	0	0	29	16	6	65.48	33	39.29	0
 rust/crates/xtql	kernel	700	83	0	5	0	0	0	310	273	29	22.11	83	20.85	0
-TOTAL	-	104669	23086	2332	6049	825	292	384	39524	26633	5544	43.41	25294	34.89	12
-# RTDB: covered 31467/72492 in scope = 43.41% [contract with a planted error 25294/72492 = 34.89%; decisions covered 31467/32968 = 95.45%; shells reviewed 39524/72492 = 54.52%] (verified 23086, linked 2332, glue 6049; trusted 825, open 292, schedule 384, reviewed shell 39524; out of scope 26633; types 5544); kernel tier 31467/71667 = 43.91%; Verus-only twins 0; unused links 0; order and time 384 (modelled 350, only tested 34, none 0; steps proved 0); assumed of our own code 12; contracts for types that no law names 0; contracts on arguments that not every caller gives 0; in-place contracts that no run names 277, named by a run of older source 23268; contracts only assumed 3; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 262 functions, covered 117, open 0
+TOTAL	-	104713	23100	2332	6049	825	299	384	39523	26654	5547	43.41	25308	34.90	12
+# RTDB: covered 31481/72512 in scope = 43.41% [contract with a planted error 25308/72512 = 34.90%; decisions covered 31481/32989 = 95.43%; shells reviewed 39523/72512 = 54.51%] (verified 23100, linked 2332, glue 6049; trusted 825, open 299, schedule 384, reviewed shell 39523; out of scope 26654; types 5547); kernel tier 31481/71687 = 43.91%; Verus-only twins 0; unused links 0; order and time 384 (modelled 350, only tested 34, none 0; steps proved 0); assumed of our own code 12; contracts for types that no law names 0; contracts on arguments that not every caller gives 0; in-place contracts that no run names 284, named by a run of older source 23268; contracts only assumed 3; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 262 functions, covered 117, open 0
 # trust that is in no row: axioms 2 (in shipped files 2, in files of the proofs 0); external bodies in stand-ins 0, in 0 files; assumed contracts of library functions 0
