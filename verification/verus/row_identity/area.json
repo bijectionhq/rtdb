@@ -44,6 +44,86 @@
     "proof::laws::the_catalog_takes_a_declared_class": "verification/verus/row_identity/laws.rs"
   },
   "controls": {
+    "uuid_becomes_binary": {
+      "defect": "A UUID loses its type when converted to a handle.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "find": "Self::Uuid(value) => Handle::Uuid(value),", "replace": "Self::Uuid(value) => Handle::Binary(value),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "function": "handle", "category": "postcondition not satisfied"}]
+    },
+    "integer_becomes_zero": {
+      "defect": "All integer ids produce the handle for zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "find": "Self::Integer(value) => Handle::Integer(*value),", "replace": "Self::Integer(_) => Handle::Integer(0),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "function": "handle", "category": "postcondition not satisfied"}]
+    },
+    "unbounded_range_starts_at_minimum": {
+      "defect": "An unbounded range discards its lower bound.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "find": "None => Self::stated(start.handle_bytes(), None),", "replace": "None => Self::stated(Vec::new(), None),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "function": "among", "category": "postcondition not satisfied"}]
+    },
+    "typed_bounds_reversed": {
+      "defect": "A typed range uses its end as its start and its start as its end.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "find": "Self::stated(start.handle_bytes(), Some(end.handle_bytes()))", "replace": "Self::stated(end.handle_bytes(), Some(start.handle_bytes()))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "function": "among", "category": "postcondition not satisfied"}]
+    },
+    "lower_bound_reversed": {
+      "defect": "A range rejects every id at or above its lower bound.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "find": "if !reaches(tag, payload, self.start.as_slice())", "replace": "if reaches(tag, payload, self.start.as_slice())"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "function": "contains", "category": "postcondition not satisfied"}]
+    },
+    "unbounded_range_refuses_every_id": {
+      "defect": "An absent upper bound excludes every id.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "find": "Some(end) => !reaches(tag, payload, end.as_slice()),\n            None => true,", "replace": "Some(end) => !reaches(tag, payload, end.as_slice()),\n            None => false,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "function": "contains", "category": "postcondition not satisfied"}]
+    },
+    "equal_payload_below_bound": {
+      "defect": "A matching tag and payload fail the inclusive lower bound.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "find": "!matches!(lex_native::compare(payload, &bound[1..]), Ordering::Less)", "replace": "matches!(lex_native::compare(payload, &bound[1..]), Ordering::Greater)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/entity.rs", "function": "reaches", "category": "postcondition not satisfied"}]
+    },
+    "malformed_iid_defaults": {
+      "defect": "A malformed IID reads as the default row identifier.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/iid.rs", "find": "if bytes.len() != 16 { return Err(IidFault::Length); }", "replace": "if bytes.len() != 16 { return Ok(Self::default()); }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/iid.rs", "function": "exactly", "category": "postcondition not satisfied"}]
+    },
+    "first_row_refused": {
+      "defect": "The first valid row is treated as past the end.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/iid.rs", "find": "if row < iids.len() { Ok(iids[row]) }", "replace": "if row > 0 && row < iids.len() { Ok(iids[row]) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/iid.rs", "function": "of_row", "category": "postcondition not satisfied"}]
+    },
+    "nameless_group_accepted": {
+      "defect": "A locality group without a name is accepted.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/placement_rule.rs", "find": "if name.as_str().as_bytes().is_empty() { return Err(ClassFault::NamelessGroup); }", "replace": "if name.as_str().as_bytes().is_empty() { return Ok(()); }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/placement_rule.rs", "function": "declarable", "category": "postcondition not satisfied"}]
+    },
+    "home_placement_refused": {
+      "defect": "A home table is refused for lacking a locality column.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/placement_rule.rs", "find": "let Some(column) = self.column() else { return Ok(()); };", "replace": "let Some(column) = self.column() else { return Err(ClassFault::NoColumn); };"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/placement_rule.rs", "function": "declarable", "category": "postcondition not satisfied"}]
+    },
+    "client_can_place_by_key_prefix": {
+      "defect": "A client can declare the catalog-only key prefix as its placement column.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/placement_rule.rs", "find": "column != ID_COLUMN { return Err(ClassFault::InternalColumn); }", "replace": "column != ID_COLUMN && column != KEY_PREFIX_COLUMN { return Err(ClassFault::InternalColumn); }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/placement_rule.rs", "function": "declarable", "category": "postcondition not satisfied"}]
+    },
+    "catalog_allows_internal_partition": {
+      "defect": "The catalog accepts any internal partition column.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/placement_rule.rs", "find": "if column.as_str() == KEY_PREFIX_COLUMN { return Ok(()); }", "replace": "if reserved_column(column.as_str()) { return Ok(()); }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/placement_rule.rs", "function": "declarable_in_catalog", "category": "postcondition not satisfied"}]
+    },
+    "home_gets_locality_column": {
+      "defect": "A home table reports an id column as its locality column.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/placement_rule.rs", "find": "else { Some(column) },\n            None => None,", "replace": "else { Some(column) },\n            None => Some(ID_COLUMN),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/placement_rule.rs", "function": "locality_column", "category": "postcondition not satisfied"}]
+    },
+    "key_prefix_available_to_users": {
+      "defect": "An application can declare the engine's key prefix column.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/placement_rule.rs", "find": "|| column == \"_iid\" || column == KEY_PREFIX_COLUMN", "replace": "|| column == \"_iid\""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/placement_rule.rs", "function": "reserved_column", "category": "postcondition not satisfied"}]
+    },
+    "information_schema_available_to_users": {
+      "defect": "The information schema is classified as an application schema.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/table.rs", "find": "schema == \"information_schema\" || schema == \"pg_catalog\"", "replace": "schema == \"pg_catalog\""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/table.rs", "function": "engine_schema", "category": "postcondition not satisfied"}]
+    },
     "exclude_integer_handles": {
       "defect": "Invert membership in the integer tag range.",
       "mutate": [{"file": "verification/verus/row_identity/laws.rs", "find": "        Ok(range) => range.contains(id),", "replace": "        Ok(range) => !range.contains(id),"}],
@@ -69,13 +149,13 @@
       "mutate": [{"file": "rust/crates/storage-encoding/src/id/iid.rs", "find": "fn default() -> Self { Self([0; 16]) }", "replace": "fn default() -> Self { Self([1; 16]) }"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/id/iid.rs", "function": "default", "category": "postcondition not satisfied"}]
     },
-    "nameless_group_blames_column": {
-      "defect": "A nameless locality group is reported as a missing column.",
+    "internal_column_blames_missing_column": {
+      "defect": "A forbidden internal column is reported as a missing column.",
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
-          "find": "Self::NamelessGroup => \"A locality group needs a name\",",
-          "replace": "Self::NamelessGroup => \"A placement needs a locality column\","
+          "find": "Self::InternalColumn => \"A table cannot be placed by an internal column\",",
+          "replace": "Self::InternalColumn => \"A placement needs a locality column\","
         }
       ],
       "expect": [
@@ -86,13 +166,13 @@
         }
       ]
     },
-    "iid_length_blames_row": {
-      "defect": "An invalid IID width is reported as an out-of-bounds row.",
+    "missing_row_blames_iid_length": {
+      "defect": "An out-of-bounds row is reported as an invalid IID width.",
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/id/iid.rs",
-          "find": "Self::Length => \"An IID contains exactly 16 bytes\",",
-          "replace": "Self::Length => \"Trie row exceeds IID vector length\","
+          "find": "Self::PastTheEnd => \"Trie row exceeds IID vector length\",",
+          "replace": "Self::PastTheEnd => \"An IID contains exactly 16 bytes\","
         }
       ],
       "expect": [
@@ -103,13 +183,13 @@
         }
       ]
     },
-    "empty_range_blames_type": {
-      "defect": "An empty typed range is reported as a mismatch between id types.",
+    "mixed_types_blame_range_order": {
+      "defect": "A range over different id types is reported as an empty range.",
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/id/entity.rs",
-          "find": "Self::Empty => \"A typed range's end must lie above its start\",",
-          "replace": "Self::Empty => \"A typed range's ends must be ids of one type\","
+          "find": "Self::TwoTypes => \"A typed range's ends must be ids of one type\",",
+          "replace": "Self::TwoTypes => \"A typed range's end must lie above its start\","
         }
       ],
       "expect": [
@@ -120,13 +200,13 @@
         }
       ]
     },
-    "foreign_receipts_survive": {
-      "defect": "The receipts name survives in another schema.",
+    "whole_receipts_schema_survives": {
+      "defect": "Every table in the receipts schema survives a restore.",
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/id/receipts.rs",
           "find": "table.schema.as_str() == RECEIPTS_SCHEMA && table.table.as_str() == RECEIPTS_NAME",
-          "replace": "table.table.as_str() == RECEIPTS_NAME"
+          "replace": "table.schema.as_str() == RECEIPTS_SCHEMA"
         }
       ],
       "expect": [
@@ -443,13 +523,13 @@
         }
       ]
     },
-    "every_row_has_the_first_iid": {
-      "defect": "Every row has the iid of the first.",
+    "missing_row_reports_bad_width": {
+      "defect": "Looking up a row past the end returns the IID length fault.",
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/id/iid.rs",
-          "find": "Ok(iids[row])",
-          "replace": "Ok(iids[0])"
+          "find": "Err(IidFault::PastTheEnd)",
+          "replace": "Err(IidFault::Length)"
         }
       ],
       "expect": [

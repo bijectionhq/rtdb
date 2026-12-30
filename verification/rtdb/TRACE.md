@@ -1031,7 +1031,7 @@ The table says what is registered. A run record says what passed.
 | [`ended_node`](../verus/ended_node/area.json) | 13 | 14 | `rust/crates/cell-custody/src/pools/settle_node.rs` |
 | [`ended_page`](../verus/ended_page/area.json) | 1 | 6 | `rust/crates/query/src/sections/read/ended_page.rs` |
 | [`ended_slices`](../verus/ended_slices/area.json) | 7 | 9 | `rust/crates/index/src/derive/ended.rs` |
-| [`entity_handle`](../verus/entity_handle/area.json) | 11 | 12 | `rust/crates/storage-encoding/src/id/entity.rs`, `rust/crates/storage-encoding/src/id/handle.rs`, `rust/crates/storage-encoding/src/signed_word.rs` |
+| [`entity_handle`](../verus/entity_handle/area.json) | 11 | 22 | `rust/crates/storage-encoding/src/id/entity.rs`, `rust/crates/storage-encoding/src/id/handle.rs`, `rust/crates/storage-encoding/src/signed_word.rs` |
 | [`entry`](../verus/entry/area.json) | 75 | 92 | `rust/crates/fold-persisted/src/catalog_image/pages/head.rs`, `rust/crates/history/src/entry/placement.rs`, `rust/crates/history/src/entry/validation.rs`, `rust/crates/history/src/entry/wire.rs`, `rust/crates/scalar/src/varint.rs`, `rust/crates/storage-encoding/src/schema/frame.rs`, `rust/crates/storage-encoding/src/submessage.rs` |
 | [`entry_changes`](../verus/entry_changes/area.json) | 10 | 14 | `rust/crates/index/src/derive/entry_changes.rs` |
 | [`entry_step`](../verus/entry_step/area.json) | 3 | 4 | `rust/crates/cell/src/residency/entry_step.rs` |
@@ -1556,7 +1556,7 @@ The table says what is registered. A run record says what passed.
 | [`row_events`](../verus/row_events/area.json) | 15 | 19 | `rust/crates/fold-core/src/temporal/row_ceiling.rs`, `rust/crates/fold-core/src/temporal/row_step.rs` |
 | [`row_failure`](../verus/row_failure/area.json) | 5 | 7 | `rust/crates/lang/src/row_failure.rs` |
 | [`row_heads`](../verus/row_heads/area.json) | 27 | 34 | `rust/crates/query-scan/src/row_heads.rs`, `rust/crates/query-scan/src/source_step.rs`, `rust/crates/storage-encoding/src/algebra/cut.rs`, `rust/crates/storage-encoding/src/algebra/heap.rs`, `rust/crates/storage-encoding/src/time/row_rank.rs` |
-| [`row_identity`](../verus/row_identity/area.json) | 35 | 39 | `rust/crates/storage-encoding/src/id/entity.rs`, `rust/crates/storage-encoding/src/id/iid.rs`, `rust/crates/storage-encoding/src/id/placement_rule.rs`, `rust/crates/storage-encoding/src/id/receipts.rs`, `rust/crates/storage-encoding/src/id/table.rs` |
+| [`row_identity`](../verus/row_identity/area.json) | 35 | 55 | `rust/crates/storage-encoding/src/id/entity.rs`, `rust/crates/storage-encoding/src/id/iid.rs`, `rust/crates/storage-encoding/src/id/placement_rule.rs`, `rust/crates/storage-encoding/src/id/receipts.rs`, `rust/crates/storage-encoding/src/id/table.rs` |
 | [`row_mask`](../verus/row_mask/area.json) | 3 | 6 | `rust/crates/eval/src/row_mask.rs` |
 | [`row_need`](../verus/row_need/area.json) | 12 | 12 | `rust/crates/plan/src/row_need.rs` |
 | [`row_placing`](../verus/row_placing/area.json) | 16 | 18 | `rust/crates/storage-encoding/src/id/place.rs`, `rust/crates/storage-encoding/src/id/placement_class.rs`, `rust/crates/storage-encoding/src/id/placing.rs` |

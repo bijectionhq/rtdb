@@ -21,6 +21,56 @@
     "proof::laws::a_written_handle_reads_back": "verification/verus/entity_handle/laws.rs"
   },
   "controls": {
+    "text_writes_keyword_tag": {
+      "defect": "Text is tagged as a keyword.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "find": "Self::String(text) => (0, text),", "replace": "Self::String(text) => (1, text),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "function": "parts", "category": "postcondition not satisfied"}]
+    },
+    "integer_writes_empty_payload": {
+      "defect": "An integer loses its eight ordered bytes.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "find": "Self::Integer(_) => (2, word),", "replace": "Self::Integer(_) => (2, &[]),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "function": "parts", "category": "postcondition not satisfied"}]
+    },
+    "binary_writes_uuid_tag": {
+      "defect": "Arbitrary binary data receives the UUID tag.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "find": "Self::Binary(bytes) => (4, bytes),", "replace": "Self::Binary(bytes) => (3, bytes),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "function": "parts", "category": "postcondition not satisfied"}]
+    },
+    "empty_handle_decodes_as_text": {
+      "defect": "An empty handle is accepted as an empty string.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "find": "if handle.len() == 0 { return None; }", "replace": "if handle.len() == 0 { return Some(Self::String(handle)); }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "text_retains_tag": {
+      "defect": "The text payload includes its own tag byte.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "find": "0 => Some(Self::String(payload)),", "replace": "0 => Some(Self::String(handle)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "integer_loses_sign": {
+      "defect": "The reader clears the sign bit of a negative integer.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "find": "Some(Self::Integer(number))", "replace": "Some(Self::Integer(number & 0x7fff_ffff_ffff_ffff))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "uuid_reads_as_binary": {
+      "defect": "A well-formed UUID reads back as untyped binary data.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "find": "3 if payload.len() == 16 => Some(Self::Uuid(payload)),", "replace": "3 if payload.len() == 16 => Some(Self::Binary(payload)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "binary_refused": {
+      "defect": "The reader refuses a valid binary handle.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "find": "4 => Some(Self::Binary(payload)),", "replace": "4 => None,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "unknown_tag_reads_as_binary": {
+      "defect": "An unknown tag is accepted as a binary handle.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "find": "4 => Some(Self::Binary(payload)),\n            _ => None,", "replace": "4 => Some(Self::Binary(payload)),\n            _ => Some(Self::Binary(payload)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "malformed_integer_reads_as_zero": {
+      "defect": "A truncated integer or one with a suffix is decoded as zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "find": "_ => None,\n            },\n            3 if payload.len() == 16", "replace": "_ => Some(Self::Integer(0)),\n            },\n            3 if payload.len() == 16"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
     "integer_order_without_sign_bias": {
       "defect": "Sort negative integers after nonnegative integers by casting directly to an unsigned word.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "find": "{ (number as u64) ^ 0x8000_0000_0000_0000 }", "replace": "{ number as u64 }"}],
@@ -56,13 +106,13 @@
       "mutate": [{"file": "verification/verus/entity_handle/laws.rs", "find": "    handle.push(tag);", "replace": "    let _ = tag;"}],
       "expect": [{"file": "verification/verus/entity_handle/laws.rs", "function": "a_written_handle_reads_back", "category": "assertion failed"}]
     },
-    "borrowed_handle_drops_its_tag": {
-      "defect": "Every borrowed handle reports the string tag.",
+    "borrowed_handle_drops_its_payload": {
+      "defect": "A borrowed handle preserves its tag but returns an empty payload.",
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "        handle.parts(integer)",
-          "replace": "        (0, handle.parts(integer).1)"
+          "replace": "        (handle.parts(integer).0, &[])"
         }
       ],
       "expect": [
