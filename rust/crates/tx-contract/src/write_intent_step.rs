@@ -12,9 +12,8 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub(crate) enum IntentVerb { Sql, Put, Insert, Patch, Delete, Erase }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub enum ArrowDocumentWrite { Put, Insert, Patch }
 
 /// Arrow and row documents use the same canonical verb for the same operation.

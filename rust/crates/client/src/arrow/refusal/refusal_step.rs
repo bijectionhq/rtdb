@@ -18,8 +18,8 @@ pub(super) const PAGE_BYTES: i32 = 4;
 pub(super) const MESSAGE_SIZE: i32 = 18;
 
 /// A typed refusal from Data.Read, or a reply that cannot be used as an answer to the request.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReadError {
     Protocol(&'static str),
     SelectionUnavailable,
@@ -385,8 +385,8 @@ pub(super) fn status(kind: &Kind, detail: Option<public::Detail>, code: Option<&
 }
 
 /// Read-specific meaning of RTDB's binary status detail, on either Flight SQL or Data.Read.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReadStatus {
     RowPageUnbounded,
     MessageSize,

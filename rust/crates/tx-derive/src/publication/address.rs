@@ -9,17 +9,16 @@ use {rtdb_value::big_endian, rtdb_domain::retry_identity::{RetryIdentity, split_
 use {rtdb_domain::retry_identity::{derived, derived_prefix}, vstd::prelude::*};
 
 /// A durable contribution has the same address when the owner of its cells moves.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PartKey {
     pub cell: PartCell,
     pub name: Vec<u8>,
 }
 
 /// A nonempty span of the placement space, or the unsplit home cell.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Ord, PartialEq, PartialOrd))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PartCell(pub(super) Option<(u64, u64)>);
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
