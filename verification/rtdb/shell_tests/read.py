@@ -2256,6 +2256,43 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("scalar-trace", law, original, mutants)
 
+    def test_sql_string_forms_preserve_written_arguments_and_defaults(self):
+        regex = "LIKE_REGEX binds written flags or defaults to empty text before applying negation"
+        trim = "TRIM binds its target before its characters and defaults to one space for the selected side"
+        substring = "SUBSTRING requires a start and binds target and start before the optional length"
+        dispatch = "SUBSTRING and TRIM pass the written operands to their binders"
+        for law, original, mutants in (
+            (regex, "let pat = self.expr_bound(pattern,", ("let pat = self.expr_bound(expr,",)),
+            (regex, "flag.as_deref(), |f| self.expr_bound(f,",
+             ("None, |f| self.expr_bound(f,", "flag.as_deref(), |f| self.expr_bound(pattern,")),
+            (regex, "|| Expr::Literal(Value::Utf8(String::new()))",
+             ('|| Expr::Literal(Value::Utf8("i".into()))',)),
+            (regex, "vec![left, pat, flags]", ("vec![pat, left, flags]", "vec![left, pat]")),
+            (regex, "with_negation(matched, *negated)", ("with_negation(matched, false)",)),
+            (trim, "chars, |what| self.expr_bound(what,",
+             ("None, |what| self.expr_bound(what,", "chars, |what| self.expr_bound(expr,")),
+            (trim, '|| Expr::Literal(Value::Utf8(" ".into()))',
+             ("|| Expr::Literal(Value::Utf8(String::new()))",)),
+            (trim, "ast::TrimSide::Leading => B::Ltrim", ("ast::TrimSide::Leading => B::Rtrim",)),
+            (trim, "ast::TrimSide::Trailing => B::Rtrim", ("ast::TrimSide::Trailing => B::Ltrim",)),
+            (trim, "ast::TrimSide::Both => B::Trim", ("ast::TrimSide::Both => B::Ltrim",)),
+            (trim, "vec![target, characters]", ("vec![characters, target]",)),
+            (substring, 'from.ok_or_else(|| grammar_rejected("SUBSTRING without a start position"))?',
+             ("from.unwrap_or(expr)",)),
+            (substring, "let start = self.expr_bound(start,", ("let start = self.expr_bound(expr,",)),
+            (substring, "substring_arguments_step(target, start, length,",
+             ("substring_arguments_step(start, target, length,", "substring_arguments_step(target, start, None,")),
+            (substring, "|n| self.expr_bound(n, input, replacements)",
+             ("|n| self.expr_bound(expr, input, replacements)",)),
+            (substring, "call(B::Substring, args)", ("call(B::SqlOverlay, args)",)),
+            (dispatch, "expr, from.as_deref(), length.as_deref(), input, replacements,",
+             ("expr, length.as_deref(), from.as_deref(), input, replacements,",
+              "expr, from.as_deref(), None, input, replacements,")),
+            (dispatch, "self.trim_value(*side, chars.as_deref(), expr,",
+             ("self.trim_value(*side, None, expr,", "self.trim_value(ast::TrimSide::Both, chars.as_deref(), expr,")),
+        ):
+            self.check_rejected_replacements("scalar-trace", law, original, mutants)
+
     def test_sql_effects_follow_the_bound_expression(self):
         for law, original, mutant in (
             ("the exact window or aggregate occurrence precedes the expression key",
