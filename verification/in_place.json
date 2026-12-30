@@ -116651,6 +116651,216 @@
           "replace": "    if all_rows { Reach::Enclosing } else { Reach::Places }",
           "defect": "An aggregate opens gaps between restricted ranges at one place."
         },
+        "page_policy_nonscalar_seek": {
+          "function": "rtdb_query::sections::read::page_policy::considers_seek",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    scalar && !membership && visible",
+          "replace": "    !membership && visible",
+          "defect": "A visible non-scalar read considers a seek."
+        },
+        "page_policy_spatial_unit_skips_families": {
+          "function": "rtdb_query::sections::read::page_policy::needs_families",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    !primary && !indexed && (!unit || spatial)",
+          "replace": "    !primary && !indexed && !unit",
+          "defect": "A spatial unit read skips family discovery."
+        },
+        "page_policy_every_place_requires_families": {
+          "function": "rtdb_query::sections::read::page_policy::opens_places",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    every || families != 0",
+          "replace": "    families != 0",
+          "defect": "An all-place read opens nothing when there are no families."
+        },
+        "page_policy_indexed_whole_table": {
+          "function": "rtdb_query::sections::read::page_policy::whole_table",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    !indexed && !seek && every_place",
+          "replace": "    !seek && every_place",
+          "defect": "An indexed read takes the whole table when it has no seek."
+        },
+        "page_policy_unstaged_without_seek": {
+          "function": "rtdb_query::sections::read::page_policy::indexed_input",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    !staged && seek",
+          "replace": "    !staged || seek",
+          "defect": "An unstaged read takes indexed input without a seek."
+        },
+        "page_policy_unordered_section": {
+          "function": "rtdb_query::sections::read::page_policy::reports_section",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    entries > 0 && ordered",
+          "replace": "    entries > 0",
+          "defect": "An unordered nonempty section is reported."
+        },
+        "page_policy_early_aggregate_stop": {
+          "function": "rtdb_query::sections::read::page_policy::aggregate_stops",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    !complete && examined == limit",
+          "replace": "    !complete && examined <= limit",
+          "defect": "An incomplete aggregate stops before exhausting its limit."
+        },
+        "page_policy_unrecorded_empty_replay": {
+          "function": "rtdb_query::sections::read::page_policy::empty_replay",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    recorded && hidden",
+          "replace": "    hidden",
+          "defect": "A hidden read replays an empty result without a record."
+        },
+        "page_policy_partial_read_loads_routers": {
+          "function": "rtdb_query::sections::read::page_policy::loads_routers",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    all_rows && places > 0 && !exact",
+          "replace": "    places > 0 && !exact",
+          "defect": "A partial read loads routers for an inexact place selection."
+        },
+        "page_policy_partial_read_samples_text": {
+          "function": "rtdb_query::sections::read::page_policy::samples_text",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    all_rows && !staged && !temporal",
+          "replace": "    !staged && !temporal",
+          "defect": "An unstaged non-temporal read samples text without reading all rows."
+        },
+        "page_policy_wrong_id_accepted": {
+          "function": "rtdb_query::sections::read::page_policy::wrong_posting",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    !same_id || !same_place",
+          "replace": "    !same_place",
+          "defect": "A posting at the right place passes with the wrong id."
+        },
+        "page_policy_ungrouped_carry": {
+          "function": "rtdb_query::sections::read::page_policy::reads_group_carry",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    groups && carries",
+          "replace": "    carries",
+          "defect": "An ungrouped read consumes a group carry."
+        },
+        "page_policy_empty_region_stops_early": {
+          "function": "rtdb_query::sections::read::page_policy::region_boundary",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    if !behind { Boundary::Take }",
+          "replace": "    if !behind && queued > 0 { Boundary::Take }",
+          "defect": "An empty queue stops a region whose head is still within the page."
+        },
+        "page_policy_later_cell_matches": {
+          "function": "rtdb_query::sections::read::page_policy::region_cell",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    matches!(sought, Some(cell) if cell == posted)",
+          "replace": "    matches!(sought, Some(cell) if cell >= posted)",
+          "defect": "A posting matches a sought cell with a larger number."
+        },
+        "page_policy_fusion_runs_directly": {
+          "function": "rtdb_query::sections::read::page_policy::batch_mode",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    else if fusion { BatchMode::Expand }",
+          "replace": "    else if fusion { BatchMode::Direct }",
+          "defect": "A fusion without joins runs directly."
+        },
+        "page_policy_partitioned_costs": {
+          "function": "rtdb_query::sections::read::page_policy::cost_alternatives",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    allowed && !partitioned && !expires",
+          "replace": "    allowed && !expires",
+          "defect": "A partitioned read shows alternatives when it has no expiry."
+        },
+        "page_policy_database_overrides_table": {
+          "function": "rtdb_query::sections::read::page_policy::scan_costs",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    database && table",
+          "replace": "    database",
+          "defect": "Database permission discloses scan costs despite a table refusal."
+        },
+        "page_policy_zero_alternatives": {
+          "function": "rtdb_query::sections::read::page_policy::compare_seeks",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    alternatives != 0 && allowed",
+          "replace": "    allowed",
+          "defect": "A permitted comparison runs with no alternatives."
+        },
+        "page_policy_unordered_primary_families": {
+          "function": "rtdb_query::sections::read::page_policy::primary_families",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    !indexed && families > 0 && id_order && !unit",
+          "replace": "    !indexed && families > 0 && !unit",
+          "defect": "Primary families are selected without id order."
+        },
+        "page_policy_saturation_loses_one": {
+          "function": "rtdb_query::sections::read::page_policy::family_probe",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    Some(if limit > usize::MAX - 1025 { usize::MAX } else { limit + 1025 })",
+          "replace": "    Some(if limit > usize::MAX - 1025 { usize::MAX - 1 } else { limit + 1025 })",
+          "defect": "An overflowing family probe saturates one entry below the maximum."
+        },
+        "page_policy_invalid_input_counted": {
+          "function": "rtdb_query::sections::read::page_policy::count_input",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    place && valid && (!indexed || in_window)",
+          "replace": "    place && (!indexed || in_window)",
+          "defect": "An invalid input counts at a selected place."
+        },
+        "page_policy_seek_uses_partition": {
+          "function": "rtdb_query::sections::read::page_policy::scalar_path",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    else if seek { ScalarPath::Ordered }",
+          "replace": "    else if seek { ScalarPath::Partition }",
+          "defect": "A seek outside a whole-table read takes the partition path."
+        },
+        "page_policy_unrecorded_receipt_kept": {
+          "function": "rtdb_query::sections::read::page_policy::scalar_receipt",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    if recorded { ReceiptAction::Keep } else { ReceiptAction::Plan }",
+          "replace": "    ReceiptAction::Keep",
+          "defect": "A read without displacement keeps a receipt that was never recorded."
+        },
+        "page_policy_unknown_place_needs_point": {
+          "function": "rtdb_query::sections::read::page_policy::needs_point",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    !every && matches!(place, Some(false))",
+          "replace": "    !every && !matches!(place, Some(true))",
+          "defect": "An unknown place triggers a point read."
+        },
+        "page_policy_deadline_is_read_time": {
+          "function": "rtdb_query::sections::read::page_policy::membership_deadline",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    if member && valid && at < expires { Some(expires) } else { None }",
+          "replace": "    if member && valid && at < expires { Some(at) } else { None }",
+          "defect": "A live membership reports the read time as its expiry."
+        },
+        "page_policy_missing_unit_candidate": {
+          "function": "rtdb_query::sections::read::page_policy::unit_candidate",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    holds_unit && valid",
+          "replace": "    valid",
+          "defect": "A valid row qualifies without holding the unit."
+        },
+        "page_policy_allowed_sections_hidden": {
+          "function": "rtdb_query::sections::read::page_policy::table_route",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    else if allowed { TableRoute::Sections }",
+          "replace": "    else if allowed { TableRoute::Hidden }",
+          "defect": "An allowed non-series table is hidden."
+        },
+        "page_policy_family_match_ignored": {
+          "function": "rtdb_query::sections::read::page_policy::discovered_place",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    every || matches_family",
+          "replace": "    every",
+          "defect": "A matching family fails to discover a place on a selective read."
+        },
+        "page_policy_expiry_uses_cut": {
+          "function": "rtdb_query::sections::read::page_policy::page_time",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    if expires || series { expiry_floor(cut, captured) } else { cut }",
+          "replace": "    if series { expiry_floor(cut, captured) } else { cut }",
+          "defect": "An expiring non-series page ignores a later captured time."
+        },
+        "page_policy_missing_posting_opens_units": {
+          "function": "rtdb_query::sections::read::page_policy::opens_units",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    allowed && posting",
+          "replace": "    allowed",
+          "defect": "A permitted read opens units without a posting."
+        },
         "page_policy_scan_costs": {
           "function": "rtdb_query::sections::read::page_policy::scan_costs",
           "file": "rust/crates/query/src/sections/read/page_policy.rs",
