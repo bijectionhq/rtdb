@@ -13,6 +13,10 @@
     "--verify-module",
     "link_projection"
   ],
+  "caller_sources": [
+    "rust/crates/cell-membership/src/membership.rs",
+    "rust/crates/cell-membership/src/membership/agent.rs"
+  ],
   "required_functions": {
     "proof::renew::plan_renew": "rust/crates/cell-membership/src/membership/renew_step.rs",
     "proof::renew::renew_step": "rust/crates/cell-membership/src/membership/renew_step.rs",

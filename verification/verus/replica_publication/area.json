@@ -11,6 +11,9 @@
     "--verify-module",
     "laws"
   ],
+  "caller_sources": [
+    "rust/crates/database/src/replica.rs"
+  ],
   "required_functions": {
     "proof::publication::publication": "rust/crates/database/src/replica/publication.rs",
     "proof::laws::an_ended_replica_shows_nothing_new": "verification/verus/replica_publication/laws.rs",

@@ -9,6 +9,9 @@
     "--verify-module",
     "laws"
   ],
+  "caller_sources": [
+    "rust/crates/database/src/replica/last_seen.rs"
+  ],
   "required_functions": {
     "proof::plaintext_hold::fits_nanos": "rust/crates/domain/src/plaintext_hold.rs",
     "proof::plaintext_hold::longest_hold_seconds": "rust/crates/domain/src/plaintext_hold.rs",

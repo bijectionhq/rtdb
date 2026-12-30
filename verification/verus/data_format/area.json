@@ -11,6 +11,14 @@
     "--verify-module",
     "laws"
   ],
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/patch.rs",
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs",
+    "rust/crates/format/src/event_file.rs",
+    "rust/crates/maintenance/src/compact/cold_tier.rs",
+    "rust/crates/maintenance/src/merge/input_io.rs",
+    "rust/crates/maintenance/src/merge/publication.rs"
+  ],
   "required_functions": {
     "proof::magic::detect_format": "rust/crates/format/src/magic.rs",
     "proof::laws::a_short_file_is_refused": "verification/verus/data_format/laws.rs",

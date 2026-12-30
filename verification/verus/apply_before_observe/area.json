@@ -11,6 +11,9 @@
     "--verify-module",
     "link_projection"
   ],
+  "caller_sources": [
+    "rust/crates/tx/src/transact/state.rs"
+  ],
   "required_functions": {
     "proof::trace_step": "verification/verus/apply_before_observe/proof.rs",
     "proof::publication::publish": "rust/crates/tx/src/transact/publication.rs",

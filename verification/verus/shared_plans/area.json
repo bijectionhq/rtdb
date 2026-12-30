@@ -9,6 +9,10 @@
     "--verify-module",
     "laws"
   ],
+  "caller_sources": [
+    "rust/crates/plan/src/catalog.rs",
+    "rust/crates/session/src/shared_plans.rs"
+  ],
   "required_functions": {
     "proof::production::find": "rust/crates/session/src/shared_plan_entries.rs",
     "proof::production::touch": "rust/crates/session/src/shared_plan_entries.rs",

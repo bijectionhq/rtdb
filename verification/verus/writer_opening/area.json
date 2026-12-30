@@ -17,6 +17,10 @@
     "--verify-module",
     "position"
   ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection.rs",
+    "rust/crates/writer/src/pipeline/flush.rs"
+  ],
   "required_functions": {
     "proof::opening::WriterRoots::opened": "rust/crates/reclaim-ledger/src/collection/opening.rs",
     "proof::opening::WriterRoots::checkpoint": "rust/crates/reclaim-ledger/src/collection/opening.rs",

@@ -1,6 +1,10 @@
 {
   "summary": "The catalog guards cannot skip a live-index interval, or absorb an erase beyond a rewrite. Object lifetimes exclude the removal cut.",
   "flags": ["--no-external-by-default", "--verify-module", "publish_step", "--verify-module", "laws", "--rlimit", "40"],
+  "caller_sources": [
+    "rust/crates/fold-core/src/publish.rs",
+    "rust/crates/fold-core/src/publish_rule.rs"
+  ],
   "required_functions": {
     "proof::publish_step::attaches_tail": "rust/crates/fold-core/src/publish_step.rs",
     "proof::publish_step::erase_since_plan": "rust/crates/fold-core/src/publish_step.rs",

@@ -9,6 +9,9 @@
     "--verify-module",
     "laws"
   ],
+  "caller_sources": [
+    "rust/crates/cell-registers/src/records/founder_authority.rs"
+  ],
   "required_functions": {
     "proof::settlement::entry_settles": "rust/crates/cell-registers/src/settlement.rs",
     "proof::laws::a_current_signature_settles_the_entry": "verification/verus/control_settlement/laws.rs",

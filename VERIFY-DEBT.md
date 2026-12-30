@@ -910,6 +910,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **fix(bindings) Track 29 production caller links across 14 Verus areas (2026-12-30, unverified).**
+  Run the bindings and inventory gates and `python3 -B verification/rtdb/run_area.py <area>` centrally for `apply_before_observe`, `catalog_publish`, `control_settlement`, `data_format`, `limit_bounds`, `membership_step`, `plaintext_hold`, `receipt_step`, `replica_publication`, `request_limit`, `shared_plans`, `slice_bound`, `uncovered` and `writer_opening`.
+  The links change which edits select an area and what its evidence digest covers, and no proof or control.
+
 - [ ] **test(bindings) Challenge 54 unplanted arms and operands in four thinly controlled areas (2026-12-30, unverified).**
   Run the bindings gate and `python3 -B verification/rtdb/run_area.py <area> --full-controls` centrally for `staged_admission`, `row_batch_policy`, `attach_turns` and `seek_window`.
   Each new control changes one production body and expects one failure in that function alone.
