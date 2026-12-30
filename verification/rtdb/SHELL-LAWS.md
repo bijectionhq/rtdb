@@ -4366,3 +4366,9 @@ The laws on their callers follow them, and each function has a rule of its own.
 The cold follower law of `view-cache` follows the scoped pool log through both the seat and the cut views.
 It requires the follower to open the pool claim service before use and to pass that service and the cell's control records to the views.
 Three companion laws require recorded and live seats to ask for a claim and propagate a refusal for the database and tip they ask about.
+
+## Exact replica grants
+
+The capability law of `exact-replica-admission` follows both authorization paths into `release_step::replica_grant`.
+Only an absent capability selects the configured account.
+A capability for another cell and a refusal of either grant both reach the caller as `catalog_not_admitted`.

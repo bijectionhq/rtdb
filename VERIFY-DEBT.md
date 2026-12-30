@@ -14909,3 +14909,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **fix(preflight): follow the cold follower's pool log and claims into cut views (2026-12-30, unverified).** The `view-cache` law and one planted error quoted the former constructor.
   Three new laws and seven more planted errors cover the keeper, the seat and the claim on a live or recorded view.
   - [ ] Run `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- **fix(preflight): follow exact replica authority into the shared grant decision (2026-12-30, unverified).** The capability law quoted the binding before `150aa575f74`.
+  Three companion laws and seven planted errors cover capability selection, refusal and disclosure.
+  - [ ] Run `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
