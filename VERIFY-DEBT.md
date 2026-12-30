@@ -901,6 +901,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Bind page coverage to cursor coordinates and challenge cursor decisions (2026-12-30, unverified).**
+  Run the bindings gate and full controls for `cursor_acknowledgement`, `cursor_binding` and `feed_cursor` centrally.
+  Confirm evidence for `page_covers_reader` and the 22 new controls, each targeting one function.
+  The law models event order with ordinals and leaves the caller's comparison of delivery positions as a premise.
+
 - [ ] **test(bindings) Challenge 27 unplanted arms and operands in 11 thinly controlled areas (2026-12-30, unverified).**
   Run `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `term_walk`, `erase_fences`, `pass_state`, `w43_a20_steps`, `w33_c02_steps`, `w37_c01_steps`, `record_field`, `w43_a17_steps`, `w38_c02_steps`, `search_member` and `due_leave` centrally.
   Each control changes one function body and expects a postcondition failure in that function alone.

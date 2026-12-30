@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::page_covers_reader": "verification/verus/cursor_acknowledgement/laws.rs",
     "proof::acknowledge_step::event_reach": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs",
     "proof::laws::events_at_one_commit": "verification/verus/cursor_acknowledgement/laws.rs",
     "proof::laws::part_cannot_cover_whole": "verification/verus/cursor_acknowledgement/laws.rs",
@@ -14,6 +15,41 @@
     "proof::acknowledge_step::covers": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs"
   },
   "controls": {
+    "equal_event_falls_short": {
+      "defect": "Reject a page ending at the exact event the reader holds.",
+      "mutate": [{"file": "verification/verus/cursor_acknowledgement/laws.rs", "find": "Some(Some(end < start))", "replace": "Some(Some(end <= start))"}],
+      "expect": [{"file": "verification/verus/cursor_acknowledgement/laws.rs", "function": "page_covers_reader", "category": "postcondition not satisfied"}]
+    },
+    "whole_reader_becomes_first_event": {
+      "defect": "Treat a reader at the end of a commit as if it held only the first event.",
+      "mutate": [{"file": "verification/verus/cursor_acknowledgement/laws.rs", "find": "None => Some(None),", "replace": "None => Some(Some(false)),"}],
+      "expect": [{"file": "verification/verus/cursor_acknowledgement/laws.rs", "function": "page_covers_reader", "category": "postcondition not satisfied"}]
+    },
+    "event_order_overrides_commit_order": {
+      "defect": "Compare a page to the reader at the page’s own commit even when the reader is ahead.",
+      "mutate": [{"file": "verification/verus/cursor_acknowledgement/laws.rs", "find": "covers(through, after, event_reach(comparison))", "replace": "covers(through, through, event_reach(comparison))"}],
+      "expect": [{"file": "verification/verus/cursor_acknowledgement/laws.rs", "function": "page_covers_reader", "category": "postcondition not satisfied"}]
+    },
+    "whole_page_is_partial": {
+      "defect": "Classify the end of a commit as a partial page.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "None => Reach::Whole,", "replace": "None => Reach::Part,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "function": "event_reach", "category": "postcondition not satisfied"}]
+    },
+    "non_earlier_event_falls_short": {
+      "defect": "Treat an equal or later event as falling short of the reader.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "Some(Some(false)) => Reach::Reaches,", "replace": "Some(Some(false)) => Reach::Short,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "function": "event_reach", "category": "postcondition not satisfied"}]
+    },
+    "short_event_covers_reader": {
+      "defect": "Allow a page to end before the reader within the same commit.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "Reach::Part | Reach::Short => false,", "replace": "Reach::Part => false,\n        Reach::Short => true,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "function": "covers", "category": "postcondition not satisfied"}]
+    },
+    "equal_commit_ignores_events": {
+      "defect": "Accept every page at the same commit without checking event order.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "    if through != after {", "replace": "    if through == after { return true; }\n    if through != after {"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "function": "covers", "category": "postcondition not satisfied"}]
+    },
     "feed_partial_covers_whole": {
       "defect": "A partial page covers an already completed commit.",
       "mutate": [

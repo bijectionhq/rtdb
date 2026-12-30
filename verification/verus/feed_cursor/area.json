@@ -11,6 +11,31 @@
     "proof::cursor_order::complete_through": "rust/crates/changes/src/changes/cursor_order.rs"
   },
   "controls": {
+    "earlier_commit_compares_events": {
+      "defect": "Let the event ordinal override an earlier commit position.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/cursor_order.rs", "find": "    if left.0 < right.0 { return Ordering::Less; }\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/changes/src/changes/cursor_order.rs", "function": "cursor_order", "category": "postcondition not satisfied"}]
+    },
+    "later_event_is_equal": {
+      "defect": "Collapse a later event into the earlier cursor at the same commit.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/cursor_order.rs", "find": "else if one > other { Ordering::Greater }", "replace": "else if one > other { Ordering::Equal }"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/cursor_order.rs", "function": "cursor_order", "category": "postcondition not satisfied"}]
+    },
+    "repeated_event_moves_ahead": {
+      "defect": "Treat two references to the same event as an advance.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/cursor_order.rs", "find": "else if one > other { Ordering::Greater }", "replace": "else if one >= other { Ordering::Greater }"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/cursor_order.rs", "function": "cursor_order", "category": "postcondition not satisfied"}]
+    },
+    "whole_commit_moves_on_replay": {
+      "defect": "Advance when both cursors already hold the same complete commit.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/cursor_order.rs", "find": "(None, None) => Ordering::Equal,", "replace": "(None, None) => Ordering::Greater,"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/cursor_order.rs", "function": "cursor_order", "category": "postcondition not satisfied"}]
+    },
+    "partial_first_commit_has_predecessor": {
+      "defect": "Claim commit zero as complete while its page still has events to deliver.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/cursor_order.rs", "find": "else if through == 0 { None }", "replace": "else if through == 0 { Some(0) }"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/cursor_order.rs", "function": "complete_through", "category": "postcondition not satisfied"}]
+    },
     "a_whole_commit_stands_before_its_events": {
       "defect": "The cursor after a whole commit stands before a cursor inside it. A reader hears the events of the commit twice.",
       "mutate": [

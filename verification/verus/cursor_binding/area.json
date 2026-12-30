@@ -30,6 +30,56 @@
     "proof::binding::a_seal_names_one_page": "rust/crates/read/src/query/binding.rs"
   },
   "controls": {
+    "foreign_database_looks_expired": {
+      "defect": "Report a cursor from another database as an ended read.",
+      "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "        Taken::OtherDatabase\n", "replace": "        Taken::Ended\n"}],
+      "expect": [{"file": "rust/crates/read/src/query/binding.rs", "function": "at_cut", "category": "postcondition not satisfied"}]
+    },
+    "ended_read_resumes_on_digest": {
+      "defect": "Resume an ended read when its digest still matches.",
+      "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "Taken::OtherDatabase | Taken::Ended => false,", "replace": "Taken::OtherDatabase => false,\n        Taken::Ended => same_digest(held.1, read.1),"}],
+      "expect": [{"file": "rust/crates/read/src/query/binding.rs", "function": "goes_on", "category": "postcondition not satisfied"}]
+    },
+    "foreign_read_resumes_on_digest": {
+      "defect": "Resume a cursor from another database when its digest matches.",
+      "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "Taken::OtherDatabase | Taken::Ended => false,", "replace": "Taken::OtherDatabase => same_digest(held.1, read.1),\n        Taken::Ended => false,"}],
+      "expect": [{"file": "rust/crates/read/src/query/binding.rs", "function": "goes_on", "category": "postcondition not satisfied"}]
+    },
+    "any_approximate_seal_matches": {
+      "defect": "Treat the availability of approximate ranking as evidence that the cursor used it.",
+      "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "if same_digest(seal, approximate)", "replace": "if same_digest(approximate, approximate)"}],
+      "expect": [{"file": "rust/crates/read/src/query/binding.rs", "function": "ranking", "category": "postcondition not satisfied"}]
+    },
+    "empty_place_names_row": {
+      "defect": "Accept an empty place in the row key.",
+      "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "if row.0.len() == 0 || row.0.len() > most", "replace": "if row.0.len() > most"}],
+      "expect": [{"file": "rust/crates/read/src/query/binding.rs", "function": "row_named", "category": "postcondition not satisfied"}]
+    },
+    "oversized_place_names_row": {
+      "defect": "Ignore the maximum length of the place.",
+      "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": " || row.0.len() > most", "replace": ""}],
+      "expect": [{"file": "rust/crates/read/src/query/binding.rs", "function": "row_named", "category": "postcondition not satisfied"}]
+    },
+    "oversized_id_names_row": {
+      "defect": "Ignore the maximum length of the row id.",
+      "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": " || row.1.len() > most", "replace": ""}],
+      "expect": [{"file": "rust/crates/read/src/query/binding.rs", "function": "row_named", "category": "postcondition not satisfied"}]
+    },
+    "reader_scope_omitted": {
+      "defect": "Leave the reader scope out of the cursor prefix.",
+      "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "    out.extend_from_slice(&scope);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/read/src/query/binding.rs", "function": "before_request", "category": "assertion failed"}]
+    },
+    "incarnation_omitted": {
+      "defect": "Reuse a cursor prefix across database incarnations.",
+      "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "    out.extend_from_slice(&incarnation);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/read/src/query/binding.rs", "function": "before_request", "category": "assertion failed"}]
+    },
+    "index_omitted": {
+      "defect": "Leave the index out of the cursor prefix.",
+      "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "    out.extend_from_slice(ahead);\n    out.extend_from_slice(&incarnation);", "replace": "    out.extend_from_slice(&incarnation);"}],
+      "expect": [{"file": "rust/crates/read/src/query/binding.rs", "function": "before_request", "category": "assertion failed"}]
+    },
     "one_row_key_has_no_place": {
       "defect": "Claim that a row key names a row only at an empty place.",
       "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "    ensures place == other, id == named,", "replace": "    ensures place == other, id == named, place.len() == 0,"}],

@@ -1,7 +1,23 @@
 use vstd::prelude::*;
-use crate::acknowledge_step::{covers, Reach};
+use crate::acknowledge_step::{covers, event_reach, Reach};
 
 verus! {
+
+/// Event ordinals decide coverage only when both cursors stop inside the same commit.
+pub(crate) fn page_covers_reader(through: u64, page: Option<u64>, after: u64, reader: Option<u64>) -> (out: bool)
+    ensures out == (through > after || (through == after && (
+        page is None || (page is Some && reader is Some && page->0 >= reader->0)
+    ))),
+{
+    let comparison = match page {
+        None => None,
+        Some(end) => match reader {
+            None => Some(None),
+            Some(start) => Some(Some(end < start)),
+        },
+    };
+    covers(through, after, event_reach(comparison))
+}
 
 /// Coverage cannot go back across commits.
 pub(crate) fn coverage_preserves_commit_order(through: u64, after: u64, reach: Reach) -> (out: bool)
