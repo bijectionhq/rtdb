@@ -1,6 +1,6 @@
 //! Stateless `rtdb.v1` query execution and streaming delivery.
 
-use rtdb_grpc_flight::arrow as wire;
+use rtdb_grpc::flight::arrow as wire;
 use rtdb_grpc::{attempt::AttemptError, status};
 use std::sync::Arc;
 

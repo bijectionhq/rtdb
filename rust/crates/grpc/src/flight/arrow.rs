@@ -23,10 +23,10 @@ use rtdb_storage_encoding::value::Value;
 use tokio::sync::OnceCell;
 use tonic::Status;
 #[cfg(test)]
-use crate::arrow_error as arrow;
+use super::arrow_error as arrow;
 use rtdb_wire::grpc::anomaly as status;
 
-use crate::flight::{FlightDecodeError, FlightDecoder};
+use super::decode::{FlightDecodeError, FlightDecoder};
 pub mod frames;
 
 struct RetainedBytes { bytes: Bytes, _reservation: Arc<MemoryReservation> }

@@ -9,7 +9,7 @@ use rtdb_session::{HeldWatch, PreparedSql};
 use tokio::sync::OwnedSemaphorePermit;
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
-use rtdb_grpc_flight::arrow::BoundParameters;
+use rtdb_grpc::flight::arrow::BoundParameters;
 use crate::flight_step;
 
 /// One leased handle's place among the service's leases and in its caller's share of them.

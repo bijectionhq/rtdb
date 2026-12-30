@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/format/src/ipc.rs",
     "rust/crates/ipc/src/framing.rs",
-    "rust/crates/grpc-flight/src/flight.rs",
+    "rust/crates/grpc/src/flight/decode.rs",
     "rust/crates/pg-codec/src/copy_input.rs"
   ],
   "flags": [

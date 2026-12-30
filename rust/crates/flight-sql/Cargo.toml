@@ -18,7 +18,6 @@ verus = [
     "rtdb-crypto/verus",
     "rtdb-database/verus",
     "rtdb-effects/verus",
-    "rtdb-grpc-flight/verus",
     "rtdb-grpc/verus",
     "rtdb-lang/verus",
     "rtdb-observe/verus",
@@ -29,7 +28,6 @@ verus = [
 ]
 
 [dependencies]
-rtdb-grpc-flight.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
 rtdb-lang = { workspace = true, features = ["eval"] }
@@ -39,7 +37,7 @@ rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
-rtdb-grpc.workspace = true
+rtdb-grpc = { workspace = true, features = ["flight"] }
 rtdb-observe.workspace = true
 rtdb-auth.workspace = true
 rtdb-session.workspace = true

@@ -210,14 +210,43 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-deploy', 'rtdb-host', 'normal'))
         self.assertIn(('rtdb-deploy', 'rtdb-host'), ideal.FORBIDDEN)
         self.assertFalse(ideal.permits('rtdb-deploy-config', 'rtdb-s3', 'normal'))
-        self.assertIn('rtdb-grpc-flight', third_party.purity.DECIDING)
-        self.assertFalse(ideal.permits('rtdb-grpc-flight', 'rtdb-grpc', 'normal'))
+        self.assertIn('rtdb-grpc', third_party.purity.DECIDING)
         for owner in ('rtdb-grpc', 'rtdb-query', 'rtdb-log'):
             self.assertTrue(ideal.permits(owner, 'rtdb-domain', 'normal'))
             self.assertFalse(ideal.permits(owner, 'rtdb-reclaim', 'normal'))
-        self.assertFalse(ideal.permits('rtdb-grpc-flight', 'rtdb-database', 'normal'))
         self.assertTrue(ideal.permits('rtdb-cell', 'rtdb-net', 'normal'))
         self.assertFalse(ideal.permits('rtdb-cell', 'rtdb-session', 'normal'))
+
+    def test_only_flight_fronts_activate_funded_carriage(self):
+        packages = ideal.workspace(metadata(ideal.REPO))
+        grpc = 'rtdb-grpc'
+        for root, features in [(grpc, ('verus',)), ('rtdb-adapter-services', ()), ('rtdb-host', ('servers',))]:
+            links = production_features.closure(packages, root, root_features=features)
+            self.assertNotIn((grpc, 'flight'), links.requests)
+            self.assertNotIn((grpc, 'rtdb-arrow-ipc'), links.active)
+            self.assertNotIn((grpc, 'rtdb-columnar'), links.active)
+        for root in ('rtdb-native-api', 'rtdb-flight-sql'):
+            links = production_features.closure(packages, root, root_features=())
+            self.assertIn((grpc, 'flight'), links.requests)
+        flight = production_features.closure(packages, grpc, root_features=('flight', 'verus'))
+        for dep in ('rtdb-ipc', 'rtdb-columnar', 'rtdb-storage-encoding'):
+            self.assertIn((dep, 'verus'), flight.requests)
+        for dep in ideal.MODULE_INPUTS[grpc]['flight'].split():
+            if dep in ideal.MAP:
+                self.assertIn(ideal.MAP[dep], ideal.PASSIVE)
+
+    def test_adapter_services_cannot_request_flight_through_an_alias_or_forwarding(self):
+        dep = dict(name='rtdb-grpc', rename='listener', kind=None, features=['flight'])
+        services = dict(dependencies=[dep])
+        for owner in ('rtdb-native-api', 'rtdb-flight-sql'):
+            self.assertEqual(ideal.port_feature_problems({owner: services}), [])
+        packages = {'rtdb-adapter-services': services}
+        self.assertTrue(ideal.port_feature_problems(packages))
+        dep['features'] = []
+        services['features'] = {'verus': ['listener/verus']}
+        self.assertEqual(ideal.port_feature_problems(packages), [])
+        services['features']['extra'] = ['listener?/flight']
+        self.assertTrue(ideal.port_feature_problems(packages))
 
     def test_captured_reads_remain_deciding_and_behind_database_serving(self):
         feeds = 'rtdb-adapter-feeds'
@@ -330,7 +359,7 @@ class Architecture(unittest.TestCase):
     def test_operator_client_uses_the_wire_contract_without_server_ports(self):
         for name in ('cell-records', 'cell-registers', 'grpc-transport', 'identity', 'net', 'wire'):
             self.assertTrue(ideal.permits('rtdb-operator-client', f'rtdb-{name}', 'normal'), name)
-        for name in ('adapter-api', 'auth', 'cell', 'database', 'session'):
+        for name in ('adapter-api', 'auth', 'cell', 'database', 'grpc', 'session'):
             self.assertFalse(ideal.permits('rtdb-operator-client', f'rtdb-{name}', 'normal'), name)
         for kind in (None, 'build', 'dev'):
             packages = {'rtdb-operator-client': package([('cell', kind)]), 'rtdb-cell': package()}
@@ -509,6 +538,7 @@ class Architecture(unittest.TestCase):
 
     def test_internal_modules_cannot_borrow_their_owners_dependencies(self):
         cases = {
+            ('grpc', 'flight'): ['rtdb-auth', 'rtdb-database', 'rtdb-grpc-transport', 'rtdb-net'],
             ('sql-syntax', 'ident'): ['rtdb-budget', 'rtdb-schema-vocab', 'rtdb-value', 'stacker'],
             ('embedded', 'journal/contract'): ['rtdb-value'],
             ('writer', 'record_payload'): ['rtdb-unit-store'],

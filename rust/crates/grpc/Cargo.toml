@@ -10,20 +10,35 @@ publish.workspace = true
 verify = true
 
 [features]
+flight = [
+    "dep:arrow-array", "dep:arrow-buffer", "dep:arrow-flight", "dep:arrow-schema",
+    "dep:rtdb-arrow-ipc", "dep:rtdb-columnar", "dep:rtdb-ipc", "dep:rtdb-storage-encoding",
+]
 verus = [
     "bijection-effects/verus",
     "rtdb-auth/verus",
     "rtdb-budget/verus",
+    "rtdb-columnar?/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
     "rtdb-grpc-transport/verus",
+    "rtdb-ipc?/verus",
     "rtdb-net/verus",
+    "rtdb-storage-encoding?/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
 ]
 
 [dependencies]
+arrow-array = { workspace = true, optional = true }
+arrow-buffer = { workspace = true, optional = true }
+arrow-flight = { workspace = true, optional = true }
+arrow-schema = { workspace = true, optional = true }
+rtdb-arrow-ipc = { workspace = true, optional = true, features = ["lz4", "zstd"] }
+rtdb-columnar = { workspace = true, optional = true }
+rtdb-ipc = { workspace = true, optional = true, features = ["lz4", "zstd"] }
+rtdb-storage-encoding = { workspace = true, optional = true, features = ["arrow"] }
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
 rtdb-domain.workspace = true
@@ -49,6 +64,8 @@ rtdb-wire = { workspace = true, features = ["grpc"] }
 tonic = "=0.14.5"
 
 [dev-dependencies]
+arrow-ipc.workspace = true
+rtdb-tx-contract.workspace = true
 bijection-sim-wire.workspace = true
 parking_lot.workspace = true
 rtdb-net = { workspace = true, features = ["test-support"] }

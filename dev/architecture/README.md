@@ -198,7 +198,8 @@ The `record-codec` feature of `rtdb-log` adds compressed record framing and repl
 `rtdb-ipc` owns Arrow IPC messages under RTDB's memory accounts: what a message may make its decoder allocate, and the readers and writers of streams, schemas, files and file blocks.
 Hosted readers opt into `lz4` and `zstd` independently of the storage format.
 It knows no stored object and no protocol.
-A crate that only carries Arrow messages depends on it and not on `rtdb-format`: `rtdb-grpc` holds the decoder of a Flight upload (`flight`), and `rtdb-pg-codec` holds the codecs of `COPY` (`copy_input` and `copy_stream`).
+A crate that only carries Arrow messages depends on it without linking `rtdb-format`.
+`rtdb-grpc::flight` decodes Flight uploads and `rtdb-pg-codec` holds the codecs of `COPY` (`copy_input` and `copy_stream`).
 `rtdb-geometry` adapts Datum’s `bijection-geometry` to RTDB’s spatial read errors and reference accounting.
 Datum owns the geometry kernel, coordinate spaces, WKB codec, exact and prepared predicates, envelopes, measures and spatial cover keys.
 `rtdb-wire-build` writes the table of message sizes for the build scripts of `rtdb-wire` and `rtdb-adapter-api`. No crate links it.
@@ -695,11 +696,12 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 ## 12. Protocols
 
-**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-client`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-grpc-transport`, `rtdb-native-api`, `rtdb-operator-client`, `rtdb-pgwire`.
+**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-client`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-grpc-transport`, `rtdb-native-api`, `rtdb-operator-client`, `rtdb-pgwire`.
 
 **Owns.** `rtdb-grpc` owns listener admission, header login, request origin, the message that tells a caller its own rights (`caller`), the shared gRPC Status rendering helpers, the listener router and the node's one HTTP/2 gRPC listener (`server::{ServerHandle, ServerDriver}`).
 It also owns the client half of gRPC over one connected `NetStream` (`client::channel`): every relay, ingress and operator client opens its channel there, and the stream's leaf (dial, TLS, relay) stays with its caller.
-`rtdb-grpc-flight` owns funded Arrow Flight carriage for the native and Flight SQL services.
+The native and Flight SQL services enable `rtdb-grpc/flight` for funded Arrow Flight carriage.
+The `flight` module takes only passive contracts and codecs from the workspace, with no access to listener admission or database services.
 `rtdb-wire::whole_stream` owns the check of the end of a gRPC stream, for every answer that is sent or read and for every request that is received.
 That listener accepts connections from its own socket, a pool member's relay or the cell ingress, fences each one's answer egress, and dispatches every call through the router.
 The host assembles the router from the services it serves: `rtdb.v1.Rtdb`, `rtdb.admin.v1.Admin` and, when configured, Flight SQL. `rtdb.admin.v1.RegionAdmin` is not among them: Control serves it to operators.
@@ -1109,7 +1111,7 @@ It takes `logkeeper-testkit` only behind `test-support`.
 No production build enables either feature, and `production_features.py` refuses one that links `logkeeper-testkit`.
 The remaining `logkeeper-testkit` ports are `rtdb-testkit` and `rtdb-sim`.
 
-**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-grpc-transport`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-operator-client`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-typed-index`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-xtql`.
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-transport`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-operator-client`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-typed-index`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-xtql`.
 
 The scoped log adapter exposes RTDB operations through `RtdbLog` and translates the backend's results into RTDB evidence and refusals.
 The crate graph check rejects a public `physical` module in the adapter and imports of that former facade in consumers, including tests.

@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/grpc-flight/src/flight.rs"
+        "rust/crates/grpc/src/flight/decode.rs"
       ],
       "require": {
         "a Flight message is admitted only after each buffer that a codec makes was read to its stated length": "let \\(span, expected, decompresses\\) = buffer_layout\\(body, buffer, true\\)\\?;\\s*if !decompresses \\{ continue; \\}\\s*let frame = body\\.get\\(span\\.start \\+ 8\\.\\.span\\.end\\)[^;]*;\\s*check_lz4_frame\\(frame, expected\\)\\.map_err\\("

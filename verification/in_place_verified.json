@@ -16983,40 +16983,6 @@
       },
       "_legacy_schema": 0
     },
-    "rust/crates/grpc-flight": {
-      "source": "e885cb4051f4cef2febe855a28553feb90d893c9ff555fef5770c0dd64148c96",
-      "functions": {
-        "rust/crates/grpc-flight/src/arrow_step.rs": {
-          "23": "rtdb_grpc_flight::arrow::arrow_step::sum",
-          "30": "rtdb_grpc_flight::arrow::arrow_step::product",
-          "37": "rtdb_grpc_flight::arrow::arrow_step::field_size",
-          "44": "rtdb_grpc_flight::arrow::arrow_step::field_space",
-          "54": "rtdb_grpc_flight::arrow::arrow_step::schema_with_field",
-          "64": "rtdb_grpc_flight::arrow::arrow_step::schema_base",
-          "71": "rtdb_grpc_flight::arrow::arrow_step::array_space",
-          "78": "rtdb_grpc_flight::arrow::arrow_step::stream_space",
-          "85": "rtdb_grpc_flight::arrow::arrow_step::writes_parameters",
-          "92": "rtdb_grpc_flight::arrow::arrow_step::needs_schema_owner"
-        },
-        "rust/crates/grpc-flight/src/flight_step.rs": {
-          "35": "rtdb_grpc_flight::flight::flight_step::header_charge",
-          "47": "rtdb_grpc_flight::flight::flight_step::body_charge",
-          "55": "rtdb_grpc_flight::flight::flight_step::buffer_charge",
-          "67": "rtdb_grpc_flight::flight::flight_step::column_charge",
-          "79": "rtdb_grpc_flight::flight::flight_step::node_charge",
-          "91": "rtdb_grpc_flight::flight::flight_step::whole_dictionary",
-          "99": "rtdb_grpc_flight::flight::flight_step::names_dictionary",
-          "110": "rtdb_grpc_flight::flight::flight_step::flat_columns",
-          "121": "rtdb_grpc_flight::flight::flight_step::bitmap_bytes",
-          "130": "rtdb_grpc_flight::flight::flight_step::has_validity",
-          "143": "rtdb_grpc_flight::flight::flight_step::least_offsets",
-          "160": "rtdb_grpc_flight::flight::flight_step::whole_offsets",
-          "168": "rtdb_grpc_flight::flight::flight_step::holds_layout",
-          "176": "rtdb_grpc_flight::flight::flight_step::is_uncounted"
-        }
-      },
-      "_legacy_schema": 0
-    },
     "rust/crates/grpc-transport": {
       "source": "28a24f0145720a4d6dbc959d0f3d7c693ddccb0f8eda06f861c3e9ad935f07ba",
       "functions": {

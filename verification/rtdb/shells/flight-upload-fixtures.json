@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/grpc-flight/src/arrow.rs"
+        "rust/crates/grpc/src/flight/arrow.rs"
       ],
       "require": {
         "the LZ4 fixture reads the wire length independently": "fn flight_upload_accepts_lz4_and_rejects_an_understated_lz4_value_length\\(\\)[\\s\\S]*?assert_eq!\\(i64::from_le_bytes\\(body\\[offset\\.\\.offset \\+ 8\\]\\.try_into\\(\\)\\.unwrap\\(\\)\\), 4096\\);\\s*body\\[offset\\.\\.offset \\+ 8\\]\\.copy_from_slice\\(&8_i64\\.to_le_bytes\\(\\)\\);",

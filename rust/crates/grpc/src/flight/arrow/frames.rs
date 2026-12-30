@@ -23,7 +23,7 @@ mod tests {
     use arrow_ipc::reader::StreamReader;
 
     use super::*;
-    use crate::arrow as wire;
+    use super::super::{Encoder, schema_data};
 
     fn concatenated(frames: Vec<FlightData>, memory: &Arc<MemoryBudget>) -> Vec<u8> {
         frames.into_iter().flat_map(|frame| encapsulate(frame, memory).unwrap().to_vec()).collect()
@@ -36,8 +36,8 @@ mod tests {
             ("n", Arc::new(Int64Array::from(vec![1, 2, 3])) as ArrayRef),
             ("word", Arc::new(StringArray::from(vec!["a", "bc", "def"])) as ArrayRef),
         ]).unwrap();
-        let mut frames = vec![wire::schema_data(batch.schema_ref(), &memory).unwrap()];
-        let mut encoder = wire::Encoder::new(batch.schema_ref(), &memory).unwrap();
+        let mut frames = vec![schema_data(batch.schema_ref(), &memory).unwrap()];
+        let mut encoder = Encoder::new(batch.schema_ref(), &memory).unwrap();
         frames.extend(encoder.batch(&batch, &memory).unwrap());
         frames.extend(encoder.batch(&batch.slice(1, 2), &memory).unwrap());
         let stream = concatenated(frames, &memory);
@@ -51,7 +51,7 @@ mod tests {
         let schema_memory = MemoryBudget::new(1 << 20);
         let frame_memory = MemoryBudget::new(1 << 20);
         let batch = RecordBatch::try_from_iter([("n", Arc::new(Int64Array::from(vec![7])) as ArrayRef)]).unwrap();
-        let header = wire::schema_data(batch.schema_ref(), &schema_memory).unwrap();
+        let header = schema_data(batch.schema_ref(), &schema_memory).unwrap();
         let frame = encapsulate(header, &frame_memory).unwrap();
         assert!(frame_memory.used_bytes() >= frame.len());
         drop(frame);

@@ -19,7 +19,6 @@ verus = [
     "rtdb-database/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
-    "rtdb-grpc-flight/verus",
     "rtdb-grpc/verus",
     "rtdb-history/verus",
     "rtdb-ipc/verus",
@@ -34,7 +33,6 @@ verus = [
 
 [dependencies]
 rtdb-adapter-feeds = { workspace = true, features = ["writer"] }
-rtdb-grpc-flight.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-database.workspace = true
 rtdb-auth.workspace = true
@@ -49,7 +47,7 @@ rtdb-domain.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
-rtdb-grpc.workspace = true
+rtdb-grpc = { workspace = true, features = ["flight"] }
 arrow-buffer.workspace = true
 arrow-schema.workspace = true
 arrow-array.workspace = true

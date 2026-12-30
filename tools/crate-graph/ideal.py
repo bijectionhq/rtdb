@@ -30,7 +30,7 @@ BANDS = {
     'Write resolution': 'resolve',
     'Control plane': 'cell-records cell-registers seal-history cell-membership cell head-look cell-ingress cell-custody pool-feed',
     'Data plane': 'session',
-    'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight grpc-transport native-api operator-client pgwire',
+    'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-transport native-api operator-client pgwire',
     'Provider leaves': 'identity-aws keys-fs s3 store-fs telemetry',
     'Assembly': 'deploy deploy-config engine engine-memory ffi-core host host-config iam',
     'Artifacts': 'acceptance cli conformance ffi ffi-ephemeral ffi-sql identity-issuer sim testkit',
@@ -146,10 +146,10 @@ USES = {
     'operator-client': 'cell-records cell-registers grpc-transport identity net',
     'adapter-services': 'operator-client query pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api client-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
-    'flight-sql': 'grpc grpc-flight lang',
+    'flight-sql': 'grpc lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
     'grpc': 'grpc-transport net',  # Stream transport.
-    'native-api': 'adapter-feeds grpc grpc-flight trust',
+    'native-api': 'adapter-feeds grpc trust',
     'deploy': 'deploy-config host-config iam',  # A test holds the registers that a provider writes against the policy.
     'engine-memory': 'engine',
     'host': 'engine host-config',
@@ -509,7 +509,7 @@ def permits(src_crate, dst_crate, kind):
         return target in PASSIVE
     if src == 'session':
         return target in PASSIVE or target == 'Query engine' and dst not in PLUGINS
-    if src in {'grpc-flight', 'grpc-transport'}:
+    if src == 'grpc-transport':
         return target in PASSIVE
     if src in PROTOCOL_SERVERS:
         return dst in PROTOCOL_CONTRACTS | {'auth', 'cell', 'database', 'session'} or target in PASSIVE
@@ -535,6 +535,10 @@ def from_logkeeper(dep):
 
 # Only the owning feature may activate a port. Weak forwarding to an active port is fine.
 OPTIONAL_PORTS = {
+    **{('rtdb-grpc', dep): 'flight' for dep in (
+        'arrow-array', 'arrow-buffer', 'arrow-flight', 'arrow-schema',
+        'rtdb-arrow-ipc', 'rtdb-columnar', 'rtdb-ipc', 'rtdb-storage-encoding',
+    )},
     **{('rtdb-sql-syntax', dep): 'parser' for dep in ('rtdb-budget', 'rtdb-schema-vocab', 'rtdb-value', 'stacker')},
     ('rtdb-lang', 'rtdb-sql-syntax'): 'eval',
     ('rtdb-auth', 'bytes'): 'oidc',
@@ -564,14 +568,17 @@ def port_feature_problems(packages):
                           if any(item == f'dep:{alias}' or item.startswith(f'{alias}/') for item in items)}
                 if not dep.get('optional') or owners != {owner}:
                     problems.append(f'{src} must keep {dst} behind {owner}')
-            if dst != 'rtdb-log' and not standing:
+            if dst not in {'rtdb-grpc', 'rtdb-log'} and not standing:
                 continue
             alias = dep.get('rename') or dep['name']
             requested = set(dep.get('features', ()))
             requested.update(item.split('/', 1)[1] for feature, items in package.get('features', {}).items()
                              for item in items if item.startswith((f'{alias}/', f'{alias}?/'))
                              if not (src == 'rtdb-local-log' and feature == 'verus' and item == f'{alias}/verus'))
-            if standing:
+            if dst == 'rtdb-grpc':
+                if 'flight' in requested and src not in {'rtdb-flight-sql', 'rtdb-native-api'}:
+                    problems.append(f'{src} enables rtdb-grpc/flight outside a Flight service')
+            elif standing:
                 if 'standing' not in dep.get('features', ()) or requested - {'standing', 'verus'}:
                     problems.append('rtdb-erasure may use only the standing port of rtdb-writer-retention')
             elif src == 'rtdb-local-log' and requested:
@@ -739,6 +746,9 @@ def quarantined_edges(packages):
 # These modules consume their inputs without reaching back into their owner.
 # Include test imports here too, as for the forbidden crate edges.
 MODULE_INPUTS = {
+    'rtdb-grpc': {'flight': 'arrow-array arrow-buffer arrow-flight arrow-ipc arrow-schema bytes rtdb-arrow-ipc '
+                            'rtdb-budget rtdb-columnar rtdb-ipc rtdb-storage-encoding rtdb-tx-contract rtdb-value '
+                            'rtdb-wire tokio tonic'},
     'rtdb-sql-syntax': {'ident': ''},
     'rtdb-embedded': {'journal/contract': 'rtdb-scalar'},
     'rtdb-writer': {

@@ -1,7 +1,7 @@
 {
   "summary": "Flight allocations, refusal tracking, receipt attachments, renewal jitter, blob admission and regional partner recovery.",
   "caller_sources": [
-    "rust/crates/grpc-flight/src/arrow.rs",
+    "rust/crates/grpc/src/flight/arrow.rs",
     "rust/crates/maintenance/src/jobs/refusals.rs",
     "rust/crates/fold-core/src/erasure/dependency.rs",
     "rust/crates/identity/src/renewal.rs",
@@ -34,16 +34,16 @@
     "proof::io_lane_step::Capacity::new": "rust/crates/blob/src/io_lane_step.rs",
     "proof::io_lane_step::Capacity::remaining": "rust/crates/blob/src/io_lane_step.rs",
     "proof::io_lane_step::Capacity::after_reservation": "rust/crates/blob/src/io_lane_step.rs",
-    "proof::arrow_step::sum": "rust/crates/grpc-flight/src/arrow_step.rs",
-    "proof::arrow_step::product": "rust/crates/grpc-flight/src/arrow_step.rs",
-    "proof::arrow_step::field_size": "rust/crates/grpc-flight/src/arrow_step.rs",
-    "proof::arrow_step::field_space": "rust/crates/grpc-flight/src/arrow_step.rs",
-    "proof::arrow_step::schema_with_field": "rust/crates/grpc-flight/src/arrow_step.rs",
-    "proof::arrow_step::schema_base": "rust/crates/grpc-flight/src/arrow_step.rs",
-    "proof::arrow_step::array_space": "rust/crates/grpc-flight/src/arrow_step.rs",
-    "proof::arrow_step::stream_space": "rust/crates/grpc-flight/src/arrow_step.rs",
-    "proof::arrow_step::writes_parameters": "rust/crates/grpc-flight/src/arrow_step.rs",
-    "proof::arrow_step::needs_schema_owner": "rust/crates/grpc-flight/src/arrow_step.rs",
+    "proof::arrow_step::sum": "rust/crates/grpc/src/flight/arrow_step.rs",
+    "proof::arrow_step::product": "rust/crates/grpc/src/flight/arrow_step.rs",
+    "proof::arrow_step::field_size": "rust/crates/grpc/src/flight/arrow_step.rs",
+    "proof::arrow_step::field_space": "rust/crates/grpc/src/flight/arrow_step.rs",
+    "proof::arrow_step::schema_with_field": "rust/crates/grpc/src/flight/arrow_step.rs",
+    "proof::arrow_step::schema_base": "rust/crates/grpc/src/flight/arrow_step.rs",
+    "proof::arrow_step::array_space": "rust/crates/grpc/src/flight/arrow_step.rs",
+    "proof::arrow_step::stream_space": "rust/crates/grpc/src/flight/arrow_step.rs",
+    "proof::arrow_step::writes_parameters": "rust/crates/grpc/src/flight/arrow_step.rs",
+    "proof::arrow_step::needs_schema_owner": "rust/crates/grpc/src/flight/arrow_step.rs",
     "proof::refusals_step::same_kind": "rust/crates/maintenance/src/jobs/refusals_step.rs",
     "proof::refusals_step::trial_only": "rust/crates/maintenance/src/jobs/refusals_step.rs",
     "proof::refusals_step::keep_job": "rust/crates/maintenance/src/jobs/refusals_step.rs",
@@ -368,14 +368,14 @@
       "defect": "Omits the right allocation.",
       "mutate": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "find": "    left.checked_add(right)\n",
           "replace": "    Some(left)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "function": "sum",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +385,14 @@
       "defect": "Drops the expansion factor.",
       "mutate": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "find": "    value.checked_mul(factor)\n",
           "replace": "    Some(value)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "function": "product",
           "category": "postcondition not satisfied"
         }
@@ -402,14 +402,14 @@
       "defect": "Omits the field name.",
       "mutate": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "find": "    sum(name, retained)\n",
           "replace": "    Some(retained)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "function": "field_size",
           "category": "postcondition not satisfied"
         }
@@ -419,14 +419,14 @@
       "defect": "Omits per-field overhead.",
       "mutate": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "find": "    match product(field, 64) {\n        Some(bytes) => sum(bytes, 4096),\n        None => None,\n    }\n",
           "replace": "    product(field, 64)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "function": "field_space",
           "category": "postcondition not satisfied"
         }
@@ -436,14 +436,14 @@
       "defect": "Discards previous fields.",
       "mutate": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "find": "    match field_space(field) {\n        Some(space) => sum(prior, space),\n        None => None,\n    }\n",
           "replace": "    field_space(field)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "function": "schema_with_field",
           "category": "postcondition not satisfied"
         }
@@ -453,14 +453,14 @@
       "defect": "Halves the initial schema reservation.",
       "mutate": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "find": "fn schema_base() -> usize {\n    8192\n",
           "replace": "fn schema_base() -> usize {\n    4096\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "function": "schema_base",
           "category": "postcondition not satisfied"
         }
@@ -470,14 +470,14 @@
       "defect": "Funds only three copies of parameter arrays.",
       "mutate": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "find": "    product(arrays, 4)\n",
           "replace": "    product(arrays, 3)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "function": "array_space",
           "category": "postcondition not satisfied"
         }
@@ -487,14 +487,14 @@
       "defect": "Leaves the parameter schema unfunded.",
       "mutate": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "find": "    sum(expanded, schema)\n",
           "replace": "    Some(expanded)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "function": "stream_space",
           "category": "postcondition not satisfied"
         }
@@ -504,14 +504,14 @@
       "defect": "Writes only empty parameter streams.",
       "mutate": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "find": "    columns != 0\n",
           "replace": "    columns == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "function": "writes_parameters",
           "category": "postcondition not satisfied"
         }
@@ -521,14 +521,14 @@
       "defect": "Double charges a batch that owns its schema.",
       "mutate": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "find": "    !adapted && !owns\n",
           "replace": "    !adapted\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
           "function": "needs_schema_owner",
           "category": "postcondition not satisfied"
         }

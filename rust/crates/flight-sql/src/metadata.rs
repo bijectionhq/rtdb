@@ -19,10 +19,10 @@ use rtdb_storage_encoding::id::TableRef;
 use tonic::{Response, Status};
 
 use crate::service::{Call, Output, Service};
-use rtdb_grpc_flight::{arrow_error as arrow, unsupported};
+use rtdb_grpc::flight::{arrow_error as arrow, unsupported};
 use rtdb_grpc::status::{cancelled};
 use rtdb_wire::grpc::anomaly as status;
-use rtdb_grpc_flight::arrow as wire;
+use rtdb_grpc::flight::arrow as wire;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod metadata_step;

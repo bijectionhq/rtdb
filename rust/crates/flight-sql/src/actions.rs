@@ -6,11 +6,11 @@ use bytes::Bytes;
 use prost::Message;
 use tonic::{Response, Status};
 use uuid::Uuid;
-use rtdb_grpc_flight::{arrow_error as arrow, unsupported};
+use rtdb_grpc::flight::{arrow_error as arrow, unsupported};
 use rtdb_grpc::status::{cancelled, invalid, with_write};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_value::ending::WriteState;
-use rtdb_grpc_flight::arrow as wire;
+use rtdb_grpc::flight::arrow as wire;
 use crate::{execute::Shape, flight_step::{self, EndTxAction, SessionOptionKind}, protocol, service::{CLOSE_SESSION, Call, Output, Service, found, action_result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
 
 #[path = "action_step.rs"]

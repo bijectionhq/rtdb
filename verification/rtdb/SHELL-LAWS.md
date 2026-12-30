@@ -29,7 +29,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`append-witness`](shells/append-witness.json) | 3 | 0 | - | `writer` |
 | [`appended-nothing`](shells/appended-nothing.json) | 6 | 0 | - | `adapter-services`, `tx-contract`, `tx-derive`, `writer` |
 | [`archive-floor-coordinates`](shells/archive-floor-coordinates.json) | 8 | 0 | - | `reclaim-ledger` |
-| [`arrow-buffer-layout`](shells/arrow-buffer-layout.json) | 17 | 0 | - | `format`, `grpc-flight`, `ipc`, `pg-codec` |
+| [`arrow-buffer-layout`](shells/arrow-buffer-layout.json) | 17 | 0 | - | `format`, `grpc`, `ipc`, `pg-codec` |
 | [`atomic-add`](shells/atomic-add.json) | 3 | 0 | - | `query`, `tx` |
 | [`authz-admin-work-classes`](shells/authz-admin-work-classes.json) | 5 | 0 | - | `adapter-services`, `host-config`, `host` |
 | [`authz-authority-cut`](shells/authz-authority-cut.json) | 42 | 0 | - | `auth`, `aws/terraform`, `cell-records`, `cell-registers`, `cell`, `host`, `iam`, `register-schema`, `session`, `trust` |
@@ -134,7 +134,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`fence-actor`](shells/fence-actor.json) | 1 | 0 | - | `trust` |
 | [`ffi-tenant-fixtures`](shells/ffi-tenant-fixtures.json) | 0 | 1 | - | `ffi-core` |
 | [`fixed-table-profile`](shells/fixed-table-profile.json) | 10 | 0 | - | `bench/scripts`, `host` |
-| [`flight-upload-fixtures`](shells/flight-upload-fixtures.json) | 2 | 0 | - | `grpc-flight` |
+| [`flight-upload-fixtures`](shells/flight-upload-fixtures.json) | 2 | 0 | - | `grpc` |
 | [`floor-evidence`](shells/floor-evidence.json) | 6 | 0 | - | `reclaim-ledger`, `writer` |
 | [`floor-raise`](shells/floor-raise.json) | 18 | 1 | - | `fold-persisted`, `writer-retention`, `writer` |
 | [`floor-reads`](shells/floor-reads.json) | 9 | 0 | - | `database`, `fold-persisted` |

@@ -17,7 +17,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use tonic::{Response, Status};
 use rtdb_grpc::{attempt::AttemptError, status::{cancelled, invalid, page_status}};
 use rtdb_wire::grpc::anomaly as status;
-use rtdb_grpc_flight::arrow as wire;
+use rtdb_grpc::flight::arrow as wire;
 use crate::{flight_step::{self, TicketStatement}, service::{Call, Output, Service, query_ticket}, state::{ConnectionResource, placement_changed}, ticket::{Cut, FlightReadHints, Inspection, PartitionSlice, QueryRun, Ticket, TicketBasis, TransactionQuery, invalid_ticket}};
 #[path = "execute_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

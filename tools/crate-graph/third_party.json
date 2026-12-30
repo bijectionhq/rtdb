@@ -287,7 +287,7 @@
    "file-rewrite",
    "fold-persisted",
    "format",
-   "grpc-flight",
+   "grpc",
    "ipc",
    "lang",
    "maintenance",
@@ -317,7 +317,7 @@
    "file-rewrite",
    "fold-persisted",
    "format",
-   "grpc-flight",
+   "grpc",
    "ipc",
    "native-api",
    "pg-codec",
@@ -348,7 +348,7 @@
    "flight-sql",
    "fold-persisted",
    "format",
-   "grpc-flight",
+   "grpc",
    "ipc",
    "lang",
    "maintenance",
@@ -477,7 +477,6 @@
    "flight-sql",
    "grpc",
    "grpc-transport",
-   "grpc-flight",
    "identity",
    "keys",
    "local-log",
@@ -527,7 +526,7 @@
  "L-transport": {
   "arrow-flight": [
    "flight-sql",
-   "grpc-flight",
+   "grpc",
    "native-api"
   ],
   "http": [
@@ -569,7 +568,6 @@
    "client",
    "flight-sql",
    "grpc",
-   "grpc-flight",
    "grpc-transport",
    "native-api",
    "operator-client",

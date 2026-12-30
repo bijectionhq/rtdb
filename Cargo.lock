@@ -4988,7 +4988,6 @@ dependencies = [
  "rtdb-database",
  "rtdb-effects",
  "rtdb-grpc",
- "rtdb-grpc-flight",
  "rtdb-ipc",
  "rtdb-lang",
  "rtdb-observe",
@@ -5188,6 +5187,11 @@ dependencies = [
 name = "rtdb-grpc"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-flight",
+ "arrow-ipc",
+ "arrow-schema",
  "base64 0.22.1",
  "bijection-effects",
  "bijection-sim-wire",
@@ -5197,14 +5201,19 @@ dependencies = [
  "http-body",
  "parking_lot",
  "prost",
+ "rtdb-arrow-ipc",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-buggify",
+ "rtdb-columnar",
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-grpc-transport",
+ "rtdb-ipc",
  "rtdb-net",
+ "rtdb-storage-encoding",
+ "rtdb-tx-contract",
  "rtdb-value",
  "rtdb-wire",
  "tokio",
@@ -5214,28 +5223,6 @@ dependencies = [
  "tonic-prost",
  "tower",
  "zeroize",
-]
-
-[[package]]
-name = "rtdb-grpc-flight"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "arrow-buffer",
- "arrow-flight",
- "arrow-ipc",
- "arrow-schema",
- "bytes",
- "rtdb-arrow-ipc",
- "rtdb-budget",
- "rtdb-columnar",
- "rtdb-ipc",
- "rtdb-storage-encoding",
- "rtdb-tx-contract",
- "rtdb-value",
- "rtdb-wire",
- "tokio",
- "tonic",
 ]
 
 [[package]]
@@ -5848,7 +5835,6 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-grpc",
- "rtdb-grpc-flight",
  "rtdb-history",
  "rtdb-ipc",
  "rtdb-schema-vocab",

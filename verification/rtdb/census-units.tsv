@@ -56,8 +56,7 @@ rust/crates/format-keys	kernel	329	117	6	39	0	0	0	98	48	21	62.31	123	47.31	0
 rust/crates/frame-evidence	kernel	719	290	8	20	0	0	0	188	168	45	62.85	292	57.71	0
 rust/crates/gc	kernel	344	199	23	9	0	0	0	24	52	37	90.59	221	86.67	0
 rust/crates/geometry	kernel	7	0	0	1	0	0	0	5	1	0	16.67	0	0.00	0
-rust/crates/grpc	kernel	321	71	0	26	0	0	13	94	99	18	47.55	71	34.80	0
-rust/crates/grpc-flight	kernel	135	24	0	7	0	0	0	60	42	2	34.07	24	26.37	0
+rust/crates/grpc	kernel	456	95	0	33	0	0	13	154	141	20	43.39	95	32.20	0
 rust/crates/grpc-transport	kernel	66	21	0	4	0	2	2	16	19	2	55.56	21	46.67	0
 rust/crates/guidance	kernel	141	20	0	16	0	0	0	82	18	5	30.51	20	16.95	0
 rust/crates/head-look	kernel	48	11	0	1	0	0	0	7	11	18	63.16	11	57.89	0

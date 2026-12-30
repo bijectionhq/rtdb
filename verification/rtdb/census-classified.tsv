@@ -12725,7 +12725,7 @@ rust/crates/flight-sql/src/execute.rs	first_batch	shell	one attempt: redeems the
 rust/crates/flight-sql/src/execute.rs	inline_show	shell	passes inspection metadata to inline_inspection
 rust/crates/flight-sql/src/execute.rs	next_data	shell	encodes the prefetched or next batch and reports judged losses
 rust/crates/flight-sql/src/execute.rs	not_an_update	shell	constructs the typed update refusal
-rust/crates/flight-sql/src/execute.rs	open_query	shell	passes the query and its parameters to execute_uploaded_query; open callees: query_types (grpc/src/arrow.rs), execute_uploaded_query (session/src/statement_read.rs)
+rust/crates/flight-sql/src/execute.rs	open_query	shell	passes the query and its parameters to execute_uploaded_query; open callees: query_types (grpc/src/flight/arrow.rs), execute_uploaded_query (session/src/statement_read.rs)
 rust/crates/flight-sql/src/execute.rs	parameterized_schema	shell	selects the schema from announced_columns
 rust/crates/flight-sql/src/execute.rs	partition_cursor	shell	rechecks reader scope and erasure on both sides of cursor creation
 rust/crates/flight-sql/src/execute.rs	partition_scope	shell	maps a refused scope_allowed verdict to permission denied
@@ -17947,63 +17947,63 @@ rust/crates/geometry/src/spatial_read.rs	decode_location	shell	Delegates tagged 
 rust/crates/geometry/src/spatial_read.rs	encode_geometry	shell	Frames canonical WKB with the stored geometry tag.
 rust/crates/geometry/src/spatial_read.rs	parse_predicate	shell	Delegates predicate admission to Datum and translates its error.
 rust/crates/geometry/src/spatial_read.rs	prepare_geometry	shell	Passes reservations to the caller and returns its original refusal with the recovered geometry.
-rust/crates/grpc-flight/src/arrow.rs	add	shell	maps checked Flight addition to the allocation status
-rust/crates/grpc-flight/src/arrow.rs	admit_arguments	shell	binds the funded batch and calls column validation under a schema reservation
-rust/crates/grpc-flight/src/arrow.rs	allocation	shell	renders an unrepresentable bound as the Flight allocation error
-rust/crates/grpc-flight/src/arrow.rs	batch	shell	passes the call to the encoder, or projects the record batch
-rust/crates/grpc-flight/src/arrow.rs	build	shell	reserves the given bound and then runs the caller's builder
-rust/crates/grpc-flight/src/arrow.rs	declared_batch	shell	passes the call to the encoder
-rust/crates/grpc-flight/src/arrow.rs	decode	shell	passes the frame to the decoder and gives each of its two errors its status
-rust/crates/grpc-flight/src/arrow.rs	empty	shell	builds an empty schema with the base charge
-rust/crates/grpc-flight/src/arrow.rs	empty_batch	shell	passes the call to the decoder
-rust/crates/grpc-flight/src/arrow.rs	flight_data	shell	wraps encoded bytes in the Flight envelope
-rust/crates/grpc-flight/src/arrow.rs	mul	shell	maps checked Flight multiplication to the allocation status
-rust/crates/grpc-flight/src/arrow.rs	new	shell	constructs IPC adapters or attaches funding according to the schema ownership decision
-rust/crates/grpc-flight/src/arrow.rs	of_fields	shell	folds checked field charges before allocating and converting the schema
-rust/crates/grpc-flight/src/arrow.rs	parameter_batch	shell	reads the funded stream and reserves the schema for a missing page
-rust/crates/grpc-flight/src/arrow.rs	parameter_ipc	shell	encodes nonempty parameters under the checked array and schema reservation
-rust/crates/grpc-flight/src/arrow.rs	query_types	shell	initializes the parameter types once and compacts their storage
-rust/crates/grpc-flight/src/arrow.rs	reserved_singleton	shell	passes the call to the encoder
-rust/crates/grpc-flight/src/arrow.rs	retain	shell	attaches the existing reservation to the bytes owner
-rust/crates/grpc-flight/src/arrow.rs	schema_bound	shell	passes the schema to rtdb_columnar::arguments::schema_bound
-rust/crates/grpc-flight/src/arrow.rs	schema_data	shell	reserves the schema bound and retains the header in FlightData
-rust/crates/grpc-flight/src/arrow.rs	schema_message	shell	reserves the schema bound and retains the encoded message
-rust/crates/grpc-flight/src/arrow/frames.rs	encapsulate	shell	passes the frame to rtdb_ipc::encapsulate
-rust/crates/grpc-flight/src/flight.rs	add	shell	hands two sizes to checked_allocation_add
-rust/crates/grpc-flight/src/flight.rs	admit	shell	adds buffer_charge of one buffer to the bound
-rust/crates/grpc-flight/src/flight.rs	admit_codec	shell	reserves the workspace of a codec and checks LZ4 lengths
-rust/crates/grpc-flight/src/flight.rs	arrow	shell	words an Arrow error as a refusal
-rust/crates/grpc-flight/src/flight.rs	body_codec	shell	takes the two codecs of buffer compression
-rust/crates/grpc-flight/src/flight.rs	buffer_layout	shell	names the refusal of each layout fault
-rust/crates/grpc-flight/src/flight.rs	check_flat_column	shell	takes the buffers that the layout of a column names
-rust/crates/grpc-flight/src/flight.rs	check_null_column	shell	refuses what flat_nulls_match refuses
-rust/crates/grpc-flight/src/flight.rs	decode	shell	reserves the bound of a message and hands each kind to its reader
-rust/crates/grpc-flight/src/flight.rs	dictionary_value	shell	finds the flat value field of a whole dictionary
-rust/crates/grpc-flight/src/flight.rs	empty_batch	shell	builds an empty batch where the schema has fields
-rust/crates/grpc-flight/src/flight.rs	fixed_width	shell	asks a data type for its width
-rust/crates/grpc-flight/src/flight.rs	flat_bound	shell	checks each flat column and adds its column_charge
-rust/crates/grpc-flight/src/flight.rs	flat_layout	shell	names the layout of each data type
-rust/crates/grpc-flight/src/flight.rs	keep_dictionary	shell	replaces a dictionary or appends to it
-rust/crates/grpc-flight/src/flight.rs	message_bound	shell	adds the charges of the steps for a header, a body, its buffers and its columns
-rust/crates/grpc-flight/src/flight.rs	mul	shell	hands two sizes to checked_allocation_mul
-rust/crates/grpc-flight/src/flight.rs	nested_bound	shell	adds node_charge of each node
-rust/crates/grpc-flight/src/flight.rs	next	shell	admits the next buffer
-rust/crates/grpc-flight/src/flight.rs	normalized	shell	rewrites a header where is_uncounted finds a node
-rust/crates/grpc-flight/src/flight.rs	open	shell	takes the first schema of an upload
-rust/crates/grpc-flight/src/flight.rs	read_batch	shell	decodes a record batch under its grant
-rust/crates/grpc-flight/src/flight.rs	read_dictionary	shell	decodes the values of a dictionary message under its grant
-rust/crates/grpc-flight/src/flight.rs	record_fields	shell	takes the fields of a record batch where each has a flat layout
-rust/crates/grpc-flight/src/flight.rs	require_buffer	shell	takes the next buffer that holds_layout accepts
-rust/crates/grpc-flight/src/flight.rs	require_offsets	shell	refuses offsets below least_offsets or not in whole_offsets
-rust/crates/grpc-flight/src/flight.rs	sized	shell	refuses a size that was not counted
-rust/crates/grpc-flight/src/flight.rs	split_body	shell	splits the grant of a body that is not empty
-rust/crates/grpc-flight/src/flight.rs	validate_lz4_lengths	shell	checks each LZ4 frame against its declared length
-rust/crates/grpc-flight/src/flight/dictionary.rs	decode	shell	Lends a funded or borrowed Arrow buffer and its owner to decode_funded_dictionary_values and maps admission errors.
-rust/crates/grpc-flight/src/flight/dictionary.rs	field	shell	Visits schema fields in order with find_map and returns the first dictionary match.
-rust/crates/grpc-flight/src/flight/dictionary.rs	find	shell	Returns the field selected by names_dictionary or visits its Arrow children.
-rust/crates/grpc-flight/src/flight/dictionary.rs	find_child	shell	Enumerates Arrow child fields in schema order and descends through the value type of a dictionary.
-rust/crates/grpc-flight/src/lib.rs	arrow_error	shell	Renders an Arrow error as a gRPC invalid argument status.
-rust/crates/grpc-flight/src/lib.rs	unsupported	shell	Builds the fixed unimplemented status for unsupported Flight operations.
+rust/crates/grpc/src/flight/arrow.rs	add	shell	maps checked Flight addition to the allocation status
+rust/crates/grpc/src/flight/arrow.rs	admit_arguments	shell	binds the funded batch and calls column validation under a schema reservation
+rust/crates/grpc/src/flight/arrow.rs	allocation	shell	renders an unrepresentable bound as the Flight allocation error
+rust/crates/grpc/src/flight/arrow.rs	batch	shell	passes the call to the encoder, or projects the record batch
+rust/crates/grpc/src/flight/arrow.rs	build	shell	reserves the given bound and then runs the caller's builder
+rust/crates/grpc/src/flight/arrow.rs	declared_batch	shell	passes the call to the encoder
+rust/crates/grpc/src/flight/arrow.rs	decode	shell	passes the frame to the decoder and gives each of its two errors its status
+rust/crates/grpc/src/flight/arrow.rs	empty	shell	builds an empty schema with the base charge
+rust/crates/grpc/src/flight/arrow.rs	empty_batch	shell	passes the call to the decoder
+rust/crates/grpc/src/flight/arrow.rs	flight_data	shell	wraps encoded bytes in the Flight envelope
+rust/crates/grpc/src/flight/arrow.rs	mul	shell	maps checked Flight multiplication to the allocation status
+rust/crates/grpc/src/flight/arrow.rs	new	shell	constructs IPC adapters or attaches funding according to the schema ownership decision
+rust/crates/grpc/src/flight/arrow.rs	of_fields	shell	folds checked field charges before allocating and converting the schema
+rust/crates/grpc/src/flight/arrow.rs	parameter_batch	shell	reads the funded stream and reserves the schema for a missing page
+rust/crates/grpc/src/flight/arrow.rs	parameter_ipc	shell	encodes nonempty parameters under the checked array and schema reservation
+rust/crates/grpc/src/flight/arrow.rs	query_types	shell	initializes the parameter types once and compacts their storage
+rust/crates/grpc/src/flight/arrow.rs	reserved_singleton	shell	passes the call to the encoder
+rust/crates/grpc/src/flight/arrow.rs	retain	shell	attaches the existing reservation to the bytes owner
+rust/crates/grpc/src/flight/arrow.rs	schema_bound	shell	passes the schema to rtdb_columnar::arguments::schema_bound
+rust/crates/grpc/src/flight/arrow.rs	schema_data	shell	reserves the schema bound and retains the header in FlightData
+rust/crates/grpc/src/flight/arrow.rs	schema_message	shell	reserves the schema bound and retains the encoded message
+rust/crates/grpc/src/flight/arrow/frames.rs	encapsulate	shell	passes the frame to rtdb_ipc::encapsulate
+rust/crates/grpc/src/flight/decode.rs	add	shell	hands two sizes to checked_allocation_add
+rust/crates/grpc/src/flight/decode.rs	admit	shell	adds buffer_charge of one buffer to the bound
+rust/crates/grpc/src/flight/decode.rs	admit_codec	shell	reserves the workspace of a codec and checks LZ4 lengths
+rust/crates/grpc/src/flight/decode.rs	arrow	shell	words an Arrow error as a refusal
+rust/crates/grpc/src/flight/decode.rs	body_codec	shell	takes the two codecs of buffer compression
+rust/crates/grpc/src/flight/decode.rs	buffer_layout	shell	names the refusal of each layout fault
+rust/crates/grpc/src/flight/decode.rs	check_flat_column	shell	takes the buffers that the layout of a column names
+rust/crates/grpc/src/flight/decode.rs	check_null_column	shell	refuses what flat_nulls_match refuses
+rust/crates/grpc/src/flight/decode.rs	decode	shell	reserves the bound of a message and hands each kind to its reader
+rust/crates/grpc/src/flight/decode.rs	dictionary_value	shell	finds the flat value field of a whole dictionary
+rust/crates/grpc/src/flight/decode.rs	empty_batch	shell	builds an empty batch where the schema has fields
+rust/crates/grpc/src/flight/decode.rs	fixed_width	shell	asks a data type for its width
+rust/crates/grpc/src/flight/decode.rs	flat_bound	shell	checks each flat column and adds its column_charge
+rust/crates/grpc/src/flight/decode.rs	flat_layout	shell	names the layout of each data type
+rust/crates/grpc/src/flight/decode.rs	keep_dictionary	shell	replaces a dictionary or appends to it
+rust/crates/grpc/src/flight/decode.rs	message_bound	shell	adds the charges of the steps for a header, a body, its buffers and its columns
+rust/crates/grpc/src/flight/decode.rs	mul	shell	hands two sizes to checked_allocation_mul
+rust/crates/grpc/src/flight/decode.rs	nested_bound	shell	adds node_charge of each node
+rust/crates/grpc/src/flight/decode.rs	next	shell	admits the next buffer
+rust/crates/grpc/src/flight/decode.rs	normalized	shell	rewrites a header where is_uncounted finds a node
+rust/crates/grpc/src/flight/decode.rs	open	shell	takes the first schema of an upload
+rust/crates/grpc/src/flight/decode.rs	read_batch	shell	decodes a record batch under its grant
+rust/crates/grpc/src/flight/decode.rs	read_dictionary	shell	decodes the values of a dictionary message under its grant
+rust/crates/grpc/src/flight/decode.rs	record_fields	shell	takes the fields of a record batch where each has a flat layout
+rust/crates/grpc/src/flight/decode.rs	require_buffer	shell	takes the next buffer that holds_layout accepts
+rust/crates/grpc/src/flight/decode.rs	require_offsets	shell	refuses offsets below least_offsets or not in whole_offsets
+rust/crates/grpc/src/flight/decode.rs	sized	shell	refuses a size that was not counted
+rust/crates/grpc/src/flight/decode.rs	split_body	shell	splits the grant of a body that is not empty
+rust/crates/grpc/src/flight/decode.rs	validate_lz4_lengths	shell	checks each LZ4 frame against its declared length
+rust/crates/grpc/src/flight/decode/dictionary.rs	decode	shell	Lends a funded or borrowed Arrow buffer and its owner to decode_funded_dictionary_values and maps admission errors.
+rust/crates/grpc/src/flight/decode/dictionary.rs	field	shell	Visits schema fields in order with find_map and returns the first dictionary match.
+rust/crates/grpc/src/flight/decode/dictionary.rs	find	shell	Returns the field selected by names_dictionary or visits its Arrow children.
+rust/crates/grpc/src/flight/decode/dictionary.rs	find_child	shell	Enumerates Arrow child fields in schema order and descends through the value type of a dictionary.
+rust/crates/grpc/src/flight/mod.rs	arrow_error	shell	Renders an Arrow error as a gRPC invalid argument status.
+rust/crates/grpc/src/flight/mod.rs	unsupported	shell	Builds the fixed unimplemented status for unsupported Flight operations.
 rust/crates/grpc/src/admission.rs	admission	shell	uses seat to order permit acquisition and login, reserves header memory and puts the routes_answers decision into the admission
 rust/crates/grpc/src/admission.rs	admit	shell	boxes the service behind the layer
 rust/crates/grpc/src/admission.rs	bind_table_read	shell	Binds the principal through bind_table_read and translates its error into a status.
