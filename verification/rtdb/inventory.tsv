@@ -8450,7 +8450,9 @@ rust/crates/value/src/record_field.rs	w42_a13_steps	verus	keep	r-w1-core	Databas
 rust/crates/value/src/record_field.rs	witness_line	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/storage-encoding/src/coord/line.rs	fresh_cut	verus	keep	r-w4-query	Shared input of fresh_cut: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/storage-encoding/src/coord/line.rs	head_choice	verus	keep	r-w1-core	Shared input of head_choice: cuts, versions and the assignment of system times [rtdb-database]	design	active
+rust/crates/storage-encoding/src/coord/line.rs	prefix_run	verus	keep	r-w1-core	Shared input of prefix_run: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/storage-encoding/src/coord/line.rs	read_selection	verus	keep	r-w1-core	Shared input of read_selection: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
+rust/crates/storage-encoding/src/coord/line.rs	seal_index	verus	keep	r-w1-core	Shared input of seal_index: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/storage-encoding/src/coord/line.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
 rust/crates/storage-encoding/src/coord/line.rs	session_values	verus	keep	r-w1-core	Shared input of session_values: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/storage-encoding/src/coord/line.rs	w26_c07_steps	verus	keep	r-w1-core	The snapshot comparison uses the production Cut and Version for the admitted read. (w26_c07_steps)	inferred	active
