@@ -65,6 +65,11 @@
     "proof::laws::a_client_can_stage_every_effect_count": "verification/verus/w24_c15_steps/laws.rs"
   },
   "controls": {
+    "omit_frequency_floor": {
+      "defect": "Use the corpus size even when the frequency exceeds it.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "    if documents < frequency { frequency } else { documents }\n}", "replace": "    documents\n}"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "idf_documents", "category": "postcondition not satisfied"}]
+    },
     "empty_names_differ": {
       "defect": "Treat two empty names as distinct after the length test decides equality.",
       "mutate": [{"file": "verification/verus/w24_c15_steps/laws.rs", "find": "ensures a == b,", "replace": "ensures a != b,"}],

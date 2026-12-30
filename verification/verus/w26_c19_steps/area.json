@@ -53,6 +53,16 @@
     "proof::laws::secondary_registration_order": "verification/verus/w26_c19_steps/laws.rs"
   },
   "controls": {
+    "lose_fixed_children": {
+      "defect": "Ignore the fixed child count when the list supplies none.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "(None, Some(children)) => children,", "replace": "(None, Some(_)) => 0,"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "list_slots", "category": "postcondition not satisfied"}]
+    },
+    "lose_added_slots": {
+      "defect": "Return the prior slot total after a successful addition.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "if more > usize::MAX - total { None } else { Some(total + more) }", "replace": "if more > usize::MAX - total { None } else { Some(total) }"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "summed", "category": "postcondition not satisfied"}]
+    },
     "w26_c19_omit_point": {
       "defect": "Leave the admitted point out of the reported batch size.",
       "mutate": [{"file": "verification/verus/w26_c19_steps/laws.rs", "find": "cloud::bounded(used + point)", "replace": "cloud::bounded(used as int)"}],

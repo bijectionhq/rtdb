@@ -75,6 +75,16 @@
     "proof::lifecycle::seats::parking_step::vacate_result": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs"
   },
   "controls": {
+    "skip_first_key": {
+      "defect": "Ignore a failure in the first key column.",
+      "mutate": [{"file": "rust/crates/query-operators/src/batch_join_step.rs", "find": "if position < width || position >= columns { return false; }", "replace": "if position <= width || position >= columns { return false; }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/batch_join_step.rs", "function": "failed_key", "category": "postcondition not satisfied"}]
+    },
+    "retry_infallible_key": {
+      "defect": "Retry an infallible key projection on a row error.",
+      "mutate": [{"file": "rust/crates/query-operators/src/batch_join_step.rs", "find": "    can_fail && row_error\n}", "replace": "    row_error\n}"}],
+      "expect": [{"file": "rust/crates/query-operators/src/batch_join_step.rs", "function": "retry_key_rows", "category": "postcondition not satisfied"}]
+    },
     "missing_seal_settles_cut": {
       "defect": "Accept a requested cut without an authenticated position.",
       "mutate": [{"file": "verification/verus/w19_c09_steps/laws.rs", "find": "        encode_step::unsealed(Some(cut), None),", "replace": "        !encode_step::unsealed(Some(cut), None),"}],

@@ -34,6 +34,11 @@
     "proof::laws::a_basis_is_never_mistaken": "verification/verus/w39_c09_steps/laws.rs"
   },
   "controls": {
+    "unsigned_page_committed": {
+      "defect": "Treat an unsigned page as evidence of commitment.",
+      "mutate": [{"file": "rust/crates/client/src/evidence/evidence_w40_step.rs", "find": "Some(committed) => committed,\n        None => false,", "replace": "Some(committed) => committed,\n        None => true,"}],
+      "expect": [{"file": "rust/crates/client/src/evidence/evidence_w40_step.rs", "function": "shows_committed", "category": "postcondition not satisfied"}]
+    },
     "w39_c09_give_up_on_response": {
       "defect": "End the run even when the database answers.",
       "mutate": [{"file": "verification/verus/w39_c09_steps/laws.rs", "find": "!(schema_step::between(moved, false, schema_step::lost_after(lost, false), most) is GiveUp),", "replace": "(schema_step::between(moved, false, schema_step::lost_after(lost, false), most) is GiveUp),"}],

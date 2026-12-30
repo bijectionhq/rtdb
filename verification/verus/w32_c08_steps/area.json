@@ -48,6 +48,11 @@
     "proof::laws::a_held_scan_never_restarts": "verification/verus/w32_c08_steps/laws.rs"
   },
   "controls": {
+    "cut_before_settlement": {
+      "defect": "Cut again while the previous write is unsettled.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs", "find": "    !leaves && settled && (wrote || due)\n}", "replace": "    !leaves && (wrote || due)\n}"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs", "function": "cuts_again", "category": "postcondition not satisfied"}]
+    },
     "append_reuses_tip": {
       "defect": "Assign an append the position of the previous tip.",
       "mutate": [{"file": "verification/verus/w32_c08_steps/laws.rs", "find": "journal::after(one)->0 > one,", "replace": "journal::after(one)->0 == one,"}],

@@ -50,6 +50,11 @@
     "proof::laws::pauses_grow_up_to_the_last": "verification/verus/w39_c02_steps/laws.rs"
   },
   "controls": {
+    "reject_single_character_name": {
+      "defect": "Reject a one-byte cell name.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/admin/cell_operator/order_step.rs", "find": "    name_len > 0\n}", "replace": "    name_len > 1\n}"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/admin/cell_operator/order_step.rs", "function": "names_cell", "category": "postcondition not satisfied"}]
+    },
     "forget_new_floor": {
       "defect": "Keep the old history floor when a later commit expires.",
       "mutate": [{"file": "verification/verus/w39_c02_steps/laws.rs", "find": "ensures !state_step::carried(Some(state_step::later_of(from, at)), cursor),", "replace": "ensures !state_step::carried(Some(from), cursor),"}],

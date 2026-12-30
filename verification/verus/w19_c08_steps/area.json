@@ -91,6 +91,16 @@
     "proof::laws::a_told_trouble_stays_told": "verification/verus/w19_c08_steps/laws.rs"
   },
   "controls": {
+    "seek_as_key": {
+      "defect": "Decode a seek strategy as a key lookup.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "find": "3 => Some(Choice::Seek),", "replace": "3 => Some(Choice::Key),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "function": "strategy_class", "category": "postcondition not satisfied"}]
+    },
+    "primary_as_ordered": {
+      "defect": "Decode primary access as ordered access.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "find": "12 => Some(Access::Primary),", "replace": "12 => Some(Access::Ordered),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "function": "access_class", "category": "postcondition not satisfied"}]
+    },
     "w19_c08_two_keys_have_one_successor": {
       "defect": "Let two keys go on from one place.",
       "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "owner_step::next_key(other),\n    ensures one == other,", "replace": "owner_step::next_key(other),\n    ensures one != other,"}],
