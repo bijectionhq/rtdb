@@ -1266,8 +1266,8 @@
       "mutate": [
         {
           "file": "rust/crates/gc/src/disposal_evidence_step.rs",
-          "find": "        None => false,\n    }\n}\n\n/// Whether a record is",
-          "replace": "        None => true,\n    }\n}\n\n/// Whether a record is"
+          "find": "pub fn stopped(parent_ended: Option<bool>) -> bool {\n    match parent_ended {\n        Some(ended) => ended,\n        None => false,\n    }\n}",
+          "replace": "pub fn stopped(parent_ended: Option<bool>) -> bool {\n    match parent_ended {\n        Some(ended) => ended,\n        None => true,\n    }\n}"
         }
       ],
       "expect": [

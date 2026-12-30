@@ -311,8 +311,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/run_index/run_index_step.rs",
-          "find": "    rewrites && !membership\n}\n\n/// How many",
-          "replace": "    rewrites\n}\n\n/// How many"
+          "find": "pub(crate) fn keeps_first_format(rewrites: bool, membership: bool) -> bool {\n    rewrites && !membership\n}",
+          "replace": "pub(crate) fn keeps_first_format(rewrites: bool, membership: bool) -> bool {\n    rewrites\n}"
         }
       ],
       "expect": [
@@ -515,8 +515,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/typed/router_maintenance_step.rs",
-          "find": "    written < floor_time || at < floor\n}\n\n/// `own`",
-          "replace": "    written < floor_time\n}\n\n/// `own`"
+          "find": "pub(super) fn activation_lost(written: i64, floor_time: i64, at: u64, floor: u64) -> bool {\n    written < floor_time || at < floor\n}",
+          "replace": "pub(super) fn activation_lost(written: i64, floor_time: i64, at: u64, floor: u64) -> bool {\n    written < floor_time\n}"
         }
       ],
       "expect": [
@@ -855,8 +855,8 @@
       "mutate": [
         {
           "file": "rust/crates/keys/src/keyrings/keyring/keyring_step.rs",
-          "find": "    (name.len() == 1 && name[0] == 46) || (name.len() == 2 && name[0] == 46 && name[1] == 46)\n}\n\n/// Whether `name`",
-          "replace": "    name.len() == 1 && name[0] == 46\n}\n\n/// Whether `name`"
+          "find": "pub(super) fn relative_name(name: &[u8]) -> bool {\n    (name.len() == 1 && name[0] == 46) || (name.len() == 2 && name[0] == 46 && name[1] == 46)\n}",
+          "replace": "pub(super) fn relative_name(name: &[u8]) -> bool {\n    name.len() == 1 && name[0] == 46\n}"
         }
       ],
       "expect": [
@@ -1110,8 +1110,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/credit_step.rs",
-          "find": "    slack >= chunk\n}\n\n/// The slack",
-          "replace": "    slack > chunk\n}\n\n/// The slack"
+          "find": "pub(crate) fn settles(slack: usize, chunk: usize) -> bool {\n    slack >= chunk\n}",
+          "replace": "pub(crate) fn settles(slack: usize, chunk: usize) -> bool {\n    slack > chunk\n}"
         }
       ],
       "expect": [

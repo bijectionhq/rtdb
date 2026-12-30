@@ -158,8 +158,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/definition_search_step.rs",
-          "find": "    None\n}\n\n/// The only",
-          "replace": "    Some(0)\n}\n\n/// The only"
+          "find": "pub(crate) fn unnamed() -> Option<u32> {\n    None\n}",
+          "replace": "pub(crate) fn unnamed() -> Option<u32> {\n    Some(0)\n}"
         }
       ],
       "expect": [
@@ -311,8 +311,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
-          "find": "    Numbers { generation, floor: next.floor, closes_after_micros: next.closes_after_micros }\n}\n\n/// A round",
-          "replace": "    Numbers { generation, floor: generation, closes_after_micros: next.closes_after_micros }\n}\n\n/// A round"
+          "find": "pub(super) fn advanced(generation: u64, next: NextFloor) -> Numbers {\n    Numbers { generation, floor: next.floor, closes_after_micros: next.closes_after_micros }\n}",
+          "replace": "pub(super) fn advanced(generation: u64, next: NextFloor) -> Numbers {\n    Numbers { generation, floor: generation, closes_after_micros: next.closes_after_micros }\n}"
         }
       ],
       "expect": [
@@ -447,8 +447,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/change_positions/positions_step.rs",
-          "find": "    (((hash as u64) >> bits) << bits) as u32\n}\n\n/// The start",
-          "replace": "    hash\n}\n\n/// The start"
+          "find": "pub(crate) fn block_start(hash: u32, bits: u32) -> u32 {\n    (((hash as u64) >> bits) << bits) as u32\n}",
+          "replace": "pub(crate) fn block_start(hash: u32, bits: u32) -> u32 {\n    hash\n}"
         }
       ],
       "expect": [

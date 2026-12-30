@@ -828,8 +828,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
-          "find": "    top >= 0x8000_0000_0000_0000\n}\n\n/// The contributors",
-          "replace": "    top > 0x8000_0000_0000_0000\n}\n\n/// The contributors"
+          "find": "pub(crate) fn is_negative(top: u64) -> bool {\n    top >= 0x8000_0000_0000_0000\n}",
+          "replace": "pub(crate) fn is_negative(top: u64) -> bool {\n    top > 0x8000_0000_0000_0000\n}"
         }
       ],
       "expect": [

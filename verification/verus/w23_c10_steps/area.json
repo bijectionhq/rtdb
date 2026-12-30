@@ -712,8 +712,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-membership/src/rank_step.rs",
-          "find": "        Ordering::Greater => Ordering::Less,\n    }\n}\n\n/// Whether an order",
-          "replace": "        Ordering::Greater => Ordering::Greater,\n    }\n}\n\n/// Whether an order"
+          "find": "pub(super) fn reversed(order: Ordering) -> Ordering {\n    match order {\n        Ordering::Less => Ordering::Greater,\n        Ordering::Equal => Ordering::Equal,\n        Ordering::Greater => Ordering::Less,\n    }\n}",
+          "replace": "pub(super) fn reversed(order: Ordering) -> Ordering {\n    match order {\n        Ordering::Less => Ordering::Greater,\n        Ordering::Equal => Ordering::Equal,\n        Ordering::Greater => Ordering::Greater,\n    }\n}"
         }
       ],
       "expect": [
@@ -882,8 +882,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/token_keys_step.rs",
-          "find": "        None => Walk { number: walk.number, key: walk.key, open: false },\n    }\n}\n\n/// Whether a walk",
-          "replace": "        None => Walk { number: walk.number, key: walk.key, open: true },\n    }\n}\n\n/// Whether a walk"
+          "find": "pub(super) fn walked<K>(walk: Walk<K>, next: u64, found: Option<K>) -> Walk<K> {\n    match found {\n        Some(key) => Walk { number: next, key, open: walk.open },\n        None => Walk { number: walk.number, key: walk.key, open: false },\n    }\n}",
+          "replace": "pub(super) fn walked<K>(walk: Walk<K>, next: u64, found: Option<K>) -> Walk<K> {\n    match found {\n        Some(key) => Walk { number: next, key, open: walk.open },\n        None => Walk { number: walk.number, key: walk.key, open: true },\n    }\n}"
         }
       ],
       "expect": [

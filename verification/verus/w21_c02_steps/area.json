@@ -344,8 +344,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
-          "find": "{ held - less } else { 0 }\n}\n\n/// The bytes that a held unit",
-          "replace": "{ held } else { 0 }\n}\n\n/// The bytes that a held unit"
+          "find": "pub(super) fn shrunk(held: usize, less: usize) -> usize {\n    if less <= held { held - less } else { 0 }\n}",
+          "replace": "pub(super) fn shrunk(held: usize, less: usize) -> usize {\n    if less <= held { held } else { 0 }\n}"
         }
       ],
       "expect": [

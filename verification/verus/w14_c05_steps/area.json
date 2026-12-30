@@ -1211,8 +1211,8 @@
       "mutate": [
         {
           "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
-          "find": "        None => false,\n    }\n}\n\n/// Whether a loss is still",
-          "replace": "        None => true,\n    }\n}\n\n/// Whether a loss is still"
+          "find": "pub fn writer_serves(serving: Option<u64>, expected: u64) -> bool {\n    match serving {\n        Some(generation) => generation == expected,\n        None => false,\n    }\n}",
+          "replace": "pub fn writer_serves(serving: Option<u64>, expected: u64) -> bool {\n    match serving {\n        Some(generation) => generation == expected,\n        None => true,\n    }\n}"
         }
       ],
       "expect": [
@@ -1330,8 +1330,8 @@
       "mutate": [
         {
           "file": "rust/crates/keys/src/unit/unit_step.rs",
-          "find": "    start <= end && end <= length\n}\n\n/// A range",
-          "replace": "    start <= end && end < length\n}\n\n/// A range"
+          "find": "pub(crate) fn range_within(start: u64, end: u64, length: u64) -> bool {\n    start <= end && end <= length\n}",
+          "replace": "pub(crate) fn range_within(start: u64, end: u64, length: u64) -> bool {\n    start <= end && end < length\n}"
         }
       ],
       "expect": [
