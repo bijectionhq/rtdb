@@ -155,6 +155,11 @@
     "proof::delivery::receipt_admitted": "rust/crates/changes/src/changes/delivery.rs"
   },
   "controls": {
+    "feed_delivery_advances_key": {
+      "defect": "Lets a position follow itself.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "find": "previous.tx_id.0 < self.tx_id.0", "replace": "previous.tx_id.0 <= self.tx_id.0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "function": "advances", "category": "postcondition not satisfied"}]
+    },
     "a_descending_page_is_read_as_ascending": {
       "defect": "A descending page that is held back is served as an ascending one.",
       "mutate": [

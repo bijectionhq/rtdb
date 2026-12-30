@@ -45,6 +45,21 @@
     "proof::bits::RoleRights::holds_lifecycle": "rust/crates/trust/src/access/bits.rs"
   },
   "controls": {
+    "leaf_rights_admits_access_step": {
+      "defect": "Refuses a feed to a role that shapes and does not read.",
+      "mutate": [{"file": "rust/crates/trust/src/access_step.rs", "find": "AccessVerb::Feed => bits & READ != 0 || bits & SHAPE != 0,", "replace": "AccessVerb::Feed => bits & READ != 0,"}],
+      "expect": [{"file": "rust/crates/trust/src/access_step.rs", "function": "admits", "category": "postcondition not satisfied"}]
+    },
+    "leaf_rights_is_act_access_step": {
+      "defect": "Raises a floor without a role over exactly that database.",
+      "mutate": [{"file": "rust/crates/trust/src/access_step.rs", "find": "        | AccessVerb::Split | AccessVerb::RaiseFloor => true,\n        AccessVerb::Read |", "replace": "        | AccessVerb::Split => true,\n        AccessVerb::RaiseFloor | AccessVerb::Read |"}],
+      "expect": [{"file": "rust/crates/trust/src/access_step.rs", "function": "is_act", "category": "postcondition not satisfied"}]
+    },
+    "leaf_rights_orders_databases_access_step": {
+      "defect": "Lets a role that only retires pools order a database.",
+      "mutate": [{"file": "rust/crates/trust/src/access_step.rs", "find": "rights & !RETIRE_POOL != 0", "replace": "rights != 0"}],
+      "expect": [{"file": "rust/crates/trust/src/access_step.rs", "function": "orders_databases", "category": "postcondition not satisfied"}]
+    },
     "birth_grants_every_possible_right": {
       "defect": "Give a single birth every right available at any birth.",
       "mutate": [{"file": "verification/verus/leaf_rights/laws.rs", "find": "assert(at_birth ==> ever);", "replace": "assert(ever ==> at_birth);"}],

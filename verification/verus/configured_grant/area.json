@@ -16,6 +16,11 @@
     "proof::policy_step::configured_rights": "rust/crates/trust/src/principal/policy_step.rs"
   },
   "controls": {
+    "configured_grant_under_text_lookup": {
+      "defect": "Finds nothing under any name.",
+      "mutate": [{"file": "rust/crates/scalar/src/text_lookup.rs", "find": "    map.get(name)\n", "replace": "    None\n"}],
+      "expect": [{"file": "rust/crates/scalar/src/text_lookup.rs", "function": "under", "category": "postcondition not satisfied"}]
+    },
     "the_default_decides_a_named_database": {
       "defect": "The entry of the database is found and then passed over, so a narrow entry leaves the wider default in force.",
       "mutate": [

@@ -53,6 +53,11 @@
     "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
   },
   "controls": {
+    "change_reach_expiry_window_term": {
+      "defect": "Gives an open window where no term bounds the expiry, so rows without one are left out.",
+      "mutate": [{"file": "rust/crates/read/src/filter/term.rs", "find": "if terms.is_empty() { None } else { Some(window) }", "replace": "Some(window)"}],
+      "expect": [{"file": "rust/crates/read/src/filter/term.rs", "function": "expiry_window", "category": "postcondition not satisfied"}]
+    },
     "an_instant_keeps_its_sign_bit": {
       "defect": "Write an instant without moving its sign bit, so an earlier one sorts after a later one.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "find": "big_endian::encode(signed_order(micros))", "replace": "big_endian::encode(micros as u64)"}],

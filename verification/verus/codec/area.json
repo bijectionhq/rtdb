@@ -94,6 +94,21 @@
     "proof::codec_step::payload_plan": "rust/crates/tx-derive/src/record_codec/codec_step.rs"
   },
   "controls": {
+    "codec_position_placement": {
+      "defect": "Places a frame one position early.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/placement.rs", "find": "Some(previous + 1 + index)", "replace": "Some(previous + index)"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/placement.rs", "function": "position", "category": "postcondition not satisfied"}]
+    },
+    "codec_position_version_line": {
+      "defect": "Finds no position for the version at the origin of the log.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "find": "if at < 0 || at > u64::MAX as i128", "replace": "if at <= 0 || at > u64::MAX as i128"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "function": "position", "category": "postcondition not satisfied"}]
+    },
+    "codec_version_version_line": {
+      "defect": "Reads the log position as the version, without its offset.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "find": "at.checked_add_signed(offset)", "replace": "Some(at)"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "function": "version", "category": "postcondition not satisfied"}]
+    },
     "a_later_position_reads_the_import": {
       "defect": "Refuse a position after the first when the image cannot be read.",
       "mutate": [{"file": "verification/verus/codec/laws.rs", "find": "let out = birth::check(position, origin, read);\n    assert(out is Ok);", "replace": "let out = birth::check(position, origin, read);\n    assert(out is Err);"}],

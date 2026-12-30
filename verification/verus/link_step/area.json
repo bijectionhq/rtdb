@@ -22,6 +22,16 @@
     "proof::laws::answer_prefix": "verification/verus/link_step/laws.rs"
   },
   "controls": {
+    "link_next_line": {
+      "defect": "Stays at the same position.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/line.rs", "find": "Some(Self(self.0 + 1))", "replace": "Some(self)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/line.rs", "function": "next", "category": "postcondition not satisfied"}]
+    },
+    "link_indexed_packet_seal_archive_step": {
+      "defect": "Takes an indexed packet that begins at another slot.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs", "find": "Some(at) => at == first && first == slot,", "replace": "Some(at) => at == first || first == slot,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs", "function": "indexed_packet", "category": "postcondition not satisfied"}]
+    },
     "a_page_starts_past_its_slot": {
       "defect": "Start a page at the slot after the first one.",
       "mutate": [{"file": "verification/verus/link_step/laws.rs", "find": "assert(start + 1 == past_start);", "replace": "assert(start == past_start);"}],

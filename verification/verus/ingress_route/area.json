@@ -47,6 +47,16 @@
     "proof::laws::method_frame_round_trip": "verification/verus/ingress_route/laws.rs"
   },
   "controls": {
+    "ingress_route_check_sole_header_pool_rule": {
+      "defect": "Reports a missing selector as a repeated one.",
+      "mutate": [{"file": "rust/crates/wire/src/pool_rule.rs", "find": "(None, _) => Err(SoleHeaderFault::Missing),", "replace": "(None, _) => Err(SoleHeaderFault::Duplicate),"}],
+      "expect": [{"file": "rust/crates/wire/src/pool_rule.rs", "function": "check_sole_header", "category": "postcondition not satisfied"}]
+    },
+    "ingress_route_feed_end_ingress_call_step": {
+      "defect": "Ends a feed cleanly after a command could not be forwarded.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/ingress_call_step.rs", "find": "Ok(error) => Err(error),", "replace": "Ok(_) => Ok(()),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/ingress_call_step.rs", "function": "feed_end", "category": "postcondition not satisfied"}]
+    },
     "ingress_route_closed_slots_cannot_reuse_a_handshake": {
       "defect": "A closed connection enters the cache lookup as live.",
       "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "slot_action(Some((key, Some(true))), limit, limit)", "replace": "slot_action(Some((key, Some(false))), limit, limit)"}],

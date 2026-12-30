@@ -59,6 +59,11 @@
     "proof::gather::a_sum_forgets_the_order": "rust/crates/storage-encoding/src/gather.rs"
   },
   "controls": {
+    "flat_key_truth_hash_equality_step": {
+      "defect": "Hashes both truth values alike.",
+      "mutate": [{"file": "rust/crates/query-operators/src/keys/equality/equality_step.rs", "find": "if truth { 17 } else { 19 }", "replace": "if truth { 17 } else { 17 }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/keys/equality/equality_step.rs", "function": "truth_hash", "category": "postcondition not satisfied"}]
+    },
     "skipped_hash_loses_tag": {
       "defect": "The skipped reading uses the same hash as an ordinary reading with the same seconds and nanoseconds.",
       "mutate": [{"file": "rust/crates/query-operators/src/keys/equality/equality_step.rs", "find": "    placed ^ 0x5a1f_93d7u32\n}", "replace": "    placed\n}"}],

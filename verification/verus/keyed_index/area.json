@@ -1145,6 +1145,16 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "keyed_index_is_new_keyed_step": {
+      "defect": "Calls an item new when it displaced another.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "replaced.is_none()", "replace": "replaced.is_some()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "is_new", "category": "postcondition not satisfied"}]
+    },
+    "keyed_index_was_present_keyed_step": {
+      "defect": "Calls an item present when its removal returned nothing.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "removed.is_some()", "replace": "removed.is_none()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "was_present", "category": "postcondition not satisfied"}]
+    },
     "an_empty_list_has_a_witness": {
       "defect": "Take an item out of a list that may be empty.",
       "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "requires no_empty_list::<G, T, S, M>(map), map.held(group) is Some,\n    ensures listed(map, group, item),", "replace": "requires map.held(group) is Some,\n    ensures listed(map, group, item),"}],

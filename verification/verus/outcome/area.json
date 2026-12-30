@@ -43,6 +43,21 @@
     "proof::laws::no_call_outlasts_a_limit": "verification/verus/outcome/laws.rs"
   },
   "controls": {
+    "outcome_mark_uncertain_outcome": {
+      "defect": "Leaves an outstanding send without a doubt.",
+      "mutate": [{"file": "rust/crates/value/src/outcome.rs", "find": "*self = Self::InDoubt;", "replace": "*self = Self::Clean;"}],
+      "expect": [{"file": "rust/crates/value/src/outcome.rs", "function": "mark_uncertain", "category": "postcondition not satisfied"}]
+    },
+    "outcome_after_outcome": {
+      "defect": "Forgets the doubt of an unknown fate.",
+      "mutate": [{"file": "rust/crates/value/src/outcome.rs", "find": "Outcome::UnknownFate { .. } => Self::InDoubt,", "replace": "Outcome::UnknownFate { .. } => self,"}],
+      "expect": [{"file": "rust/crates/value/src/outcome.rs", "function": "after", "category": "postcondition not satisfied"}]
+    },
+    "outcome_settle_outcome": {
+      "defect": "Ends a call in doubt with an unmarked error.",
+      "mutate": [{"file": "rust/crates/value/src/outcome.rs", "find": "Self::InDoubt => mark(error),", "replace": "Self::InDoubt => error,"}],
+      "expect": [{"file": "rust/crates/value/src/outcome.rs", "function": "settle", "category": "postcondition not satisfied"}]
+    },
     "a_possible_write_is_read_as_not_applied": {
       "defect": "The effect that may have applied is classified as one that did not.",
       "mutate": [

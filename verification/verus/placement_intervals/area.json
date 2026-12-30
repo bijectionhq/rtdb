@@ -35,6 +35,11 @@
     "proof::laws::lifting_preserves_membership": "verification/verus/placement_intervals/laws.rs"
   },
   "controls": {
+    "placement_intervals_word32_big_endian": {
+      "defect": "Swaps the two high bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "(data[0] as u32) << 24 | (data[1] as u32) << 16 |", "replace": "(data[1] as u32) << 24 | (data[0] as u32) << 16 |"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "word32", "category": "postcondition not satisfied"}]
+    },
     "cell_is_nonempty_boundary": {
       "defect": "Equal endpoints admit an empty range.",
       "mutate": [

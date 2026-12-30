@@ -24,6 +24,11 @@
     "proof::laws::an_instant_decides_alone_in_its_unit": "verification/verus/equal_keys/laws.rs"
   },
   "controls": {
+    "equal_keys_numeric_float_bits": {
+      "defect": "Keeps negative zero apart from zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "else if bits == SIGN { 0 } else { bits }", "replace": "else if bits == SIGN { SIGN } else { bits }"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "numeric", "category": "postcondition not satisfied"}]
+    },
     "compare_the_left_boolean_twice": {
       "defect": "A flat boolean key compares the left cell with itself.",
       "mutate": [

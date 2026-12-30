@@ -27,6 +27,16 @@
     "proof::laws::an_open_birth_takes_nothing": "verification/verus/outside_readers/laws.rs"
   },
   "controls": {
+    "outside_readers_onward_reading_order": {
+      "defect": "Reads again the databases that nobody visited yet, as if every one was read.",
+      "mutate": [{"file": "rust/crates/reclaim/src/reading_order.rs", "find": "return Again::Visit(due);", "replace": "return Again::Read(due);"}],
+      "expect": [{"file": "rust/crates/reclaim/src/reading_order.rs", "function": "onward", "category": "postcondition not satisfied"}]
+    },
+    "outside_readers_pass_due_joins": {
+      "defect": "Passes over a root that no audit judged.",
+      "mutate": [{"file": "rust/crates/erasure/src/joins.rs", "find": "later || !all_judged(judged)", "replace": "later && !all_judged(judged)"}],
+      "expect": [{"file": "rust/crates/erasure/src/joins.rs", "function": "pass_due", "category": "postcondition not satisfied"}]
+    },
     "an_open_reader_is_passed": {
       "defect": "Follow the way through a family that is not decided yet.",
       "mutate": [{"file": "verification/verus/outside_readers/laws.rs", "find": "        forall|i: int| 0 <= i < found.len() ==> !is_open(#[trigger] found[i]),\n        listed(f, members, readings, found),\n        path(f, members, way),\n        0 <= k < way.len(),\n    ensures known(members, way[k]),", "replace": "        listed(f, members, readings, found),\n        path(f, members, way),\n        0 <= k < way.len(),\n    ensures known(members, way[k]),"}],

@@ -27,6 +27,11 @@
     "proof::recovery_step::next_judgement": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs"
   },
   "controls": {
+    "seat_recovery_classify_outcome": {
+      "defect": "Repeats the key while an earlier send is in doubt.",
+      "mutate": [{"file": "rust/crates/value/src/outcome.rs", "find": "    if prior_unknown {\n        return Fate::Unknown { recourse: Recourse::Resolve };", "replace": "    if prior_unknown {\n        return Fate::Unknown { recourse: Recourse::SameKey };"}],
+      "expect": [{"file": "rust/crates/value/src/outcome.rs", "function": "classify", "category": "postcondition not satisfied"}]
+    },
     "default_context_allows_local_reset": {
       "defect": "A fresh context permits local reset before the writer observes a serving seat at the prefix.",
       "mutate": [{

@@ -50,6 +50,21 @@
     "proof::total_canonical": "verification/verus/owner_counter_step/proof.rs"
   },
   "controls": {
+    "owner_counter_batch_standing_owner_counters_step": {
+      "defect": "Starts a batch with one try already spent.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/owner_counters_step.rs", "find": "(closes, Some((amount, 0)))", "replace": "(closes, Some((amount, 1)))"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/owner_counters_step.rs", "function": "batch_standing", "category": "postcondition not satisfied"}]
+    },
+    "owner_counter_add_amount_owner_counters_step": {
+      "defect": "Refuses a sum that just fits.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/owner_counters_step.rs", "find": "if previous > u128::MAX - increment", "replace": "if previous >= u128::MAX - increment"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/owner_counters_step.rs", "function": "add_amount", "category": "postcondition not satisfied"}]
+    },
+    "owner_counter_noted_owner_counters_step": {
+      "defect": "Calls an amount fresh once it was tried.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/owner_counters_step.rs", "find": "(Some(due), tries == 0)", "replace": "(Some(due), tries != 0)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/owner_counters_step.rs", "function": "noted", "category": "postcondition not satisfied"}]
+    },
     "a_tenure_is_written_for_owner_zero": {
       "defect": "The tenure is written for owner zero.",
       "mutate": [

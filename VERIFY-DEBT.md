@@ -14230,3 +14230,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The `verus-areas` index of `TRACE.md` is generated and was not edited by hand, so its control counts are owed a render.
   - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `group_steps`, `interest_keys`, `keyset_order`, `root_frame`, `settled_keys`, `w21_c11_steps`, `w22_c14_steps`.
   - [ ] Run `python3 verification/rtdb/proof_index.py --write`.
+- **test(bindings): 39 admission, codec, outcome, ordering and counter contracts of 22 areas are challenged (2026-12-30, by reading).** Each was required by its area, and no control of that area expected it to fail.
+  The in-place register already challenged each function. 35 of these edits plant other defects there, and those of `feed_end`, `is_new`, `was_present` and `settle` repeat its edit in the area.
+  Each edit changes the body of the shipped function and leaves its contract alone, so that its own check should fail and no caller's.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
+  A throwaway text search counted each edit once in its source and found it in the function that must fail.
+  The counts of these areas in `TRACE.md` were set from their registers by hand, not by its renderer.
+  - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `analytical_admission`, `batch_shape`, `census_rows`, `change_images`, `change_reach`, `codec`, `configured_grant`, `equal_keys`, `feed_delivery`, `flat_key`, `ingress_route`, `keyed_index`, `leaf_rights`, `link_step`, `loss_run`, `outcome`, `outside_readers`, `owner_counter_step`, `page_reach`, `placement_intervals`, `seat_recovery`, `w19_c03_steps`.

@@ -78,6 +78,16 @@
     "proof::laws::a_covered_floor_stays_covered": "verification/verus/w19_c03_steps/laws.rs"
   },
   "controls": {
+    "w19_c03_lower_edge_keyed_step": {
+      "defect": "Finds the lower bound itself.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "Some(after) => Edge::Past(after),", "replace": "Some(after) => Edge::Upto(after),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "lower_edge", "category": "postcondition not satisfied"}]
+    },
+    "w19_c03_upper_edge_keyed_step": {
+      "defect": "Leaves out the upper bound itself.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "Some(through) => Edge::Upto(through),", "replace": "Some(through) => Edge::Past(through),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "upper_edge", "category": "postcondition not satisfied"}]
+    },
     "w19_c03_suppress_member": {
       "defect": "Apply column suppression to nested underscore members.",
       "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "audit_step::Scope::Member, name, value, null", "replace": "audit_step::Scope::Column(first), name, value, null"}],

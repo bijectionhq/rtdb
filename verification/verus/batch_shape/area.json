@@ -95,6 +95,16 @@
     "proof::selection_step::view_step": "rust/crates/query-operators/src/keys/selection/selection_step.rs"
   },
   "controls": {
+    "batch_shape_direct_record_step": {
+      "defect": "Drops a direct column.",
+      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "    Some((vector, None))\n", "replace": "    None\n"}],
+      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "direct", "category": "postcondition not satisfied"}]
+    },
+    "batch_shape_gathered_record_step": {
+      "defect": "Drops the storage that a gathered column borrows from.",
+      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "    (vector, Some(scratch))\n", "replace": "    (vector, None)\n"}],
+      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "gathered", "category": "postcondition not satisfied"}]
+    },
     "allow_extra_columns": {
       "defect": "Accept columns without corresponding fields.",
       "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "    columns == fields\n}", "replace": "    columns >= fields\n}"}],

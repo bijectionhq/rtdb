@@ -53,6 +53,21 @@
     "proof::refusal_step::status_detail_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs"
   },
   "controls": {
+    "analytical_admission_charge_each_fields_rule": {
+      "defect": "Leaves the charge out of the memory.",
+      "mutate": [{"file": "rust/crates/wire/src/fields_rule.rs", "find": "memory.saturating_add(each)", "replace": "memory"}],
+      "expect": [{"file": "rust/crates/wire/src/fields_rule.rs", "function": "charge_each", "category": "postcondition not satisfied"}]
+    },
+    "analytical_admission_merge_walks_fields_rule": {
+      "defect": "Forgets that the child held too many fields.",
+      "mutate": [{"file": "rust/crates/wire/src/fields_rule.rs", "find": "too_many: prior.too_many || part.too_many,", "replace": "too_many: prior.too_many,"}],
+      "expect": [{"file": "rust/crates/wire/src/fields_rule.rs", "function": "merge_walks", "category": "postcondition not satisfied"}]
+    },
+    "analytical_admission_told_arrow_w39_step": {
+      "defect": "Believes a malformed refusal.",
+      "mutate": [{"file": "rust/crates/client/src/arrow/arrow_w39_step.rs", "find": "        Told::Malformed\n", "replace": "        Told::Refused\n"}],
+      "expect": [{"file": "rust/crates/client/src/arrow/arrow_w39_step.rs", "function": "told", "category": "postcondition not satisfied"}]
+    },
     "proxy_loses_busy_code": {
       "defect": "Strip the producer code from the proxied Busy status before erasure classification.",
       "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"status(&kind, None, Some(code.as_str().as_bytes()), erased)","replace":"status(&kind, None, None, erased)"}],

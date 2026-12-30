@@ -26,6 +26,11 @@
     "proof::laws::a_silent_head_gives_up_no_successor": "verification/verus/loss_run/laws.rs"
   },
   "controls": {
+    "loss_run_loss_call_succession": {
+      "defect": "Answers a call with the succession that another order made.",
+      "mutate": [{"file": "rust/crates/cell/src/decide/succession.rs", "find": "if named == successor && same_order {\n", "replace": "if named == successor || same_order {\n"}],
+      "expect": [{"file": "rust/crates/cell/src/decide/succession.rs", "function": "loss_call", "category": "postcondition not satisfied"}]
+    },
     "the_driver_repeats_a_read_without_consuming_the_answer": {
       "defect": "The driver can repeat the same stage forever after an answer.",
       "mutate": [

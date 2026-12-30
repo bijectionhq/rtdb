@@ -34,6 +34,11 @@
     "proof::laws::a_restored_calendar_is_the_kept_one": "verification/verus/census_rows/laws.rs"
   },
   "controls": {
+    "census_rows_genesis_live_step": {
+      "defect": "Starts the moment of the empty census at zero, after rows that it must predate.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/census/live_step.rs", "find": "summary_fields(initial_clocks(), aggregate)", "replace": "summary_fields(clocks(origin(), 0), aggregate)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/census/live_step.rs", "function": "genesis", "category": "postcondition not satisfied"}]
+    },
     "duplicate_time": {
       "defect": "Set both clock coordinates to the row time.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/census/live_step.rs", "find": "    Clocks { time, moment }\n", "replace": "    Clocks { time, moment: time }\n"}],

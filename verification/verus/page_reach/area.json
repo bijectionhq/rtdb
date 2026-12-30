@@ -225,6 +225,11 @@
     "proof::path::ObjectKey::clone": "rust/crates/blob/src/key/path.rs"
   },
   "controls": {
+    "page_reach_representable_readback": {
+      "defect": "Takes a cut one past the available bits.",
+      "mutate": [{"file": "rust/crates/catalog/src/page_names/readback.rs", "find": "TOP_PAGE_SEQ.checked_add(through).is_some()", "replace": "through <= 0x4000_0000_0000_0000u64"}],
+      "expect": [{"file": "rust/crates/catalog/src/page_names/readback.rs", "function": "representable", "category": "postcondition not satisfied"}]
+    },
     "a_name_ends_in_another_byte": {
       "defect": "End a name in another byte than its digest has last.",
       "mutate": [{"file": "verification/verus/page_reach/mounted.rs", "find": "assert(bytes.last() == fixed::hex(opaque)[63]);", "replace": "assert(bytes.last() != fixed::hex(opaque)[63]);"}],

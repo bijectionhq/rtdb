@@ -52,6 +52,16 @@
     "proof::row_history::sought_rows": "rust/crates/query/src/judge/row_history.rs"
   },
   "controls": {
+    "change_images_expiry_live_at_liveness": {
+      "defect": "Keeps a row live at its expiry.",
+      "mutate": [{"file": "rust/crates/domain/src/liveness.rs", "find": "Some(end) => end > at,", "replace": "Some(end) => end >= at,"}],
+      "expect": [{"file": "rust/crates/domain/src/liveness.rs", "function": "expiry_live_at", "category": "postcondition not satisfied"}]
+    },
+    "change_images_ends_by_time_liveness": {
+      "defect": "Says that time alone ends a row without an expiry.",
+      "mutate": [{"file": "rust/crates/domain/src/liveness.rs", "find": "        Some(_) => expiry_live_at(expires, at),\n        None => false,", "replace": "        Some(_) => expiry_live_at(expires, at),\n        None => true,"}],
+      "expect": [{"file": "rust/crates/domain/src/liveness.rs", "function": "ends_by_time", "category": "postcondition not satisfied"}]
+    },
     "late_witness_uses_early_clock": {
       "defect": "Keep an expired witness by reusing the earlier clock.",
       "mutate": [
