@@ -30,6 +30,11 @@
     "proof::laws::a_claim_that_moves_with_its_decision_holds_at_the_new_time": "verification/verus/claim_step/laws.rs"
   },
   "controls": {
+    "a_reduced_read_misses_a_change": {
+      "defect": "Let the history show other rows at the commit than at the read.",
+      "mutate": [{"file": "verification/verus/claim_step/laws.rs", "find": "                == shown(history[i].seen, history[i].remains, claim.now, claim.now),", "replace": "                != shown(history[i].seen, history[i].remains, claim.now, claim.now),"}],
+      "expect": [{"file": "verification/verus/claim_step/laws.rs", "function": "a_claim_over_a_reduced_read_sees_every_change", "category": "postcondition not satisfied"}]
+    },
     "a_row_lives_at_its_expiry": {
       "defect": "Keep a row live at the instant it expires.",
       "mutate": [{"file": "rust/crates/domain/src/liveness.rs", "find": "Some(end) => end > at,", "replace": "Some(end) => end >= at,"}],

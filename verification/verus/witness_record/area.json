@@ -55,6 +55,11 @@
     "proof::record_step::tenure_result_step": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs"
   },
   "controls": {
+    "a_component_begins_with_a_dot": {
+      "defect": "Read a dot where the text of a component begins with a slash.",
+      "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "assert(text[a.len() as int] == 47u8);", "replace": "assert(text[a.len() as int] == 46u8);"}],
+      "expect": [{"file": "verification/verus/witness_record/laws.rs", "function": "a_key_names_one_list", "category": "assertion failed"}]
+    },
     "witness_record_inclusive_end": {
       "defect": "Count the exclusive keeper end as covered.",
       "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "record_step::tenure_holds(stated, epoch, base, through, cut)", "replace": "record_step::tenure_holds(stated, epoch, base, end, cut)"}],

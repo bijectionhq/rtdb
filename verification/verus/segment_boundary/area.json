@@ -147,6 +147,11 @@
     "proof::evidence_step::tip_at_prefix": "rust/crates/writer/src/pipeline/replay/evidence_step.rs"
   },
   "controls": {
+    "an_absorbed_cut_changes_the_refusal": {
+      "defect": "Let an absorbed cut change the refusal of the first invalid link.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "assert(other.refusal(orders, i) == Some(error));", "replace": "assert(other.refusal(orders, i) != Some(error));"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "rejected", "category": "assertion failed"}]
+    },
     "a_replay_takes_the_written_time": {
       "defect": "Replay a version with the time of its writer.",
       "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "assert(recovered == Some(Some(local_key)));", "replace": "assert(recovered == Some(Some(written_key)));"}],

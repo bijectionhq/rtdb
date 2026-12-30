@@ -41,6 +41,11 @@
     "proof::laws::cursor_questions_obey_eq": "verification/verus/paging/laws.rs"
   },
   "controls": {
+    "a_part_holds_other_rows": {
+      "defect": "Say that a part holds other rows than the listing it was read from.",
+      "mutate": [{"file": "verification/verus/paging/laws.rs", "find": "assert(part.rows@[i] == listing[i]);", "replace": "assert(part.rows@[i] != listing[i]);"}],
+      "expect": [{"file": "verification/verus/paging/laws.rs", "function": "a_merged_page_leaves_no_gap", "category": "assertion failed"}]
+    },
     "later_pages_are_unread": {
       "defect": "Tell the first page for the whole listing.",
       "mutate": [{"file": "verification/verus/paging/laws.rs", "find": "        all_pages_are_the_listing(run, next, size);\n", "replace": ""}],

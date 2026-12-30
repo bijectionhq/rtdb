@@ -24,6 +24,16 @@
     "proof::laws::a_puncture_takes_its_subtree_and_nothing_beside_it": "verification/verus/puncture_cover/laws.rs"
   },
   "controls": {
+    "a_node_misses_its_first_leaf": {
+      "defect": "Leave the first leaf out of the range that a node derives.",
+      "mutate": [{"file": "verification/verus/puncture_cover/laws.rs", "find": "assert(derived <==> start <= leaf < end);", "replace": "assert(derived <==> start < leaf < end);"}],
+      "expect": [{"file": "verification/verus/puncture_cover/laws.rs", "function": "a_node_derives_the_leaves_of_its_range", "category": "assertion failed"}]
+    },
+    "every_leaf_is_gone_or_left": {
+      "defect": "Say that one step of a puncture accounts for every leaf of the tree.",
+      "mutate": [{"file": "verification/verus/puncture_cover/laws.rs", "find": "assert(!(gone && left));", "replace": "assert(gone || left);"}],
+      "expect": [{"file": "verification/verus/puncture_cover/laws.rs", "function": "a_step_leaves_no_punctured_leaf", "category": "assertion failed"}]
+    },
     "an_accepted_cover_derives_a_punctured_leaf": {
       "defect": "Let a node of an accepted cover derive a punctured leaf.",
       "mutate": [{"file": "verification/verus/puncture_cover/proof.rs", "find": "assert(!(cover@[node as int].start <= leaf < cover@[node as int].end));", "replace": "assert(cover@[node as int].start <= leaf < cover@[node as int].end);"}],

@@ -21,6 +21,11 @@
     "proof::laws::one_microsecond_holds_a_tick": "verification/verus/timestamp_floor/laws.rs"
   },
   "controls": {
+    "rounding_parts_equal_instants": {
+      "defect": "Claim that rounding puts equal instants apart.",
+      "mutate": [{"file": "verification/verus/timestamp_floor/laws.rs", "find": "ensures m <= n,", "replace": "ensures m < n,"}],
+      "expect": [{"file": "verification/verus/timestamp_floor/laws.rs", "function": "rounding_keeps_order", "category": "postcondition not satisfied"}]
+    },
     "one_tick_lies_in_two_microseconds": {
       "defect": "Put one tick in two different microseconds.",
       "mutate": [{"file": "verification/verus/timestamp_floor/laws.rs", "find": "ensures m == n,", "replace": "ensures m < n,"}],

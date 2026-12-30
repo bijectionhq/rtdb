@@ -17,6 +17,11 @@
     "proof::laws::a_reached_run_holds_the_row": "verification/verus/run_starts/laws.rs"
   },
   "controls": {
+    "a_partition_starts_inside_another": {
+      "defect": "Say that a partition starts inside another one.",
+      "mutate": [{"file": "verification/verus/run_starts/laws.rs", "find": "assert(!(one.0 < starts[i] < one.1));", "replace": "assert(one.0 < starts[i] < one.1);"}],
+      "expect": [{"file": "verification/verus/run_starts/laws.rs", "function": "rows_share_a_partition", "category": "assertion failed"}]
+    },
     "the_first_reached_run_holds_no_row": {
       "defect": "Claim that the run of a row lies after the first run reached.",
       "mutate": [

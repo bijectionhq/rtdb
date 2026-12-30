@@ -23,6 +23,16 @@
     "proof::production::only_a_member_runs_a_writer": "rust/crates/identity-records/src/pool_role.rs"
   },
   "controls": {
+    "a_writer_states_no_access": {
+      "defect": "Let a process write under a certificate that states no access.",
+      "mutate": [{"file": "rust/crates/identity-records/src/pool_role.rs", "find": "        access == Some(Access::Writer),\n{}", "replace": "        access is None,\n{}"}],
+      "expect": [{"file": "rust/crates/identity-records/src/pool_role.rs", "function": "only_a_member_runs_a_writer", "category": "postcondition not satisfied"}]
+    },
+    "an_issued_role_reads_as_another": {
+      "defect": "Read another role out of the names of an issued certificate.",
+      "mutate": [{"file": "rust/crates/identity-records/src/pool_role.rs", "find": "ensures read == role,", "replace": "ensures read != role,"}],
+      "expect": [{"file": "rust/crates/identity-records/src/pool_role.rs", "function": "an_issued_role_is_read_back", "category": "postcondition not satisfied"}]
+    },
     "an_unstated_access_is_the_writers": {
       "defect": "A data-pool certificate that states no access makes a member.",
       "mutate": [

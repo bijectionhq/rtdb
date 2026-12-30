@@ -40,6 +40,11 @@
     "proof::laws::a_leg_is_found_again": "verification/verus/union_legs/laws.rs"
   },
   "controls": {
+    "a_later_leg_settles_a_conflict": {
+      "defect": "Let a later leg settle names that conflict.",
+      "mutate": [{"file": "verification/verus/union_legs/laws.rs", "find": "assert(after is ConflictingLayouts);", "replace": "assert(!(after is ConflictingLayouts));"}],
+      "expect": [{"file": "verification/verus/union_legs/laws.rs", "function": "a_conflict_survives_later_legs", "category": "assertion failed"}]
+    },
     "a_nullable_value_leg_is_taken_as_the_null_leg": {
       "defect": "A nullable value leg is recorded as the separate null leg.",
       "mutate": [

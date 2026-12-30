@@ -34,6 +34,11 @@
     "proof::open::last_erase": "rust/crates/fold-persisted/src/history/erasure/open.rs"
   },
   "controls": {
+    "a_longer_list_loses_a_name": {
+      "defect": "Say that a list loses an earlier name when it grows.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/erasure/open.rs", "find": "assert(named.push(at)[t] == erase);", "replace": "assert(named.push(at)[t] != erase);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/erasure/open.rs", "function": "a_longer_list_keeps_its_names", "category": "assertion failed"}]
+    },
     "open_start_closes": {
       "defect": "Close the start of a still open erase when the next erase arrives.",
       "mutate": [{"file": "verification/verus/told_erases/laws.rs", "find": "assert(!next.has_closed(open.line()[i].start));", "replace": "assert(next.has_closed(open.line()[i].start));"}],

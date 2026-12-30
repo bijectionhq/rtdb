@@ -39,6 +39,11 @@
     "proof::told_end::terminal_look_step": "rust/crates/head-look/src/told_end.rs"
   },
   "controls": {
+    "a_silent_head_exits_with_zero": {
+      "defect": "Exit with zero where no end was settled.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "assert(code != 0);", "replace": "assert(code == 0);"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "only_an_end_exits_with_zero", "category": "assertion failed"}]
+    },
     "law_invent_drop_record": {
       "defect": "Supply a nonexistent drop record for a silent head.",
       "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "told_end(end, false, loss, name)", "replace": "told_end(end, true, loss, name)"}],

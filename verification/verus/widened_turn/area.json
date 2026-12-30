@@ -12,6 +12,11 @@
     "proof::a_commit_that_reaches_a_guard_reaches_the_widened_turn": "verification/verus/widened_turn/proof.rs"
   },
   "controls": {
+    "the_widened_turn_leaves_a_guard_out": {
+      "defect": "Say that the widened footprint does not hold a guard of the original.",
+      "mutate": [{"file": "verification/verus/widened_turn/proof.rs", "find": "assert(named::holds(tables@, sections@, one));", "replace": "assert(!named::holds(tables@, sections@, one));"}],
+      "expect": [{"file": "verification/verus/widened_turn/proof.rs", "function": "a_commit_that_reaches_a_guard_reaches_the_widened_turn", "category": "assertion failed"}]
+    },
     "omit_a_section": {
       "defect": "A widened footprint does not name a section that a guard reads.",
       "mutate": [

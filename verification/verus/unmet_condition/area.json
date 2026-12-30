@@ -15,6 +15,21 @@
     "proof::laws::a_lone_test_is_refused_where_no_row_meets_it": "verification/verus/unmet_condition/laws.rs"
   },
   "controls": {
+    "a_lone_test_passes_where_no_row_meets_it": {
+      "defect": "Pass a lone test that no row can meet.",
+      "mutate": [{"file": "verification/verus/unmet_condition/laws.rs", "find": "assert(out is Some == unmeetable(conjuncts@[0]));", "replace": "assert(out is None == unmeetable(conjuncts@[0]));"}],
+      "expect": [{"file": "verification/verus/unmet_condition/laws.rs", "function": "a_lone_test_is_refused_where_no_row_meets_it", "category": "assertion failed"}]
+    },
+    "a_condition_that_a_row_can_meet_is_refused": {
+      "defect": "Refuse a condition of which a row can meet every conjunct.",
+      "mutate": [{"file": "verification/verus/unmet_condition/laws.rs", "find": "assert(out is None);", "replace": "assert(out is Some);"}],
+      "expect": [{"file": "verification/verus/unmet_condition/laws.rs", "function": "a_condition_that_a_row_can_meet_passes", "category": "assertion failed"}]
+    },
+    "a_row_meets_a_refused_conjunct": {
+      "defect": "Say that a row meets the conjunct for which its guard is refused.",
+      "mutate": [{"file": "verification/verus/unmet_condition/laws.rs", "find": "assert(!meets[at as int]);", "replace": "assert(meets[at as int]);"}],
+      "expect": [{"file": "verification/verus/unmet_condition/laws.rs", "function": "a_refused_guard_could_never_fail", "category": "assertion failed"}]
+    },
     "an_empty_key_is_a_key": {
       "defect": "A guard over an empty key is admitted, and it can never fail.",
       "mutate": [

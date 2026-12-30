@@ -17,6 +17,16 @@
     "proof::laws::a_walk_passes_only_displaced_starts": "verification/verus/staged_masks/laws.rs"
   },
   "controls": {
+    "a_walk_passes_a_shown_start": {
+      "defect": "Say that a start which a walk passes is not displaced.",
+      "mutate": [{"file": "verification/verus/staged_masks/laws.rs", "find": "assert(held(ranges, at));", "replace": "assert(!held(ranges, at));"}],
+      "expect": [{"file": "verification/verus/staged_masks/laws.rs", "function": "a_walk_passes_only_displaced_starts", "category": "assertion failed"}]
+    },
+    "an_edit_loses_a_displaced_range": {
+      "defect": "Say that the greater range of an edit does not cover what was displaced.",
+      "mutate": [{"file": "verification/verus/staged_masks/laws.rs", "find": "assert(owed(left, whole, displaced));", "replace": "assert(!owed(left, whole, displaced));"}],
+      "expect": [{"file": "verification/verus/staged_masks/laws.rs", "function": "an_edit_brings_nothing_back", "category": "assertion failed"}]
+    },
     "an_edit_forgets_the_range_that_it_overlaps": {
       "defect": "A committed sample comes back that an earlier edit of the transaction removed, because a later edit overlaps that one.",
       "mutate": [

@@ -15,6 +15,11 @@
     "proof::earliest_end::earliest_end": "rust/crates/query/src/erase/dated_work/earliest_end.rs"
   },
   "controls": {
+    "a_mint_closes_before_its_window": {
+      "defect": "Close a mint before the window of its class is over.",
+      "mutate": [{"file": "verification/verus/typed_steps/laws.rs", "find": "assert(end - mint == window);", "replace": "assert(end - mint < window);"}],
+      "expect": [{"file": "verification/verus/typed_steps/laws.rs", "function": "mint_closes_at_the_class_window", "category": "assertion failed"}]
+    },
     "request_renewed_at_decision": {
       "defect": "The original request lifetime starts again when the decision is taken.",
       "mutate": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "find": "expires as i128 - issued as i128", "replace": "expires as i128 - decision as i128"}],

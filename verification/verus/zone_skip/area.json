@@ -14,6 +14,11 @@
     "proof::laws::a_conservative_page_is_opened": "verification/verus/zone_skip/laws.rs"
   },
   "controls": {
+    "a_conservative_page_is_passed_over": {
+      "defect": "Pass over a page that says nothing of its rows.",
+      "mutate": [{"file": "verification/verus/zone_skip/laws.rs", "find": "assert(out is MayMatch);", "replace": "assert(!(out is MayMatch));"}],
+      "expect": [{"file": "verification/verus/zone_skip/laws.rs", "function": "a_conservative_page_is_opened", "category": "assertion failed"}]
+    },
     "the_empty_slot_is_closed": {
       "defect": "Find an empty slot among the closed ones.",
       "mutate": [{"file": "verification/verus/zone_skip/laws.rs", "find": "requires slots & !closed == 0, slots & slot == slot, slot != 0,", "replace": "requires slots & !closed == 0, slots & slot == slot,"}],

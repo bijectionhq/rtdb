@@ -17,6 +17,16 @@
     "proof::laws::a_change_elsewhere_leaves_an_instant": "verification/verus/series_window/laws.rs"
   },
   "controls": {
+    "a_change_elsewhere_moves_an_instant": {
+      "defect": "Let a change elsewhere move the sample that a fixed instant shows.",
+      "mutate": [{"file": "verification/verus/series_window/laws.rs", "find": "assert(back_of(later, t, back));\n        }", "replace": "assert(!back_of(later, t, back));\n        }"}],
+      "expect": [{"file": "verification/verus/series_window/laws.rs", "function": "a_change_elsewhere_leaves_an_instant", "category": "assertion failed"}]
+    },
+    "a_change_elsewhere_moves_the_next_sample": {
+      "defect": "Let a change elsewhere move the sample that comes after the present.",
+      "mutate": [{"file": "verification/verus/series_window/laws.rs", "find": "assert(ahead_of(later, t, ahead));", "replace": "assert(!ahead_of(later, t, ahead));"}],
+      "expect": [{"file": "verification/verus/series_window/laws.rs", "function": "a_change_elsewhere_leaves_the_present", "category": "assertion failed"}]
+    },
     "the_present_does_not_see_what_ends_it": {
       "defect": "A read of the present looks no further than its instant, and its answer goes on when the next sample begins.",
       "mutate": [

@@ -48,6 +48,11 @@
     "proof::laws::absent_rows_read_as_null": "verification/verus/picked_rows/laws.rs"
   },
   "controls": {
+    "a_span_ends_past_every_page": {
+      "defect": "Say that a span ends past the greatest length of a page.",
+      "mutate": [{"file": "verification/verus/picked_rows/laws.rs", "find": "assert(span.start + reach(span) <= usize::MAX);", "replace": "assert(span.start + reach(span) > usize::MAX);"}],
+      "expect": [{"file": "verification/verus/picked_rows/laws.rs", "function": "spans_read_as_their_parts", "category": "assertion failed"}]
+    },
     "a_mask_without_hidden_bits": {
       "defect": "Refuse to select all rows where no bit is hidden.",
       "mutate": [{"file": "verification/verus/picked_rows/laws.rs", "find": "visible + hidden == bits, hidden > 0,", "replace": "visible + hidden == bits,"}],

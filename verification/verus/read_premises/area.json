@@ -17,6 +17,11 @@
     "proof::premise::a_page_inside_a_section_reads_committed_rows": "rust/crates/read/src/query/premise.rs"
   },
   "controls": {
+    "a_page_inside_a_section_reads_staged_rows": {
+      "defect": "Read staged rows for a cursor inside a section.",
+      "mutate": [{"file": "rust/crates/read/src/query/premise.rs", "find": "ensures !asked.staged,", "replace": "ensures asked.staged,"}],
+      "expect": [{"file": "rust/crates/read/src/query/premise.rs", "function": "a_page_inside_a_section_reads_committed_rows", "category": "postcondition not satisfied"}]
+    },
     "read_premises_fold_kind": {
       "defect": "A complete group read can resume inside a partial aggregate.",
       "mutate": [

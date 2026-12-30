@@ -35,6 +35,11 @@
     "proof::float_bits::bounds_a_range": "rust/crates/scalar/src/float_bits.rs"
   },
   "controls": {
+    "a_range_contradicts_sql": {
+      "defect": "Let the range of a comparison hold exactly the values that SQL leaves out.",
+      "mutate": [{"file": "verification/verus/sql_key_order/laws.rs", "find": "ensures admits(op, held, value) == answered(op, order),", "replace": "ensures admits(op, held, value) != answered(op, order),"}],
+      "expect": [{"file": "verification/verus/sql_key_order/laws.rs", "function": "a_range_answers_sql", "category": "postcondition not satisfied"}]
+    },
     "two_floats_are_compared_backwards": {
       "defect": "The held float and the bound are exchanged.",
       "mutate": [

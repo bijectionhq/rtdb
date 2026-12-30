@@ -30,6 +30,11 @@
     "proof::laws::a_grant_stands": "verification/verus/reservation_grants/laws.rs"
   },
   "controls": {
+    "alike_grants_differ_in_a_receipt": {
+      "defect": "Say that two grants that are alike hold different receipts of a conflict.",
+      "mutate": [{"file": "verification/verus/reservation_grants/laws.rs", "find": "assert((a.receipts)(conflict) == (b.receipts)(conflict));", "replace": "assert((a.receipts)(conflict) != (b.receipts)(conflict));"}],
+      "expect": [{"file": "verification/verus/reservation_grants/laws.rs", "function": "one_step", "category": "assertion failed"}]
+    },
     "a_step_without_the_steps_before_it": {
       "defect": "Fold the last record over two books whose earlier records were not compared.",
       "mutate": [{"file": "verification/verus/reservation_grants/laws.rs", "find": "        every_step(a, b, records.drop_last());\n", "replace": ""}],

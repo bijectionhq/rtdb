@@ -35,6 +35,11 @@
     "proof::laws::an_admitted_key_passed_its_check": "verification/verus/register_key/laws.rs"
   },
   "controls": {
+    "a_key_spells_another_family": {
+      "defect": "Say that a key does not spell the family that it lies in.",
+      "mutate": [{"file": "verification/verus/register_key/laws.rs", "find": "assert(key[end + i] == a[i]);", "replace": "assert(key[end + i] != a[i]);"}],
+      "expect": [{"file": "verification/verus/register_key/laws.rs", "function": "a_key_has_one_family", "category": "assertion failed"}]
+    },
     "a_foreign_family_owns_the_key": {
       "defect": "Find a scope in a key of another family.",
       "mutate": [{"file": "verification/verus/register_key/laws.rs", "find": "assert(found is None);", "replace": "assert(found is Some);"}],

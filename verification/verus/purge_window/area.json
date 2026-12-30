@@ -17,6 +17,16 @@
     "proof::a_retired_database_waits_for_its_disposal": "verification/verus/purge_window/proof.rs"
   },
   "controls": {
+    "a_retired_database_settles_undisposed": {
+      "defect": "Settle a window whose retired database has no disposal.",
+      "mutate": [{"file": "verification/verus/purge_window/proof.rs", "find": "assert(judged is Err) by {", "replace": "assert(judged is Ok) by {"}],
+      "expect": [{"file": "verification/verus/purge_window/proof.rs", "function": "a_retired_database_waits_for_its_disposal", "category": "assertion failed"}]
+    },
+    "a_settled_member_is_not_discharged": {
+      "defect": "Say that a settled window does not discharge its members.",
+      "mutate": [{"file": "verification/verus/purge_window/proof.rs", "find": "assert(production::discharges(members@[i], ways@[i]));", "replace": "assert(!production::discharges(members@[i], ways@[i]));"}],
+      "expect": [{"file": "verification/verus/purge_window/proof.rs", "function": "a_settled_window_discharges_every_database", "category": "assertion failed"}]
+    },
     "an_unnamed_position_discharges_the_erase": {
       "defect": "A position that no claim names is taken as a named one.",
       "mutate": [

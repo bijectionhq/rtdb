@@ -63,6 +63,11 @@
     "proof::page_step::entity_key": "rust/crates/file-rewrite/src/page_values/page_step.rs"
   },
   "controls": {
+    "the_order_of_two_rings_matters": {
+      "defect": "Let the order of two rings decide whether a third parts them.",
+      "mutate": [{"file": "verification/verus/w18_c04_steps/laws.rs", "find": "ensures overlay_step::unparted(holds, i, j, k) == overlay_step::unparted(holds, j, i, k),", "replace": "ensures overlay_step::unparted(holds, i, j, k) != overlay_step::unparted(holds, j, i, k),"}],
+      "expect": [{"file": "verification/verus/w18_c04_steps/laws.rs", "function": "a_ring_parts_two_in_either_order", "category": "postcondition not satisfied"}]
+    },
     "w18_c04_intersect_self": {
       "defect": "Intersect the second operand with itself on reversal.",
       "mutate": [{"file": "verification/verus/w18_c04_steps/laws.rs", "find": "== overlay_step::result_holds(overlay_step::Overlay::Intersection, other, one),", "replace": "== overlay_step::result_holds(overlay_step::Overlay::Intersection, other, other),"}],

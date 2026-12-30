@@ -41,6 +41,11 @@
     "proof::laws::an_archived_page_stays_archived": "verification/verus/w24_c01_steps/laws.rs"
   },
   "controls": {
+    "the_first_buckets_always_hold_less": {
+      "defect": "Claim that the first buckets hold less than all, also when they are all.",
+      "mutate": [{"file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs", "find": "ensures total(buckets.take(upto)) <= total(buckets),", "replace": "ensures total(buckets.take(upto)) < total(buckets),"}],
+      "expect": [{"file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs", "function": "first_buckets_hold_no_more", "category": "postcondition not satisfied"}]
+    },
     "header_bytes_reversed": {
       "defect": "Compare the bytes of equal frame lengths in opposite orders.",
       "mutate": [{"file": "verification/verus/w24_c01_steps/laws.rs", "find": "ensures high == other_high, low == other_low,", "replace": "ensures high == other_low, low == other_high,"}],

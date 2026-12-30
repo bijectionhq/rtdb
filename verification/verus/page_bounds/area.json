@@ -37,6 +37,11 @@
     "proof::page_bounds::may_close": "rust/crates/format/src/page_bounds.rs"
   },
   "controls": {
+    "no_page_is_full": {
+      "defect": "Claim that a page always has a row without a value.",
+      "mutate": [{"file": "rust/crates/format/src/page_bounds.rs", "find": "present_among(present, from, to) <= to - from,", "replace": "present_among(present, from, to) < to - from,"}],
+      "expect": [{"file": "rust/crates/format/src/page_bounds.rs", "function": "a_count_speaks_of_each_row", "category": "postcondition not satisfied"}]
+    },
     "an_asked_number_lies_below_the_page": {
       "defect": "Place the lower end of a page above every number that is asked for.",
       "mutate": [{"file": "verification/verus/page_bounds/laws.rs", "find": "&& key_of(ends.0) <= key_of(most)),", "replace": "&& key_of(most) <= key_of(ends.0)),"}],

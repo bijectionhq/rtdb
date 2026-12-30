@@ -28,6 +28,11 @@
     "proof::laws::a_name_that_takes_an_upload_keeps_the_keyring": "verification/verus/ring_end/laws.rs"
   },
   "controls": {
+    "a_kept_keyring_has_ended": {
+      "defect": "Say that a keyring which stays has ended.",
+      "mutate": [{"file": "verification/verus/ring_end/laws.rs", "find": "assert(!ring_ended(claims, inventory, names@));", "replace": "assert(ring_ended(claims, inventory, names@));"}],
+      "expect": [{"file": "verification/verus/ring_end/laws.rs", "function": "a_kept_keyring_names_what_it_waits_for", "category": "assertion failed"}]
+    },
     "a_kept_keyring_is_taken_as_ended": {
       "defect": "The refusal to end the keyring is taken as its end.",
       "mutate": [

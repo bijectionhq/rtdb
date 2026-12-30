@@ -12,6 +12,11 @@
     "proof::laws::a_source_behind_the_line_takes_only_what_the_oldest_inherited": "verification/verus/position_holder/laws.rs"
   },
   "controls": {
+    "a_longer_line_renames_a_holder": {
+      "defect": "Let a database behind the line rename a position that the line holds.",
+      "mutate": [{"file": "verification/verus/position_holder/laws.rs", "find": "assert(short == long);", "replace": "assert(short != long);"}],
+      "expect": [{"file": "verification/verus/position_holder/laws.rs", "function": "a_source_behind_the_line_takes_only_what_the_oldest_inherited", "category": "assertion failed"}]
+    },
     "the_direct_parent_is_named": {
       "defect": "A position that the parent itself inherited is said to be the parent's.",
       "mutate": [

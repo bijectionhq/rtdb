@@ -12,6 +12,11 @@
     "proof::laws::every_document_has_one_place": "verification/verus/patch_groups/laws.rs"
   },
   "controls": {
+    "an_earlier_document_loses_its_place": {
+      "defect": "Say that an earlier document loses its place when a group grows.",
+      "mutate": [{"file": "verification/verus/patch_groups/laws.rs", "find": "assert(after[k] == at as usize);", "replace": "assert(after[k] != at as usize);"}],
+      "expect": [{"file": "verification/verus/patch_groups/laws.rs", "function": "a_group_is_its_label", "category": "assertion failed"}]
+    },
     "no_document_has_a_place": {
       "defect": "the groups are empty",
       "mutate": [

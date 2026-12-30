@@ -31,6 +31,16 @@
     "proof::laws::what_no_page_judged_is_found": "verification/verus/witness_recheck/laws.rs"
   },
   "controls": {
+    "a_witness_to_judge_again_is_not_told": {
+      "defect": "Leave out a witness that has to be judged again.",
+      "mutate": [{"file": "verification/verus/witness_recheck/laws.rs", "find": "assert(told(found, old));", "replace": "assert(!told(found, old));"}],
+      "expect": [{"file": "verification/verus/witness_recheck/laws.rs", "function": "what_no_page_judged_is_found", "category": "assertion failed"}]
+    },
+    "a_witness_loses_its_time": {
+      "defect": "Say that a witness loses its time when others come and leave.",
+      "mutate": [{"file": "verification/verus/witness_recheck/laws.rs", "find": "assert(r.of@.contains_key(id) && r.of@[id] == due);", "replace": "assert(r.of@.contains_key(id) && r.of@[id] != due);"}],
+      "expect": [{"file": "verification/verus/witness_recheck/laws.rs", "function": "a_passed_time_is_found", "category": "assertion failed"}]
+    },
     "keeper_equality_waits": {
       "defect": "A keeper floor exactly at the premise leaves the witness waiting.",
       "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs", "find": "pub fn premise_selected(lower: Option<i64>, premise: i64) -> bool {\n    match lower {\n        Some(lo) => premise <= lo,", "replace": "pub fn premise_selected(lower: Option<i64>, premise: i64) -> bool {\n    match lower {\n        Some(lo) => premise < lo,"}],

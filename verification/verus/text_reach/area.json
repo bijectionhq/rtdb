@@ -15,6 +15,11 @@
     "proof::laws::a_row_that_joins_is_a_candidate": "verification/verus/text_reach/laws.rs"
   },
   "controls": {
+    "a_joining_row_is_no_candidate": {
+      "defect": "Say that no candidate range has an entry of a row that joins.",
+      "mutate": [{"file": "verification/verus/text_reach/laws.rs", "find": "assert(seen(held, out@));", "replace": "assert(!seen(held, out@));"}],
+      "expect": [{"file": "verification/verus/text_reach/laws.rs", "function": "a_row_that_joins_is_a_candidate", "category": "assertion failed"}]
+    },
     "a_found_term_decides_nothing": {
       "defect": "Let a term of the second reading occur and still expect the same answer.",
       "mutate": [{"file": "verification/verus/text_reach/laws.rs", "find": "        forall|i: int| 0 <= i < none.len() ==> #[trigger] none[i] == 0,\n", "replace": ""}],

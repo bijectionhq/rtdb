@@ -33,6 +33,16 @@
     "proof::laws::a_root_past_the_end_is_unknown_without_a_loss": "verification/verus/generation_gaps/laws.rs"
   },
   "controls": {
+    "a_later_range_is_no_pack": {
+      "defect": "Say that a later range is not the pack before its place.",
+      "mutate": [{"file": "rust/crates/gc/src/coverage/certified.rs", "find": "assert(ranges[j] == packs[j - 1]);", "replace": "assert(ranges[j] != packs[j - 1]);"}],
+      "expect": [{"file": "rust/crates/gc/src/coverage/certified.rs", "function": "the_ranges_ascend", "category": "assertion failed"}]
+    },
+    "a_certified_pack_has_no_range": {
+      "defect": "Say that the range of a pack is not the pack.",
+      "mutate": [{"file": "rust/crates/gc/src/coverage/certified.rs", "find": "assert(ranges[i + 1] == packs[i]);", "replace": "assert(ranges[i + 1] != packs[i]);"}],
+      "expect": [{"file": "rust/crates/gc/src/coverage/certified.rs", "function": "the_ranges_hold_what_is_certified", "category": "assertion failed"}]
+    },
     "the_next_generation_is_uncovered": {
       "defect": "Leave the first generation past the retired prefix out of every pack.",
       "mutate": [{"file": "verification/verus/generation_gaps/laws.rs", "find": "        retired < at,", "replace": "        retired + 1 < at,"}],

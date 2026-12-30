@@ -40,6 +40,16 @@
     "proof::displaced::last_instant": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs"
   },
   "controls": {
+    "a_retired_cut_still_shows_the_sample": {
+      "defect": "Show a sample below the floor that absorbed it.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs", "find": "        !SlotEnd::At(floor).absorbed(floor.0).visible(cut),", "replace": "        SlotEnd::At(floor).absorbed(floor.0).visible(cut),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs", "function": "a_retired_cut_can_miss_a_sample", "category": "postcondition not satisfied"}]
+    },
+    "an_admitted_cut_misses_a_sample": {
+      "defect": "Let the floor of an admitted cut change what a reader at the cut sees.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs", "find": "visible(cut.at()) == end.visible(cut.at()),", "replace": "visible(cut.at()) != end.visible(cut.at()),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs", "function": "an_admitted_cut_misses_no_sample", "category": "postcondition not satisfied"}]
+    },
     "a_rewrite_shows_a_displaced_sample": {
       "defect": "Show a displaced sample again after a rewrite.",
       "mutate": [{"file": "verification/verus/slot_end/laws.rs", "find": "ensures masked(sealed, later, slot, cut),", "replace": "ensures !masked(sealed, later, slot, cut),"}],

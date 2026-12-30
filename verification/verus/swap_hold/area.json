@@ -28,6 +28,16 @@
     "proof::open::an_upload_that_was_open_at_a_move_is_claimed_to_the_new_end": "verification/verus/swap_hold/open.rs"
   },
   "controls": {
+    "an_open_upload_is_unsafe_after_a_move": {
+      "defect": "Say that an upload which was open at a move is not safe.",
+      "mutate": [{"file": "verification/verus/swap_hold/open.rs", "find": "let run = ran(first, events);\n    assert(safe(run, at));", "replace": "let run = ran(first, events);\n    assert(!safe(run, at));"}],
+      "expect": [{"file": "verification/verus/swap_hold/open.rs", "function": "an_upload_that_was_open_at_a_move_is_claimed_to_the_new_end", "category": "assertion failed"}]
+    },
+    "an_event_drops_a_claim": {
+      "defect": "Say that an event drops a claim that covered an upload.",
+      "mutate": [{"file": "verification/verus/swap_hold/open.rs", "find": "assert(out.claims.contains((run.begun[at], end)));", "replace": "assert(!out.claims.contains((run.begun[at], end)));"}],
+      "expect": [{"file": "verification/verus/swap_hold/open.rs", "function": "one_event", "category": "assertion failed"}]
+    },
     "the_end_moves_less_often_than_work_is_reached": {
       "defect": "Claim that some work never moves the end.",
       "mutate": [

@@ -34,6 +34,11 @@
     "proof::laws::a_restored_calendar_is_the_kept_one": "verification/verus/census_rows/laws.rs"
   },
   "controls": {
+    "a_removed_row_leaves_a_trace": {
+      "defect": "Let a row that was counted and taken out change the total.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/census/sums.rs", "find": "ensures after == before,", "replace": "ensures after != before,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/census/sums.rs", "function": "a_row_comes_and_goes", "category": "postcondition not satisfied"}]
+    },
     "exchange_restored_clocks": {
       "defect": "A correct wire record is opened with the moment and row clocks interchanged.",
       "mutate": [{"file": "verification/verus/census_rows/laws.rs", "find": "crate::live_step::clocks(row_at, moment_at)", "replace": "crate::live_step::clocks(moment_at, row_at)"}],

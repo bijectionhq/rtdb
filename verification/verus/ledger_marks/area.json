@@ -37,6 +37,11 @@
     "proof::laws::a_retired_entry_is_not_entered_again": "verification/verus/ledger_marks/laws.rs"
   },
   "controls": {
+    "an_earlier_entry_stands_behind_the_cut": {
+      "defect": "Put the last entry before the cut behind it.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs", "find": "assert(positions[last] < at);", "replace": "assert(positions[last] > at);"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs", "function": "before_a_cut", "category": "assertion failed"}]
+    },
     "zero_based_erase_number": {
       "defect": "Number the first erase zero.",
       "mutate": [{"file": "verification/verus/ledger_marks/laws.rs", "find": "assert(number == Some(1u64));", "replace": "assert(number == Some(0u64));"}],

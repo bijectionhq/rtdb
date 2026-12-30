@@ -31,6 +31,16 @@
     "proof::calibration::RouterCalibration::cell_budget": "rust/crates/index/src/router/calibration.rs"
   },
   "controls": {
+    "the_wanted_part_is_never_all": {
+      "defect": "Claim that a part never wants all rows of its limit.",
+      "mutate": [{"file": "verification/verus/router_rules/laws.rs", "find": "ensures wanted <= limit,", "replace": "ensures wanted < limit,"}],
+      "expect": [{"file": "verification/verus/router_rules/laws.rs", "function": "wanted_is_no_more", "category": "postcondition not satisfied"}]
+    },
+    "a_trial_is_never_found_whole": {
+      "defect": "Claim that some row of a trial is never found.",
+      "mutate": [{"file": "rust/crates/index/src/router_rules.rs", "find": "found(trial, many) <= trial.len(),", "replace": "found(trial, many) < trial.len(),"}],
+      "expect": [{"file": "rust/crates/index/src/router_rules.rs", "function": "more_cells_find_more", "category": "postcondition not satisfied"}]
+    },
     "an_active_router_never_serves": {
       "defect": "Deny that an active router serves.",
       "mutate": [{"file": "verification/verus/router_rules/laws.rs", "find": "requires state is Tainted || state is Retired,", "replace": "requires state is Active || state is Retired,"}],

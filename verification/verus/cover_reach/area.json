@@ -36,6 +36,11 @@
     "proof::laws::a_row_within_a_distance_is_in_reach": "verification/verus/cover_reach/laws.rs"
   },
   "controls": {
+    "a_greater_limit_leaves_a_distance_out": {
+      "defect": "Leave out of a greater limit what a smaller one takes.",
+      "mutate": [{"file": "verification/verus/cover_reach/laws.rs", "find": "assert(eased(distance, s, p) && p.ieee_le(greater));", "replace": "assert(eased(distance, s, p) && !p.ieee_le(greater));"}],
+      "expect": [{"file": "verification/verus/cover_reach/laws.rs", "function": "a_greater_limit_takes_more", "category": "assertion failed"}]
+    },
     "all_empty_queries_seek_the_equality_key": {
       "defect": "An empty distance or classification query takes the topology singleton.",
       "mutate": [{"file":"datum/geometry/src/predicates/reach.rs","find":"empty && matches!(self, Self::Touches)","replace":"empty"}],

@@ -43,6 +43,11 @@
     "proof::series_axis::listed_grid": "rust/crates/series/src/series_axis.rs"
   },
   "controls": {
+    "one_index_stands_at_two_instants": {
+      "defect": "Claim that an index stands later than itself.",
+      "mutate": [{"file": "rust/crates/series/src/series_axis.rs", "find": "ensures step * low <= step * high,", "replace": "ensures step * low < step * high,"}],
+      "expect": [{"file": "rust/crates/series/src/series_axis.rs", "function": "steps_rise", "category": "postcondition not satisfied"}]
+    },
     "a_sample_lies_in_two_panes": {
       "defect": "Put one sample in two panes.",
       "mutate": [{"file": "verification/verus/series_axis/laws.rs", "find": "ensures a == b,", "replace": "ensures a < b,"}],
