@@ -130,6 +130,7 @@
     "proof::evidence_step::below_floor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::submission_step::arrival": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::decision_step::read_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::decision_step::validation_time_step": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::census_source": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::member_moment": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::evidence_step::trim_owner": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
@@ -2066,6 +2067,57 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
           "function": "read_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "validation_drops_witness": {
+      "defect": "Replaces a supplied validation witness with a fresh keeper reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "Some(time) => ValidationTime::Witnessed(time),",
+          "replace": "Some(_) => ValidationTime::Keeper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "validation_time_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "validation_requires_both_bounds": {
+      "defect": "Uses durable time when only one validation time bound is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "None if not_before || horizon => ValidationTime::Keeper,",
+          "replace": "None if not_before && horizon => ValidationTime::Keeper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "validation_time_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "validation_unbounded_keeper": {
+      "defect": "Requires a keeper read for unbounded validation without a witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "None => ValidationTime::Durable,",
+          "replace": "None => ValidationTime::Keeper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "validation_time_step",
           "category": "postcondition not satisfied"
         }
       ]

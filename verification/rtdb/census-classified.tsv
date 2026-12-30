@@ -36901,7 +36901,7 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	decide_group	shell	Holds the
 rust/crates/writer/src/pipeline/writer/decisions.rs	decide_member	shell	Routes stale reads and repair to the pass and sends definitive results through answer_decided.
 rust/crates/writer/src/pipeline/writer/decisions.rs	decide_missed_transaction	shell	gates the firing, runs the family hold around the decision and closes it on every way out
 rust/crates/writer/src/pipeline/writer/decisions.rs	decide_one	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
-rust/crates/writer/src/pipeline/writer/decisions.rs	decide_validates_only	shell	picks the witnessed, keeper or durable time, reads at the durable head and hands the decision to validated_answer
+rust/crates/writer/src/pipeline/writer/decisions.rs	decide_validates_only	shell	Reads the time selected by validation_time_step and resolves reads at the durable head before validated_answer.
 rust/crates/writer/src/pipeline/writer/decisions.rs	end_serial_attempt	shell	Executes complete_attempt and ticket_lapsed by appending the reservation end only for an eligible live ticket.
 rust/crates/writer/src/pipeline/writer/decisions.rs	enrich_group_request	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	erase_over_memory	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step

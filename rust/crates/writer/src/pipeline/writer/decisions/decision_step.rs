@@ -188,6 +188,29 @@ pub fn census_source(cutoff: Option<i64>) -> CensusSource {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ValidationTime<T> {
+    Witnessed(T),
+    Keeper,
+    Durable,
+}
+
+/// Validation reuses its witness. Without one, either time bound needs a fresh keeper reading.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match witnessed {
+        Some(time) => out == ValidationTime::<T>::Witnessed(time),
+        None => out == if not_before || horizon { ValidationTime::<T>::Keeper } else { ValidationTime::<T>::Durable },
+    },
+))]
+pub(super) fn validation_time_step<T>(witnessed: Option<T>, not_before: bool, horizon: bool) -> ValidationTime<T> {
+    match witnessed {
+        Some(time) => ValidationTime::Witnessed(time),
+        None if not_before || horizon => ValidationTime::Keeper,
+        None => ValidationTime::Durable,
+    }
+}
+
 /// A group member cannot move the census clock behind the speculative predecessor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out >= ordered, out >= predecessor, out == ordered || out == predecessor,

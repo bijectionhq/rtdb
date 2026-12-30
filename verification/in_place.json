@@ -217831,6 +217831,7 @@
         "rtdb_writer::pipeline::writer::cut_slot::CutTask::blocks_intake": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
         "rtdb_writer::pipeline::writer::cut_slot::CutTask::phase": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
         "rtdb_writer::pipeline::writer::cut_slot::cut_phase": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+        "rtdb_writer::pipeline::writer::decisions::decision_step::validation_time_step": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::census_source": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::erase_memory_fault_kind": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::grant_expired": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
@@ -224117,6 +224118,27 @@
           "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
           "find": "    queued < limit && !full && !barrier && !priority\n}",
           "replace": "    queued <= limit && !full && !barrier && !priority\n}"
+        },
+        "validation_drops_witness": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::validation_time_step",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "Some(time) => ValidationTime::Witnessed(time),",
+          "replace": "Some(_) => ValidationTime::Keeper,",
+          "defect": "Replaces a supplied validation witness with a fresh keeper reading."
+        },
+        "validation_requires_both_bounds": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::validation_time_step",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "None if not_before || horizon => ValidationTime::Keeper,",
+          "replace": "None if not_before && horizon => ValidationTime::Keeper,",
+          "defect": "Uses durable time when only one validation time bound is present."
+        },
+        "validation_unbounded_keeper": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::validation_time_step",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "None => ValidationTime::Durable,",
+          "replace": "None => ValidationTime::Keeper,",
+          "defect": "Requires a keeper read for unbounded validation without a witness."
         },
         "writer_census_source": {
           "function": "rtdb_writer::pipeline::writer::decisions::decision_step::census_source",

@@ -705,10 +705,11 @@ impl Writes<'_> {
         kernel: &Request,
         write_ctx: rtdb_tx::decide::WriteContext<'_>,
     ) -> Result<Planned> {
-        let now = match witnessed {
-            Some(time) => time.lower().timestamp(),
-            None if request.window.not_before.is_some() || request.retry_horizon().is_some() => self.database.keeper_time().await?.lower().timestamp(),
-            None => self.database.durable_transactions()?.cut().system_time,
+        use decision_step::ValidationTime;
+        let now = match decision_step::validation_time_step(witnessed, request.window.not_before.is_some(), request.retry_horizon().is_some()) {
+            ValidationTime::Witnessed(time) => time.lower().timestamp(),
+            ValidationTime::Keeper => self.database.keeper_time().await?.lower().timestamp(),
+            ValidationTime::Durable => self.database.durable_transactions()?.cut().system_time,
         };
         let mut validating = match self.database.seat.phase.serving() {
             Some(_) => None,
@@ -1724,6 +1725,18 @@ impl SerialReceipt {
 pub(super) mod tests {
     use super::*;
     use crate::{pipeline::{test_support::region::Region, tests::put}, test_support::{Cell, DATABASE}};
+
+    #[test]
+    fn validation_needs_keeper_time_only_for_an_unwitnessed_time_bound() {
+        use decision_step::{ValidationTime::*, validation_time_step};
+        for (start, horizon) in [(false, false), (true, false), (false, true), (true, true)] {
+            assert_eq!(validation_time_step(Some(17), start, horizon), Witnessed(17));
+        }
+        assert_eq!(validation_time_step::<i64>(None, false, false), Durable);
+        assert_eq!(validation_time_step::<i64>(None, true, false), Keeper);
+        assert_eq!(validation_time_step::<i64>(None, false, true), Keeper);
+        assert_eq!(validation_time_step::<i64>(None, true, true), Keeper);
+    }
 
     #[test]
     fn reads_prepared_at_the_cut_of_the_decision_count_once() {
