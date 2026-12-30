@@ -2127,8 +2127,8 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "capability.check(WallTime::from_micros(node.now().0))?;",
-            ("",),
+            "capability.check(WallTime::from_micros(node.now().0))",
+            ("Ok(())",),
         )
 
     def test_rtdb_v1_change_feed_cannot_drop_post_read_attachment_and_delivery_check(self):

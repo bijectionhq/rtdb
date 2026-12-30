@@ -4349,3 +4349,9 @@ The laws on their callers follow them, and each function has a rule of its own.
 | --- | --- |
 | `tenure-fences` · every takeover seal reports a contradicted fence before it answers the refusal | REPLACED, and the behaviour is back in the source. `78767b8ebc` removed the report together with the hot seal. A takeover goes through `take_log` now, whose refusal is `IntegrityFault` where the evidence of the log proves no single history. The new rule holds that exactly this refusal raises an incident before the caller hears it. |
 | `seat-roll` and `terminal-successor` · takeover adopts a returning log and opens a writer otherwise | REBOUND. Both also hold that the refusal passes the report. |
+
+## The birth copy that a trim owes
+
+| Law | What became of it |
+| --- | --- |
+| `inherited-restore` · disposal never drops a forked genesis without a durable birth copy | REBOUND. The birth is the first record of its log, and the archive keeps its packet, so no step copies it apart any more. A trim of a parked log needs the archive's account of the whole history. The contract of `whole_through` (Verus area `seal_index`) says that an index that let nothing go gives that account only if its first pack holds the birth or starts at the first record. The trim of a running writer stops at the first record from the birth on that the archive lacks. The rule holds both, and `restore-chain` and `restorable-floor` hold that each trim asks. The birth pack leaves the archive only below a raised floor. The standing keeps the birth that its seat recorded, under the rule beside this one. |

@@ -5105,11 +5105,14 @@ class ControlPlaneShellTests(ShellCase):
     def test_scoped_loss_and_fork_floors_read_the_destination_observation(self):
         for law, original, replacement in (
             ("disposal never drops a forked genesis without a durable birth copy",
-             "Ask::Birth => view.require_durable_birth(log, segment).await?,", "Ask::Birth => {}"),
+             "AccountedHistory::read(store, &options.domain, options.database, through).await?",
+             "AccountedHistory::read(store, &options.domain, options.database, BIRTH).await?"),
             ("disposal never drops a forked genesis without a durable birth copy",
-             "birth_run::Ask::Copy => self.birth_copied(log).await,", "birth_run::Ask::Copy => Ok(true),"),
+             "records.retire_through(log, basis, &accounted).await",
+             "log.admin().trim(basis.cursor(), basis.digest()).await"),
             ("disposal never drops a forked genesis without a durable birth copy",
-             "self.ensure_durable_birth(epoch, log, segment, through).await", "Ok(())"),
+             "archive_prefix::archive_range(BIRTH, through)",
+             "archive_prefix::archive_range(through, through)"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
         for law, original, replacement in (

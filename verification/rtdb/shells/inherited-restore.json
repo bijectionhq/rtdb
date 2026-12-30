@@ -162,7 +162,7 @@
         "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
-        "disposal never drops a forked genesis without a durable birth copy": "let\\s+owes\\s+=\\s+own_birth::copy\\(segment\\.genesis\\.base\\.0,\\s+log\\.scoped_heads\\(\\)\\.is_some\\(\\)\\);\\s+let\\s+Ok\\(\\(end,\\s+\\(\\)\\)\\)\\s+=\\s+drive\\(lent\\(birth_run::begin\\(owes\\),\\s+\\(\\)\\)[\\s\\S]*?birth_run::Ask::Copy\\s+=>\\s+self\\.birth_copied\\(log\\)\\.await,[\\s\\S]*?birth_run::Refusal::Missing\\s+=>\\s+super::restore::birth_evidence_missing\\(\\),[\\s\\S]*?registers\\.birth\\(\\&log\\.db\\)\\.await\\.map_err\\(log_error\\)\\?\\.is_some\\(\\),[\\s\\S]*?\\.birth\\(\\)\\.await\\?\\.is_some\\(\\)[\\s\\S]*?self\\.keep_evidence\\(epoch,\\s+log,\\s+segment,\\s+through,\\s+true\\)\\.await\\?;\\s+self\\.ensure_durable_birth\\(epoch,\\s+log,\\s+segment,\\s+through\\)\\.await[\\s\\S]*?puncture_run::begin\\(span\\)[\\s\\S]*?Ask::Birth\\s+=>\\s+view\\.require_durable_birth\\(log,\\s+segment\\)\\.await\\?,"
+        "disposal never drops a forked genesis without a durable birth copy": "let accounted = AccountedHistory::read\\(store, &options\\.domain, options\\.database, through\\)\\.await\\?\\s*\\.ok_or_else\\([^\\n]*\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?records\\.request_trim\\(basis, &accounted\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?records\\.retire_through\\(log, basis, &accounted\\)\\.await\\s*\\}[\\s\\S]*?async fn first_unarchived\\([^{]*\\{\\s*self\\.archive\\(log\\)\\.first_unarchived\\(archive_prefix::archive_range\\(BIRTH, through\\)\\)\\.await\\s*\\}"
       }
     },
     {
