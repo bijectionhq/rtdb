@@ -90,7 +90,7 @@ theorem packet_last_slot {start count last : Nat} {single : Bool}
       have ordered : start ≤ last := by omega
       refine ⟨valid.1, ⟨bounds.1, ordered⟩, ?_⟩
       unfold packetOffset
-      rw [if_pos (And.intro ordered (Nat.le_refl last))]
+      rw [ite_eq_left (And.intro ordered (Nat.le_refl last))]
       exact congrArg some (by omega)
     · contradiction
   · contradiction

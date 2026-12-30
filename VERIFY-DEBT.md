@@ -14899,3 +14899,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   Least certain are `pending_work_is_never_cancelled` and `an_unnamed_cut_is_released`, which leave a closure parameter unused.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `storage-encoding`, `session`, `sql`, `cell` and `reclaim-ledger`.
+- **fix(preflight): the packet slot law of `RTDB.Log.Adapter` leaves a name that Lean 4.35 deprecates (2026-12-30, by reading).** `packet_last_slot` used `if_pos`, which is `ite_eq_left` now, and a warning is an error here. The statement is unchanged.
+  The pinned Lean source defines the old name as the new one. A text search for the names of `preflight_deprecated.tsv` found no other use in the Lean files of `RTDB/` and of the Link areas. Nothing was compiled or proved, and no gate ran.
+  - [ ] Run `python3 -B verification/preflight.py --all`, and check the Lean module `RTDB.Log.Adapter` and the Link area `log_adapter`.
