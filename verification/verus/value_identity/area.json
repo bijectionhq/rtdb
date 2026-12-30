@@ -35,6 +35,11 @@
     "proof::laws::map_entry_keeps_both_halves": "verification/verus/value_identity/laws.rs"
   },
   "controls": {
+    "the_longer_list_ties": {
+      "defect": "A list ties with a longer one that begins with it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/tree.rs", "find": "Ok(integers(many as i128, more as i128))", "replace": "{ let _ = more; Ok(Order::Equal) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/tree.rs", "function": "walk", "category": "postcondition not satisfied"}]
+    },
     "the_members_are_unproved": {
       "defect": "Call a tree whole without judging its members.",
       "mutate": [{"file": "verification/verus/value_identity/laws.rs", "find": "        each_node_names_a_whole_tree(nodes, child);\n", "replace": ""}],

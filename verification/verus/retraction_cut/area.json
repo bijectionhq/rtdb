@@ -71,6 +71,11 @@
     "proof::laws::a_refused_input_stores_no_retractions": "verification/verus/retraction_cut/laws.rs"
   },
   "controls": {
+    "a_default_list_holds_a_delta": {
+      "defect": "The default list of deltas holds one.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "find": "fn default() -> Self { Self::new() }", "replace": "fn default() -> Self { let mut out = Self::new(); out.push(Version(0), T::default()); out }"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "fold_reuses_the_output": {
       "defect": "Use the result of the new step as its input.",
       "mutate": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "find": "assert(call_ensures(op, (prev, &deltas[(count + 1) - 1].1), out)", "replace": "assert(call_ensures(op, (out, &deltas[(count + 1) - 1].1), out)"}],

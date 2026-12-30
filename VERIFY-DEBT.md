@@ -14261,3 +14261,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Left open, since a decision is needed: three laws of `hold-private-rewind` say that a read of a suspension, a due that classifies a head and a fork first end the restore that was committed over a suspension. Its successor `settle_standing_restore` says that every order that reads the standing asks for it, but `read_database`, `classify_head` and `fork_under_turn` do not call it. If a writer dies after such a restore, a suspension read may show the suspension that the restore ended, and a fork may be refused. These laws stay red until that is settled.
   Left open, since nothing shows where the behaviour went: the law of `hold-private-rewind` that tells an operator of a restore that stays unfinished for an hour.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write`.
+- **test(bindings): 6 heap, walk, seen, code, delta and listing contracts of 6 areas are challenged (2026-12-30, by reading).** Each was required by its area, and no control of that area expected it to fail.
+  Each edit changes the body of one shipped function and leaves its contract alone.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
+  A throwaway text search counted each edit once in its source and found it in the function that must fail.
+  The counts of these areas in `TRACE.md` were set from their registers by hand, not by its renderer.
+  - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `compaction_heap`, `named_keys`, `retraction_cut`, `stamp_page`, `value_identity`, `whole_walk`.

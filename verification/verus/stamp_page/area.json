@@ -22,6 +22,11 @@
     "proof::page::read_page": "rust/crates/format/src/dod/page.rs"
   },
   "controls": {
+    "one_code_is_not_packed": {
+      "defect": "The last code of a list is not packed.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "find": "while at < count {", "replace": "while at + 1 < count {"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "function": "pack", "category": "assertion failed"}]
+    },
     "the_widest_codes_are_refused": {
       "defect": "A page of codes of the full 64 bits is refused.",
       "mutate": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "find": "    if width > 64 || count > ROWS {", "replace": "    if width >= 64 || count > ROWS {"}],

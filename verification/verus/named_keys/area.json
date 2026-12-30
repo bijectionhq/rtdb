@@ -50,6 +50,11 @@
     "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
   },
   "controls": {
+    "a_met_key_is_forgotten": {
+      "defect": "A walk forgets every key as soon as it has met one.",
+      "mutate": [{"file": "rust/crates/schema/src/seen.rs", "find": "                    } else {\n                        assert(self.0@.contains(entered));\n                    }\n                }\n            }\n        }", "replace": "                    } else {\n                        assert(self.0@.contains(entered));\n                    }\n                }\n            }\n        }\n        self.0 = BTreeSet::new();"}],
+      "expect": [{"file": "rust/crates/schema/src/seen.rs", "function": "enter", "category": "postcondition not satisfied"}]
+    },
     "reverse_comparison_preserves_less": {
       "defect": "Claim that reversing a strict comparison preserves its direction.",
       "mutate": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "find": "    assert forall|x: T, y: T| (#[trigger] x.cmp_spec(&y) is Less) == (y.cmp_spec(&x) is Greater) by {\n", "replace": "    assert forall|x: T, y: T| (#[trigger] x.cmp_spec(&y) is Less) == (y.cmp_spec(&x) is Less) by {\n"}],

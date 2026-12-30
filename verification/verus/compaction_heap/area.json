@@ -43,6 +43,11 @@
     "proof::laws::every_remaining_head_is_at_or_after_the_minimum": "verification/verus/compaction_heap/laws.rs"
   },
   "controls": {
+    "the_later_child_rises": {
+      "defect": "The later of two children is moved up.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "if precedes(right_key, child_key) {", "replace": "if precedes(child_key, right_key) {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "sift", "category": "assertion failed"}]
+    },
     "prefer_earlier_system_time": {
       "defect": "Select the older version of the same entity.",
       "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "let chosen = precedes((iid, later, (0, 0), 0, 0, 0), (iid, earlier, (u128::MAX, u64::MAX), 0, 0, 0));", "replace": "let chosen = precedes((iid, earlier, (0, 0), 0, 0, 0), (iid, later, (u128::MAX, u64::MAX), 0, 0, 0));"}],
