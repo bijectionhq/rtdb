@@ -17321,6 +17321,48 @@
           "find": "        reached.reached(scan, part),\n        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>\n            exists|n: int| 0 <= n <= done.len() && #[trigger] reached.passed(run + done.take(n)) && reached.stops(done, n),\n        forall|run: Seq<Point>, n: int| #![trigger reached.passed(run + done.take(n))]\n            start.passed(run) && in_order(run + (done + part + rest)) && 0 <= n < done.len() && reached.stops(done, n)\n                ==> reached.is_past(begins),\n    ensures\n        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>\n            exists|n: int| 0 <= n <= (done + part).len() && #[trigger] scan",
           "replace": "        reached.reached(scan, part),\n        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>\n            exists|n: int| 0 <= n <= done.len() && #[trigger] reached.passed(run + done.take(n)) && reached.stops(done, n),\n        forall|run: Seq<Point>, n: int| #![trigger reached.passed(run + done.take(n))]\n            start.passed(run) && in_order(run + (done + part + rest)) && 0 <= n < done.len() && reached.stops(done, n)\n                ==> reached.is_past(begins),\n    ensures\n        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>\n            exists|n: int| 0 <= n < (done + part).len() && #[trigger] scan",
           "defect": "Claim that a scan always stops before the end of the run of a child."
+        },
+        "tenure_eq_ignores_owner": {
+          "function": "rtdb_bounds::owner_counter::address::Tenure::eq",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
+          "find": "same && self.owner == other.owner && self.epoch == other.epoch",
+          "replace": "same && self.epoch == other.epoch",
+          "defect": "Take the tenures of two owners for one."
+        },
+        "address_eq_ignores_key": {
+          "function": "rtdb_bounds::owner_counter::address::Address::eq",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
+          "find": "self.tenure == other.tenure && one_actor && self.key == other.key",
+          "replace": "self.tenure == other.tenure && one_actor",
+          "defect": "Take two counters of one actor for one."
+        },
+        "address_eq_ignores_tenure": {
+          "function": "rtdb_bounds::owner_counter::address::Address::eq",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
+          "find": "self.tenure == other.tenure && one_actor && self.key == other.key",
+          "replace": "one_actor && self.key == other.key",
+          "defect": "Take the counters of two tenures for one."
+        },
+        "key_eq_ignores_scope": {
+          "function": "rtdb_bounds::owner_counter::address::Key::eq",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
+          "find": "matches!(self.cmp(other), Ordering::Equal)",
+          "replace": "self.window_end_micros == other.window_end_micros",
+          "defect": "Take two scopes with one window for one key."
+        },
+        "key_cmp_ignores_scope": {
+          "function": "rtdb_bounds::owner_counter::address::Key::cmp",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
+          "find": "Ordering::Equal => self.scope.as_slice().cmp(other.scope.as_slice()),",
+          "replace": "Ordering::Equal => Ordering::Equal,",
+          "defect": "Order two scopes with one window as equal."
+        },
+        "tenure_cmp_reverses_databases": {
+          "function": "rtdb_bounds::owner_counter::address::Tenure::cmp",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
+          "find": "match self.database.cmp(&other.database) {",
+          "replace": "match other.database.cmp(&self.database) {",
+          "defect": "Order tenures by descending database."
         }
       }
     },
@@ -18945,6 +18987,13 @@
           "find": "UpKind::TooDeep => CauseKind::TooManyLevels,",
           "replace": "UpKind::TooDeep => CauseKind::Full,",
           "defect": "Report a budget that is nested too deep as a full one."
+        },
+        "budget_repay_reports_nothing": {
+          "function": "rtdb_budget::memory::levels::Journal::repay",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "        paid\n    }",
+          "replace": "        0usize\n    }",
+          "defect": "Report no payment for a claim that was repaid."
         }
       },
       "left_out": {
@@ -44022,6 +44071,34 @@
           "find": "next_multiple_of(length, alignment) % alignment == 0,\n        length <=",
           "replace": "next_multiple_of(length, alignment) % alignment == length % alignment,\n        length <=",
           "defect": "Keep the remainder of the length after rounding up."
+        },
+        "columnar_bit_past_the_end_is_clear": {
+          "function": "rtdb_columnar::page::Bits::get",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if at >= self.len { return None; }",
+          "replace": "if at >= self.len { return Some(false); }",
+          "defect": "Answer a clear bit past the last one."
+        },
+        "columnar_row_past_the_end_is_null": {
+          "function": "rtdb_columnar::page::Page::get",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if at >= self.cells.len() { return None; }",
+          "replace": "if at >= self.cells.len() { return Some(None); }",
+          "defect": "Answer a null row past the last one."
+        },
+        "columnar_text_past_the_end_is_null": {
+          "function": "rtdb_columnar::page::Texts::get",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if at >= self.offsets.len() - 1 { return None; }",
+          "replace": "if at >= self.offsets.len() - 1 { return Some(None); }",
+          "defect": "Answer a null text past the last one."
+        },
+        "columnar_valid_text_reads_as_null": {
+          "function": "rtdb_columnar::page::Texts::get",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "Some(true) => Some(Some(&self.bytes[self.offsets[at] as usize..self.offsets[at + 1] as usize])),",
+          "replace": "Some(true) => Some(None),",
+          "defect": "Hide a text whose validity bit is set."
         }
       },
       "left_out": {
@@ -45465,6 +45542,13 @@
           "find": "ensures exists|v: Option<Seq<u8>>| (v matches Some(w) ==> fits(w))",
           "replace": "ensures exists|v: Option<Seq<u8>>| (v matches Some(w) && fits(w))",
           "defect": "Require a version also of an input that has none."
+        },
+        "cbor_a_truth_value_stays_unread": {
+          "function": "rtdb_crypto::cbor::Reader::bool",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "                byte == 0xf5\n            }\n            Err(_) => return None,\n        };\n        self.0 = ahead;",
+          "replace": "                byte == 0xf5\n            }\n            Err(_) => return None,\n        };",
+          "defect": "Answer a truth value without reading past it."
         }
       }
     },
@@ -78555,6 +78639,13 @@
           "find": "cut(pending), root(last)));\n    }\n    out\n",
           "replace": "cut(pending), root(last)));\n    }\n    Vec::new()\n",
           "defect": "Write an empty head, whatever it holds."
+        },
+        "fold_persisted_field_u32_reads_zero": {
+          "function": "rtdb_fold_persisted::sections::fields::impl&%1::take",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "Ok((held as u32, rest))",
+          "replace": "Ok((0, rest))",
+          "defect": "Read every 32-bit number as zero."
         }
       }
     },
@@ -87897,6 +87988,13 @@
           "find": "ensures hidden(deltas, names, cut),",
           "replace": "ensures !hidden(deltas, names, cut),",
           "defect": "Leave a row visible behind a retraction that names it at or before the cut."
+        },
+        "format_label_slots_finds_no_common_tag": {
+          "function": "rtdb_format::label_slots::Stems::meets",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "return true;\n            }\n            at += 1;\n        }\n        false",
+          "replace": "return true;\n            }\n            at += 1;\n        }\n        true",
+          "defect": "Report a common tag after the search found none."
         }
       },
       "features": [
@@ -107460,6 +107558,55 @@
           "find": "ensures nat_count_ones(byte as nat) == front(byte, 8),",
           "replace": "ensures nat_count_ones(byte as nat) == front(byte, 7),",
           "defect": "Leave the top bit out of the count."
+        },
+        "ipc_allocation_phantom_lent_copy": {
+          "function": "rtdb_ipc::allocation::BlockCopies::of",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "Some(Self { block, misplaced: 0, lent: 0 })",
+          "replace": "Some(Self { block, misplaced: 0, lent: 1 })",
+          "defect": "Charge a lent byte before any buffer."
+        },
+        "ipc_allocation_forgets_lent_buffer": {
+          "function": "rtdb_ipc::allocation::BlockCopies::with",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "match self.lent.checked_add(copy) {",
+          "replace": "match self.lent.checked_add(0) {",
+          "defect": "Leave a buffer out of the lent copies."
+        },
+        "ipc_allocation_counts_other_messages_as_pages": {
+          "function": "rtdb_ipc::allocation::StreamCost::with",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "self.pages.checked_add(if page { 1 } else { 0 })",
+          "replace": "self.pages.checked_add(if page { 0 } else { 1 })",
+          "defect": "Count each message that is no page."
+        },
+        "ipc_allocation_counts_other_messages_as_dictionaries": {
+          "function": "rtdb_ipc::allocation::StreamCost::with",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "self.dictionaries.checked_add(if dictionary { 1 } else { 0 })",
+          "replace": "self.dictionaries.checked_add(if dictionary { 0 } else { 1 })",
+          "defect": "Count each message that is no dictionary."
+        },
+        "ipc_allocation_stores_the_scratch": {
+          "function": "rtdb_ipc::allocation::StreamCost::with",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "self.storage.checked_add(frame.storage)",
+          "replace": "self.storage.checked_add(frame.scratch)",
+          "defect": "Add the scratch of a message to the retained storage."
+        },
+        "ipc_allocation_short_dictionary_charge": {
+          "function": "rtdb_ipc::allocation::StreamCost::reserved",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "256 * self.dictionaries as u128",
+          "replace": "255 * self.dictionaries as u128",
+          "defect": "Reserve one byte too few for each dictionary."
+        },
+        "ipc_allocation_forgets_permanent_copy": {
+          "function": "rtdb_ipc::allocation::CopyCost::with",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "Some(permanent) => Some(Self { permanent, record: self.record }),",
+          "replace": "Some(_) => Some(Self { permanent: self.permanent, record: self.record }),",
+          "defect": "Leave a permanent message out of the sum."
         }
       }
     },
@@ -137107,6 +137254,27 @@
           "find": "(by <= j && (word >> ((j - by) as u64))",
           "replace": "(by < j && (word >> ((j - by) as u64))",
           "defect": "Lose the lowest bit of the word that moves up."
+        },
+        "hash_split_masks_the_wrong_bit": {
+          "function": "rtdb_query_operators::hash_split::Split::of",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "mask: (1u32 << bits) - 1 }",
+          "replace": "mask: 1u32 << bits }",
+          "defect": "Mask the bit above those that name a part."
+        },
+        "hash_split_forgets_its_shift": {
+          "function": "rtdb_query_operators::hash_split::Split::of",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "Some(Self { shift, bits, mask",
+          "replace": "Some(Self { shift: 0, bits, mask",
+          "defect": "Read a nested split from the first bit of the hash."
+        },
+        "query_keep_leaves_the_old_item": {
+          "function": "rtdb_query_operators::row_chains::Chains::keep",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "self.rows[row] = Row { item, next };",
+          "replace": "self.rows[row] = Row { item: self.rows[row].item, next };",
+          "defect": "Leave the item that the row kept before."
         }
       },
       "left_out": {
@@ -156354,6 +156522,13 @@
           "find": "ensures #[trigger] obeys_cmp_concrete_eq::<Index>(),",
           "replace": "ensures !(#[trigger] obeys_cmp_concrete_eq::<Index>()),",
           "defect": "Claim that equal order of two ledger indices does not mean identity."
+        },
+        "served_kept_record_forgets_epoch": {
+          "function": "rtdb_served::served::ledger::rows::ServedRecord::epoch",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "            ServedRecord::Claim { epoch, .. }\n            | ServedRecord::Kept { epoch, .. }\n            | ServedRecord::Revoked { epoch, .. } => *epoch,",
+          "replace": "            ServedRecord::Claim { epoch, .. }\n            | ServedRecord::Revoked { epoch, .. } => *epoch,\n            ServedRecord::Kept { .. } => WriterEpoch(0),",
+          "defect": "Answer epoch zero for a kept record."
         }
       }
     },
@@ -193437,6 +193612,41 @@
           "find": "clipped == first && next == suffix && prefix_join(lower, suffix) == first",
           "replace": "clipped == next && next == suffix && prefix_join(lower, suffix) == first",
           "defect": "Compare the clipped hit with the next one instead of the first."
+        },
+        "encoding_exact_sum_ignore_up": {
+          "function": "rtdb_storage_encoding::exact_sum::state::ExactSum::is_multiset",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "self.nan >= 0 && self.positive_infinity >= 0 && self.negative_infinity >= 0",
+          "replace": "self.nan >= 0 && self.negative_infinity >= 0",
+          "defect": "Admit a positive infinity retracted more often than added."
+        },
+        "encoding_linear_sum_ignore_fraction": {
+          "function": "rtdb_storage_encoding::exact_sum::state::LinearSum::is_multiset",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "self.floats >= 0 && self.contributors >= self.floats && numbers",
+          "replace": "self.floats >= 0 && self.contributors >= self.floats",
+          "defect": "Ignore a refusal by the floating part."
+        },
+        "encoding_linear_sum_ignore_integers": {
+          "function": "rtdb_storage_encoding::exact_sum::state::LinearSum::is_multiset",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "self.floats >= 0 && self.contributors >= self.floats && numbers",
+          "replace": "self.floats >= 0 && numbers",
+          "defect": "Admit more floating contributors than contributors."
+        },
+        "encoding_table_ignores_name": {
+          "function": "rtdb_storage_encoding::id::table::TableRef::eq",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
+          "find": "self.schema == other.schema && self.table == other.table",
+          "replace": "self.schema == other.schema",
+          "defect": "Take two tables of one schema for one."
+        },
+        "encoding_table_order_reverses_schemas": {
+          "function": "rtdb_storage_encoding::id::table::TableRef::cmp",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
+          "find": "match self.schema.cmp(&other.schema) {",
+          "replace": "match other.schema.cmp(&self.schema) {",
+          "defect": "Order tables by descending schema."
         }
       }
     },
@@ -212298,6 +212508,13 @@
           "find": "least % page <= least,",
           "replace": "least % page < least,",
           "defect": "Require a whole page below the least size, also where there is none."
+        },
+        "a_page_entry_swaps_its_pages": {
+          "function": "rtdb_unit_store::page_view::overlay::Entry::read",
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "        Ok(entry)\n    }\n}",
+          "replace": "        Ok(Self { page: entry.patch_page, patch: entry.patch, patch_page: entry.page })\n    }\n}",
+          "defect": "Exchange the page and the patch page of an entry."
         }
       },
       "left_out": {

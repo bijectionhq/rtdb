@@ -15028,6 +15028,11 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Text search found each edit once in its source file.
   The baseline and expected postcondition failures remain unverified.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/run_area.py receipt_lifetime --full-controls`.
+- **test(controls): challenge 31 more decisions in 25 contracts (2026-12-30, unverified).**
+  Each function already had a control, but no control changed these decisions.
+  The edits are in the in-place registers of `bounds`, `budget`, `columnar`, `crypto`, `fold-persisted`, `format`, `ipc`, `query-operators`, `served`, `storage-encoding` and `unit-store`.
+  A text search found each edit once, inside the function that must refuse it.
+  - [ ] Run the 31 new controls of these crates centrally and confirm that each breaks the postcondition of its function.
 - **test(bindings): require 15 more functions in decided_once and cold_skip (2026-12-30, unverified).**
   The receipt area now requires the helpers for cut comparison, deadline decoding, expiry, witness coverage and retained rows.
   The archive area now requires the cap intersection used by the selection loop.
