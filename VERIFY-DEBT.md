@@ -14249,3 +14249,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A throwaway text search counted each edit once in its source and found it in the function that must fail.
   The counts of these areas in `TRACE.md` were set from their registers by hand, not by its renderer.
   - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `adapter_submit_judge`, `cut_line`, `every_value_order`, `fresh_cut`, `keyed_index`, `native_order`, `one_table`, `order_key`, `owner_counter_step`, `physical_admission`, `placement_intervals`, `query_work_admission`, `read_rules`, `replayed_witness`, `retained_watch_ack`, `row_placing`, `row_runs`, `section_order`, `segment_boundary`, `slot_end`, `slot_table`, `sql_ident`, `staged_payload`, `system_time`, `value_identity`, `visible_slices`, `w19_c01_steps`, `w22_c01_steps`.
+- **test(bindings): 51 replay, word, retry key and step contracts of 17 areas are challenged (2026-12-30, by reading).** Each was required by its area, and no control of that area expected it to fail.
+  Each edit changes the body of one shipped function and leaves its contract alone, so that its own check should fail and no caller's.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
+  A throwaway text search counted each edit once in its source and found it in the function that must fail.
+  The counts of these areas in `TRACE.md` were set from their registers by hand, not by its renderer.
+  - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `adapter_submit_judge`, `codec`, `key_state`, `restore_spans`, `retained_watch_ack`, `segment_boundary`, `sql_key_order`, `staged_payload`, `stamp_page`, `swap_hold`, `system_time`, `text_counts`, `told`, `w19_c01_steps`, `w21_c19_steps`, `w24_c03_steps`, `whole_walk`.

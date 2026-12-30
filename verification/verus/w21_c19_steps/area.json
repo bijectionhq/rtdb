@@ -73,6 +73,11 @@
     "proof::laws::an_index_boundary_is_due_exactly_when_reached": "verification/verus/w21_c19_steps/laws.rs"
   },
   "controls": {
+    "a_statement_has_one_item_less": {
+      "defect": "A database end statement is framed with fifteen items.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "fn statement_items() -> u64 {\n    16\n", "replace": "fn statement_items() -> u64 {\n    15\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "statement_items", "category": "postcondition not satisfied"}]
+    },
     "a_shared_cut_has_three_items": {
       "defect": "Frame a shared cut with one item too many.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "fn shared_cut_items() -> u64 {\n    2\n", "replace": "fn shared_cut_items() -> u64 {\n    3\n"}],

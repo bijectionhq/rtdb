@@ -39,6 +39,11 @@
     "proof::counts::within_bands": "rust/crates/text/src/score/counts.rs"
   },
   "controls": {
+    "a_mean_is_inverted": {
+      "defect": "The mean length divides the documents by their length.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "if self.empty() { None } else { Some((self.length, self.documents)) }", "replace": "if self.empty() { None } else { Some((self.documents, self.length)) }"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "mean", "category": "postcondition not satisfied"}]
+    },
     "an_empty_corpus_has_a_mean": {
       "defect": "Give an empty corpus a mean length.",
       "mutate": [{"file": "verification/verus/text_counts/proof.rs", "find": "assert(mean is None);", "replace": "assert(mean is Some);"}],

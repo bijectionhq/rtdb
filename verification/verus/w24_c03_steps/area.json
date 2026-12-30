@@ -51,6 +51,11 @@
     "proof::head_access_step::destination_step": "rust/crates/cell/src/head_access/head_access_step.rs"
   },
   "controls": {
+    "a_reused_child_counts_as_changed": {
+      "defect": "A rewrite reports the child it reused and drops the one it changed.",
+      "mutate": [{"file": "rust/crates/plan/src/rules_step.rs", "find": "(input: Mapped<T>) -> Option<T> {\n    if input.reused {", "replace": "(input: Mapped<T>) -> Option<T> {\n    if !input.reused {"}],
+      "expect": [{"file": "rust/crates/plan/src/rules_step.rs", "function": "changed_child", "category": "postcondition not satisfied"}]
+    },
     "matching_address_counts_as_move": {
       "defect": "Treat a matching address as evidence that the member moved.",
       "mutate": [{"file": "verification/verus/w24_c03_steps/laws.rs", "find": "!control_step::seat(tag, instance, false)", "replace": "!control_step::seat(tag, instance, true)"}],

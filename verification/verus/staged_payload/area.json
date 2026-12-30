@@ -80,6 +80,21 @@
     "proof::balance::prefix_cost": "rust/crates/writer-index/src/publication/balance.rs"
   },
   "controls": {
+    "a_word_swaps_its_first_two_bytes": {
+      "defect": "The encoder writes the second byte of a word before the first.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "        (n >> 56) as u8, (n >> 48) as u8,", "replace": "        (n >> 48) as u8, (n >> 56) as u8,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "encode", "category": "assertion failed"}]
+    },
+    "a_word_needs_a_ninth_byte": {
+      "defect": "The decoder refuses a word that ends its input.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "    if data.len() < 8 { return None; }", "replace": "    if data.len() <= 8 { return None; }"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "a_fixed_field_reads_as_zeros": {
+      "defect": "A field of the right width is returned as zeros.",
+      "mutate": [{"file": "rust/crates/value/src/record_field.rs", "find": "    field.copy_from_slice(bytes);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/value/src/record_field.rs", "function": "fixed", "category": "postcondition not satisfied"}]
+    },
     "reference_omits_pair_width": {
       "defect": "Omit the encoded pair layout when accounting for the reference width.",
       "mutate": [{"file": "rust/crates/cow-tree/src/cow_page/reference.rs", "find": "reveal(Pair::__ahead);", "replace": ""}],

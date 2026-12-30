@@ -32,6 +32,11 @@
     "proof::settlement::Regional::is_settled": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs"
   },
   "controls": {
+    "a_word_swaps_its_first_two_bytes": {
+      "defect": "The encoder writes the second byte of a word before the first.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "        (n >> 56) as u8, (n >> 48) as u8,", "replace": "        (n >> 48) as u8, (n >> 56) as u8,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "encode", "category": "assertion failed"}]
+    },
     "a_tombstone_reads_as_absent_to_a_create": {
       "defect": "A create takes the slot of a destroyed generation for an absent one.",
       "mutate": [{"file": "verification/verus/key_state/proof.rs", "find": "production::create(KeyState::Destroyed)", "replace": "production::create(KeyState::Absent)"}],

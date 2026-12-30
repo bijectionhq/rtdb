@@ -260,6 +260,11 @@
     "proof::laws::a_refusal_tells_what_was_wrong": "verification/verus/told/laws.rs"
   },
   "controls": {
+    "an_edit_swaps_its_clock": {
+      "defect": "An edit takes the floor as the time it was observed.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/edits_step.rs", "find": "    (observed_at, floor)\n", "replace": "    (floor, observed_at)\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/edits_step.rs", "function": "edit_clock", "category": "postcondition not satisfied"}]
+    },
     "drop_restore_marker": {
       "defect": "Treat a transmitted restore marker as absent.",
       "mutate": [{"file": "verification/verus/told/laws.rs", "find": "assert(read matches Some(told) && told == mark);", "replace": "assert(read is None);"}],

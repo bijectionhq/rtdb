@@ -158,6 +158,61 @@
     "proof::marker_bytes::nonzero_predecessor_marker": "rust/crates/history/src/basis/marker_bytes.rs"
   },
   "controls": {
+    "a_word_swaps_its_first_two_bytes": {
+      "defect": "The encoder writes the second byte of a word before the first.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "        (n >> 56) as u8, (n >> 48) as u8,", "replace": "        (n >> 48) as u8, (n >> 56) as u8,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "encode", "category": "assertion failed"}]
+    },
+    "a_word_needs_a_ninth_byte": {
+      "defect": "The decoder refuses a word that ends its input.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "    if data.len() < 8 { return None; }", "replace": "    if data.len() <= 8 { return None; }"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "a_serving_writer_forgets_its_database": {
+      "defect": "A serving writer names the zero database instead of the one it won.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "pub(crate) fn database(&self) -> DatabaseId { self.tip.database }", "replace": "pub(crate) fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "database", "category": "postcondition not satisfied"}]
+    },
+    "a_visit_reports_its_image_as_its_head": {
+      "defect": "A visit reports the cut of its image as the last position it applied.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub(super) fn head(&self) -> u64 { self.head }", "replace": "pub(super) fn head(&self) -> u64 { self.image }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "head", "category": "postcondition not satisfied"}]
+    },
+    "a_visit_reports_its_head_as_its_epoch": {
+      "defect": "A visit reports its last position as the epoch of that record.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub(super) fn epoch(&self) -> u64 { self.epoch }", "replace": "pub(super) fn epoch(&self) -> u64 { self.head }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "epoch", "category": "postcondition not satisfied"}]
+    },
+    "a_replay_starts_at_its_image": {
+      "defect": "A finished replay reports the cut of its image as the position it started after.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub fn start(&self) -> u64 { self.start }", "replace": "pub fn start(&self) -> u64 { self.image }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "start", "category": "postcondition not satisfied"}]
+    },
+    "a_replay_forgets_its_database": {
+      "defect": "A finished replay names the zero database instead of the one it read.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub fn database(&self) -> DatabaseId { self.database }", "replace": "pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "database", "category": "postcondition not satisfied"}]
+    },
+    "a_replay_reports_its_head_as_its_image": {
+      "defect": "A finished replay reports its last position as the cut of the image it opened.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub fn image(&self) -> u64 { self.image }", "replace": "pub fn image(&self) -> u64 { self.head }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "image", "category": "postcondition not satisfied"}]
+    },
+    "a_replay_stops_at_its_image": {
+      "defect": "A finished replay reports the cut of its image as its last position.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "        self.head\n    }", "replace": "        self.image\n    }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "head", "category": "postcondition not satisfied"}]
+    },
+    "a_replay_reports_its_floor_as_its_epoch": {
+      "defect": "A finished replay reports its retained floor as the epoch of its last record.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub fn epoch(&self) -> u64 { self.epoch }", "replace": "pub fn epoch(&self) -> u64 { self.floor }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "epoch", "category": "postcondition not satisfied"}]
+    },
+    "a_replay_reports_its_start_as_its_floor": {
+      "defect": "A finished replay reports the position it started after as its retained floor.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub fn floor(&self) -> u64 { self.floor }", "replace": "pub fn floor(&self) -> u64 { self.start }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "floor", "category": "postcondition not satisfied"}]
+    },
     "return_prior_decision": {
       "defect": "Report the prior decision even when the decided prefix advanced.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "    Some((decided, next))\n}", "replace": "    Some((current, next))\n}"}],

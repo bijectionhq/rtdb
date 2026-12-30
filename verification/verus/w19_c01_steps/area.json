@@ -62,6 +62,11 @@
     "proof::laws::an_entry_without_pages_is_never_read": "verification/verus/w19_c01_steps/laws.rs"
   },
   "controls": {
+    "the_root_record_joins_the_suffix": {
+      "defect": "The record at the root counts as part of the suffix after it.",
+      "mutate": [{"file": "rust/crates/dr-export/src/image_export/cut_step.rs", "find": "suffix: record > root }", "replace": "suffix: record >= root }"}],
+      "expect": [{"file": "rust/crates/dr-export/src/image_export/cut_step.rs", "function": "contribution", "category": "postcondition not satisfied"}]
+    },
     "single_unit_can_split": {
       "defect": "Split a single unpublished unit while promising room for another cut.",
       "mutate": [{"file": "verification/verus/w19_c01_steps/laws.rs", "find": "requires unpublished >= 2,", "replace": "requires unpublished >= 1,"}],

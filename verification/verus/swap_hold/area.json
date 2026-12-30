@@ -28,6 +28,11 @@
     "proof::open::an_upload_that_was_open_at_a_move_is_claimed_to_the_new_end": "verification/verus/swap_hold/open.rs"
   },
   "controls": {
+    "a_lease_forgets_its_uploads": {
+      "defect": "A lease lists no upload that it began.",
+      "mutate": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "find": "{ self.begun.as_slice() }", "replace": "{ &self.begun[self.begun.len()..] }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "function": "begun", "category": "postcondition not satisfied"}]
+    },
     "a_lease_starts_without_an_end": {
       "defect": "A new lease forgets when its claims end.",
       "mutate": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "find": "{ Self { expires, begun: Vec::new() } }", "replace": "{ Self { expires: 0, begun: Vec::new() } }"}],

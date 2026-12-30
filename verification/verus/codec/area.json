@@ -94,6 +94,16 @@
     "proof::codec_step::payload_plan": "rust/crates/tx-derive/src/record_codec/codec_step.rs"
   },
   "controls": {
+    "a_word_swaps_its_first_two_bytes": {
+      "defect": "The encoder writes the second byte of a word before the first.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "        (n >> 56) as u8, (n >> 48) as u8,", "replace": "        (n >> 48) as u8, (n >> 56) as u8,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "encode", "category": "assertion failed"}]
+    },
+    "a_word_needs_a_ninth_byte": {
+      "defect": "The decoder refuses a word that ends its input.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "    if data.len() < 8 { return None; }", "replace": "    if data.len() <= 8 { return None; }"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
     "codec_position_placement": {
       "defect": "Places a frame one position early.",
       "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/placement.rs", "find": "Some(previous + 1 + index)", "replace": "Some(previous + index)"}],

@@ -22,6 +22,11 @@
     "proof::page::read_page": "rust/crates/format/src/dod/page.rs"
   },
   "controls": {
+    "the_widest_codes_are_refused": {
+      "defect": "A page of codes of the full 64 bits is refused.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "find": "    if width > 64 || count > ROWS {", "replace": "    if width >= 64 || count > ROWS {"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "function": "unpack", "category": "postcondition not satisfied"}]
+    },
     "entry_ignores_offset": {
       "defect": "An entry can stand at another page’s offset.",
       "mutate": [

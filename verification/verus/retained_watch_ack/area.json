@@ -285,6 +285,26 @@
     "proof::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
   },
   "controls": {
+    "an_inherited_issuer_shares_nothing": {
+      "defect": "An issuer found among the ancestors is reported as foreign.",
+      "mutate": [{"file": "rust/crates/fold-core/src/ancestry.rs", "find": "                return Some(through);", "replace": "                return None;"}],
+      "expect": [{"file": "rust/crates/fold-core/src/ancestry.rs", "function": "shared_through", "category": "postcondition not satisfied"}]
+    },
+    "a_perpetual_key_has_no_ledger_bytes": {
+      "defect": "A key without a horizon occupies the empty ledger slot.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n", "replace": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes[self.bytes.len()..]\n"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "as_bytes", "category": "postcondition not satisfied"}]
+    },
+    "a_bounded_key_has_no_ledger_bytes": {
+      "defect": "A key with a horizon occupies the empty ledger slot.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n", "replace": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes[self.bytes.len()..]\n"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "as_bytes", "category": "postcondition not satisfied"}]
+    },
+    "a_retry_key_with_a_horizon_reads_as_empty": {
+      "defect": "A retry key hides the bytes of its key with a horizon.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "Self::Bounded(bounded) => bounded.as_bytes(),", "replace": "Self::Bounded(bounded) => &bounded.as_bytes()[bounded.as_bytes().len()..],"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "as_bytes", "category": "postcondition not satisfied"}]
+    },
     "the_later_receipts_are_unproved": {
       "defect": "Recover a list of receipts from its first receipt alone.",
       "mutate": [{"file": "verification/verus/retained_watch_ack/delay.rs", "find": "    recover_rows(x, y, next);\n", "replace": ""}],
