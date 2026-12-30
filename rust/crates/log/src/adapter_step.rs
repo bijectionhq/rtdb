@@ -9,8 +9,7 @@
 use vstd::prelude::*;
 
 /// What happens to an append whose meaning depends on the generation that decided it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: log_adapter
 pub(crate) enum Admission {

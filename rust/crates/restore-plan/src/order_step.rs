@@ -9,8 +9,7 @@
 use vstd::prelude::*;
 
 /// The one record that an ordered restore appends, or why it appends none.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: restore_order
 pub enum RestoreOrder {
