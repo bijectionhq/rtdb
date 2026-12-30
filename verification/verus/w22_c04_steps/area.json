@@ -64,6 +64,11 @@
     "proof::laws::a_charge_ignores_the_order_of_its_parts": "verification/verus/w22_c04_steps/laws.rs"
   },
   "controls": {
+    "a_repeated_unit_is_charged_again": {
+      "defect": "Charge a unit that was charged before.",
+      "mutate": [{"file": "rust/crates/schema/src/model/charge.rs", "find": "+ if repeated(units, n) { 0nat } else { units[n]@.len() },", "replace": "+ units[n]@.len(),"}],
+      "expect": [{"file": "rust/crates/schema/src/model/charge.rs", "function": "distinct_step", "category": "postcondition not satisfied"}]
+    },
     "key_widening_accepts_nonkeys": {
       "defect": "Treat a narrow integer that widens to I64 as an identical key type.",
       "mutate": [{"file": "verification/verus/w22_c04_steps/laws.rs", "find": "requires schema_step::key_type(one), schema_step::key_type(other),", "replace": "requires schema_step::key_type(other),"}],

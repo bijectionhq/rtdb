@@ -21,6 +21,26 @@
     "proof::laws::set_bits_need_no_validity": "verification/verus/bit_run/laws.rs"
   },
   "controls": {
+    "a_marked_byte_holds_the_mark_alone": {
+      "defect": "Forget the bits that the byte held before one more was set.",
+      "mutate": [{"file": "rust/crates/columnar/src/bit_run.rs", "find": "<==> (i == j || (byte >> j) & 1u8 == 1u8),", "replace": "<==> i == j,"}],
+      "expect": [{"file": "rust/crates/columnar/src/bit_run.rs", "function": "marked_byte", "category": "postcondition not satisfied"}]
+    },
+    "a_full_byte_has_a_bit_beyond_each": {
+      "defect": "Promise a second set bit above every place of a full byte.",
+      "mutate": [{"file": "rust/crates/columnar/src/bit_run.rs", "find": "ensures (0xffu8 >> j) & 1u8 == 1u8,", "replace": "ensures (0xffu8 >> j) & 1u8 == 1u8, (0xffu8 >> j) & 2u8 == 2u8,"}],
+      "expect": [{"file": "rust/crates/columnar/src/bit_run.rs", "function": "full_byte", "category": "postcondition not satisfied"}]
+    },
+    "a_joined_byte_keeps_one_side": {
+      "defect": "Drop the bits of the second byte from the joined one.",
+      "mutate": [{"file": "rust/crates/columnar/src/bit_run.rs", "find": "<==> ((byte >> j) & 1u8 == 1u8 || (more >> j) & 1u8 == 1u8),", "replace": "<==> (byte >> j) & 1u8 == 1u8,"}],
+      "expect": [{"file": "rust/crates/columnar/src/bit_run.rs", "function": "joined_byte", "category": "postcondition not satisfied"}]
+    },
+    "a_set_flag_counts_as_cleared": {
+      "defect": "Count a set flag as cleared, and a cleared one not at all.",
+      "mutate": [{"file": "rust/crates/columnar/src/bit_run.rs", "find": "if flags[done] { 0nat } else { 1nat },", "replace": "if flags[done] { 1nat } else { 0nat },"}],
+      "expect": [{"file": "rust/crates/columnar/src/bit_run.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+    },
     "flags_count_set_bits": {
       "defect": "Report the number of set flags as the number of clear flags.",
       "mutate": [{"file": "verification/verus/bit_run/laws.rs", "find": "set_flags(bytes, len, flags)", "replace": "flags.len() - set_flags(bytes, len, flags)"}],

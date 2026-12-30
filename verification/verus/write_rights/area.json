@@ -46,6 +46,21 @@
     "proof::set::RightSet::empty": "rust/crates/trust/src/rights/set.rs"
   },
   "controls": {
+    "a_joined_set_forgets_the_second": {
+      "defect": "Drop the rights that only the second set holds.",
+      "mutate": [{"file": "rust/crates/trust/src/rights/set.rs", "find": "<==> held & (1u16 << at) == 1u16 << at || more & (1u16 << at) == 1u16 << at,", "replace": "<==> held & (1u16 << at) == 1u16 << at,"}],
+      "expect": [{"file": "rust/crates/trust/src/rights/set.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
+    "a_shared_set_keeps_all_of_the_first": {
+      "defect": "Share a right that only the first set holds.",
+      "mutate": [{"file": "rust/crates/trust/src/rights/set.rs", "find": "<==> held & (1u16 << at) == 1u16 << at && more & (1u16 << at) == 1u16 << at,", "replace": "<==> held & (1u16 << at) == 1u16 << at,"}],
+      "expect": [{"file": "rust/crates/trust/src/rights/set.rs", "function": "shared", "category": "postcondition not satisfied"}]
+    },
+    "a_taken_right_is_still_held": {
+      "defect": "Hold a right after it was taken.",
+      "mutate": [{"file": "rust/crates/trust/src/rights/set.rs", "find": "<==> held & (1u16 << at) == 1u16 << at && less & (1u16 << at) != 1u16 << at,", "replace": "<==> held & (1u16 << at) == 1u16 << at,"}],
+      "expect": [{"file": "rust/crates/trust/src/rights/set.rs", "function": "taken", "category": "postcondition not satisfied"}]
+    },
     "ignore_write_reads": {
       "defect": "Discard stored-row reads when calculating the rights of a write.",
       "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "let needed = RightSet::of_write(path, used);\n    assert(held.covers(needed) ==> {", "replace": "let needed = RightSet::of_write(path, WriteUse { erases: used.erases, writes: used.writes, reads: false });\n    assert(held.covers(needed) ==> {"}],

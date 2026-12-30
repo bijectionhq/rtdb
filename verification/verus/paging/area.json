@@ -41,6 +41,16 @@
     "proof::laws::cursor_questions_obey_eq": "verification/verus/paging/laws.rs"
   },
   "controls": {
+    "two_keys_in_order_are_equal": {
+      "defect": "Promise that of two keys in order the first is not before the second.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "find": "ensures !less(first, c, a),", "replace": "ensures !less(first, c, a), !less(first, a, c),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "function": "not_after", "category": "postcondition not satisfied"}]
+    },
+    "a_key_no_earlier_is_later": {
+      "defect": "Take a key that is not before another for one behind it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "find": "ensures less(first, a, c),", "replace": "ensures less(first, a, c), less(first, b, c),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "function": "before_all", "category": "postcondition not satisfied"}]
+    },
     "text_has_no_lawful_equality": {
       "defect": "Compare the text of cursors without a lawful equality.",
       "mutate": [{"file": "verification/verus/paging/laws.rs", "find": "assert(<str as PartialEqSpec<str>>::obeys_eq_spec());", "replace": "assert(!<str as PartialEqSpec<str>>::obeys_eq_spec());"}],

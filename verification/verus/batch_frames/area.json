@@ -22,6 +22,11 @@
     "proof::frames::Misread::reason": "rust/crates/format/src/batch_ipc/frames.rs"
   },
   "controls": {
+    "a_body_starts_at_its_definition": {
+      "defect": "Leave the definition in the body that stands behind it.",
+      "mutate": [{"file": "rust/crates/format/src/batch_ipc/frames.rs", "find": "matches Some((_, body)) ==> ends(whole, body),", "replace": "matches Some((_, body)) ==> ends(whole, body) && body == rest,"}],
+      "expect": [{"file": "rust/crates/format/src/batch_ipc/frames.rs", "function": "a_definition_is_in_front", "category": "postcondition not satisfied"}]
+    },
     "the_writer_counts_no_head": {
       "defect": "Let the writer count no head for a frame that carries its schema.",
       "mutate": [{"file": "verification/verus/batch_frames/laws.rs", "find": "assert(counted == Some(read.body));", "replace": "assert(counted is None);"}],

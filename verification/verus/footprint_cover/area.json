@@ -30,6 +30,26 @@
     "proof::cover::in_member_range": "rust/crates/index-witness/src/cover.rs"
   },
   "controls": {
+    "two_keys_in_order_differ": {
+      "defect": "Promise that three keys in order are not all equal.",
+      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "!lex::before(b, a) && !lex::before(c, b) ==> !lex::before(c, a),", "replace": "!lex::before(b, a) && !lex::before(c, b) ==> lex::before(a, c),"}],
+      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "three", "category": "postcondition not satisfied"}]
+    },
+    "a_pushed_range_covers_no_key": {
+      "defect": "Push a range without the keys that lie in it.",
+      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "ensures covers(ranges.push(range), key) == (covers(ranges, key) || lies_in(range, key)),", "replace": "ensures covers(ranges.push(range), key) == covers(ranges, key),"}],
+      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "covers_pushed", "category": "postcondition not satisfied"}]
+    },
+    "a_popped_range_covered_no_key": {
+      "defect": "Pop a range as if no key lay in it alone.",
+      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "ensures covers(ranges, key) == (covers(ranges.drop_last(), key) || lies_in(ranges.last(), key)),", "replace": "ensures covers(ranges, key) == covers(ranges.drop_last(), key),"}],
+      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "covers_popped", "category": "postcondition not satisfied"}]
+    },
+    "a_merged_range_is_the_overlap": {
+      "defect": "Keep only the keys that lie in both merged ranges.",
+      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "ensures lies_in(both, key) == (lies_in(left, key) || lies_in(right, key)),", "replace": "ensures lies_in(both, key) == (lies_in(left, key) && lies_in(right, key)),"}],
+      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "meets", "category": "postcondition not satisfied"}]
+    },
     "merged_read_misses_key": {
       "defect": "Lose a key held by an input range during merging.",
       "mutate": [{"file": "verification/verus/footprint_cover/laws.rs", "find": "let found = contains(&footprint, key);\n    assert(found);", "replace": "let found = contains(&footprint, key);\n    assert(!found);"}],

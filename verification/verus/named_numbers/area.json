@@ -21,6 +21,11 @@
     "proof::laws::a_cached_gap_still_protects_the_object": "verification/verus/named_numbers/laws.rs"
   },
   "controls": {
+    "a_dropped_bit_is_kept": {
+      "defect": "Keep the bits above the cut.",
+      "mutate": [{"file": "rust/crates/scalar/src/word_bits.rs", "find": "<==> (j < kept && (word >> j) & 1u64 == 1u64),", "replace": "<==> (word >> j) & 1u64 == 1u64,"}],
+      "expect": [{"file": "rust/crates/scalar/src/word_bits.rs", "function": "kept_below", "category": "postcondition not satisfied"}]
+    },
     "a_catalog_costs_no_words": {
       "defect": "A nonempty catalog contributes zero words toward the cache reset limit.",
       "mutate": [

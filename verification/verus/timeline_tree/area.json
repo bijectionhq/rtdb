@@ -69,6 +69,16 @@
     "proof::laws::a_place_has_its_own_key": "verification/verus/timeline_tree/laws.rs"
   },
   "controls": {
+    "the_next_digit_alone_orders_two_instants": {
+      "defect": "Order two instants by one digit, also when only a later digit differs.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/place.rs", "find": "digit(a, depth) < digit(b, depth) ==> a < b,", "replace": "digit(a, depth) < digit(b, depth) <==> a < b,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/place.rs", "function": "next_digit", "category": "postcondition not satisfied"}]
+    },
+    "a_place_below_the_root_starts_at_zero": {
+      "defect": "Start each range at depth one at zero.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/place.rs", "find": "depth == 0 ==> prefix(at, depth) == 0,", "replace": "depth <= 1 ==> prefix(at, depth) == 0,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/place.rs", "function": "range_of", "category": "postcondition not satisfied"}]
+    },
     "a_prefix_is_no_prefix_of_itself": {
       "defect": "Promise that only a strictly shorter prefix agrees.",
       "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/place.rs", "find": "    requires 0 <= depth <= deeper <= DEPTHS, prefix(a, deeper) == prefix(b, deeper),\n    ensures prefix(a, depth) == prefix(b, depth),\n", "replace": "    requires 0 <= depth <= deeper <= DEPTHS, prefix(a, deeper) == prefix(b, deeper),\n    ensures prefix(a, depth) == prefix(b, depth), depth < deeper,\n"}],

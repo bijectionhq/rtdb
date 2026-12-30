@@ -91,6 +91,11 @@
     "proof::laws::the_parts_come_one_by_one": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "every_newer_version_meets_the_window": {
+      "defect": "List a version at its place in the whole history, as if every newer one met the window.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/window_step.rs", "find": "ensures 0 <= k < meeting.len(), meeting[k].0 == i, meeting[k].1 == history[i],", "replace": "ensures 0 <= k < meeting.len(), meeting[k].0 == i, meeting[k].1 == history[i], k == i,"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/window_step.rs", "function": "newest_is_listed", "category": "postcondition not satisfied"}]
+    },
     "the_first_version_is_the_newest": {
       "defect": "Promise that only the first version of a history is the newest at an instant.",
       "mutate": [{"file": "rust/crates/changes/src/changes/window_step.rs", "find": "    ensures i == j,\n", "replace": "    ensures i == j, i == 0,\n"}],

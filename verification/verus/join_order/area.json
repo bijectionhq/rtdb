@@ -13,6 +13,11 @@
     "proof::join_order::further_tests": "rust/crates/plan/src/join_order.rs"
   },
   "controls": {
+    "a_pushed_node_has_no_size": {
+      "defect": "Push a node without its size.",
+      "mutate": [{"file": "rust/crates/plan/src/join_order.rs", "find": "held_size(nodes, pending.push(node)) == held_size(nodes, pending) + size_of_run(nodes, node as int),", "replace": "held_size(nodes, pending.push(node)) == held_size(nodes, pending),"}],
+      "expect": [{"file": "rust/crates/plan/src/join_order.rs", "function": "holds_one_more", "category": "postcondition not satisfied"}]
+    },
     "a_lost_condition_is_accepted": {
       "defect": "A join order that lost a condition passes, and the query gives rows that it leaves out.",
       "mutate": [

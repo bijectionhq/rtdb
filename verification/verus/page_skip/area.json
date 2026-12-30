@@ -22,6 +22,16 @@
     "proof::laws::a_row_with_a_wanted_value_satisfies_the_membership": "verification/verus/page_skip/laws.rs"
   },
   "controls": {
+    "a_test_that_never_holds_does": {
+      "defect": "Let the test that accepts no page hold.",
+      "mutate": [{"file": "rust/crates/query-scan/src/page_skip.rs", "find": "!#[trigger] holds(SkipTest::Never, accepts),", "replace": "#[trigger] holds(SkipTest::Never, accepts),"}],
+      "expect": [{"file": "rust/crates/query-scan/src/page_skip.rs", "function": "constant_tests", "category": "postcondition not satisfied"}]
+    },
+    "any_test_needs_each_part": {
+      "defect": "Ask each part of a test of which one is enough.",
+      "mutate": [{"file": "rust/crates/query-scan/src/page_skip.rs", "find": "test matches SkipTest::Any(tests) ==> holds(test, accepts) == some_holds(tests@, accepts),", "replace": "test matches SkipTest::Any(tests) ==> holds(test, accepts) == each_holds(tests@, accepts),"}],
+      "expect": [{"file": "rust/crates/query-scan/src/page_skip.rs", "function": "a_joined_test_holds", "category": "postcondition not satisfied"}]
+    },
     "a_refuted_part_is_unproved": {
       "defect": "Refute a conjunction without refuting the part that fails.",
       "mutate": [{"file": "verification/verus/page_skip/laws.rs", "find": "            a_refuted_test_fails(tests@[i], sees, meets, accepts);\n            assert(!holds(tests@[i], accepts));", "replace": "            assert(!holds(tests@[i], accepts));"}],

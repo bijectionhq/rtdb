@@ -26,6 +26,21 @@
     "proof::join_growth::next_capacity": "rust/crates/columnar/src/join_growth.rs"
   },
   "controls": {
+    "a_named_run_is_its_own_row": {
+      "defect": "Take the number of a tail row for the number of its run.",
+      "mutate": [{"file": "rust/crates/columnar/src/probe_rows.rs", "find": "ensures run_of(runs, tail) == run,", "replace": "ensures run_of(runs, tail) == run, run == tail,"}],
+      "expect": [{"file": "rust/crates/columnar/src/probe_rows.rs", "function": "named", "category": "postcondition not satisfied"}]
+    },
+    "a_run_lies_strictly_before_its_row": {
+      "defect": "Promise that the first tail row lies behind its own run.",
+      "mutate": [{"file": "rust/crates/columnar/src/probe_rows.rs", "find": "run_of(self.runs, output - self.identity) <= output - self.identity,", "replace": "run_of(self.runs, output - self.identity) < output - self.identity,"}],
+      "expect": [{"file": "rust/crates/columnar/src/probe_rows.rs", "function": "held", "category": "postcondition not satisfied"}]
+    },
+    "two_outputs_never_share_a_place": {
+      "defect": "Promise that output rows of one probe row have different places.",
+      "mutate": [{"file": "rust/crates/columnar/src/probe_rows.rs", "find": "0 <= self.place(b) - self.place(a) <= b - a,", "replace": "0 < self.place(b) - self.place(a) <= b - a,"}],
+      "expect": [{"file": "rust/crates/columnar/src/probe_rows.rs", "function": "steps", "category": "postcondition not satisfied"}]
+    },
     "the_first_row_of_a_run_is_passed_over": {
       "defect": "Look for the first row of a run in the runs before it.",
       "mutate": [{"file": "rust/crates/columnar/src/probe_rows.rs", "find": "    if runs.starts(before - 1) <= tail {", "replace": "    if runs.starts(before - 1) < tail {"}],

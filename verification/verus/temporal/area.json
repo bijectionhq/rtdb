@@ -66,6 +66,21 @@
     "proof::valid_coverage::join_connected": "rust/crates/storage-encoding/src/valid_coverage.rs"
   },
   "controls": {
+    "a_span_starts_after_itself": {
+      "defect": "Order a span strictly before itself.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/valid_coverage.rs", "find": "ensures spans[i].0 <= spans[j].0, spans[i].1 <= spans[j].1,", "replace": "ensures spans[i].0 < spans[j].0, spans[i].1 <= spans[j].1,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/valid_coverage.rs", "function": "ascend", "category": "postcondition not satisfied"}]
+    },
+    "a_pushed_span_covers_nothing": {
+      "defect": "Push a span without the instants inside it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/valid_coverage.rs", "find": "ensures forall|at: int| #[trigger] held(spans.push(span), at) == (held(spans, at) || inside(span, at)),", "replace": "ensures forall|at: int| #[trigger] held(spans.push(span), at) == held(spans, at),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/valid_coverage.rs", "function": "pushed", "category": "postcondition not satisfied"}]
+    },
+    "every_instant_lies_in_a_gap": {
+      "defect": "Promise a gap at an instant inside the next span.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/valid_coverage.rs", "find": "next == spans.len() || at < spans[next].0 ==> !held(spans, at),", "replace": "!held(spans, at),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/valid_coverage.rs", "function": "gap", "category": "postcondition not satisfied"}]
+    },
     "erase_beyond_head": {
       "defect": "Advance the captured head to include an unseen erasure.",
       "mutate": [

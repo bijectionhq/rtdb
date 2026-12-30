@@ -70,6 +70,16 @@
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "a_level_at_rest_is_one_ahead": {
+      "defect": "Promise that a level at rest has already taken one more from its parent.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "ensures covered(level, sheet), ahead(level, sheet, 0),", "replace": "ensures covered(level, sheet), ahead(level, sheet, 1),"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "at_rest_covers", "category": "postcondition not satisfied"}]
+    },
+    "a_level_ahead_is_at_rest": {
+      "defect": "Promise that a level stands at rest while its parent holds more for it.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "ensures covered(level, sheet), more == 0 ==> stands(level, sheet),", "replace": "ensures covered(level, sheet), stands(level, sheet),"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "ahead_covers", "category": "postcondition not satisfied"}]
+    },
     "overdeep_parent_restarts_chain": {
       "defect": "Admit a child at the next depth of a rejected parent whose depth was reset to zero.",
       "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "match &parent.up {\n        Up::TooDeep => None,", "replace": "match &parent.up {\n        Up::TooDeep => if parent.depth == 0 { Some(1) } else { None },"}],

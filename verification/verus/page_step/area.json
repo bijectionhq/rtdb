@@ -14,6 +14,11 @@
     "proof::laws::single_delete": "verification/verus/page_step/laws.rs"
   },
   "controls": {
+    "a_write_never_takes_the_next_row": {
+      "defect": "Pass over the first row that a write can take.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs", "find": "ensures next <= at[write] < rows,", "replace": "ensures next < at[write] < rows,"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs", "function": "no_earlier", "category": "postcondition not satisfied"}]
+    },
     "a_deleted_row_leaves_one_posting": {
       "defect": "Leave a posting of a deleted row standing.",
       "mutate": [{"file": "verification/verus/page_step/laws.rs", "find": "ensures ended =~= held,", "replace": "ensures ended.len() < held.len(),"}],

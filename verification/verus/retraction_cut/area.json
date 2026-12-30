@@ -71,6 +71,26 @@
     "proof::laws::a_refused_input_stores_no_retractions": "verification/verus/retraction_cut/laws.rs"
   },
   "controls": {
+    "an_insert_overwrites_what_follows": {
+      "defect": "Repeat the inserted delta in every place behind it.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "find": "== (if k < at { deltas[k] } else if k == at { delta } else { deltas[k - 1] }),", "replace": "== (if k < at { deltas[k] } else { delta }),"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "inserted_at", "category": "postcondition not satisfied"}]
+    },
+    "a_named_delta_hides_from_the_start": {
+      "defect": "Hide a sample at the first cut, before the delta that names it.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "find": "ensures hidden(deltas, names, cut),", "replace": "ensures hidden(deltas, names, 0),"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "hides", "category": "postcondition not satisfied"}]
+    },
+    "an_inserted_delta_hides_before_its_version": {
+      "defect": "Hide a sample by an inserted delta that is newer than the cut.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "find": "(names(delta.1) && delta.0.0 <= cut)),", "replace": "names(delta.1)),"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "an_inserted_delta_hides", "category": "postcondition not satisfied"}]
+    },
+    "a_merged_delta_hides_before_its_version": {
+      "defect": "Hide a sample by a merged delta that is newer than the cut.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "find": "(names(delta) && deltas[at].0.0 <= cut)),", "replace": "names(delta)),"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "a_merged_delta_hides", "category": "postcondition not satisfied"}]
+    },
     "a_retraction_at_the_cut_hides_nothing": {
       "defect": "Promise that a delta that hides lies below the cut and never at it.",
       "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "find": "        ensures 0 <= i < deltas.len(), names(deltas[i].1), deltas[i].0.0 <= cut,\n", "replace": "        ensures 0 <= i < deltas.len(), names(deltas[i].1), deltas[i].0.0 < cut,\n"}],

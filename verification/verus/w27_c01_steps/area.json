@@ -48,6 +48,16 @@
     "proof::merkle_bounds::merkle_run_end": "rust/crates/storage-encoding/src/merkle_bounds.rs"
   },
   "controls": {
+    "each_tree_is_cut_in_half": {
+      "defect": "Promise that the left subtree holds half of the leaves.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/merkle/opening.rs", "find": "ensures cut(n) == at,", "replace": "ensures cut(n) == at, n == 2 * at,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/merkle/opening.rs", "function": "cut_is", "category": "postcondition not satisfied"}]
+    },
+    "a_greater_power_is_the_next": {
+      "defect": "Take each greater power of two for the double of a smaller one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/merkle/opening.rs", "find": "ensures 2 * power(j) <= power(k),", "replace": "ensures 2 * power(j) == power(k),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/merkle/opening.rs", "function": "doubles", "category": "postcondition not satisfied"}]
+    },
     "a_stopping_process_serves": {
       "defect": "A process that stops goes on as one that serves.",
       "mutate": [

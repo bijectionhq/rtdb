@@ -51,6 +51,31 @@
     "proof::decimal_row::rescaled": "rust/crates/scalar/src/decimal_row.rs"
   },
   "controls": {
+    "every_byte_is_a_digit": {
+      "defect": "Count a point or a sign as a digit.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_digits.rs", "find": "== if is_digit(text[i as int]) { count(text, i) + 1 } else { count(text, i) },", "replace": "== count(text, i) + 1,"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_digits.rs", "function": "count_next", "category": "postcondition not satisfied"}]
+    },
+    "a_longer_text_has_more_digits": {
+      "defect": "Promise a further digit where the text goes no further.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_digits.rs", "find": "count(text, a) <= count(text, b),", "replace": "count(text, a) < count(text, b),"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_digits.rs", "function": "digits_rise", "category": "postcondition not satisfied"}]
+    },
+    "a_rounded_number_loses_its_sign": {
+      "defect": "Round a negative number to a positive one.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_digits.rs", "find": "ensures nearest(signed(negative, number), unit, signed(negative, out)),", "replace": "ensures nearest(signed(negative, number), unit, out),"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_digits.rs", "function": "a_sign_keeps_the_nearest", "category": "postcondition not satisfied"}]
+    },
+    "the_upper_limbs_lose_their_place": {
+      "defect": "Add the upper limbs as if they stood in the lowest place.",
+      "mutate": [{"file": "rust/crates/scalar/src/wide.rs", "find": "ensures low(limbs, 10) == low(limbs, n) + place(n) * above(limbs, n),", "replace": "ensures low(limbs, 10) == low(limbs, n) + above(limbs, n),"}],
+      "expect": [{"file": "rust/crates/scalar/src/wide.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "a_sum_of_limbs_forgets_its_carry": {
+      "defect": "Drop the carry of the limb before.",
+      "mutate": [{"file": "rust/crates/scalar/src/wide.rs", "find": "ensures digit * unit + next * (unit * base()) == a * unit + b * unit + held * unit,", "replace": "ensures digit * unit + next * (unit * base()) == a * unit + b * unit,"}],
+      "expect": [{"file": "rust/crates/scalar/src/wide.rs", "function": "one_more_limb", "category": "postcondition not satisfied"}]
+    },
     "ten_is_a_digit": {
       "defect": "Take ten as one more digit.",
       "mutate": [{"file": "rust/crates/lang/src/decimal_digits.rs", "find": "    requires 0 <= rest < tens(places), 0 <= digit <= 9,\n", "replace": "    requires 0 <= rest < tens(places), 0 <= digit <= 10,\n"}],

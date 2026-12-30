@@ -28,6 +28,11 @@
     "proof::laws::the_list_and_the_question_agree": "verification/verus/mask_join/laws.rs"
   },
   "controls": {
+    "the_next_key_is_not_met": {
+      "defect": "Step over a pair without its key.",
+      "mutate": [{"file": "rust/crates/fold-core/src/erasure/join_step.rs", "find": "ensures forall|key: K| #[trigger] met(all, upto + 1, key) == (met(all, upto, key) || key == *all[upto].0),", "replace": "ensures forall|key: K| #[trigger] met(all, upto + 1, key) == met(all, upto, key),"}],
+      "expect": [{"file": "rust/crates/fold-core/src/erasure/join_step.rs", "function": "one_more_is_met", "category": "postcondition not satisfied"}]
+    },
     "the_later_deadline_wins": {
       "defect": "A read may miss an erase until the later of two deadlines.",
       "mutate": [

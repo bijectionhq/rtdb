@@ -66,6 +66,16 @@
     "proof::laws::bits_behind_the_rows_say_nothing": "verification/verus/arrow_allocation/laws.rs"
   },
   "controls": {
+    "no_byte_is_full": {
+      "defect": "Promise that no byte has eight set bits.",
+      "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "front(byte, 8) <= 8,", "replace": "front(byte, 8) < 8,"}],
+      "expect": [{"file": "rust/crates/ipc/src/validity.rs", "function": "a_byte_counts_its_bits", "category": "postcondition not satisfied"}]
+    },
+    "a_mask_drops_no_bit": {
+      "defect": "Count the bits behind the mask too.",
+      "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "ensures front(byte & mask, count) == front(byte, if count < kept { count } else { kept }),", "replace": "ensures front(byte & mask, count) == front(byte, count),"}],
+      "expect": [{"file": "rust/crates/ipc/src/validity.rs", "function": "a_masked_byte_counts_its_front", "category": "postcondition not satisfied"}]
+    },
     "a_front_always_has_a_cleared_bit": {
       "defect": "Promise that a front of a byte holds a cleared bit.",
       "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "        front(bitmap[byte], count) <= count,\n", "replace": "        front(bitmap[byte], count) < count,\n"}],

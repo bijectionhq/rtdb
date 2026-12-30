@@ -15,6 +15,11 @@
     "proof::test_stages::rising": "rust/crates/plan/src/test_stages.rs"
   },
   "controls": {
+    "the_stages_write_each_test_once": {
+      "defect": "Promise that the written stages grow with the number of tests only.",
+      "mutate": [{"file": "rust/crates/plan/src/test_stages.rs", "find": "written(held, count) <= count * count,", "replace": "written(held, count) <= count,"}],
+      "expect": [{"file": "rust/crates/plan/src/test_stages.rs", "function": "written_at_most_squared", "category": "postcondition not satisfied"}]
+    },
     "the_last_stage_is_lost": {
       "defect": "The tests of the last stage are asked nowhere.",
       "mutate": [

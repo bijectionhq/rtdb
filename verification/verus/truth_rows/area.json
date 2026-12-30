@@ -40,6 +40,21 @@
     "proof::truth_rows::packed": "rust/crates/query-operators/src/truth_rows.rs"
   },
   "controls": {
+    "an_empty_word_knows_each_row": {
+      "defect": "Read a set bit from an empty word.",
+      "mutate": [{"file": "rust/crates/query-operators/src/truth_rows.rs", "find": "ensures (!0u64 >> row) & 1u64 == 1u64, (0u64 >> row) & 1u64 != 1u64,", "replace": "ensures (!0u64 >> row) & 1u64 == 1u64, (0u64 >> row) & 1u64 == 1u64,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/truth_rows.rs", "function": "every_row_is_known", "category": "postcondition not satisfied"}]
+    },
+    "a_word_moved_up_is_lost": {
+      "defect": "Drop the word that is moved up over the held one.",
+      "mutate": [{"file": "rust/crates/query-operators/src/truth_rows.rs", "find": "<==> ((under >> j) & 1u64 == 1u64 || (by <= j && (word >> ((j - by) as u64)) & 1u64 == 1u64)),", "replace": "<==> (under >> j) & 1u64 == 1u64,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/truth_rows.rs", "function": "moved_up", "category": "postcondition not satisfied"}]
+    },
+    "the_rest_of_a_word_is_lost": {
+      "defect": "Drop the bits that a word carries over into the next one.",
+      "mutate": [{"file": "rust/crates/query-operators/src/truth_rows.rs", "find": "<==> ((under >> j) & 1u64 == 1u64 || (j < by && (word >> ((j + rest) as u64)) & 1u64 == 1u64)),", "replace": "<==> (under >> j) & 1u64 == 1u64,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/truth_rows.rs", "function": "moved_over", "category": "postcondition not satisfied"}]
+    },
     "negation_keeps_the_connective": {
       "defect": "Claim that a negated conjunction is a conjunction.",
       "mutate": [
