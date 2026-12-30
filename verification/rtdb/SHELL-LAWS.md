@@ -207,7 +207,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`kept-settlement`](shells/kept-settlement.json) | 22 | 0 | - | `fold-persisted`, `tx` |
 | [`kept-total-erasure`](shells/kept-total-erasure.json) | 7 | 2 | - | `adapter-api`, `fold-persisted`, `index`, `query`, `tx`, `typed-index` |
 | [`key-range`](shells/key-range.json) | 3 | 0 | - | `storage-encoding` |
-| [`keyed-adapters`](shells/keyed-adapters.json) | 26 | 0 | - | `storage-encoding` |
+| [`keyed-adapters`](shells/keyed-adapters.json) | 27 | 0 | - | `storage-encoding` |
 | [`keyed-changes`](shells/keyed-changes.json) | 4 | 0 | - | `adapter-feeds`, `history` |
 | [`keyed-merge-carriage`](shells/keyed-merge-carriage.json) | 1 | 0 | - | `fold-persisted` |
 | [`keyed-placed-erasure`](shells/keyed-placed-erasure.json) | 2 | 0 | - | `fold-persisted`, `tx` |
@@ -290,7 +290,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`primary-row-page`](shells/primary-row-page.json) | 19 | 0 | - | `adapter-feeds`, `fold-persisted`, `query`, `read` |
 | [`public-health`](shells/public-health.json) | 4 | 0 | - | `host` |
 | [`purge-receipt`](shells/purge-receipt.json) | 45 | 2 | - | `adapter-api`, `cell-membership`, `cell-registers`, `cell`, `database`, `erase-ledger`, `erasure`, `fold-contract`, `history`, `unit-store`, `writer` |
-| [`queries-filter`](shells/queries-filter.json) | 11 | 0 | - | `adapter-api`, `query-scan`, `query`, `session` |
+| [`queries-filter`](shells/queries-filter.json) | 14 | 0 | - | `adapter-api`, `query-scan`, `query`, `session` |
 | [`quota-backstop`](shells/quota-backstop.json) | 6 | 1 | - | `adapter-services`, `cell-membership`, `cell-registers`, `cell`, `deploy`, `fold-contract`, `host-config`, `host`, `log`, `tx`, `writer` |
 | [`r60-birth`](shells/r60-birth.json) | 2 | 0 | - | `fold-persisted`, `tx` |
 | [`r79-applied`](shells/r79-applied.json) | 1 | 0 | - | `adapter-services` |
@@ -340,7 +340,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`rows-only`](shells/rows-only.json) | 35 | 0 | - | `adapter-api`, `columnar`, `cow-tree`, `eval`, `fold-persisted`, `format`, `ipc`, `query-operators`, `query` |
 | [`s3e-typed-refusals`](shells/s3e-typed-refusals.json) | 18 | 0 | - | `cell`, `fold-persisted`, `history`, `rust/proto`, `tx`, `wire`, `writer` |
 | [`scalar-list-reads`](shells/scalar-list-reads.json) | 12 | 0 | - | `storage-encoding` |
-| [`scalar-trace`](shells/scalar-trace.json) | 34 | 1 | - | `cell-membership`, `datum/geometry`, `eval`, `geometry`, `host`, `index`, `lang`, `pgwire`, `plan`, `query-operators`, `query-scan`, `query`, `scalar`, `sql-indexes`, `sql`, `storage-encoding`, `text`, `value`, `verification/rtdb` |
+| [`scalar-trace`](shells/scalar-trace.json) | 43 | 1 | - | `cell-membership`, `datum/geometry`, `eval`, `geometry`, `host`, `index`, `lang`, `pgwire`, `plan`, `query-operators`, `query-scan`, `query`, `scalar`, `sql-indexes`, `sql`, `storage-encoding`, `text`, `value`, `verification/rtdb` |
 | [`scan-page-window-proof`](shells/scan-page-window-proof.json) | 2 | 0 | - | `frame-evidence` |
 | [`scan`](shells/scan.json) | 21 | 5 | - | `fold-core`, `fold-persisted`, `query-scan` |
 | [`scope-mail-deleted`](shells/scope-mail-deleted.json) | 1 | 1 | - | `cell`, `rust/**` |
