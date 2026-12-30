@@ -34,7 +34,9 @@ use vstd::{
 #[path = "address_step.rs"]
 mod address_step;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Serialize))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[derive(Clone, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub struct Key {
     pub window_end_micros: i64,
@@ -43,8 +45,9 @@ pub struct Key {
     pub scope: Vec<u8>,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Serialize))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub struct Tenure {
     pub database: DatabaseId,
@@ -54,7 +57,9 @@ pub struct Tenure {
 
 /// A counter belongs to the authenticated, stable actor whose adds it holds. An add names no actor, so no caller reaches the
 /// counter of another one.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Serialize))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[derive(Clone, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub struct Address {
     pub tenure: Tenure,

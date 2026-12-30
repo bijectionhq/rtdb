@@ -25,8 +25,8 @@ use vstd::{
 };
 
 /// One bound: the bounded total `index` of `table` at one scope group, `scope` the encoded values of its scope columns.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug)]
 pub struct BoundKey {
     pub table: TableName,
     pub index: String,
