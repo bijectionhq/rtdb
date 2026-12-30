@@ -28,6 +28,11 @@
     "proof::open::an_upload_that_was_open_at_a_move_is_claimed_to_the_new_end": "verification/verus/swap_hold/open.rs"
   },
   "controls": {
+    "count_every_event_as_entry": {
+      "defect": "Count confirmations and renewals as upload entries.",
+      "mutate": [{"file": "verification/verus/swap_hold/open.rs", "find": "reveal_with_fuel(ran, 1);", "replace": "reveal_with_fuel(ran, 1);\n    assert(ran(first, events).begun.len() == events.len());"}],
+      "expect": [{"file": "verification/verus/swap_hold/open.rs", "function": "all_events", "category": "assertion failed"}]
+    },
     "an_open_upload_is_unsafe_after_a_move": {
       "defect": "Say that an upload which was open at a move is not safe.",
       "mutate": [{"file": "verification/verus/swap_hold/open.rs", "find": "let run = ran(first, events);\n    assert(safe(run, at));", "replace": "let run = ran(first, events);\n    assert(!safe(run, at));"}],

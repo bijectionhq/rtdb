@@ -55,6 +55,11 @@
     "proof::record_step::tenure_result_step": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs"
   },
   "controls": {
+    "charge_kind_separator": {
+      "defect": "Charge a separator even for a key with no parts.",
+      "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "ensures spelled(kind, parts).len() >= kind.len() + parts.len(),", "replace": "ensures spelled(kind, parts).len() > kind.len() + parts.len(),"}],
+      "expect": [{"file": "verification/verus/witness_record/laws.rs", "function": "reaches", "category": "postcondition not satisfied"}]
+    },
     "a_component_begins_with_a_dot": {
       "defect": "Read a dot where the text of a component begins with a slash.",
       "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "assert(text[a.len() as int] == 47u8);", "replace": "assert(text[a.len() as int] == 46u8);"}],

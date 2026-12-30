@@ -95,6 +95,76 @@
     "proof::selection_step::view_step": "rust/crates/query-operators/src/keys/selection/selection_step.rs"
   },
   "controls": {
+    "allow_extra_columns": {
+      "defect": "Accept columns without corresponding fields.",
+      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "    columns == fields\n}", "replace": "    columns >= fields\n}"}],
+      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "one_field_each", "category": "postcondition not satisfied"}]
+    },
+    "header_without_schema": {
+      "defect": "Charge the record header without its schema.",
+      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "record_header(schema)", "replace": "record_header(0)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "opening_charge", "category": "postcondition not satisfied"}]
+    },
+    "carry_any_description": {
+      "defect": "Carry every described layout, including unstable layouts.",
+      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "record_layout(description)", "replace": "description.is_some()"}],
+      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "is_carried", "category": "postcondition not satisfied"}]
+    },
+    "free_borrowed_field": {
+      "defect": "Skip the field charge on a borrowed array.",
+      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "record_charge(field, RecordCharge::Borrowed(scratch))", "replace": "record_charge(0, RecordCharge::Borrowed(scratch))"}],
+      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "borrowed_charge", "category": "postcondition not satisfied"}]
+    },
+    "free_owned_field": {
+      "defect": "Charge only the owned array and omit its field.",
+      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "record_charge(field, RecordCharge::Owned(array))", "replace": "record_charge(0, RecordCharge::Owned(array))"}],
+      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "owned_charge", "category": "postcondition not satisfied"}]
+    },
+    "empty_record_length": {
+      "defect": "Report every record as empty.",
+      "mutate": [{"file": "rust/crates/query-operators/src/record_step.rs", "find": "    Some(rows)\n}", "replace": "    Some(0)\n}"}],
+      "expect": [{"file": "rust/crates/query-operators/src/record_step.rs", "function": "row_count", "category": "postcondition not satisfied"}]
+    },
+    "propagate_without_right": {
+      "defect": "Propagate a left failure even when the right stream is exhausted.",
+      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "None => Failure::Empty,", "replace": "None => Failure::Propagate,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "left_failure", "category": "postcondition not satisfied"}]
+    },
+    "propagate_without_left": {
+      "defect": "Propagate the right error when the buffered left input is empty.",
+      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "    if any_left { Err(error) } else { Ok(()) }\n}", "replace": "    Err(error)\n}"}],
+      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "right_failure", "category": "postcondition not satisfied"}]
+    },
+    "skip_first_pair": {
+      "defect": "Drop a complete pair when the successor page is one.",
+      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "    match (left, right) {\n        (Some((l, next)), Some(r)) => Some((l, r, next)),", "replace": "    match (left, right) {\n        (Some((l, next)), Some(r)) => if next == 1 { None } else { Some((l, r, next)) },"}],
+      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "pair", "category": "postcondition not satisfied"}]
+    },
+    "restart_delivery_at_one": {
+      "defect": "Resume every successful page at page one.",
+      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "    match result {\n        Ok(page) => Ok((page, next)),", "replace": "    match result {\n        Ok(page) => Ok((page, 1)),"}],
+      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "delivered", "category": "postcondition not satisfied"}]
+    },
+    "repeat_each_once": {
+      "defect": "Emit each left row once regardless of stride.",
+      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "    Expansion::Each(stride)\n}", "replace": "    Expansion::Each(1)\n}"}],
+      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "left_expansion", "category": "postcondition not satisfied"}]
+    },
+    "repeat_page_once": {
+      "defect": "Repeat the right page only once regardless of stride.",
+      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "    Expansion::Page(stride)\n}", "replace": "    Expansion::Page(1)\n}"}],
+      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "right_expansion", "category": "postcondition not satisfied"}]
+    },
+    "expand_both_by_row": {
+      "defect": "Repeat both inputs by row in a left-major product.",
+      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "(left_expansion(stride), right_expansion(stride))", "replace": "(left_expansion(stride), left_expansion(stride))"}],
+      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "expansions", "category": "postcondition not satisfied"}]
+    },
+    "omit_unit_stride": {
+      "defect": "Drop a populated product with stride one.",
+      "mutate": [{"file": "rust/crates/query-operators/src/cross_step.rs", "find": "if populated { Some(expansions(stride)) } else { None }", "replace": "if populated && stride != 1 { Some(expansions(stride)) } else { None }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/cross_step.rs", "function": "product_layout", "category": "postcondition not satisfied"}]
+    },
     "record_counts_columns_as_rows": {
       "defect": "A zero-column record loses the supplied row count.",
       "mutate": [{"file":"verification/verus/batch_shape/laws.rs","find":"record_step::row_count(rows)","replace":"record_step::row_count(columns)"}],

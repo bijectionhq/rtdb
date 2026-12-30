@@ -31,6 +31,21 @@
     "proof::laws::splitting_removes_exactly_the_winner": "verification/verus/trajectory_split/laws.rs"
   },
   "controls": {
+    "admit_terminal_offset": {
+      "defect": "Include the upper endpoint among candidate offsets.",
+      "mutate": [{"file": "verification/verus/trajectory_split/laws.rs", "find": "requires 0 <= offset < span::interior(first, last),\n    ensures span::splittable", "replace": "requires 0 <= offset <= span::interior(first, last),\n    ensures span::splittable"}],
+      "expect": [{"file": "verification/verus/trajectory_split/laws.rs", "function": "each_candidate_is_strictly_inside_the_span", "category": "postcondition not satisfied"}]
+    },
+    "count_winner_on_right": {
+      "defect": "Count the split point again in the right interior.",
+      "mutate": [{"file": "verification/verus/trajectory_split/laws.rs", "find": "assert(span::interior(right.0 as int, right.1 as int) + 1 + offset == count);", "replace": "assert(span::interior(right.0 as int, right.1 as int) + offset == count);"}],
+      "expect": [{"file": "verification/verus/trajectory_split/laws.rs", "function": "split_at_a_candidate", "category": "assertion failed"}]
+    },
+    "store_one_based_source": {
+      "defect": "Expect the newly retained source to use a one-based index.",
+      "mutate": [{"file": "verification/verus/trajectory_split/laws.rs", "find": "assert(kept[slot] == previous as u32);", "replace": "assert(kept[slot] == n as u32);"}],
+      "expect": [{"file": "verification/verus/trajectory_split/laws.rs", "function": "source_slot", "category": "assertion failed"}]
+    },
     "a_split_removes_two_candidates": {
       "defect": "Claim that a split takes two candidates away.",
       "mutate": [

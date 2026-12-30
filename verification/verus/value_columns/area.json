@@ -34,6 +34,16 @@
     "proof::laws::the_ends_written_separate_the_runs": "verification/verus/value_columns/laws.rs"
   },
   "controls": {
+    "forget_leg_when_padded": {
+      "defect": "Forget the explicit null leg when the first float is 32 bits.",
+      "mutate": [{"file": "verification/verus/value_columns/laws.rs", "find": "let first = float_null(Some(id), true);", "replace": "let first = float_null(None, true);"}],
+      "expect": [{"file": "verification/verus/value_columns/laws.rs", "function": "null_leg_precedes_float_padding", "category": "assertion failed"}]
+    },
+    "include_exclusive_run_end": {
+      "defect": "Allow the row at an exclusive run end to read the preceding run.",
+      "mutate": [{"file": "verification/verus/value_columns/laws.rs", "find": "        ends[run] > row,\n", "replace": "        ends[run] >= row,\n"}],
+      "expect": [{"file": "verification/verus/value_columns/laws.rs", "function": "a_row_reads_its_runs_value", "category": "assertion failed"}]
+    },
     "run_default_has_a_row": {
       "defect": "The default run builder counts a row before the first offer.",
       "mutate": [

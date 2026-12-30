@@ -260,6 +260,21 @@
     "proof::laws::a_refusal_tells_what_was_wrong": "verification/verus/told/laws.rs"
   },
   "controls": {
+    "drop_restore_marker": {
+      "defect": "Treat a transmitted restore marker as absent.",
+      "mutate": [{"file": "verification/verus/told/laws.rs", "find": "assert(read matches Some(told) && told == mark);", "replace": "assert(read is None);"}],
+      "expect": [{"file": "verification/verus/told/laws.rs", "function": "a_restore_marker_crosses", "category": "assertion failed"}]
+    },
+    "swap_constraint_end": {
+      "defect": "Read the upper endpoint as the lower endpoint.",
+      "mutate": [{"file": "verification/verus/told/laws.rs", "find": "assert(told.ends.lower == Some(sent.ends.lower)", "replace": "assert(told.ends.lower == Some(sent.ends.upper)"}],
+      "expect": [{"file": "verification/verus/told/laws.rs", "function": "a_kept_constraint_crosses", "category": "assertion failed"}]
+    },
+    "reject_only_short_coefficients": {
+      "defect": "Assume every rejected coefficient was shorter than 32 bytes.",
+      "mutate": [{"file": "verification/verus/told/laws.rs", "find": "None => { assert(field@.len() != 32); }", "replace": "None => { assert(field@.len() < 32); }"}],
+      "expect": [{"file": "verification/verus/told/laws.rs", "function": "grouped_coefficient_canonical", "category": "assertion failed"}]
+    },
     "coefficient_below_the_range_admitted": {
       "defect": "Admit a coefficient that lies below the range.",
       "mutate": [{"file": "verification/verus/told/laws.rs", "find": "crate::checkpoint::coefficient(value, below, above)", "replace": "crate::checkpoint::coefficient(value, false, above)"}],

@@ -35,6 +35,11 @@
     "proof::laws::an_admitted_key_passed_its_check": "verification/verus/register_key/laws.rs"
   },
   "controls": {
+    "start_every_word_at_zero": {
+      "defect": "Decode every address component from the start of the entire address.",
+      "mutate": [{"file": "verification/verus/register_key/laws.rs", "find": "assert(part[0] == raw[from]);", "replace": "assert(part[0] == raw[0]);"}],
+      "expect": [{"file": "verification/verus/register_key/laws.rs", "function": "each_word_of_an_address_is_a_component", "category": "assertion failed"}]
+    },
     "a_key_spells_another_family": {
       "defect": "Say that a key does not spell the family that it lies in.",
       "mutate": [{"file": "verification/verus/register_key/laws.rs", "find": "assert(key[end + i] == a[i]);", "replace": "assert(key[end + i] != a[i]);"}],
