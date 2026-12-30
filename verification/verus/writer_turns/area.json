@@ -21,6 +21,21 @@
     "proof::laws::a_waiting_control_goes_before_a_submission": "verification/verus/writer_turns/laws.rs"
   },
   "controls": {
+    "law_plan_reuses_stale_gates": {
+      "defect": "Reuse the gates from before the submission.",
+      "mutate": [{"file": "verification/verus/writer_turns/laws.rs", "find": "turn(WriterEvent::Planned(after))", "replace": "turn(WriterEvent::Planned(before))"}],
+      "expect": [{"file": "verification/verus/writer_turns/laws.rs", "function": "every_turn_is_planned", "category": "postcondition not satisfied"}]
+    },
+    "law_blocked_writer_listens_for_idle_cut": {
+      "defect": "Listen for an idle cut while an active cut blocks submission.",
+      "mutate": [{"file": "verification/verus/writer_turns/laws.rs", "find": "let cut = turn.rank(WriterSource::Cut);", "replace": "let cut = turn.rank(WriterSource::IdleCut);"}],
+      "expect": [{"file": "verification/verus/writer_turns/laws.rs", "function": "a_writer_that_takes_nothing_hears_its_cut", "category": "assertion failed"}]
+    },
+    "law_control_uses_recovery_priority": {
+      "defect": "Give waiting controls the priority of recovery behind fresh input.",
+      "mutate": [{"file": "verification/verus/writer_turns/laws.rs", "find": "let control = turn.rank(WriterSource::Controls);", "replace": "let control = turn.rank(WriterSource::Recovery);"}],
+      "expect": [{"file": "verification/verus/writer_turns/laws.rs", "function": "a_waiting_control_goes_before_a_submission", "category": "assertion failed"}]
+    },
     "cut_completion_requires_idle": {
       "defect": "Listen for cut completion only while no cut is active.",
       "mutate": [

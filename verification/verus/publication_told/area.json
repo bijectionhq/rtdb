@@ -19,6 +19,21 @@
     "proof::laws::a_failure_is_final_only_by_its_kind": "verification/verus/publication_told/laws.rs"
   },
   "controls": {
+    "law_lookup_uses_order_refusal": {
+      "defect": "Judge a missing release as an order refusal.",
+      "mutate": [{"file": "verification/verus/publication_told/laws.rs", "find": "after_release_lookup(kind, detail).effect()", "replace": "after_order(kind, detail, false).effect()"}],
+      "expect": [{"file": "verification/verus/publication_told/laws.rs", "function": "a_lookup_without_a_release_leaves_the_key_open", "category": "assertion failed"}]
+    },
+    "law_order_forgets_recheck": {
+      "defect": "Discard the evidence that the order was rechecked.",
+      "mutate": [{"file": "verification/verus/publication_told/laws.rs", "find": "after_order(kind, detail, rechecked).effect()", "replace": "after_order(kind, detail, false).effect()"}],
+      "expect": [{"file": "verification/verus/publication_told/laws.rs", "function": "a_replaced_writer_leaves_the_key_open", "category": "assertion failed"}]
+    },
+    "law_failure_assumes_no_effect": {
+      "defect": "Report a final failure even when the write may have applied.",
+      "mutate": [{"file": "verification/verus/publication_told/laws.rs", "find": "failed(kind.effect(), ())", "replace": "failed(OutcomeEffect::NotApplied, ())"}],
+      "expect": [{"file": "verification/verus/publication_told/laws.rs", "function": "a_failure_is_final_only_by_its_kind", "category": "assertion failed"}]
+    },
     "an_expired_release_excludes_a_send": {
       "defect": "A release past its retention is told as if no send was ever applied.",
       "mutate": [

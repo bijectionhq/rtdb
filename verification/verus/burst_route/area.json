@@ -14,6 +14,21 @@
     "proof::laws::a_write_is_refreshed_twice_at_most": "verification/verus/burst_route/laws.rs"
   },
   "controls": {
+    "law_repeat_always_joins": {
+      "defect": "Require a repeat to join even when its key is still refreshing.",
+      "mutate": [{"file": "verification/verus/burst_route/laws.rs", "find": "assert(!(to is Decide));", "replace": "assert(to is Join);"}],
+      "expect": [{"file": "verification/verus/burst_route/laws.rs", "function": "one_key_has_one_decision", "category": "assertion failed"}]
+    },
+    "law_held_write_blocks_joins": {
+      "defect": "Block a repeat from joining an already decided write behind a hold.",
+      "mutate": [{"file": "verification/verus/burst_route/laws.rs", "find": "assert(to is Join || to is Hold);", "replace": "assert(to is Hold);"}],
+      "expect": [{"file": "verification/verus/burst_route/laws.rs", "function": "nothing_passes_a_held_write", "category": "assertion failed"}]
+    },
+    "law_second_refresh_restarts_preparation": {
+      "defect": "Apply the second refresh to the original preparation.",
+      "mutate": [{"file": "verification/verus/burst_route/laws.rs", "find": "let twice = once.after_refresh(second);", "replace": "let twice = at.after_refresh(second);"}],
+      "expect": [{"file": "verification/verus/burst_route/laws.rs", "function": "a_write_is_refreshed_twice_at_most", "category": "assertion failed"}]
+    },
     "a_repeat_misses_its_order": {
       "defect": "A repeat goes to the refresh of its key although a write before it is held.",
       "mutate": [

@@ -24,6 +24,31 @@
     "proof::cold_target::ColdTableProfile::rows": "rust/crates/maintenance/src/compact/cold_target.rs"
   },
   "controls": {
+    "law_short_file_includes_parquet_header": {
+      "defect": "Refuse a complete four-byte Parquet header as too short.",
+      "mutate": [{"file": "verification/verus/data_format/laws.rs", "find": "requires lead@.len() < 4,", "replace": "requires lead@.len() <= 4,"}],
+      "expect": [{"file": "verification/verus/data_format/laws.rs", "function": "a_short_file_is_refused", "category": "assertion failed"}]
+    },
+    "law_unknown_magic_includes_arrow": {
+      "defect": "Treat every non-Parquet header as unknown, including Arrow IPC.",
+      "mutate": [{"file": "verification/verus/data_format/laws.rs", "find": "requires !names_parquet(lead@), !names_arrow(lead@),", "replace": "requires !names_parquet(lead@),"}],
+      "expect": [{"file": "verification/verus/data_format/laws.rs", "function": "an_unknown_magic_is_refused", "category": "assertion failed"}]
+    },
+    "law_parquet_uses_arrow_decoder": {
+      "defect": "Send Parquet input to the Arrow IPC decoder.",
+      "mutate": [{"file": "verification/verus/data_format/laws.rs", "find": "assert(format matches Some(DataFormat::Parquet));", "replace": "assert(format matches Some(DataFormat::ArrowIpc));"}],
+      "expect": [{"file": "verification/verus/data_format/laws.rs", "function": "a_parquet_magic_reads_as_parquet", "category": "assertion failed"}]
+    },
+    "law_arrow_uses_parquet_decoder": {
+      "defect": "Send Arrow IPC input to the Parquet decoder.",
+      "mutate": [{"file": "verification/verus/data_format/laws.rs", "find": "assert(format matches Some(DataFormat::ArrowIpc));", "replace": "assert(format matches Some(DataFormat::Parquet));"}],
+      "expect": [{"file": "verification/verus/data_format/laws.rs", "function": "an_arrow_magic_reads_as_arrow", "category": "assertion failed"}]
+    },
+    "law_arrow_excludes_its_own_magic": {
+      "defect": "Apply the exclusion of Arrow magic to the Arrow branch.",
+      "mutate": [{"file": "verification/verus/data_format/laws.rs", "find": "if let Some(DataFormat::Parquet) = format {", "replace": "if let Some(DataFormat::ArrowIpc) = format {"}],
+      "expect": [{"file": "verification/verus/data_format/laws.rs", "function": "no_file_names_both_formats", "category": "assertion failed"}]
+    },
     "another_arrow_version_reads_as_arrow": {
       "defect": "Arrow IPC is recognised by five bytes, so `ARROW2` is read as Arrow.",
       "mutate": [{"file": "rust/crates/format/src/magic.rs", "find": "        && lead[4] == 0x57\n        && lead[5] == 0x31\n", "replace": "        && lead[4] == 0x57\n"}],

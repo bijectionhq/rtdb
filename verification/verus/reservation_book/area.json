@@ -56,6 +56,26 @@
     "proof::laws::a_restored_book_admits_no_earlier_turn": "verification/verus/reservation_book/laws.rs"
   },
   "controls": {
+    "law_replay_ignores_issued_floor": {
+      "defect": "Reset the issued sequence to zero on replay.",
+      "mutate": [{"file": "verification/verus/reservation_book/laws.rs", "find": "book.resume_above(floor);", "replace": "book.resume_above(0);"}],
+      "expect": [{"file": "verification/verus/reservation_book/laws.rs", "function": "replay_starts_at_the_issued_floor_without_live_turns", "category": "assertion failed"}]
+    },
+    "law_finish_leaves_ticket_live": {
+      "defect": "Finish no turn after a successful admission.",
+      "mutate": [{"file": "verification/verus/reservation_book/laws.rs", "find": "book.finish(own);", "replace": "book.finish(None);"}],
+      "expect": [{"file": "verification/verus/reservation_book/laws.rs", "function": "a_used_turn_is_not_admitted_again", "category": "assertion failed"}]
+    },
+    "law_expiry_includes_future_tickets": {
+      "defect": "Classify a ticket with time remaining as expired.",
+      "mutate": [{"file": "verification/verus/reservation_book/laws.rs", "find": "ticket.until().0 <= now.0,", "replace": "ticket.until().0 >= now.0,"}],
+      "expect": [{"file": "verification/verus/reservation_book/laws.rs", "function": "a_lapsed_turn_is_not_admitted", "category": "assertion failed"}]
+    },
+    "law_restore_skips_fence": {
+      "defect": "Advance the issued sequence without fencing earlier tickets.",
+      "mutate": [{"file": "verification/verus/reservation_book/laws.rs", "find": "let _ = book.fence(fence);", "replace": "book.resume_above(fence.through);"}],
+      "expect": [{"file": "verification/verus/reservation_book/laws.rs", "function": "a_restored_book_admits_no_earlier_turn", "category": "assertion failed"}]
+    },
     "two_sequences_tie": {
       "defect": "Claim that the sequences one and two compare equal.",
       "mutate": [{"file": "rust/crates/tx/src/reservation/book.rs", "find": "ensures obeys_cmp::<u64>(), obeys_cmp::<&u64>(), obeys_cmp_concrete_eq::<u64>(), key_obeys_cmp_spec::<u64>(),", "replace": "ensures obeys_cmp::<u64>(), obeys_cmp::<&u64>(), obeys_cmp_concrete_eq::<u64>(), key_obeys_cmp_spec::<u64>(), <u64 as vstd::std_specs::cmp::OrdSpec>::cmp_spec(&1, &2) is Equal,"}],

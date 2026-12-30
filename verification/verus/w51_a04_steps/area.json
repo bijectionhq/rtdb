@@ -22,6 +22,26 @@
     "proof::laws::a_fragment_needs_one_whole_partition": "verification/verus/w51_a04_steps/laws.rs"
   },
   "controls": {
+    "law_point_restriction_lost": {
+      "defect": "Drop the restriction when ruling out point acceleration.",
+      "mutate": [{"file": "verification/verus/w51_a04_steps/laws.rs", "find": "!point_eligible(nullness_empty, shared, true, sliced),", "replace": "!point_eligible(nullness_empty, shared, false, sliced),"}],
+      "expect": [{"file": "verification/verus/w51_a04_steps/laws.rs", "function": "restrictions_close_both_paths", "category": "postcondition not satisfied"}]
+    },
+    "law_point_test_ignores_nullness": {
+      "defect": "Assume empty nullness constraints before testing whether a claim is possible.",
+      "mutate": [{"file": "verification/verus/w51_a04_steps/laws.rs", "find": "requires point_eligible(nullness_empty, shared, restricted, sliced),\n    ensures claim_eligible", "replace": "requires point_eligible(true, shared, restricted, sliced),\n    ensures claim_eligible"}],
+      "expect": [{"file": "verification/verus/w51_a04_steps/laws.rs", "function": "accelerated_read_can_consider_a_claim", "category": "postcondition not satisfied"}]
+    },
+    "law_point_rank_ignores_names": {
+      "defect": "Omit the named points when deciding whether rank needs resolution.",
+      "mutate": [{"file": "verification/verus/w51_a04_steps/laws.rs", "find": "rank_needs_resolution(expires, pushed, predicates, true),", "replace": "rank_needs_resolution(expires, pushed, predicates, false),"}],
+      "expect": [{"file": "verification/verus/w51_a04_steps/laws.rs", "function": "named_points_need_resolution_and_stay_local", "category": "postcondition not satisfied"}]
+    },
+    "law_fragment_requires_two_partitions": {
+      "defect": "Require a fragment to span two partitions.",
+      "mutate": [{"file": "verification/verus/w51_a04_steps/laws.rs", "find": "ensures partitions == 1,", "replace": "ensures partitions == 2,"}],
+      "expect": [{"file": "verification/verus/w51_a04_steps/laws.rs", "function": "a_fragment_needs_one_whole_partition", "category": "postcondition not satisfied"}]
+    },
     "w51-a04-restricted-claim": {
       "defect": "Allow a restricted scan to claim an accelerated read.",
       "mutate": [
