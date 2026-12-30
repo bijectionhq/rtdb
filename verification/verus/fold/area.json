@@ -114,6 +114,16 @@
     "proof::readback::top_in_space": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::readback::admits_masking": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::readback::reference_agrees": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::algebra_cut::boundary_cuts": "rust/crates/storage-encoding/src/algebra/cut.rs",
+    "proof::algebra_cut::partition_within": "rust/crates/storage-encoding/src/algebra/cut.rs",
+    "proof::algebra_fold::parts_join": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::adding_is_lawful": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::a_total_is_no_debt": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::a_part_fits": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::a_sum_folds": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::sums_join": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::sum_from_the_front": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::a_part_of_a_sum_fits": "rust/crates/storage-encoding/src/algebra/fold.rs",
     "proof::algebra_join::reaches": "rust/crates/storage-encoding/src/algebra/join.rs",
     "proof::algebra_join::raised": "rust/crates/storage-encoding/src/algebra/join.rs",
     "proof::database::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
@@ -184,6 +194,56 @@
     "proof::laws::a_skipped_decision_is_not_shown": "verification/verus/fold/laws.rs"
   },
   "controls": {
+    "boundary_requires_a_rejected_run": {
+      "defect": "A search must reject a run even when every run starts at or before the replay position.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "find": "    ensures cut(items, passes, from, at, to),", "replace": "    ensures cut(items, passes, from, at, to), at < to,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "function": "boundary_cuts", "category": "postcondition not satisfied"}]
+    },
+    "pivot_uses_the_search_limit": {
+      "defect": "The frame search returns the upper limit even when a run starts after the requested position.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "find": "            boundary_cuts(items@, passes, from as int, low as int, to as int);\n        }\n    }\n    low\n}", "replace": "            boundary_cuts(items@, passes, from as int, low as int, to as int);\n        }\n    }\n    to\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "function": "partition_within", "category": "postcondition not satisfied"}]
+    },
+    "parts_repeat_the_prefix": {
+      "defect": "Combining replay batches counts the prefix twice and discards the suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "    ensures total(left + right) == combined(by, total(left), total(right)),", "replace": "    ensures total(left + right) == combined(by, total(left), total(right)), total(left + right) == combined(by, total(left), total(left)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "parts_join", "category": "postcondition not satisfied"}]
+    },
+    "addition_charges_a_header": {
+      "defect": "An empty additive fold starts with a one-byte charge.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "    ensures lawful(adding()),", "replace": "    ensures lawful(adding()), adding().unit == 1,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "adding_is_lawful", "category": "postcondition not satisfied"}]
+    },
+    "zero_cost_is_impossible": {
+      "defect": "Even an empty collection of nonnegative charges has a positive total.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "    ensures 0 <= total(rows),", "replace": "    ensures 0 <= total(rows), total(rows) > 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "a_total_is_no_debt", "category": "postcondition not satisfied"}]
+    },
+    "a_prefix_always_leaves_a_charge": {
+      "defect": "Taking a prefix always leaves a positive charge, even when it takes every row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "    ensures 0 <= total(rows.take(count)) <= total(rows),", "replace": "    ensures 0 <= total(rows.take(count)) <= total(rows), total(rows.take(count)) < total(rows),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "a_part_fits", "category": "postcondition not satisfied"}]
+    },
+    "empty_replay_costs_one": {
+      "defect": "The sum of an empty replay starts at one byte.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "    ensures folds(summing(), adding(), amount()),", "replace": "    ensures folds(summing(), adding(), amount()), sum(Seq::<u64>::empty()) == 1,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "a_sum_folds", "category": "postcondition not satisfied"}]
+    },
+    "appending_discards_held_bytes": {
+      "defect": "Appending a replay group forgets the charges already held.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "    ensures sum(left + right) == sum(left) + sum(right),", "replace": "    ensures sum(left + right) == sum(left) + sum(right), sum(left + right) == sum(right),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "sums_join", "category": "postcondition not satisfied"}]
+    },
+    "trim_ignores_the_first_charge": {
+      "defect": "Removing the first charge leaves the total unchanged.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "    ensures sum(amounts) == amounts[0] + sum(amounts.skip(1)),", "replace": "    ensures sum(amounts) == amounts[0] + sum(amounts.skip(1)), sum(amounts) == sum(amounts.skip(1)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "sum_from_the_front", "category": "postcondition not satisfied"}]
+    },
+    "leading_frees_every_charge": {
+      "defect": "Trimming a prefix releases the entire charge even when charged rows remain.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "    ensures sum(amounts.take(count)) <= sum(amounts),", "replace": "    ensures sum(amounts.take(count)) <= sum(amounts), sum(amounts.take(count)) == sum(amounts),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "a_part_of_a_sum_fits", "category": "postcondition not satisfied"}]
+    },
     "tip_records_epoch_as_head": {
       "defect": "The tip records the writer epoch as the log position.",
       "mutate": [
@@ -950,8 +1010,8 @@
       "mutate": [
         {
           "file": "verification/verus/fold/journal_checkpoint.rs",
-          "find": "    next\n}",
-          "replace": "    { let _ = next; None }\n}"
+          "find": "    assert(next matches Some(chain) ==> chain.of(seed, step, log, base)) by { reveal(linked); }\n    next\n}",
+          "replace": "    assert(next matches Some(chain) ==> chain.of(seed, step, log, base)) by { reveal(linked); }\n    { let _ = next; None }\n}"
         }
       ],
       "expect": [
@@ -1018,8 +1078,8 @@
       "mutate": [
         {
           "file": "verification/verus/fold/foldable_log.rs",
-          "find": "    head\n}",
-          "replace": "    { let _ = head; 0 }\n}"
+          "find": "            log.restore(log.checkpoint(held)), held,\n        );\n    }\n    head\n}",
+          "replace": "            log.restore(log.checkpoint(held)), held,\n        );\n    }\n    { let _ = head; 0 }\n}"
         }
       ],
       "expect": [
@@ -2998,8 +3058,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/charges.rs",
-          "find": "total\n",
-          "replace": "0\n"
+          "find": "            total += self.rows[i];\n            i += 1;\n        }\n        total\n",
+          "replace": "            total += self.rows[i];\n            i += 1;\n        }\n        0\n"
         }
       ],
       "expect": [
