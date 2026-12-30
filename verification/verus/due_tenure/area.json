@@ -25,6 +25,51 @@
     "proof::tenure::Tenure::phase_action": "rust/crates/cell/src/dues/due_runner/tenure.rs"
   },
   "controls": {
+    "a_batch_ranks_with_a_stop": {
+      "defect": "Give a batch the rank of a stop.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "find": "(Phase::Batch, TenureSource::Batch) => Some(1),", "replace": "(Phase::Batch, TenureSource::Batch) => Some(0),"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "function": "priority", "category": "postcondition not satisfied"}]
+    },
+    "a_child_ranks_with_the_dues": {
+      "defect": "Give a child the rank of the dues.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "find": "(Phase::Waiting, TenureSource::Child) => Some(3),", "replace": "(Phase::Waiting, TenureSource::Child) => Some(4),"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "function": "priority", "category": "postcondition not satisfied"}]
+    },
+    "a_sweep_is_heard_outside_a_sweep": {
+      "defect": "Listen for the sweep in a tenure that does not sweep.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "find": "(Phase::Waiting, TenureSource::Sweep) if self.sweeping => Some(4),", "replace": "(Phase::Waiting, TenureSource::Sweep) => Some(4),"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "function": "priority", "category": "postcondition not satisfied"}]
+    },
+    "a_sweep_hears_new_work": {
+      "defect": "Listen for new work during a sweep.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "find": "            (_, _) if self.sweeping => None,\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "function": "priority", "category": "postcondition not satisfied"}]
+    },
+    "a_batch_hears_pressure": {
+      "defect": "Listen for pressure during a batch.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "find": "(Phase::Waiting | Phase::Merging | Phase::Splitting | Phase::Paging, TenureSource::Pressure) => Some(1),", "replace": "(Phase::Waiting | Phase::Merging | Phase::Splitting | Phase::Batch | Phase::Paging, TenureSource::Pressure) => Some(1),"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "function": "priority", "category": "postcondition not satisfied"}]
+    },
+    "a_settled_repair_is_heard": {
+      "defect": "Listen for the repair of a tenure that owes no page.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "find": "if matches!(self.repair, Repair::Settled) { None } else if self.repair_first", "replace": "if self.repair_first"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "function": "priority", "category": "postcondition not satisfied"}]
+    },
+    "an_urgent_page_goes_last": {
+      "defect": "Exchange the ranks of an urgent and an ordinary page.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "find": "{ Some(2) } else { Some(7) }", "replace": "{ Some(7) } else { Some(2) }"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "function": "priority", "category": "postcondition not satisfied"}]
+    },
+    "the_dues_rank_with_the_ranges": {
+      "defect": "Give the dues the rank of the ranges.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "find": "(Phase::Waiting, TenureSource::Dues) => Some(4),", "replace": "(Phase::Waiting, TenureSource::Dues) => Some(5),"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "function": "priority", "category": "postcondition not satisfied"}]
+    },
+    "an_invitation_ranks_with_the_dues": {
+      "defect": "Give an invitation the rank of the dues.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "find": "(Phase::Waiting, TenureSource::Invitations) => Some(6),", "replace": "(Phase::Waiting, TenureSource::Invitations) => Some(4),"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/tenure.rs", "function": "priority", "category": "postcondition not satisfied"}]
+    },
     "an_actor_begins_in_any_state": {
       "defect": "the law asks nothing of the first state",
       "mutate": [

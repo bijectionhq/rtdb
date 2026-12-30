@@ -21,6 +21,36 @@
     "proof::laws::a_waiting_control_goes_before_a_submission": "verification/verus/writer_turns/laws.rs"
   },
   "controls": {
+    "a_submission_is_heard_and_not_dispatched": {
+      "defect": "Plan again after a submission without dispatching it.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "find": "(Self::Listening(_), WriterEvent::Submission) => Self::Dispatching,", "replace": "(Self::Listening(_), WriterEvent::Submission) => Self::Planning,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "a_heard_control_skips_the_plan": {
+      "defect": "Dispatch after a control without a new plan.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "find": "(Self::Listening(_), WriterEvent::Control) => Self::Planning,", "replace": "(Self::Listening(_), WriterEvent::Control) => Self::Dispatching,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "upkeep_ends_the_writer": {
+      "defect": "End the writer when upkeep comes due.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "find": "(Self::Listening(_), WriterEvent::Upkeep) => Self::Keeping,", "replace": "(Self::Listening(_), WriterEvent::Upkeep) => Self::Ended,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "upkeep_that_is_done_goes_on": {
+      "defect": "Stay in upkeep after it is done.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "find": "(Self::Dispatching | Self::Keeping, WriterEvent::Done) => Self::Planning,", "replace": "(Self::Dispatching, WriterEvent::Done) => Self::Planning,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "a_finished_plan_is_made_again": {
+      "defect": "Plan again instead of listening by the gates of the plan.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "find": "(Self::Planning, WriterEvent::Planned(gates)) => Self::Listening(gates),", "replace": "(Self::Planning, WriterEvent::Planned(_)) => Self::Planning,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "upkeep_ends_with_the_writer_of_a_dispatch": {
+      "defect": "End during upkeep on an event that only a dispatch can bring.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "find": "(Self::Dispatching, WriterEvent::WriterEnded) => Self::Ended,", "replace": "(Self::Dispatching | Self::Keeping, WriterEvent::WriterEnded) => Self::Ended,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
     "law_plan_reuses_stale_gates": {
       "defect": "Reuse the gates from before the submission.",
       "mutate": [{"file": "verification/verus/writer_turns/laws.rs", "find": "turn(WriterEvent::Planned(after))", "replace": "turn(WriterEvent::Planned(before))"}],

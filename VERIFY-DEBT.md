@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): challenge 32 tenure, claim, settlement and turn decisions (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `due_claim`, `due_tenure`, `embedded_fold`, `owner_counter_step`, `session_values` and `writer_turns`.
+  Confirm that each of the 32 new controls compiles and fails only the postcondition of the function that it names.
+  Least certain are the controls that leave a parameter, a binding or a helper unused, such as `a_later_firing_is_set_in_the_past`, which must still compile.
+
 - [ ] **test(bindings): require 32 number, key, mask and field laws and challenge each (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `birth_image`, `capability_narrowing`, `extremum`, `receipt_visibility`, `retraction_cut`, `stored_values`, `w25_c10_steps`, `w27_c03_steps` and `w28_c02_steps`.
   Confirm solver evidence for the 32 newly required proof functions and the named postcondition failures for all 32 new controls.
   Least certain are the controls whose false claim also enters an induction hypothesis (`decimals_go_by_height`, `halves_are_decimals`, `zeros_change_no_order`) and those that a nonlinear search must give up on, such as `a_half_product_fits_one_limb`.

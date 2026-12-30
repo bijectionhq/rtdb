@@ -80,6 +80,16 @@
     "proof::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs"
   },
   "controls": {
+    "a_submitted_abort_counts_as_success": {
+      "defect": "Report a submitted abort as a commit.",
+      "mutate": [{"file": "rust/crates/session/src/session/commit_result.rs", "find": "Self::Submitted(sent) => Err(sent.result),", "replace": "Self::Submitted(sent) => Ok(Self::Submitted(sent)),"}],
+      "expect": [{"file": "rust/crates/session/src/session/commit_result.rs", "function": "check_outcome", "category": "postcondition not satisfied"}]
+    },
+    "a_commit_is_reported_as_an_abort": {
+      "defect": "Report every outcome of a transaction as an error.",
+      "mutate": [{"file": "rust/crates/session/src/session/commit_result.rs", "find": "        if self.committed() { return Ok(self); }\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/session/src/session/commit_result.rs", "function": "check_outcome", "category": "postcondition not satisfied"}]
+    },
     "discard_supplied_key": {
       "defect": "Drop the caller's retry identity and allow a fresh session key.",
       "mutate": [{"file": "rust/crates/session/src/txn/submission_key.rs", "find": "Some(key) => Some(SubmissionKey::Client(key)),", "replace": "Some(_) => None,"}],

@@ -54,6 +54,31 @@
     "proof::total_canonical": "verification/verus/owner_counter_step/proof.rs"
   },
   "controls": {
+    "another_revision_is_only_refused": {
+      "defect": "Refuse a settlement of another revision without naming the reason.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs", "find": "Settled::OtherRevision => NextImage::OtherRevision,", "replace": "Settled::OtherRevision => NextImage::Refused,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs", "function": "next_image", "category": "postcondition not satisfied"}]
+    },
+    "a_retired_counter_is_parked": {
+      "defect": "Park a counter that the settlement retires.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs", "find": "Ask::Retire => NextImage::Retired,", "replace": "Ask::Retire => NextImage::Parked,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs", "function": "next_image", "category": "postcondition not satisfied"}]
+    },
+    "a_parked_counter_is_retired": {
+      "defect": "Retire a counter that the settlement parks.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs", "find": "Ask::Park => NextImage::Parked,", "replace": "Ask::Park => NextImage::Retired,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs", "function": "next_image", "category": "postcondition not satisfied"}]
+    },
+    "a_retry_forgets_its_delay": {
+      "defect": "Make a retried counter due at the time of its settlement.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs", "find": "Settled::Waits { due_micros, attempt } => NextImage::Pending { due_micros, attempt },", "replace": "Settled::Waits { attempt, .. } => NextImage::Pending { due_micros: at, attempt },"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs", "function": "next_image", "category": "postcondition not satisfied"}]
+    },
+    "a_retry_is_not_counted": {
+      "defect": "Keep the attempt number of the counter over a retry.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs", "find": "Settled::Waits { due_micros, attempt } => NextImage::Pending { due_micros, attempt },", "replace": "Settled::Waits { due_micros, .. } => NextImage::Pending { due_micros, attempt: owed.attempt },"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs", "function": "next_image", "category": "postcondition not satisfied"}]
+    },
     "law_equal_totals_are_zero": {
       "defect": "Claim that two totals with the same bytes are zero.",
       "mutate": [{"file": "verification/verus/owner_counter_step/proof.rs", "find": "    requires signed_bytes::bytes(a as i128) == signed_bytes::bytes(b as i128),\n    ensures a == b,\n", "replace": "    requires signed_bytes::bytes(a as i128) == signed_bytes::bytes(b as i128),\n    ensures a == b,\n        a == 0,\n"}],

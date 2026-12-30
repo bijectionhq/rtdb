@@ -73,6 +73,21 @@
     "proof::fold_step::checkpoint_stream": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
+    "embedded_floor_hold_at_the_request": {
+      "defect": "Name a hold that does not lower the requested floor.",
+      "mutate": [{"file": "rust/crates/embedded/src/fold_step.rs", "find": "_ if hold < requested => Constraint::Hold(hold),", "replace": "_ if hold <= requested => Constraint::Hold(hold),"}],
+      "expect": [{"file": "rust/crates/embedded/src/fold_step.rs", "function": "floor_clamp", "category": "postcondition not satisfied"}]
+    },
+    "embedded_floor_birth_named_as_hold": {
+      "defect": "Name the fork birth as a hold.",
+      "mutate": [{"file": "rust/crates/embedded/src/fold_step.rs", "find": "Some(at) if at < hold => Constraint::Birth(at),", "replace": "Some(at) if at < hold => Constraint::Hold(at),"}],
+      "expect": [{"file": "rust/crates/embedded/src/fold_step.rs", "function": "floor_clamp", "category": "postcondition not satisfied"}]
+    },
+    "embedded_floor_birth_ignores_the_hold": {
+      "defect": "Name the fork birth where a lower hold decides.",
+      "mutate": [{"file": "rust/crates/embedded/src/fold_step.rs", "find": "Some(at) if at < hold => Constraint::Birth(at),", "replace": "Some(at) if at < requested => Constraint::Birth(at),"}],
+      "expect": [{"file": "rust/crates/embedded/src/fold_step.rs", "function": "floor_clamp", "category": "postcondition not satisfied"}]
+    },
     "embedded_retained": {
       "defect": "Drops the first retained commit and its answers.",
       "mutate": [
