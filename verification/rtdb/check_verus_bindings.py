@@ -4,7 +4,8 @@ For each `verification/verus/*/area.json`: the area names at least one `required
 evidence `run.py` gates on) and at least one mutation control, and carries no retired `min_verified_functions`
 count; every source file the harness includes through `#[path]` or `mod` exists; every `required_functions` entry
 and every control's `expect` entry names a staged file that still defines that function; and every control's
-`find` string occurs exactly once in its staged file, as `run.py`'s `replace_once` requires.
+`find` string occurs exactly once both in its staged file and after earlier edits in that control.
+Expected diagnostics use the runner's file, bare function name and category.
 Each control must mutate at least one source and name at least one expected failure.
 Caller sources must resolve for the runner's input hashes but do not stage files for proof or mutation.
 """
@@ -104,6 +105,18 @@ def area_problems(root, manifest):
         text = read(relative, f"{area.name} required {qualified}")
         if text is not None and not defines_function(text, name):
             problems.append(f"{area.name}: required function {qualified} is not defined in {relative}")
+
+    def valid_entry(entry, fields, context):
+        if not isinstance(entry, dict):
+            problems.append(f"{context} must be an object")
+            return False
+        for field in fields:
+            value = entry.get(field)
+            if not isinstance(value, str) or (field not in ("find", "replace") and not value.strip()):
+                problems.append(f"{context} has missing or invalid {field}")
+                return False
+        return True
+
     for control, spec in config.get("controls", {}).items():
         mutations = spec.get("mutate")
         expectations = spec.get("expect")
@@ -111,8 +124,13 @@ def area_problems(root, manifest):
             problems.append(f"{area.name}: control {control} has no mutation")
         if not expectations:
             problems.append(f"{area.name}: control {control} has no expected failure")
-        for mutation in mutations or []:
-            text = read(mutation["file"], f"{area.name} control {control}")
+        edited = {}
+        for index, mutation in enumerate(mutations or [], 1):
+            context = f"{area.name}: control {control} mutation {index}"
+            if not valid_entry(mutation, ("file", "find", "replace"), context):
+                continue
+            relative = mutation["file"]
+            text = read(relative, f"{area.name} control {control}")
             if text is None:
                 continue
             count = text.count(mutation["find"])
@@ -121,16 +139,32 @@ def area_problems(root, manifest):
                 problems.append(
                     f"{area.name}: control {control} find matches {count} times in {mutation['file']}: {first!r}"
                 )
-        for expected in expectations or []:
-            if "file" not in expected or "function" not in expected:
                 continue
-            name = expected["function"].rpartition("::")[2]
+            current = edited.get(relative, text)
+            if relative in edited:
+                count = current.count(mutation["find"])
+                if count != 1:
+                    problems.append(f"{context} find matches {count} times in {relative} after earlier edits")
+                    continue
+            edited[relative] = current.replace(mutation["find"], mutation["replace"], 1)
+        if edited and all(text == sources[path] for path, text in edited.items()):
+            problems.append(f"{area.name}: control {control} leaves all staged sources unchanged")
+        for index, expected in enumerate(expectations or [], 1):
+            context = f"{area.name}: control {control} expectation {index}"
+            if not valid_entry(expected, ("file", "function", "category"), context):
+                continue
+            name = expected["function"]
+            if "::" in name:
+                problems.append(f"{context} must name the bare function reported by the runner")
+                continue
             text = read(expected["file"], f"{area.name} control {control} expect")
             if text is not None and not defines_function(text, name):
                 problems.append(
                     f"{area.name}: control {control} expects function {expected['function']}, "
                     f"not defined in {expected['file']}"
                 )
+            elif expected["file"] in edited and not defines_function(edited[expected["file"]], name):
+                problems.append(f"{context} names function {name} removed by the control in {expected['file']}")
     return problems
 
 
@@ -322,6 +356,64 @@ class BindingTests(unittest.TestCase):
                 root, area, _ = self.fixture(directory)
                 self.rewrite_manifest(area, lambda manifest: manifest["controls"]["flip"].pop(key))
                 self.assertEqual(check(root), [f"sample: control flip has no {reason}"])
+
+    def test_incomplete_control_entries_fail(self):
+        for key, fields in (("mutate", ("file", "find", "replace")), ("expect", ("file", "function", "category"))):
+            for field in fields:
+                with self.subTest(key=key, field=field), tempfile.TemporaryDirectory() as directory:
+                    root, area, _ = self.fixture(directory)
+                    self.rewrite_manifest(area, lambda manifest: manifest["controls"]["flip"][key][0].pop(field))
+                    self.assertTrue(any(f"missing or invalid {field}" in p for p in check(root)))
+
+    def test_diagnostic_must_use_the_runners_bare_function_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(directory)
+            self.rewrite_manifest(area, lambda manifest: manifest["controls"]["flip"]["expect"][0].update(
+                function="proof::step::decide",
+            ))
+            self.assertTrue(any("bare function" in p for p in check(root)))
+
+    def test_mutation_cannot_remove_the_expected_function(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(directory)
+            self.rewrite_manifest(area, lambda manifest: manifest["controls"]["flip"]["mutate"][0].update(
+                find="fn decide", replace="fn choose",
+            ))
+            self.assertTrue(any("function decide removed" in p for p in check(root)))
+
+    def test_earlier_edit_can_erase_or_duplicate_a_later_target(self):
+        for replacement, count in (("false", 0), ("x > 1 && x > 1", 2)):
+            with self.subTest(replacement=replacement), tempfile.TemporaryDirectory() as directory:
+                root, area, _ = self.fixture(directory)
+                self.rewrite_manifest(area, lambda manifest: manifest["controls"]["flip"]["mutate"].insert(
+                    0, {"file": self.SOURCE, "find": "    x > 1", "replace": replacement},
+                ))
+                self.assertEqual(check(root), [
+                    f"sample: control flip mutation 2 find matches {count} times in {self.SOURCE} after earlier edits",
+                ])
+
+    def test_edits_must_change_at_least_one_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(directory)
+            self.rewrite_manifest(area, lambda manifest: manifest["controls"]["flip"].update(mutate=[
+                {"file": self.SOURCE, "find": "x ", "replace": "x  "},
+                {"file": self.SOURCE, "find": " >", "replace": ">"},
+            ]))
+            self.assertEqual(check(root), ["sample: control flip leaves all staged sources unchanged"])
+
+    def test_deletion_and_independent_controls_start_from_staged_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(directory)
+            self.rewrite_manifest(area, lambda manifest: manifest["controls"].update(
+                delete={
+                    "mutate": [
+                        {"file": self.SOURCE, "find": "pub ", "replace": ""},
+                        {"file": self.SOURCE, "find": "x > 1", "replace": "false"},
+                    ],
+                    "expect": manifest["controls"]["flip"]["expect"],
+                },
+            ))
+            self.assertEqual(check(root), [])
 
     def test_retired_verified_count_fails(self):
         with tempfile.TemporaryDirectory() as directory:
