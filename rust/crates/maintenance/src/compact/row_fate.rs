@@ -23,9 +23,8 @@ use rtdb_catalog::account::{count_of, one_more};
 use super::decision_step::{Disposition, emission};
 
 /// What a rewrite found of one row.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Found {
     /// Under a fork ancestor's cap, whether some of the row's valid time is `shown`. An erase applies through every cap.
     Cap { erase: bool, shown: bool },
@@ -45,9 +44,8 @@ pub(crate) enum Found {
 }
 
 /// What a rewrite does with a row, by one answer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Fate {
     /// The next question is asked of it.
     Stays,

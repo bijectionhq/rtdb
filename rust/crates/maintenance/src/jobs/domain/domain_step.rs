@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Priority classification of a job execution error in `DomainJobs::note_refusal`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RefusalAction {
     NoteJob,
     NoteStarved,
@@ -23,9 +22,8 @@ pub enum RefusalAction {
 }
 
 /// Erasure removal standing stage mirrored for pure classification.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemovalStageKind {
     OnTrack,
     Reprioritized,
@@ -33,9 +31,8 @@ pub enum RemovalStageKind {
 }
 
 /// Operator report state derived from `ErasureStage`, unread tables, and measured throughput.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemovalReportKind {
     WritesRefused,
     TablesRefused,
@@ -46,9 +43,8 @@ pub enum RemovalReportKind {
 }
 
 /// Precondition gate for `DomainJobs::build_cold_offload`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColdOffloadGate {
     Cancelled,
     Disabled,
@@ -56,9 +52,8 @@ pub enum ColdOffloadGate {
 }
 
 /// Post-execution finalization step in `DomainJobs::execute_job`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExecuteFinalize {
     Cancelled,
     Publish,

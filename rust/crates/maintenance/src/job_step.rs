@@ -39,9 +39,8 @@ proof fn a_place_stays(chosen: Seq<usize>, one: usize, at: int)
 }
 
 /// A live file at the position where a merge writes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Met {
     pub(crate) epoch: u64,
     pub(crate) ordinal: u64,
@@ -50,9 +49,8 @@ pub(crate) struct Met {
 }
 
 /// Where the outputs of a merge go: above the epoch `after`, if there is one, and from `ordinal` on.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Place {
     pub(crate) after: Option<u64>,
     pub(crate) ordinal: u64,

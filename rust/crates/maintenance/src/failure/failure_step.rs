@@ -111,9 +111,8 @@ pub(super) fn unjudged_reason<C, T>(column: Option<C>, units: T, value: T) -> T 
 }
 
 /// How far the physical removal of a database's closed units is behind its legal deadlines.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemovalState {
     /// At the configured rate every rewrite ends in time, and at the measured rate one does not.
     Slow { measured: u64 },
