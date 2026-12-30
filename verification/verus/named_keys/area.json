@@ -54,6 +54,11 @@
     "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
   },
   "controls": {
+    "a_new_set_has_met_every_key": {
+      "defect": "Say that a set without keys has met every key.",
+      "mutate": [{"file": "rust/crates/schema/src/seen.rs", "find": "forall|key: K| !#[trigger] out.has(key)", "replace": "forall|key: K| #[trigger] out.has(key)"}],
+      "expect": [{"file": "rust/crates/schema/src/seen.rs", "function": "new", "category": "postcondition not satisfied"}]
+    },
     "table_lookup_loses_value": {
       "defect": "Store zero in place of the table value.",
       "mutate": [{"file": "verification/verus/named_keys/laws.rs", "find": "let mut map: BTreeMap<TableName, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, value);", "replace": "let mut map: BTreeMap<TableName, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, 0);"}],

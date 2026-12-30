@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require the settings plan and challenge a new key set and a hexadecimal spelling (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `infra_engine_steps`, `named_keys` and `page_reach`.
+  Confirm solver evidence for `settings_plan` and the named postcondition failures for all 10 new controls.
+  Least certain is `a_spelling_has_a_digit_behind_its_end`, whose false bound also enters the induction hypothesis.
+
 - [ ] **test(bindings): require the page slice in column_page and challenge 23 page decisions (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `column_page`.
   Confirm solver evidence for `Page::slice`, which shared its method name with the required `Bits::slice`, and the named failures for all 23 new controls.
   Least certain are the three slice controls that expect the failure at the proof's own assertion instead of at the postcondition.

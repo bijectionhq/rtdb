@@ -226,6 +226,11 @@
     "proof::path::ObjectKey::clone": "rust/crates/blob/src/key/path.rs"
   },
   "controls": {
+    "a_spelling_has_a_digit_behind_its_end": {
+      "defect": "Say that the place behind the last digit holds a digit too.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "forall|i: int| 0 <= i < size ==> valid(#[trigger] digits(value, size)[i]),", "replace": "forall|i: int| 0 <= i <= size ==> valid(#[trigger] digits(value, size)[i]),"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "spelling", "category": "postcondition not satisfied"}]
+    },
     "incomparable_self": {
       "defect": "Treat a key as incomparable with itself.",
       "mutate": [{"file": "rust/crates/scalar/src/comparison.rs", "find": "assert(a.partial_cmp_spec(&a) == Some(a.cmp_spec(&a)));", "replace": "assert(a.partial_cmp_spec(&a) == None);"}],

@@ -116,6 +116,7 @@
     "proof::session_state_step::parameter_override": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::statement_clock": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::replacement": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::settings_plan": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::pin_floor": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::pinned_times": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::laws::sealer_precheck_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
@@ -126,6 +127,46 @@
     "proof::laws::commit_failed_states_partition": "verification/verus/infra_engine_steps/laws.rs"
   },
   "controls": {
+    "settings_plan_replaces_unchanged_settings": {
+      "defect": "Replace settings that did not change.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "None => Ok(SettingsPlan::Keep),", "replace": "None => Ok(SettingsPlan::Replace),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "settings_plan", "category": "postcondition not satisfied"}]
+    },
+    "settings_plan_keeps_changed_settings": {
+      "defect": "Keep the old settings when they changed on the same database.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(DatabaseChangeGate::SameDatabase) => Ok(SettingsPlan::Replace),", "replace": "Some(DatabaseChangeGate::SameDatabase) => Ok(SettingsPlan::Keep),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "settings_plan", "category": "postcondition not satisfied"}]
+    },
+    "settings_plan_rebinds_the_same_database": {
+      "defect": "Rebind although the database stays the same.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(DatabaseChangeGate::SameDatabase) => Ok(SettingsPlan::Replace),", "replace": "Some(DatabaseChangeGate::SameDatabase) => Ok(SettingsPlan::Rebind),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "settings_plan", "category": "postcondition not satisfied"}]
+    },
+    "settings_plan_changes_the_database_without_a_rebind": {
+      "defect": "Replace the settings for another database without a rebind.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(DatabaseChangeGate::Rebind) => Ok(SettingsPlan::Rebind),", "replace": "Some(DatabaseChangeGate::Rebind) => Ok(SettingsPlan::Replace),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "settings_plan", "category": "postcondition not satisfied"}]
+    },
+    "settings_plan_refuses_an_idle_rebind": {
+      "defect": "Refuse another database on an idle session.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(DatabaseChangeGate::Rebind) => Ok(SettingsPlan::Rebind),", "replace": "Some(DatabaseChangeGate::Rebind) => Err(()),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "settings_plan", "category": "postcondition not satisfied"}]
+    },
+    "settings_plan_rebinds_a_busy_session": {
+      "defect": "Rebind during an open transaction or unit.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(DatabaseChangeGate::RejectNotIdle) => Err(()),", "replace": "Some(DatabaseChangeGate::RejectNotIdle) => Ok(SettingsPlan::Rebind),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "settings_plan", "category": "postcondition not satisfied"}]
+    },
+    "settings_plan_ignores_an_open_transaction": {
+      "defect": "Plan as if no transaction were open.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "match replacement(unchanged, same_database, txn_open, unit) {", "replace": "match replacement(unchanged, same_database, false, unit) {"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "settings_plan", "category": "postcondition not satisfied"}]
+    },
+    "settings_plan_ignores_an_open_unit": {
+      "defect": "Plan as if no unit were open.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "match replacement(unchanged, same_database, txn_open, unit) {", "replace": "match replacement(unchanged, same_database, txn_open, false) {"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "settings_plan", "category": "postcondition not satisfied"}]
+    },
     "replacement_replaces_unchanged_settings": {
       "defect": "Replace a settings object that did not change.",
       "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if unchanged { None } else { Some(database_change_gate(same_database, txn_open, unit)) }", "replace": "Some(database_change_gate(same_database, txn_open, unit))"}],
