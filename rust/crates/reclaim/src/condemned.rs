@@ -23,7 +23,7 @@ use {crate::kernel_step::disposal_of, vstd::prelude::*};
 /// }
 /// ```
 #[must_use]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Debug, Eq, PartialEq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct CondemnedSeries { database: DatabaseId }
 

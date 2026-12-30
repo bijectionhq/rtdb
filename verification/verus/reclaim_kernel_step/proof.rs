@@ -2,12 +2,21 @@
 
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_blob;
+extern crate self as rtdb_scalar;
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
+mod lex;
+#[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
+#[path = "../../../rust/crates/scalar/src/text_order.rs"]
+pub mod text_order;
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
 #[path = "../../../rust/crates/value/src/database/identity.rs"]
 pub mod database;
+#[path = "../../../rust/crates/value/src/database/order.rs"]
+mod database_order;
 
 #[path = "../../../rust/crates/reclaim/src/kernel_step.rs"]
 mod production;
@@ -20,6 +29,8 @@ pub mod key_path;
 pub mod object { pub use crate::key_path as path; }
 #[path = "../../../rust/crates/blob/src/key/path.rs"]
 mod path;
+#[path = "../../../rust/crates/blob/src/key/order.rs"]
+mod order;
 pub use path::ObjectKey;
 #[path = "../../../rust/crates/blob/src/key/space.rs"]
 mod space;

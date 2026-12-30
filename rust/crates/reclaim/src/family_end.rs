@@ -17,14 +17,12 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 /// How long databases of one family can still be imported from a lost region: until its last image there ends.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ImportWindow { images_end: Timestamp }
 
 /// What the disposal of one database found out about its family.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FamilyEvidence {
     /// The database founded the family here and its own id is spent, so nothing can join the family.
@@ -103,7 +101,7 @@ pub enum FamilyKept {
 /// }
 /// ```
 #[must_use]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Debug, Eq, PartialEq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct CondemnedFamily { founder: DatabaseId, last: DatabaseId }
 
