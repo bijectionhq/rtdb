@@ -26,16 +26,16 @@ use {
 };
 
 /// Text cells laid one after another. The offsets part `text` between characters, so each cell is text too.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextCells {
     pub(super) offsets: Vec<u32>,
     pub(super) text: String,
 }
 
 /// Contiguous typed columnar payload for one measurement column in a [`super::TimeSeriesBlock`].
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TimeSeriesColumn {
     Int64(Vec<i64>),
     Float64(Vec<f64>),

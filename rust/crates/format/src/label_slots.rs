@@ -31,13 +31,13 @@ pub const WIDTH: usize = 128;
 const FEW: usize = 16;
 
 /// Distinct tags in byte order.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stems { held: Vec<Tag> }
 
 /// At most [`WIDTH`] tags, each named by its place.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Dictionary { stems: Stems }
 
 /// Some tags of one [`Dictionary`], a bit for each.

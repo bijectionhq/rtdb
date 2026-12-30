@@ -44,15 +44,15 @@ use crate::{
 use rtdb_storage_encoding::tag_marks::{Tag, marks_of, meet};
 
 /// The labels of a question as a directory names them. The slots are those of the dictionary beside them.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum ScopeClauseMask {
     Compact { stems: Arc<Dictionary>, slots: Slots },
     Overflow(Stems),
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct CompiledScope {
     pub(super) domain: ScopeDomain,
     pub(super) bloom: u64,
@@ -61,8 +61,8 @@ pub(super) struct CompiledScope {
 
 /// Directory-scoped compiled [`ZoneMapQuery`] for page pruning across every page
 /// sharing one `zone_map_salt` without recomputing SHA-256 hashes per page.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompiledZoneMapQuery {
     pub(super) salt: [u8; 32],
     pub(super) scope: Option<CompiledScope>,
@@ -79,16 +79,16 @@ pub struct CompiledZoneMapQuery {
 ///
 /// Lives inside the sealed `PageDirectory` so cryptographic erasure of the metadata unit
 /// destroys both `zone_map_salt` and every page's zone map simultaneously.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageDirectoryZoneMaps {
     pub zone_map_salt: [u8; 32],
     pub pages: Vec<PageZoneMap>,
 }
 
 /// Sealed directory metadata keeps the page order and label dictionary together.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexedZoneMaps {
     pub(crate) maps: PageDirectoryZoneMaps,
     pub(crate) lattice: CompiledLabelLattice,

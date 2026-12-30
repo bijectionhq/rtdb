@@ -32,8 +32,8 @@ pub(super) const UNLABELED: u8 = 0x02;
 
 /// Directory-local tag identities are full salted digests of opaque label bytes.
 /// A colon in an RTDB label has no special meaning.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CompiledLabelLattice {
     Compact { stems: Arc<Dictionary>, pages: Vec<Slots> },
     Overflow(Vec<Stems>),

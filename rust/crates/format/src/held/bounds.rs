@@ -9,9 +9,8 @@ use vstd::prelude::*;
 ///
 /// A reader may skip the page only if no covered value can satisfy its predicate under the engine's own comparison.
 /// `Unbounded` therefore excludes nothing: a missing bound is not evidence that the values are missing.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Held<B> {
     /// The summary records that no value of the kind exists.
     Absent,

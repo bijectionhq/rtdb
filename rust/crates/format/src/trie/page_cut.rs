@@ -22,8 +22,7 @@ pub const PAGE_BYTES: usize = SMALLEST_READ_BUDGET / PAGES_IN_A_READ_BUDGET;
 
 /// The most that a page holds.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct PageLimit {
     pub rows: usize,
     pub bytes: usize,
@@ -31,8 +30,7 @@ pub struct PageLimit {
 
 /// A part of a file's tree. The parts stand in the order in which the file stores them, each child before its branch.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Cut {
     /// A page of the rows from the first place to before the second.
     Page(usize, usize),

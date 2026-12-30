@@ -18,9 +18,8 @@ pub const DELETE_UNITS_FIELD: &str = "_delete_units";
 pub const RETRY_HORIZON_FIELD: &str = "_retry_horizon";
 
 /// A column of an event page by its name.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 // lean-link: event_evidence
 pub enum EventColumn {
     Iid,
@@ -179,9 +178,8 @@ pub struct Widths {
 }
 
 /// The place of each column.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub struct Places {
     pub iid: usize,
     pub system_from: usize,
@@ -198,9 +196,8 @@ pub struct Places {
 }
 
 /// Why the columns of a schema make no event page.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayoutFault {
     Retired(EventColumn),
     Missing(EventColumn),

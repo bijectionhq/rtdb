@@ -43,8 +43,8 @@ pub enum ScopeDomain {
 ///
 /// Materialized once per persisted directory against that directory's per-run `zone_map_salt`
 /// via [`ZoneMapQuery::compile`], so one query safely prunes across multiple independently salted runs.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ZoneMapQuery {
     /// Optional scope labels (`None` = unrestricted).
     pub labels: Option<(ScopeDomain, Vec<Vec<u8>>)>,

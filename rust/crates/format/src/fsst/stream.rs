@@ -12,9 +12,8 @@ pub(super) const ESC: u8 = 255;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const WIDTH: usize = 8;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Hash, Ord, PartialOrd))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub(super) struct Symbol {
     bytes: [u8; WIDTH],
     len: u8,

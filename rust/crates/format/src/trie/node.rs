@@ -27,8 +27,8 @@ pub trait Memo: Sized {
     fn nothing() -> Self;
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub struct Leaf<S> {
     pub(super) path: Vec<u8>,
     /// Rows in leaf order.
@@ -38,8 +38,8 @@ pub struct Leaf<S> {
     pub(super) sorted: S,
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub enum TrieNode<S> {
     Branch { path: Vec<u8>, children: [Option<Arc<TrieNode<S>>>; 4] },
     Leaf(Leaf<S>),
