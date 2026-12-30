@@ -102,3 +102,20 @@ pub(super) fn settle_step<T, E>(end: StepEnd<Result<T, E>>) -> Settlement<T, E> 
     let (result, elapsed) = reported_end(end);
     settle(result, elapsed)
 }
+
+/// The translator receives only an error returned after deadline cancellation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires end matches StepEnd::AfterCancellation(Err(error)) ==> call_requires(retell, (error,)),
+    ensures match end {
+        StepEnd::Finished(result) => out == result,
+        StepEnd::AfterCancellation(Ok(value)) => out == Ok(value),
+        StepEnd::AfterCancellation(Err(error)) =>
+            out matches Err(translated) && call_ensures(retell, (error,), translated),
+    },
+))]
+pub(super) fn translated_end<T, E, F: FnOnce(E) -> E>(end: StepEnd<Result<T, E>>, retell: F) -> Result<T, E> {
+    match settle_step(end) {
+        Settlement::Keep(result) => result,
+        Settlement::Retell(error) => Err(retell(error)),
+    }
+}

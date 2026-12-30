@@ -7,7 +7,7 @@ mod limit;
 mod settlement;
 
 use limit::Limit;
-use settlement::{Settlement, StepEnd};
+use settlement::StepEnd;
 use bijection_effects::{Monotonic, Tick};
 use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, InterruptedKind, Kind, Result}};
 use tokio_util::sync::CancellationToken;
@@ -74,10 +74,7 @@ impl StatementTime {
     pub async fn run_retold_with<T, E>(
         &self, retell: impl FnOnce(E) -> E, step: impl Future<Output = std::result::Result<T, E>>,
     ) -> std::result::Result<T, E> {
-        match settlement::settle_step(self.run_step(step).await) {
-            Settlement::Keep(result) => result,
-            Settlement::Retell(error) => Err(retell(error)),
-        }
+        settlement::translated_end(self.run_step(step).await, retell)
     }
 
     /// What the client reads for `error`, with which a step ended after the time had run out. An error that leaves a

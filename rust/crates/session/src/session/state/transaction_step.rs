@@ -9,9 +9,9 @@ use rtdb_tx_contract::transaction_result::{SubmittedTx, TransactionResult};
 
 use crate::session::CommitResult;
 use crate::txn::{
-    access_step::{Opens, takes_writes},
+    access_step::{Lone, Opens, lone_opens, opens, takes_writes},
     basis::{Declares, FailedBy, Stands, Zone, moves_zone},
-    unasked_step::{Found, ends_as_rollback, unasked},
+    unasked_step::{Found, ends_as_rollback, stays_open, unasked},
 };
 use rtdb_value::{error::Key, outcome::OutcomeEffect};
 use super::session_state_step::{KeyLookupClass, attach_recorded_tx_id, classify_key_lookup, key_at_risk, next_key_open};
@@ -359,4 +359,46 @@ pub(super) fn commit_phase(stands: Stands) -> CommitPhase {
 pub(super) fn commit_plan(stands: Stands, failure: Option<FailedBy>) -> CommitAction {
     let overtaken = hears(failure, Asks::Commit) == Reply::Overtaken;
     commit_action(commit_phase(stands), overtaken)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum WriteRefusal {
+    Pinned,
+    ReadOnly,
+}
+
+/// When both restrictions apply the pinned clock explains the refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Err(WriteRefusal::Pinned) <==> work is Writes && pinned,
+    out == Err(WriteRefusal::ReadOnly) <==> work is Writes && !pinned && default_ro == Some(true),
+    work is Reads ==> out == Ok(Opens::ReadOnly),
+    work is Writes && !pinned && default_ro != Some(true) ==> out == Ok(Opens::ReadWrite),
+    work is Unknown ==> out == Ok(if pinned || default_ro == Some(true) {
+        Opens::ReadOnly
+    } else if default_ro == Some(false) { Opens::ReadWrite } else { Opens::Undeclared }),
+))]
+pub(super) fn lone_permission(work: Lone, pinned: bool, default_ro: Option<bool>) -> Result<Opens, WriteRefusal> {
+    match lone_opens(work, pinned, default_ro) {
+        Some(access) => Ok(access),
+        None if pinned => Err(WriteRefusal::Pinned),
+        None => Err(WriteRefusal::ReadOnly),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> if txn_open { current } else { pinned || default_ro == Some(true) },
+))]
+pub(super) fn visible_read_only(txn_open: bool, current: bool, pinned: bool, default_ro: Option<bool>) -> bool {
+    let next = opens(pinned, default_ro);
+    super::session_state_step::reported_read_only(txn_open, current, matches!(next, Opens::ReadOnly))
+}
+
+/// A failed write reports an earlier committed transaction only while its scope still holds the key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <==> scoped && (found is Unread || found == (Found::Decided { committed: true })),
+    out.1 == if out.0 { recorded } else { None },
+))]
+pub(super) fn failed_lookup<T>(scoped: bool, found: Found, recorded: Option<T>) -> (bool, Option<T>) {
+    let unresolved = scoped && stays_open(found);
+    (unresolved, reported_id(recorded, unresolved))
 }

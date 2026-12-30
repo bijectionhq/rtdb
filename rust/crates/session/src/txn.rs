@@ -267,8 +267,9 @@ impl SubmittingMachine {
     }
 
     fn plan_pause(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
-        self.last_retry_after = reply.retry_after();
-        let hint = self.last_retry_after.map(|floor| (floor.as_nanos(), floor));
+        let hint = client_step::remember_hint(
+            &mut self.last_retry_after, reply.retry_after().map(|floor| (floor.as_nanos(), floor)),
+        );
         let (allowed, wait) = self.budget.planned_delay(now, self.backoff(), hint);
         match client_step::retry_wait(allowed, wait) {
             Some(delay) => RetryAction::Wait(delay),
@@ -281,14 +282,15 @@ impl SubmittingMachine {
     fn finish_budget_lapsed(&self) -> Anomaly { self.finish(true) }
 
     fn finish(&self, lapsed: bool) -> Anomaly {
-        let (end, hint) = client_step::terminal_reply(matches!(self.standing, Standing::InDoubt), lapsed, self.last_retry_after);
-        let code = client_step::ending_code(end, COMMIT_CANCELLED, COMMIT_DEADLINE_EXCEEDED, COMMIT_COMPLETION_UNKNOWN);
-        let message = client_step::ending_message(
-            end,
-            "Statement cancelled before the write was sent; not applied",
-            "Statement budget exhausted before the write was decided; not applied",
-            "Statement cancelled while the write outcome was unknown; completion unknown",
-            "Statement budget exhausted while the write outcome was unknown; completion unknown",
+        let (code, message, hint) = client_step::terminal_details(
+            matches!(self.standing, Standing::InDoubt), lapsed, self.last_retry_after,
+            (COMMIT_CANCELLED, COMMIT_DEADLINE_EXCEEDED, COMMIT_COMPLETION_UNKNOWN),
+            (
+                "Statement cancelled before the write was sent; not applied",
+                "Statement budget exhausted before the write was decided; not applied",
+                "Statement cancelled while the write outcome was unknown; completion unknown",
+                "Statement budget exhausted while the write outcome was unknown; completion unknown",
+            ),
         );
         let error = Anomaly::from_code(code, message);
         match hint {
@@ -353,12 +355,12 @@ impl Submitting {
     /// Answers the standing before, which [`Self::missed`] restores. A receipt leaves the doubt: status did not compare
     /// the client's intent, and only the writer does.
     pub(crate) fn unasked(&mut self) -> Standing {
-        self.machine.standing.mark_uncertain()
+        undecided::begin_lookup(&mut self.machine.standing)
     }
 
     /// The lookup found no receipt, so only what this call sent is open.
     pub(crate) fn missed(&mut self, before: Standing) {
-        self.machine.standing = before;
+        undecided::lookup_missed(&mut self.machine.standing, before);
     }
 
     /// Construct the writer future only after the cancellation branch
@@ -372,7 +374,7 @@ impl Submitting {
             reply = async {
                 let prior = self.machine.standing.mark_uncertain();
                 let outcome = Outcome::of(start().await, Anomaly::fate_after_send);
-                self.machine.standing = prior.after(&outcome);
+                undecided::answered_send(&mut self.machine.standing, prior, &outcome);
                 outcome
             } => Some(reply),
         };

@@ -848,3 +848,51 @@ pub(super) fn statement_clock<T>(explicit: Option<T>, current: T) -> StatementCl
         None => StatementClock::Observed(current),
     }
 }
+
+/// An unchanged settings object keeps its identity, even inside a transaction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> unchanged,
+    out == Some(DatabaseChangeGate::SameDatabase) <==> !unchanged && same_database,
+    out == Some(DatabaseChangeGate::RejectNotIdle) <==> !unchanged && !same_database && (txn_open || unit),
+    out == Some(DatabaseChangeGate::Rebind) <==> !unchanged && !same_database && !txn_open && !unit,
+))]
+pub(super) fn replacement(unchanged: bool, same_database: bool, txn_open: bool, unit: bool) -> Option<DatabaseChangeGate> {
+    if unchanged { None } else { Some(database_change_gate(same_database, txn_open, unit)) }
+}
+
+/// A floor outside this placement contributes no cut. A placement failure still refuses the read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match placed {
+        None => out == Ok(None),
+        Some(answer) => out == answer,
+    },
+))]
+pub(super) fn pin_floor<T, E>(placed: Option<Result<Option<T>, E>>) -> Result<Option<T>, E> {
+    match placed {
+        Some(answer) => answer,
+        None => Ok(None),
+    }
+}
+
+/// The same pinned instant determines both the explicit clock and the query time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match session {
+        Some(time) => out == Some((Some(time), time)),
+        None => match option {
+            Some(time) => out == Some((Some(time), time)),
+            None => out is None,
+        },
+    },
+))]
+pub(super) fn pinned_times<T: Copy>(session: Option<T>, option: Option<T>) -> Option<(Option<T>, T)> {
+    use PinClockSource::{FreshQueryInstant, OptionClock, SessionClock};
+    let selected = match pin_clock_source(session.is_some(), option.is_some()) {
+        SessionClock => session,
+        OptionClock => option,
+        FreshQueryInstant => None,
+    };
+    match selected {
+        Some(time) => Some((Some(time), time)),
+        None => None,
+    }
+}

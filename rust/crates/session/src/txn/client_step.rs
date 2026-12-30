@@ -225,3 +225,30 @@ pub(super) fn terminal_reply<T>(in_doubt: bool, lapsed: bool, hint: Option<T>) -
     let end = ending(in_doubt, lapsed);
     (end, retry_hint(end, hint))
 }
+
+/// Replace even an earlier, longer hint when the newest reply carries no delay.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == hint,
+    *final(last) == match hint { Some((_, wait)) => Some(wait), None => None },
+))]
+pub(super) fn remember_hint<T: Copy>(last: &mut Option<T>, hint: Option<(u128, T)>) -> Option<(u128, T)> {
+    *last = match hint { Some((_, wait)) => Some(wait), None => None };
+    hint
+}
+
+/// Keep the terminal code, explanation and delay consistent with the same send history.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == if in_doubt { codes.2 } else if lapsed { codes.1 } else { codes.0 },
+    out.1 == if in_doubt {
+        if lapsed { messages.3 } else { messages.2 }
+    } else if lapsed { messages.1 } else { messages.0 },
+    out.2 == if in_doubt || lapsed { hint } else { None },
+))]
+pub(super) fn terminal_details<C, M, T>(
+    in_doubt: bool, lapsed: bool, hint: Option<T>, codes: (C, C, C), messages: (M, M, M, M),
+) -> (C, M, Option<T>) {
+    let (end, delay) = terminal_reply(in_doubt, lapsed, hint);
+    let code = ending_code(end, codes.0, codes.1, codes.2);
+    let message = ending_message(end, messages.0, messages.1, messages.2, messages.3);
+    (code, message, delay)
+}

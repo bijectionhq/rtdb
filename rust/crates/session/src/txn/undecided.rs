@@ -9,7 +9,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::outcome::turn_spec;
-use rtdb_value::outcome::{Fate, Turn};
+use rtdb_value::outcome::{Fate, Outcome, Standing, Turn};
 
 /// Why the writer decided nothing, as far as the commit acts on it.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -67,6 +67,31 @@ pub(crate) fn after_undecided(fate: Fate, cause: Cause) -> Next {
             Turn::SameKey => Next::InDoubt,
         },
     }
+}
+
+/// Save the standing that a definite miss can restore, arming doubt before lookup can suspend.
+#[cfg_attr(verus_keep_ghost, verus_spec(before => ensures
+    before == *old(standing),
+    *final(standing) == Standing::InDoubt,
+))]
+pub(super) fn begin_lookup(standing: &mut Standing) -> Standing {
+    standing.mark_uncertain()
+}
+
+/// A miss discharges only the doubt introduced by this lookup.
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    *final(standing) == before,
+))]
+pub(super) fn lookup_missed(standing: &mut Standing, before: Standing) {
+    *standing = before;
+}
+
+/// Apply the answer to the standing from before polling, not the temporary in-flight doubt.
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    *final(standing) == if *answer is UnknownFate { Standing::InDoubt } else { before },
+))]
+pub(super) fn answered_send<T, E>(standing: &mut Standing, before: Standing, answer: &Outcome<T, E>) {
+    *standing = before.after(answer);
 }
 
 #[cfg(test)]

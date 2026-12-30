@@ -149545,7 +149545,21 @@
         "rtdb_session::session::state::session_state_step::retained_floor": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::first_write": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::statement_failure": "rust/crates/session/src/session/state/session_state_step.rs",
-        "rtdb_session::session::state::session_state_step::begin_gate": "rust/crates/session/src/session/state/session_state_step.rs"
+        "rtdb_session::session::state::session_state_step::begin_gate": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::replacement": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::pin_floor": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::pinned_times": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::transaction_step::lone_permission": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::visible_read_only": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::failed_lookup": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::txn::undecided::begin_lookup": "rust/crates/session/src/txn/undecided.rs",
+        "rtdb_session::txn::undecided::lookup_missed": "rust/crates/session/src/txn/undecided.rs",
+        "rtdb_session::txn::undecided::answered_send": "rust/crates/session/src/txn/undecided.rs",
+        "rtdb_session::txn::client_step::remember_hint": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::txn::client_step::terminal_details": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::admission::session_access::native_rights": "rust/crates/session/src/admission/session_access.rs",
+        "rtdb_session::admission::admission_step::attachment_check": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
         "session_snapshot_fetch_a": {
@@ -152929,6 +152943,104 @@
           "find": "        None => Err(ReadRefusal::OutsideWrite)",
           "replace": "        None => Err(ReadRefusal::Unopened)",
           "defect": "Report a read outside a write as one whose write is not open yet."
+        },
+        "session_replacement_defect": {
+          "function": "rtdb_session::session::state::session_state_step::replacement",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if unchanged { None } else { Some(database_change_gate(same_database, txn_open, unit)) }",
+          "replace": "if unchanged { None } else { Some(database_change_gate(same_database, txn_open, false)) }",
+          "defect": "Rebind during an implicit unit before its first transaction."
+        },
+        "session_pin_floor_defect": {
+          "function": "rtdb_session::session::state::session_state_step::pin_floor",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        Some(answer) => answer,",
+          "replace": "        Some(Err(_)) => Ok(None),\n        Some(answer) => answer,",
+          "defect": "Treat a placement error as an absent read floor."
+        },
+        "session_pinned_times_defect": {
+          "function": "rtdb_session::session::state::session_state_step::pinned_times",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        SessionClock => session,",
+          "replace": "        SessionClock => option,",
+          "defect": "Override the session clock with a statement clock."
+        },
+        "session_lone_permission_defect": {
+          "function": "rtdb_session::session::state::transaction_step::lone_permission",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "None if pinned => Err(WriteRefusal::Pinned),",
+          "replace": "None if pinned => Err(WriteRefusal::ReadOnly),",
+          "defect": "Misreport a pinned clock as a session access restriction."
+        },
+        "session_visible_read_only_defect": {
+          "function": "rtdb_session::session::state::transaction_step::visible_read_only",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "let next = opens(pinned, default_ro);",
+          "replace": "let next = opens(false, default_ro);",
+          "defect": "Ignore the pinned clock when reporting access outside a transaction."
+        },
+        "session_failed_lookup_defect": {
+          "function": "rtdb_session::session::state::transaction_step::failed_lookup",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "let unresolved = scoped && stays_open(found);",
+          "replace": "let unresolved = scoped && matches!(found, Found::Unread);",
+          "defect": "Close a key whose lookup returned a committed transaction."
+        },
+        "session_begin_lookup_defect": {
+          "function": "rtdb_session::txn::undecided::begin_lookup",
+          "file": "rust/crates/session/src/txn/undecided.rs",
+          "find": "    standing.mark_uncertain()",
+          "replace": "    *standing",
+          "defect": "Suspend the lookup without arming doubt."
+        },
+        "session_lookup_missed_defect": {
+          "function": "rtdb_session::txn::undecided::lookup_missed",
+          "file": "rust/crates/session/src/txn/undecided.rs",
+          "find": "    *standing = before;",
+          "replace": "    *standing = Standing::Clean;",
+          "defect": "Discard earlier uncertainty on a lookup miss."
+        },
+        "session_answered_send_defect": {
+          "function": "rtdb_session::txn::undecided::answered_send",
+          "file": "rust/crates/session/src/txn/undecided.rs",
+          "find": "    *standing = before.after(answer);",
+          "replace": "    *standing = before;",
+          "defect": "Ignore an unknown send outcome."
+        },
+        "session_remember_hint_defect": {
+          "function": "rtdb_session::txn::client_step::remember_hint",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "    *last = match hint { Some((_, wait)) => Some(wait), None => None };",
+          "replace": "    if let Some((_, wait)) = hint { *last = Some(wait); }",
+          "defect": "Carry an obsolete retry delay across a reply without a hint."
+        },
+        "session_terminal_details_defect": {
+          "function": "rtdb_session::txn::client_step::terminal_details",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "ending_code(end, codes.0, codes.1, codes.2)",
+          "replace": "ending_code(end, codes.0, codes.2, codes.1)",
+          "defect": "Report a deadline instead of an unknown outcome."
+        },
+        "session_native_rights_defect": {
+          "function": "rtdb_session::admission::session_access::native_rights",
+          "file": "rust/crates/session/src/admission/session_access.rs",
+          "find": "WritePath::Native, WriteUse {",
+          "replace": "WritePath::Typed, WriteUse {",
+          "defect": "Skip the read requirement for an empty native transaction."
+        },
+        "session_attachment_check_defect": {
+          "function": "rtdb_session::admission::admission_step::attachment_check",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "    match checked {\n        Some(result) => result,",
+          "replace": "    match checked {\n        Some(_) => Ok(()),",
+          "defect": "Ignore a refused capability during attachment revalidation."
+        },
+        "session_translated_end_defect": {
+          "function": "rtdb_session::statement_time::settlement::translated_end",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "Settlement::Retell(error) => Err(retell(error)),",
+          "replace": "Settlement::Retell(error) => Err(error),",
+          "defect": "Bypass the protocol translator after deadline cancellation."
         }
       }
     },

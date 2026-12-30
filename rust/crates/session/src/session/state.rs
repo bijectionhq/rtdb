@@ -14,7 +14,7 @@ use rtdb_storage_encoding::position::{TimeBasis, TransactionKey};
 use {rtdb_value::{error::{AfterApply, Anomaly, ConflictKind, Kind, Result, WriteEnd}, timestamp::Timestamp}, rtdb_storage_encoding::value::Value};
 use rtdb_value::error::Key;
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{Found, stays_open, unasked}, access_step::{Opens, has_access, lone_opens, read_begins, opens}, basis::{Asks, Confirm, Declares, Heard, Shape, Stage, confirm, hears, opens_confirmed, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{Found, unasked}, access_step::{Opens, has_access, read_begins}, basis::{Asks, Confirm, Declares, Heard, Shape, Stage, confirm, hears, opens_confirmed, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
@@ -38,11 +38,11 @@ mod transaction_step;
 use phase::ReadPin;
 use session_state_step::{
     CharacteristicsTarget, CommitAction, DatabaseChangeGate, FixedPinTarget,
-    PinClockSource, PinFetchAction, ReadBasisDispatch, ReturningGate,
+    PinFetchAction, ReadBasisDispatch, ReturningGate,
     StageApplyAction, characteristics_is_noop,
     characteristics_needs_live_clock, characteristics_target,
-    database_change_gate, effective_async_flag,
-    executes_as_autocommit, fixed_pin_target, pin_clock_source,
+    effective_async_flag,
+    executes_as_autocommit, fixed_pin_target,
     returning_gate, submit_needs_default_tz,
 };
 pub use crate::txn::basis::FailedBy;
@@ -267,8 +267,10 @@ impl SessionState {
     /// their identity.
     fn replace_settings(&mut self, next: SessionSettings) -> Result<()> {
         self.ensure_open()?;
-        if next != self.settings.settings {
-            let placement = match database_change_gate(next.database() == self.database(), self.txn.is_open(), self.unit.is_some()) {
+        if let Some(change) = session_state_step::replacement(
+            next == self.settings.settings, next.database() == self.database(), self.txn.is_open(), self.unit.is_some(),
+        ) {
+            let placement = match change {
                 DatabaseChangeGate::SameDatabase => None,
                 DatabaseChangeGate::RejectNotIdle => {
                     return Err(Anomaly::from_code(crate::errors::INVALID_TRANSACTION_OPTION,
@@ -460,10 +462,8 @@ impl SessionState {
         self.replace_settings(next)
     }
     pub fn set_clock(&mut self, clock: SessionClock) -> Result<()> {
-        self.ensure_open()?;
-        if self.txn.is_open() {
-            return Err(Anomaly::from_code(crate::errors::CLOCK_TIME_IN_TRANSACTION, "SET CLOCK_TIME requires an idle session"));
-        }
+        session_state_step::begin_gate(self.ensure_open(), self.txn.is_open())
+            .map_err(|error| error.unwrap_or_else(|| Anomaly::from_code(crate::errors::CLOCK_TIME_IN_TRANSACTION, "SET CLOCK_TIME requires an idle session")))?;
         let next = self.settings().clone().with_clock(clock);
         self.replace_settings(next)
     }
@@ -616,9 +616,10 @@ impl SessionState {
     /// Whether the session set the access of its transactions to read-only, or to read-write.
     fn set_read_only(&self) -> Option<bool> { transaction_step::default_read_only(self.settings().default_access()) }
     fn lone_access(&self, work: Lone) -> Result<Opens> {
-        lone_opens(work, self.clock().is_fixed(), self.set_read_only()).ok_or_else(|| match self.require_live_clock() {
-            Err(pinned) => pinned,
-            Ok(()) => Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write: the transactions of this session are set to READ ONLY"),
+        use transaction_step::WriteRefusal;
+        transaction_step::lone_permission(work, self.clock().is_fixed(), self.set_read_only()).map_err(|reason| match reason {
+            WriteRefusal::Pinned => Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write with a pinned CLOCK_TIME"),
+            WriteRefusal::ReadOnly => Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write: the transactions of this session are set to READ ONLY"),
         })
     }
     /// Refuses a write under a pinned clock, in a read-only transaction, and outside a transaction where the session set its
@@ -630,8 +631,7 @@ impl SessionState {
     }
     /// Whether the open transaction is read-only, or else one that begins now: `SHOW transaction_read_only`.
     pub(crate) fn shows_read_only(&self) -> bool {
-        let next = opens(self.clock().is_fixed(), self.set_read_only());
-        session_state_step::reported_read_only(self.txn.is_open(), self.txn.is_read_only(), next == Opens::ReadOnly)
+        transaction_step::visible_read_only(self.txn.is_open(), self.txn.is_read_only(), self.clock().is_fixed(), self.set_read_only())
     }
     pub fn check_begin(&self) -> Result<()> {
         session_state_step::begin_gate(self.require_usable_transaction(), self.txn.is_open())
@@ -749,9 +749,11 @@ impl SessionState {
         let Some(key) = key else { return told };
         let looked = self.service.look_key_up(self.database(), key, &self.work).await;
         let (found, recorded) = classify_looked_up_key(looked);
-        if let Some(scope) = self.txn.scope_mut() { scope.key_open = stays_open(found); }
-        let told = told.with_key(self.key_unasked());
-        if let Some(at) = transaction_step::reported_id(recorded, self.key_open()) {
+        let scope = self.txn.scope_mut();
+        let (unresolved, report) = transaction_step::failed_lookup(scope.is_some(), found, recorded);
+        if let Some(scope) = scope { scope.key_open = unresolved; }
+        let told = told.with_key(unasked(unresolved));
+        if let Some(at) = report {
             // The transaction that was committed under the key. It ends the client's question where this write can never be staged again.
             told.with_context("recorded-tx-id", at.tx_id.0.into())
         } else {
@@ -793,8 +795,8 @@ impl SessionState {
         self.rollback_tx()
     }
     pub fn reset(&mut self) -> Result<()> {
-        self.ensure_open()?;
-        if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::DISCARD_IN_TX, "DISCARD ALL cannot run inside a transaction block")); }
+        session_state_step::begin_gate(self.ensure_open(), self.txn.is_open())
+            .map_err(|error| error.unwrap_or_else(|| Anomaly::from_code(crate::errors::DISCARD_IN_TX, "DISCARD ALL cannot run inside a transaction block")))?;
         let next = self.settings().discarded(&self.initial.settings);
         self.replace_settings(next)?;
         self.end_unit();
@@ -821,23 +823,13 @@ impl SessionState {
     }
 
     async fn resolve_pin_clock(&self, options: &ReadOptions) -> Result<(Option<Instant>, Instant)> {
-        let (session_clock, option_clock) = (self.clock_time(), options.clock_time);
-        match pin_clock_source(session_clock.is_some(), option_clock.is_some()) {
-            PinClockSource::SessionClock => {
-                let pinned = session_clock.ok_or_else(allocation_overflow)?;
-                Ok((Some(pinned), pinned))
-            }
-            PinClockSource::OptionClock => {
-                let pinned = option_clock.ok_or_else(allocation_overflow)?;
-                Ok((Some(pinned), pinned))
-            }
-            PinClockSource::FreshQueryInstant => {
-                let sampled = self.work.run_until_cancelled(self.service.fresh_query_instant()).await;
-                transaction_step::fresh_instant(sampled).map_err(|error| error.unwrap_or_else(|| {
-                    Anomaly::from_code(rtdb_lang::errors::CANCELLED, "Snapshot admission was cancelled")
-                }))
-            }
+        if let Some(times) = session_state_step::pinned_times(self.clock_time(), options.clock_time) {
+            return Ok(times);
         }
+        let sampled = self.work.run_until_cancelled(self.service.fresh_query_instant()).await;
+        transaction_step::fresh_instant(sampled).map_err(|error| error.unwrap_or_else(|| {
+            Anomaly::from_code(rtdb_lang::errors::CANCELLED, "Snapshot admission was cancelled")
+        }))
     }
 
     async fn fetch_pin_snapshot(
@@ -856,7 +848,7 @@ impl SessionState {
 
     async fn pin_mode(&self, options: &ReadOptions, prepare_only: bool) -> Result<QueryBasis<QueryCapture<Database>>> {
         let floor = session_state_step::read_floor(options.await_floor.as_ref(), self.read_floor.as_ref()).map(|floor| &floor.value);
-        let await_floor = floor.map(|floor| self.service.placed_floor(floor)).transpose()?.flatten();
+        let await_floor = session_state_step::pin_floor(floor.map(|floor| self.service.placed_floor(floor)))?;
         let (explicit_clock, current_time) = self.resolve_pin_clock(options).await?;
         let (snapshot, capture) = self.fetch_pin_snapshot(options, explicit_clock.is_some(), current_time, await_floor, prepare_only).await?;
         check_capture_not_undone(&capture, await_floor)?;
@@ -866,7 +858,7 @@ impl SessionState {
     }
     /// The snapshot that a read-only transaction keeps, for a statement that must see the floor the session has now.
     fn at_pinned(&self, basis: &QueryBasis<QueryCapture<Database>>, timezone: String) -> Result<QueryBasis<QueryCapture<Database>>> {
-        let await_floor = self.effective_read_floor().map(|floor| self.service.placed_floor(floor)).transpose()?.flatten();
+        let await_floor = session_state_step::pin_floor(self.effective_read_floor().map(|floor| self.service.placed_floor(floor)))?;
         require_seen(QueryBasis { await_floor, timezone, search_path: self.settings().search_path().to_vec(), ..basis.clone() })
     }
     pub async fn read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
@@ -1233,8 +1225,8 @@ impl SessionState {
         Ok(transaction_step::commit_reply(mode, submitted))
     }
     async fn autonomous(&mut self, mut operations: Vec<TxOp>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
-        self.ensure_open()?;
-        if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::TX_ALREADY_IN_PROGRESS, "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
+        session_state_step::begin_gate(self.ensure_open(), self.txn.is_open())
+            .map_err(|error| error.unwrap_or_else(|| Anomaly::from_code(crate::errors::TX_ALREADY_IN_PROGRESS, "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")))?;
         self.require_write()?;
         let timezone = rtdb_lang::normalize_timezone(session_state_step::setting_or(options.default_timezone.as_deref(), self.settings().timezone()))?;
         let binding = self.sql_binding(&timezone);

@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_trust::principal::Principal;
 use rtdb_trust::{
     authorization::{Authorized, DatabaseTarget},
-    rights::{Right, RightSet, WritePath, WriteUse},
+    rights::{Right, RightSet},
 };
 use rtdb_history::attachment::access::AttachmentAccess;
 use rtdb_domain::scope::{ScopeFilter};
@@ -207,10 +207,9 @@ pub fn check_attachment(
 ) -> Result<()> {
     rtdb_database::serving::check_attachment(
         database.as_ref(), principal.tenant_member(), || {
-            if let Some(capability) = principal.role_session() {
-                capability.check(WallTime::from_micros(node.now().0))?;
-            }
-            Ok(())
+            admission_step::attachment_check(principal.role_session().map(|capability| {
+                capability.check(WallTime::from_micros(node.now().0))
+            }))
         },
         cancellation,
         || node.catalog().with_current_attachment(database, || Ok(())),
@@ -294,9 +293,7 @@ impl Admitted<'_> {
 
     fn authorize_write(&self, request: &NativeWrite) -> Result<(RightSet, DatabaseAdmission)> {
         let ports = &self.ports;
-        let needed = RightSet::of_write(WritePath::Native, WriteUse {
-            erases: request.uses_erasure(), writes: request.uses_other_writes(), reads: request.reads_rows(),
-        });
+        let needed = session_access::native_rights(request.uses_erasure(), request.uses_other_writes(), request.reads_rows());
         if let Some(database) = admission_step::erasure_target(needed.contains(Right::Erase), ports.database) {
             ports.principal.require_erasure(database.name())?;
         }

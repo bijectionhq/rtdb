@@ -5,7 +5,7 @@
         "rust/crates/session/src/txn.rs"
       ],
       "require": {
-        "an unanswered poll and an uncertain reply both arm before the next yield": "let reply = tokio::select! \\{\\s*biased;\\s*_ = cancellation\\.cancelled\\(\\) => None,\\s*reply = async \\{\\s*let prior = self\\.machine\\.standing\\.mark_uncertain\\(\\);\\s*let outcome = Outcome::of\\(start\\(\\)\\.await, Anomaly::fate_after_send\\);\\s*self\\.machine\\.standing = prior\\.after\\(&outcome\\);\\s*outcome\\s*\\} => Some\\(reply\\),\\s*\\};\\s*client_step::send_result\\(reply\\)\\.map_err\\(\\|\\(\\)\\| self\\.machine\\.finish_cancelled\\(\\)\\)"
+        "an unanswered poll and an uncertain reply both arm before the next yield": "let reply = tokio::select! \\{\\s*biased;\\s*_ = cancellation\\.cancelled\\(\\) => None,\\s*reply = async \\{\\s*let prior = self\\.machine\\.standing\\.mark_uncertain\\(\\);\\s*let outcome = Outcome::of\\(start\\(\\)\\.await, Anomaly::fate_after_send\\);\\s*undecided::answered_send\\(&mut self\\.machine\\.standing, prior, &outcome\\);\\s*outcome\\s*\\} => Some\\(reply\\),\\s*\\};\\s*client_step::send_result\\(reply\\)\\.map_err\\(\\|\\(\\)\\| self\\.machine\\.finish_cancelled\\(\\)\\)"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/session/src/txn.rs"
       ],
       "require": {
-        "occupied status and unsettled termination use the same standing": "(?s)pub fn settle\\(&self, error: Anomaly\\) -> Anomaly \\{\\s*self\\.standing\\.settle\\(error, Anomaly::with_prior_use_unknown\\)\\s*\\}.*?pub\\(crate\\) fn unasked\\(&mut self\\) -> Standing \\{\\s*self\\.machine\\.standing\\.mark_uncertain\\(\\)\\s*\\}"
+        "occupied status and unsettled termination use the same standing": "(?s)pub fn settle\\(&self, error: Anomaly\\) -> Anomaly \\{\\s*self\\.standing\\.settle\\(error, Anomaly::with_prior_use_unknown\\)\\s*\\}.*?pub\\(crate\\) fn unasked\\(&mut self\\) -> Standing \\{\\s*undecided::begin_lookup\\(&mut self\\.machine\\.standing\\)\\s*\\}.*?pub\\(crate\\) fn missed\\(&mut self, before: Standing\\) \\{\\s*undecided::lookup_missed\\(&mut self\\.machine\\.standing, before\\);\\s*\\}"
       }
     },
     {

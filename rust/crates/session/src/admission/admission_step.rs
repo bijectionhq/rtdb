@@ -198,3 +198,17 @@ pub(super) fn request_verdict<E>(answer: Result<(), Option<E>>, read_only: bool)
         Err(reason) => Err(told_refusal(reason, read_only)),
     }
 }
+
+/// Configured accounts have no capability to revalidate. Preserve every capability refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match checked {
+        Some(result) => out == result,
+        None => out == Ok(()),
+    },
+))]
+pub(super) fn attachment_check<E>(checked: Option<Result<(), E>>) -> Result<(), E> {
+    match checked {
+        Some(result) => result,
+        None => Ok(()),
+    }
+}

@@ -25,3 +25,18 @@ pub(super) fn row_rights(erases: bool, writes: bool, reads: bool) -> RightSet {
 pub(crate) fn open_session_rights() -> RightSet {
     RightSet::of_write(WritePath::Session, WriteUse::unknown())
 }
+
+/// Native transactions with no write effects still require permission to read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.mask() != 0,
+    forall|held: RightSet| #[trigger] held.covers(out) <==> {
+        &&& erases ==> held.holds(Right::Erase)
+        &&& writes ==> held.holds(Right::Write)
+        &&& (reads || (!erases && !writes)) ==> held.holds(Right::Read)
+    },
+))]
+pub(super) fn native_rights(erases: bool, writes: bool, reads: bool) -> RightSet {
+    RightSet::of_write(WritePath::Native, WriteUse {
+        erases, writes, reads,
+    })
+}
