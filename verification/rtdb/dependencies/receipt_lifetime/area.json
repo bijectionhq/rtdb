@@ -322,6 +322,533 @@
     "proof::witnessed::lapsed": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
+    "partition_drops_first_cap": {
+      "defect": "Discard the first positive cap below the marker when the retained prefix is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "retained(before, cap, marker, if add { before.take(k).push(cap) } else { before.take(k) }),",
+          "replace": "k == 0 ==> !add,\n        retained(before, cap, marker, if add { before.take(k).push(cap) } else { before.take(k) }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "partition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "greatest_excludes_equal_cap": {
+      "defect": "Reject a cap equal to the greatest unresolved position.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "sorted(stored(newer)),\n        through(stored(newer), cap) <==>",
+          "replace": "stored(newer).len() > 0 ==> stored(newer).last() != cap,\n        sorted(stored(newer)),\n        through(stored(newer), cap) <==>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "greatest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_keeps_previous_caps": {
+      "defect": "Claim the previous caps alone represent the new boundary even after adding a fresh cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "ensures represents(Some(next), all.push(cap)),",
+          "replace": "ensures represents(Some(next), all), represents(Some(next), all.push(cap)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "closed_marker_needs_cap_word": {
+      "defect": "Charge a third word even when the marker omits its cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
+          "find": "first(frame(mark) + rest) == Some((mark, rest)),",
+          "replace": "mark.cap.0 == i64::MIN ==> frame(mark).len() == 24,\n        first(frame(mark) + rest) == Some((mark, rest)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
+          "function": "recover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_word_has_positive_rank": {
+      "defect": "Start the enumeration at one and exclude rank zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/width.rs",
+          "find": "ensures 0 <= rank(raw) < shorter(n),",
+          "replace": "ensures 0 < rank(raw), 0 <= rank(raw) < shorter(n),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/width.rs",
+          "function": "rank_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rank_equality_requires_a_byte": {
+      "defect": "Rule out equal ranks for two empty words.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/width.rs",
+          "find": "ensures a == b,\n    decreases n,",
+          "replace": "ensures a.len() > 0, a == b,\n    decreases n,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/width.rs",
+          "function": "faithful",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "width_exceeds_minimum": {
+      "defect": "Require a word strictly longer than the minimum worst-case width.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/width.rs",
+          "find": "ensures exists|i: int| 0 <= i < population && #[trigger] encode(i).len() >= n,",
+          "replace": "ensures exists|i: int| 0 <= i < population && #[trigger] encode(i).len() > n, exists|i: int| 0 <= i < population && #[trigger] encode(i).len() >= n,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/width.rs",
+          "function": "lower_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "new_span_erases_cap": {
+      "defect": "Include the cap itself in the newly undone interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "&&& ordered(out, Some(next))",
+          "replace": "&&& !survives(out, next.cap.0)\n        &&& ordered(out, Some(next))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "subsumed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "legal_prefix_requires_a_link": {
+      "defect": "Exclude the empty prefix of a legal history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "ensures legal(history.take(n)),",
+          "replace": "ensures n > 0, legal(history.take(n)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "legal_history_admits_any_successor": {
+      "defect": "Accept every proposed link after a legal history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "ensures legal(history.push(pair)) == accepts(links(history), pair.0, pair.1),",
+          "replace": "ensures legal(history.push(pair)), legal(history.push(pair)) == accepts(links(history), pair.0, pair.1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "extension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_accepted_link_grows_stack": {
+      "defect": "Require an extra span even for adjacent cap and marker positions.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "ok == legal(history.push(pair)),",
+          "replace": "ok ==> after.len() == before.len() + 1,\n        ok == legal(history.push(pair)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_suffix_cancels_selection": {
+      "defect": "Treat an empty suffix as clearing every match in the first history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "unpicked(spans(first + last), asked, 0)\n            <==>",
+          "replace": "last.len() == 0 ==> unpicked(spans(first + last), asked, 0),\n        unpicked(spans(first + last), asked, 0)\n            <==>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_history_covers_version": {
+      "defect": "Treat a version as undone when the span history is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "unpicked(history, Asked::Undone(version), 0) <==> clear(history, version, 0),",
+          "replace": "history.len() == 0 ==> !clear(history, version, 0),\n        unpicked(history, Asked::Undone(version), 0) <==> clear(history, version, 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "undone_is_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "capacity_endpoint_fits": {
+      "defect": "Fit 128 in a single varint byte by admitting the capacity endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "(bytes(n).len() <= k) == (n < capacity(k)),",
+          "replace": "n == capacity(k) ==> bytes(n).len() <= k,\n            (bytes(n).len() <= k) == (n < capacity(k)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nine_bytes_cover_u64": {
+      "defect": "Limit all unsigned varints to nine bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "ensures 1 <= bytes(n).len() <= 10,",
+          "replace": "ensures bytes(n).len() <= 9, 1 <= bytes(n).len() <= 10,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "function": "width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_varint_consumes_tail": {
+      "defect": "Consume the trailing bytes along with a zero varint.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "ensures parse(bytes(n) + tail, limit) == Ok((n, tail)),",
+          "replace": "ensures n == 0 ==> parse(bytes(n) + tail, limit) == Ok((n, Seq::empty())), parse(bytes(n) + tail, limit) == Ok((n, tail)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "function": "prepend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "canonical_varint_excludes_limit": {
+      "defect": "Require every decoded value to fall strictly below the inclusive limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "ensures parse(input, limit) matches Ok((n, tail)) ==>",
+          "replace": "ensures parse(input, limit) matches Ok((v, rest)) ==> v < limit, parse(input, limit) matches Ok((n, tail)) ==>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "function": "canonical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_boundary_needs_another_byte": {
+      "defect": "Deny the single-byte encoding of minus 64.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "decoded_signed(encoded_signed(n)) == n,",
+          "replace": "n == -64 ==> bytes(encoded_signed(n)).len() > 1,\n            decoded_signed(encoded_signed(n)) == n,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "function": "signed_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_reencodes_as_zero": {
+      "defect": "Collapse the signed code for minus one to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "ensures encoded_signed(decoded_signed(code)) == code,",
+          "replace": "ensures code == 1 ==> encoded_signed(decoded_signed(code)) == 0, encoded_signed(decoded_signed(code)) == code,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "function": "signed_reencode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_stamp_hides_answer_change": {
+      "defect": "Give different answers the same payload whenever their stamps match.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "ensures (payload(a, x) == payload(b, y)) == (a == b && x == y),",
+          "replace": "ensures a == b ==> payload(a, x) == payload(b, y), (payload(a, x) == payload(b, y)) == (a == b && x == y),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "origin_is_unique",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_payload_hides_field_change": {
+      "defect": "Ignore receipt fields when comparing frames with identical payloads.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "ensures (body::frame(p, a) == body::frame(q, b)) == (p == q && a == b),",
+          "replace": "ensures p == q ==> body::frame(p, a) == body::frame(q, b), (body::frame(p, a) == body::frame(q, b)) == (p == q && a == b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "injective",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "matching_words_exhaust_input": {
+      "defect": "Require equal framed words to leave no trailing bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "ensures a == b, left == right,",
+          "replace": "ensures left.len() == 0, a == b, left == right,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "cancel_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_suffix_loses_namespace": {
+      "defect": "Discard a complete namespace when only the trailing intent is missing.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "ensures a == core(b) || a == before_intent(b),",
+          "replace": "ensures a == core(b), a == core(b) || a == before_intent(b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "shorter_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_prefix_preserves_all_fields": {
+      "defect": "Require a complete set of optional fields even for a shorter frame.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "ensures p == q, a == b || a == core(b) || a == before_intent(b),",
+          "replace": "ensures a == b, p == q, a == b || a == core(b) || a == before_intent(b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_field_costs_only_tag": {
+      "defect": "Omit the length byte from the size of an empty field.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "parse(bytes(tag, value) + tail, tag) == Some((value, tail)),",
+          "replace": "value.len() == 0 ==> bytes(tag, value).len() == 1,\n            parse(bytes(tag, value) + tail, tag) == Some((value, tail)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "function": "appended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "canonical_field_requires_content": {
+      "defect": "Rule out empty values in successfully parsed fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "ensures parse(input, tag) matches Some((value, tail)) ==>",
+          "replace": "ensures parse(input, tag) matches Some((v, rest)) ==> v.len() > 0, parse(input, tag) matches Some((value, tail)) ==>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "function": "canonical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_tag_consumes_tail": {
+      "defect": "Consume the remaining input when the next tag differs.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "ensures scan(tag, rows(tag, values) + tail, Seq::empty()) == scan(tag, tail, values),",
+          "replace": "ensures tail.len() > 0 && tail[0] != tag ==> scan(tag, tail, values) == Some((values, Seq::empty())), scan(tag, rows(tag, values) + tail, Seq::empty()) == scan(tag, tail, values),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "function": "with_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_row_adds_only_payload": {
+      "defect": "Omit the tag and length from the growth of the row sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "ensures rows(tag, values.take(i + 1)) == rows(tag, values.take(i)) + bytes(tag, values[i]),",
+          "replace": "ensures rows(tag, values.take(i + 1)).len() == rows(tag, values.take(i)).len() + values[i].len(), rows(tag, values.take(i + 1)) == rows(tag, values.take(i)) + bytes(tag, values[i]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "function": "next_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "full_prefix_is_shorter": {
+      "defect": "Require even the full row prefix to be shorter than the encoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "ensures rows(tag, values.take(i)).len() <= rows(tag, values).len(),",
+          "replace": "ensures rows(tag, values.take(i)).len() < rows(tag, values).len(), rows(tag, values.take(i)).len() <= rows(tag, values).len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "function": "prefix_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "word_requires_nonzero_width": {
+      "defect": "Exclude an empty fixed-width word from exact reconstruction.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/sequence.rs",
+          "find": "ensures word::<N>(bytes) == value,",
+          "replace": "ensures N > 0, word::<N>(bytes) == value,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/sequence.rs",
+          "function": "exact_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_answer_has_nonempty_image": {
+      "defect": "Give an empty answer a nonempty slice representation.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "ensures ans == image(ans@),",
+          "replace": "ensures ans@.len() == 0 ==> image(ans@)@.len() > 0, ans == image(ans@),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "represented",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "choice_requires_nonempty_body": {
       "defect": "Reject an empty field body even when its tag and length are present.",
       "mutate": [
