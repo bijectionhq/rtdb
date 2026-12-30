@@ -219031,6 +219031,132 @@
           "find": "    now == judged\n}",
           "replace": "    now >= judged\n}"
         },
+        "restore_wait_after_selection": {
+          "function": "rtdb_writer::restore_plan::admit_step::awaits_register",
+          "file": "rust/crates/writer/src/restore_plan/admit_step.rs",
+          "find": "Some(selected) => !selected,",
+          "replace": "Some(selected) => selected,",
+          "defect": "Wait for registration after selection and skip it on rejection."
+        },
+        "restore_accept_negative_unwoken": {
+          "function": "rtdb_writer::restore_plan::evidence_step::stands_unwoken",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+          "find": "Some(stands) => stands,",
+          "replace": "Some(_) => true,",
+          "defect": "Accept an explicit denial of unwoken status."
+        },
+        "restore_loss_yields_to_birth": {
+          "function": "rtdb_writer::restore_plan::floor_step::source",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
+          "find": "} else if succeeds_loss {",
+          "replace": "} else if succeeds_loss && !born {",
+          "defect": "Ignore loss succession when a birth is also present."
+        },
+        "restore_foreign_cut_missing_birth": {
+          "function": "rtdb_writer::restore_plan::judge_step::evidence",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
+          "find": "        CutEvidence::Foreign\n",
+          "replace": "        CutEvidence::BirthMissing\n",
+          "defect": "Treat a foreign cut away from the floor as missing birth evidence."
+        },
+        "restore_unknown_fit_lost": {
+          "function": "rtdb_writer::restore_plan::judge_step::hidden",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
+          "find": "StoredWord::Rewind { .. } => HiddenVerdict::Settles,",
+          "replace": "StoredWord::Rewind { fits: None } => HiddenVerdict::Lost,\n        StoredWord::Rewind { .. } => HiddenVerdict::Settles,",
+          "defect": "Declare a rewind lost without a segment to compare."
+        },
+        "restore_rewind_at_head": {
+          "function": "rtdb_writer::restore_plan::order_step::ordered",
+          "file": "rust/crates/writer/src/restore_plan/order_step.rs",
+          "find": "(true, _) => RestoreOrder::Nothing,",
+          "replace": "(true, _) => RestoreOrder::Rewind(cut),",
+          "defect": "Issue a rewind even when the head already satisfies the cut."
+        },
+        "restore_record_absent_segment": {
+          "function": "rtdb_writer::restore_plan::path_step::left",
+          "file": "rust/crates/writer/src/restore_plan/path_step.rs",
+          "find": "(KeyWord::Absent, false) => LeftOrder::Unknown,",
+          "replace": "(KeyWord::Absent, false) => LeftOrder::Record,",
+          "defect": "Request a record when both the word and segment are absent."
+        },
+        "restore_ignore_receipt_position": {
+          "function": "rtdb_writer::restore_plan::path_step::fit",
+          "file": "rust/crates/writer/src/restore_plan/path_step.rs",
+          "find": "receipt.at == base.at && receipt.through == base.through",
+          "replace": "receipt.through == base.through",
+          "defect": "Accept a receipt at a different position with the same through value."
+        },
+        "restore_commit_wrong_segment": {
+          "function": "rtdb_writer::restore_plan::plan_step::committed_page_valid",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    same_segment && same_lsn && record_count == 1\n",
+          "replace": "    same_lsn && record_count == 1\n",
+          "defect": "Accept one record at the right LSN from a different segment."
+        },
+        "restore_scope_crosses_database": {
+          "function": "rtdb_writer::restore_plan::plan_step::private_scope_valid",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    same_database && same_pool && same_cell\n",
+          "replace": "    same_pool && same_cell\n",
+          "defect": "Admit another database in the same pool and cell."
+        },
+        "restore_rewind_wrong_through": {
+          "function": "rtdb_writer::restore_plan::plan_step::rewind_record_valid",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    masking && same_through && same_root && same_previous\n",
+          "replace": "    masking && same_root && same_previous\n",
+          "defect": "Accept a rewind with a mismatched through position."
+        },
+        "restore_require_unasked_time": {
+          "function": "rtdb_writer::restore_plan::plan_step::cut_time_agrees",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "        None => true,\n    }",
+          "replace": "        None => recorded.is_some(),\n    }",
+          "defect": "Demand a recorded time when the request specifies none."
+        },
+        "restore_warm_birth_matches": {
+          "function": "rtdb_writer::restore_plan::plan_step::unwoken_birth_matches",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    is_cold_birth && head_recorded == root_lsn && state_head == root_lsn\n",
+          "replace": "    head_recorded == root_lsn && state_head == root_lsn\n",
+          "defect": "Treat a warm birth as unwoken when both positions match."
+        },
+        "restore_ignore_prior_deadlines": {
+          "function": "rtdb_writer::restore_plan::plan_step::restore_deadlines_empty",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    pre_roots_default && folded_empty && !has_expiry_indexes\n",
+          "replace": "    folded_empty && !has_expiry_indexes\n",
+          "defect": "Declare deadlines empty despite nondefault prior roots."
+        },
+        "restore_require_unasked_fork": {
+          "function": "rtdb_writer::restore_plan::record_step::keeps_fork",
+          "file": "rust/crates/writer/src/restore_plan/record_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => bound.is_none(),",
+          "defect": "Reject a bound fork when the request leaves the fork open."
+        },
+        "restore_clip_future_record": {
+          "function": "rtdb_writer::restore_plan::record_step::lapsed",
+          "file": "rust/crates/writer/src/restore_plan/record_step.rs",
+          "find": "if time <= limit { Some(time) } else { None }",
+          "replace": "if time <= limit { Some(time) } else { Some(limit) }",
+          "defect": "Invent an elapsed record at the limit for a future time."
+        },
+        "restore_ignore_negative_standing": {
+          "function": "rtdb_writer::restore_plan::restore_step::leaves_nothing",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "Some(standing) => standing,",
+          "replace": "Some(_) => true,",
+          "defect": "Report nothing left despite explicit negative standing."
+        },
+        "restore_ignore_restore_identity": {
+          "function": "rtdb_writer::restore_plan::restore_step::is_consistent",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "    identity && same_log && sealed && names_cut\n",
+          "replace": "    same_log && sealed && names_cut\n",
+          "defect": "Admit a sealed cut from the same log under a different identity."
+        },
         "w16_c04_restore_awaits_register": {
           "function": "rtdb_writer::restore_plan::admit_step::awaits_register",
           "file": "rust/crates/writer/src/restore_plan/admit_step.rs",
@@ -224476,6 +224602,62 @@
           "find": "    at <= through && past_cursor\n",
           "replace": "    at < through && past_cursor\n",
           "defect": "Skips a row that expires exactly at the keeper clock bound."
+        },
+        "writer_erase_requires_key_loss": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::lags_an_erase_error",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "    is_erased_since_basis || is_key_lost\n",
+          "replace": "    is_key_lost\n",
+          "defect": "Ignore an erase since the basis when the key survives."
+        },
+        "writer_erase_page_overrides_history": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::erase_memory_fault_kind",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "if reads_too_long {",
+          "replace": "if reads_too_long && !page_too_large {",
+          "defect": "Let an oversized page take precedence over a history violation."
+        },
+        "writer_reserve_retries_without_wait": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::resolution_retry_action",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "} else if reserve_lent && waited {",
+          "replace": "} else if reserve_lent {",
+          "defect": "Retry a lent reserve before waiting."
+        },
+        "writer_reuse_without_preparation": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::preresolved_eligible",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "    has_prepared && has_resolved && same_mark\n",
+          "replace": "    has_resolved && same_mark\n",
+          "defect": "Reuse a matching resolution without a prepared request."
+        },
+        "writer_single_worker_small_wave": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::parallel_wave_workers",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "if scaled < 2 {\n        2",
+          "replace": "if scaled < 2 {\n        1",
+          "defect": "Assign a single worker to a small parallel wave."
+        },
+        "writer_fresh_answer_unrecorded": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::serial_answer_is_recorded",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "    has_new_position || replayed\n",
+          "replace": "    replayed\n",
+          "defect": "Lose a fresh serial answer at its new position."
+        },
+        "writer_defer_pinned_task": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::read_action",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "        ReadAction::Fetch\n",
+          "replace": "        ReadAction::Defer\n",
+          "defect": "Defer a task even though its read is pinned."
+        },
+        "writer_freeze_at_predecessor": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::member_moment",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "if ordered >= predecessor { ordered } else { predecessor }",
+          "replace": "predecessor",
+          "defect": "Keep the predecessor clock when the member was ordered later."
         },
         "w9_decisions_grant_expired_strict": {
           "function": "rtdb_writer::pipeline::writer::decisions::decision_step::grant_expired",
