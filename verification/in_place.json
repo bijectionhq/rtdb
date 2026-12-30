@@ -21512,6 +21512,20 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "a_written_entry_reads_as_unshown": {
+          "function": "rtdb_cell::dues::ledger::ledger_answer",
+          "file": "rust/crates/cell/src/dues/ledger.rs",
+          "find": "Ok(Some(entry)) => Ok(LedgerSays::Entry(entry)),",
+          "replace": "Ok(Some(_)) => Ok(LedgerSays::Unshown),",
+          "defect": "Hide an entry that the ledger shows."
+        },
+        "a_retired_ledger_reads_as_unshown": {
+          "function": "rtdb_cell::dues::ledger::ledger_answer",
+          "file": "rust/crates/cell/src/dues/ledger.rs",
+          "find": "Err((_, true)) => Ok(LedgerSays::Retired),",
+          "replace": "Err((_, true)) => Ok(LedgerSays::Unshown),",
+          "defect": "Tell a settled erase as one that the ledger does not show."
+        },
         "restore_walk_starts_with_less_room": {
           "function": "rtdb_cell::seal_history::restore_walk::RestoreWalk::from",
           "file": "rust/crates/cell/src/seal_history/restore_walk.rs",
@@ -142471,6 +142485,20 @@
         "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
       },
       "controls": {
+        "a_shipped_object_is_shipped_again": {
+          "function": "rtdb_reclaim_ledger::recovery::ship_step::readback",
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "    match standing {\n        Stands::Nothing => Ok(false),\n        Stands::Shipped => Ok(true),",
+          "replace": "    match standing {\n        Stands::Nothing => Ok(false),\n        Stands::Shipped => Ok(false),",
+          "defect": "Tell a shipped object as absent."
+        },
+        "another_object_reads_as_absent": {
+          "function": "rtdb_reclaim_ledger::recovery::ship_step::readback",
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "        Stands::Other => Err(ReadbackFailure::Conflict),\n    }\n}",
+          "replace": "        Stands::Other => Ok(false),\n    }\n}",
+          "defect": "Tell an object with other contents as absent."
+        },
         "only_catalog_entries_are_available": {
           "function": "rtdb_reclaim_ledger::collection::winners::available",
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
@@ -154720,6 +154748,55 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "an_idle_session_counts_as_interrupted": {
+          "function": "rtdb_session::session::state::transaction_step::interrupted_stage",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "    if under_way { Some(session) } else { None }",
+          "replace": "    Some(session)",
+          "defect": "Hand back a session as interrupted although no step was under way."
+        },
+        "an_open_key_loses_its_report": {
+          "function": "rtdb_session::session::state::transaction_step::failed_key",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "(open, unasked(open), report)",
+          "replace": "(open, unasked(open), None)",
+          "defect": "Drop the recorded transaction of a write whose key stays open."
+        },
+        "an_unnamed_cut_is_released": {
+          "function": "rtdb_session::session::state::transaction_step::released_cut",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(cut) => if named(cut) { Some(cut) } else { None },",
+          "replace": "Some(cut) => Some(cut),",
+          "defect": "Release a placed cut without asking whether it is named."
+        },
+        "a_commit_swaps_its_two_states": {
+          "function": "rtdb_session::session::state::transaction_step::commit_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Ok(()) => Ok((before, now)),",
+          "replace": "Ok(()) => Ok((now, before)),",
+          "defect": "Give an admitted commit its two states in the wrong order."
+        },
+        "a_busy_connection_reads_as_idle": {
+          "function": "rtdb_session::session::state::transaction_step::idle_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Err(None) => Err(busy()),",
+          "replace": "Err(None) => Ok(()),",
+          "defect": "Call a connection idle while its transaction is open."
+        },
+        "a_lone_write_opens_read_only": {
+          "function": "rtdb_session::session::state::transaction_step::lone_permission",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "match lone_opens(work, pinned, default_ro) {\n        Some(access) => Ok(access),",
+          "replace": "match lone_opens(work, pinned, default_ro) {\n        Some(_) => Ok(Opens::ReadOnly),",
+          "defect": "Open every admitted lone statement as read-only."
+        },
+        "pending_work_is_never_cancelled": {
+          "function": "rtdb_session::statement_time::settlement::cancel_pending",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "        Err(pending) => {\n            cancel(pending);\n            None",
+          "replace": "        Err(_) => {\n            None",
+          "defect": "Leave a step without a result running."
+        },
         "a_missing_floor_is_refused": {
           "function": "rtdb_session::session::state::transaction_step::encoded_floor",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -161138,6 +161215,27 @@
         "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs"
       },
       "controls": {
+        "a_series_refuses_a_third_argument": {
+          "function": "rtdb_sql::expression::arity_refusal_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "ArityCheck::Series | ArityCheck::RangeBins => ScalarArity::TwoOrThree,",
+          "replace": "ArityCheck::Series | ArityCheck::RangeBins => ScalarArity::Binary,",
+          "defect": "Refuse the optional third argument of a series."
+        },
+        "a_regexp_replacement_takes_two_arguments": {
+          "function": "rtdb_sql::expression::arity_refusal_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "ArityCheck::RegexpReplace => ScalarArity::RegexpReplace,",
+          "replace": "ArityCheck::RegexpReplace => ScalarArity::TwoOrThree,",
+          "defect": "Judge a regular expression replacement by the count of a series."
+        },
+        "coalesce_refuses_a_second_argument": {
+          "function": "rtdb_sql::expression::arity_refusal_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "ArityCheck::Coalesce | ArityCheck::Nonempty => ScalarArity::Nonempty,",
+          "replace": "ArityCheck::Coalesce | ArityCheck::Nonempty => ScalarArity::Unary,",
+          "defect": "Let a form that needs one argument take no more than one."
+        },
         "a_week_is_no_field_to_truncate_to": {
           "function": "rtdb_sql::expression::lowering_step::trunc_field_step",
           "file": "rust/crates/sql/src/expression/lowering_step.rs",
@@ -167404,6 +167502,146 @@
         "rtdb_storage_encoding::algebra::page_hits::turn_away": "rust/crates/storage-encoding/src/algebra/page_hits.rs"
       },
       "controls": {
+        "a_corpus_may_hold_extra_cases": {
+          "function": "rtdb_storage_encoding::id::oracle::corpus_count",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "total >= draws && total - draws == fixed",
+          "replace": "total >= draws && total - draws >= fixed",
+          "defect": "Take a corpus with more fixed cases than its kind has."
+        },
+        "an_unknown_kind_has_a_corpus": {
+          "function": "rtdb_storage_encoding::id::oracle::corpus_count",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "4 => 9, _ => return false",
+          "replace": "4 => 9, _ => 9",
+          "defect": "Count the corpus of an unknown kind as a binary one."
+        },
+        "a_string_id_is_tagged_as_a_keyword": {
+          "function": "rtdb_storage_encoding::id::oracle::entity_tag",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "super::EntityId::String(_) => 0,",
+          "replace": "super::EntityId::String(_) => 1,",
+          "defect": "Tag a string id as a keyword."
+        },
+        "a_keyword_id_is_tagged_as_a_string": {
+          "function": "rtdb_storage_encoding::id::oracle::entity_tag",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "super::EntityId::Keyword(_) => 1,",
+          "replace": "super::EntityId::Keyword(_) => 0,",
+          "defect": "Tag a keyword id as a string."
+        },
+        "a_uuid_id_is_tagged_as_binary": {
+          "function": "rtdb_storage_encoding::id::oracle::entity_tag",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "super::EntityId::Uuid(_) => 3,",
+          "replace": "super::EntityId::Uuid(_) => 4,",
+          "defect": "Tag a UUID id as a binary one."
+        },
+        "a_keyword_is_drawn_as_text": {
+          "function": "rtdb_storage_encoding::id::oracle::draw_kind",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "1 => Kind::Keyword,",
+          "replace": "1 => Kind::Text,",
+          "defect": "Draw text where a keyword is due."
+        },
+        "an_integer_is_drawn_as_a_uuid": {
+          "function": "rtdb_storage_encoding::id::oracle::draw_kind",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "2 => Kind::Integer,",
+          "replace": "2 => Kind::Uuid,",
+          "defect": "Draw a UUID where an integer is due."
+        },
+        "a_binary_is_drawn_as_a_uuid": {
+          "function": "rtdb_storage_encoding::id::oracle::draw_kind",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "_ => Kind::Binary,",
+          "replace": "_ => Kind::Uuid,",
+          "defect": "Draw a UUID where a binary id is due."
+        },
+        "equal_iid_windows_count_as_ascending": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_window_order",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(true, false, false) => first < second",
+          "replace": "(true, false, false) => first <= second",
+          "defect": "Take two equal windows as ascending."
+        },
+        "contradicting_window_orders_are_taken": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_window_order",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(false, false, true) => first > second,\n        _ => false,",
+          "replace": "(false, false, true) => first > second,\n        _ => true,",
+          "defect": "Accept a comparison that reports no order or several."
+        },
+        "a_short_integer_boundary_is_taken": {
+          "function": "rtdb_storage_encoding::id::oracle::boundary_width",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if index < 21 { width == 8 }",
+          "replace": "if index < 21 { width <= 8 }",
+          "defect": "Take an integer boundary narrower than eight bytes."
+        },
+        "a_four_byte_boundary_is_refused": {
+          "function": "rtdb_storage_encoding::id::oracle::boundary_width",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "index < 50 { width <= 4 }",
+          "replace": "index < 50 { width < 4 }",
+          "defect": "Refuse the widest allowed boundary of its group."
+        },
+        "descending_bounds_are_accepted_and_refused": {
+          "function": "rtdb_storage_encoding::id::oracle::encoded_bounds_result",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "else { refused && !accepted }",
+          "replace": "else { refused }",
+          "defect": "Let descending bounds be accepted as well as refused."
+        },
+        "a_whole_iid_is_read_and_refused": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_slice_result",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "{ decoded && !invalid_iid }",
+          "replace": "{ decoded }",
+          "defect": "Let a slice of 16 bytes be refused although it decodes."
+        },
+        "a_row_past_the_end_is_found": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_row_result",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "else { !found && past_end }",
+          "replace": "else { past_end }",
+          "defect": "Let a row past the end be found."
+        },
+        "a_short_uuid_payload_is_taken": {
+          "function": "rtdb_storage_encoding::id::oracle::payload_width",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "3 => width == 16,",
+          "replace": "3 => width <= 16,",
+          "defect": "Take a UUID payload shorter than 16 bytes."
+        },
+        "a_column_without_its_underscore_is_reserved": {
+          "function": "rtdb_storage_encoding::id::oracle::reserved_partition",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "column.len() == 3 && column[0] == b'_' && column[1] == b'i'",
+          "replace": "column.len() == 3 && column[1] == b'i'",
+          "defect": "Reserve a column whatever its first byte is."
+        },
+        "a_column_with_another_middle_is_reserved": {
+          "function": "rtdb_storage_encoding::id::oracle::reserved_partition",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "column[0] == b'_' && column[1] == b'i' && column[2] == b'd'",
+          "replace": "column[0] == b'_' && column[2] == b'd'",
+          "defect": "Reserve a column whatever its second byte is."
+        },
+        "a_range_ignores_its_end": {
+          "function": "rtdb_storage_encoding::id::oracle::in_range",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "Some(below) => at_or_above && below,",
+          "replace": "Some(_) => at_or_above,",
+          "defect": "Keep an id that lies past the end of its range."
+        },
+        "the_third_keyword_digit_is_the_fourth": {
+          "function": "rtdb_storage_encoding::id::oracle::draw_keyword_octet",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "1 => 10, _ => 100",
+          "replace": "1 => 10, _ => 1000",
+          "defect": "Draw the third digit of a keyword from the thousands."
+        },
         "a_day_lent_backwards_is_not_counted": {
           "function": "rtdb_storage_encoding::calendar::age::age",
           "file": "rust/crates/storage-encoding/src/calendar/age.rs",

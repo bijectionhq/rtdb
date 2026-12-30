@@ -14890,3 +14890,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   Least certain are `a_request_forgets_the_earlier_ones` and `carried_holds_are_dropped`, which add a statement after the last proof step.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `session`, `reclaim-ledger`, `frame-evidence`, `cell`, `database` and `log`.
+- **test(controls): 34 planted errors in arms that no control broke (2026-12-30, by reading).** The search found no required function without a control. A contract that no control names is a trait method without a body, a template of a derive or a function under `cfg(test)`. These edits therefore add planted errors to 22 executable functions that had one or two in `in_place.json`.
+  20 are in `storage-encoding`, 7 in `session`, 3 in `sql`, 2 in `cell` and 2 in `reclaim-ledger`. All edit a body, and none repeats a single edit of a register or a Verus area.
+  A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  Least certain are `pending_work_is_never_cancelled` and `an_unnamed_cut_is_released`, which leave a closure parameter unused.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `storage-encoding`, `session`, `sql`, `cell` and `reclaim-ledger`.
