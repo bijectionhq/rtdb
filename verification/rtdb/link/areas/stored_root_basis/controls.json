@@ -1,28 +1,28 @@
 [
   {
     "name": "installed_cursor_forgets_position",
-    "file": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+    "file": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
     "find": "(cursor.0, cursor.1, digest)",
     "replace": "(cursor.0, 0, digest)",
     "theorem": "link_installed_fields_spec"
   },
   {
     "name": "fork_becomes_local_checkpoint",
-    "file": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+    "file": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
     "find": "StoredBasis::Fork(_) => None,",
     "replace": "StoredBasis::Fork(cut) => Some(cut),",
     "theorem": "link_basis_own_spec"
   },
   {
     "name": "own_checkpoint_becomes_parent",
-    "file": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+    "file": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
     "find": "StoredBasis::Own(_) => None,",
     "replace": "StoredBasis::Own(cut) => Some(cut),",
     "theorem": "link_basis_parent_spec"
   },
   {
     "name": "birth_claims_first_record",
-    "file": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+    "file": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
     "find": "Some(position) => position,\n        None => 0,",
     "replace": "Some(position) => position,\n        None => 1,",
     "theorem": "link_basis_through_spec"

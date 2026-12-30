@@ -1,5 +1,5 @@
 {
-  "summary": "Whether an image is the root that a name, a register or a checkpoint means. The database, the position and the catalog are compared before an image is taken (owned_by, ends_at, stands_as, is_parent_root, an_image_is_one_root, a_retained_image_is_its_own), and an object lies under its own name (misfiled, an_own_root_needs_its_checkpoint). A seal preserves the publication check (publication_checks, all_and_only_requested_names), a park needs a direct cut and Home root (parked_cut), a registered put binds the certified image to its staged name under the epoch fence (uncertified, a_registered_put_matches_its_certificate), an imported root starts at its certified cut (Import::is_at_its_cut), and a capped fork reads as of its requested time (reads_as_of).",
+  "summary": "A stored cut keeps the installed cursor and digest. Only an own checkpoint supplies a local position, and only a fork names a parent. Whether an image is the root that a name, a register or a checkpoint means. The database, the position and the catalog are compared before an image is taken (owned_by, ends_at, stands_as, is_parent_root, an_image_is_one_root, a_retained_image_is_its_own), and an object lies under its own name (misfiled, an_own_root_needs_its_checkpoint). A seal preserves the publication check (publication_checks, all_and_only_requested_names), a park needs a direct cut and Home root (parked_cut), a registered put binds the certified image to its staged name under the epoch fence (uncertified, a_registered_put_matches_its_certificate), an imported root starts at its certified cut (Import::is_at_its_cut), and a capped fork reads as of its requested time (reads_as_of).",
   "flags": [
     "--edition",
     "2024",
@@ -16,6 +16,10 @@
     "rust/crates/fold-persisted/src/durable_roots/publication/published.rs"
   ],
   "required_functions": {
+    "proof::origin::RootBasis::own": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
+    "proof::origin::RootBasis::parent": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
+    "proof::origin::RootBasis::through": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
+    "proof::origin::RootCut::from_cursor": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
     "proof::root_identity::acknowledges_position": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::publication_order": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::trim_checkpoint": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
@@ -42,6 +46,74 @@
     "proof::root_identity::pins": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs"
   },
   "controls": {
+    "a_parent_cut_is_called_own": {
+      "defect": "A fork takes its parent's cut for a cut in its own log.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
+          "find": "            Self::Own(cut) => Some(cut),\n            Self::Empty | Self::Fork { .. } => None,\n        }\n    }",
+          "replace": "            Self::Own(cut) => Some(cut),\n            Self::Fork { parent } => Some(parent),\n            Self::Empty => None,\n        }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
+          "function": "own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_own_cut_is_called_parent": {
+      "defect": "A root on its own log names its own cut as a parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
+          "find": "            Self::Fork { parent } => Some(parent),\n            Self::Empty | Self::Own(_) => None,\n        }\n    }",
+          "replace": "            Self::Fork { parent } => Some(parent),\n            Self::Own(cut) => Some(cut),\n            Self::Empty => None,\n        }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
+          "function": "parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_own_basis_stands_at_the_start": {
+      "defect": "A root on its own cut stands at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
+          "find": "            Some(cut) => Some(cut.through.0),\n",
+          "replace": "            Some(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "installed_cut_loses_cursor_position": {
+      "defect": "The stored cut loses the position of its installed cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
+          "find": "Self { database: cursor.0, through: cursor.1, digest }",
+          "replace": "Self { database: cursor.0, through: Lsn(0), digest }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/origin.rs",
+          "function": "from_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fold_acknowledges_position": {
       "defect": "A later committed position certifies an image ending at an earlier record.",
       "mutate": [

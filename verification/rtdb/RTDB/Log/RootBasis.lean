@@ -4,7 +4,7 @@ import Logkeeper.Ideal.Chain
 /-!
 # What a root of a database is exact over
 
-`rust/crates/fold-persisted/src/durable_roots/basis.rs`.
+`rust/crates/fold-persisted/src/durable_roots/basis.rs` and `rust/crates/fold-persisted/src/durable_roots/origin.rs`.
 Logkeeper stores the digest of a root and nothing of its origin, so RTDB keeps the origin beside the root.
 A birth stands at position zero of its own log, whatever it inherits.
 A fork child therefore takes the image of its parent's root and neither the position nor the chain of that root.
@@ -12,7 +12,7 @@ A fork child therefore takes the image of its parent's root and neither the posi
 | Model | Rust |
 | --- | --- |
 | `RootBasis` | `durable_roots::RootBasis` |
-| `installedFields` | `RootCut::installed_fields` pairs the log cursor with its root digest |
+| `installedFields` | `installed_fields` reads the log cursor and digest and `RootCut::from_cursor` records them together |
 | `ownCheckpoint`, `parent`, `cut` | `own`, `parent` and `through` project the source and local position |
 
 A checkpoint is its position and its chain here. The certificates in it are Logkeeper's to verify.

@@ -31,6 +31,8 @@ pub mod fetch;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_order;
 mod basis;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod origin;
 mod basis_codec;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_step;
