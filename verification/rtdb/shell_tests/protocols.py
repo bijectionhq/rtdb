@@ -97,7 +97,7 @@ class ProtocolsShellTests(ShellCase):
             (shape, "sealed.cut().position()), sealed", "0), sealed"),
             (shape, "continuation_step(requested, authenticated,", "continuation_step(None, authenticated,"),
             (shape, "total_frame::fields(frame.live_at.0, frame.moving_valid_time)", "total_frame::fields(0, false)"),
-            (shape, "outer_predicate(matches!(query.shape, Shape::Fuse { .. }),", "outer_predicate(false,"),
+            (shape, "shape_step::predicate_step(&query.shape,", "shape_step::predicate_step(&Shape::Count,"),
             (total, "total_frame::read(frame.live_at_micros, frame.moving_valid_time)", "total_frame::read(frame.live_at_micros, Some(false))"),
         ):
             self.check_rejected_replacements("queries-filter", law, original, (mutant,))

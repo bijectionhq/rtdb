@@ -21,6 +21,8 @@ mod backfill_step;
 mod arguments_step;
 #[path = "../../../rust/crates/host/src/handle/handle_step.rs"]
 mod handle_step;
+#[path = "../../../rust/crates/value/src/outcome.rs"]
+pub mod outcome;
 #[path = "../../../rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs"]
 mod anomaly_step;
 #[path = "../../../rust/crates/adapter-api/src/founder/step.rs"]

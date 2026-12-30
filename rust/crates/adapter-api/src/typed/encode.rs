@@ -660,7 +660,7 @@ fn data_query(
     query: &Query, shape: proto::query::Shape, section_after: Option<&SealedSectionCursor>,
 ) -> Result<proto::Query, Status> {
     Ok(proto::Query {
-        predicate: encode_step::outer_predicate(matches!(query.shape, Shape::Fuse { .. }), &query.predicate).map(predicate_to_wire),
+        predicate: shape_step::predicate_step(&query.shape, &query.predicate).map(predicate_to_wire),
         shape: Some(shape),
         staged: staged_to_wire(&query.staged)?,
         section_after: section_after.map(SealedSectionCursor::to_wire),
@@ -740,6 +740,17 @@ mod tests {
         let ranking = text("rows2");
         assert!(matches!(select(&ranking), JoinSelection::Rank(original) if original == &ranking));
         assert!(matches!(select(&Shape::Count), JoinSelection::Unsupported));
+    }
+
+    #[test]
+    fn only_fusion_omits_the_outer_predicate() {
+        let fusion = Shape::Fuse { components: vec![], limit: 1, after: None };
+        let text = Shape::Text {
+            index: "title".into(), query: "rows".into(), project: Projection::All, limit: 1, after: None,
+        };
+        assert_eq!(shape_step::predicate_step(&fusion, 7), None);
+        assert_eq!(shape_step::predicate_step(&text, 7), Some(7));
+        assert_eq!(shape_step::predicate_step(&Shape::Count, 0), Some(0));
     }
 
     #[test]

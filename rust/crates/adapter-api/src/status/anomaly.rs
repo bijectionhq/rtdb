@@ -67,7 +67,7 @@ pub fn busy_refusal(kind: BusyKind, detail: Option<public::Detail>, code: &str) 
 /// request, `Unauthorized` for a refusal on authority and `Forbidden` for a target outside the caller's scope.
 /// The anomaly's context only fills the refusal's payload (scope, cut, epoch, name); it never chooses the refusal.
 pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
-    if let Kind::Busy(kind) = error.kind {
+    if let Fallback::Busy(kind) = refusal_step::fallback(&error.kind) {
         return Some(busy_refusal(kind, error.code.detail, error.diagnostic_code()));
     }
     non_busy_anomaly_refusal(error)
@@ -420,10 +420,9 @@ pub fn absent_reason(missing: NotFoundKind, detail: Option<public::Detail>) -> R
 /// asked again. So is one that lost the race for the head, which did nothing and is sent again as it is. An expected head that
 /// was wrong is told with the one that stands.
 fn conflict_reason(error: &Anomaly) -> Reason {
-    let passes = matches!(error.kind.retry(), rtdb_value::error::Retry::Later);
     let head_moved = error.has_detail(public::HEAD_MOVED);
     let structural = error.code == rtdb_domain::errors::TABLE_VERSIONS_MOVED;
-    if anomaly_step::may_repeat(passes, head_moved, structural, error.remedy().is_some()) {
+    if anomaly_step::conflict_retry_step(error.kind.retry(), head_moved, structural, error.remedy()) {
         return Reason::Busy(Busy { code: error.diagnostic_code().to_owned(), class: class_told(error.unapplied_class()) });
     }
     invalid_request(error)
@@ -752,6 +751,20 @@ mod tests {
         assert!(error.context.remove("writer-epoch").is_some());
         assert!(error.suspension_fence().is_some());
         assert_eq!(anomaly_refusal(&error), Some(Reason::Suspended(Suspended::default())));
+    }
+
+    #[test]
+    fn only_a_delayed_retry_or_an_unremedied_head_race_repeats_the_request() {
+        use anomaly_step::conflict_retry_step;
+        use rtdb_value::outcome::Retry;
+
+        for retry in [Retry::Never, Retry::Now, Retry::ResolveFirst] {
+            assert!(!conflict_retry_step(retry, false, false, None::<()>));
+            assert!(conflict_retry_step(retry, true, false, None::<()>));
+            assert!(!conflict_retry_step(retry, true, true, None::<()>));
+            assert!(!conflict_retry_step(retry, true, false, Some(Remedy::LastCommitOutdated)));
+        }
+        assert!(conflict_retry_step(Retry::Later, false, true, Some(Remedy::LastCommitOutdated)));
     }
 
     #[test]

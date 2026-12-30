@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::outcome::Retry;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -78,10 +79,10 @@ pub(super) fn early_step<'a>(signs: Signs<'a>) -> Early<'a> {
 /// Whether the caller of a refused conflict may send the same request again: the conflict passes, or the head moved under
 /// an order that had stated nothing wrong. A version that moved, or a remedy, asks for another request.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (passes || (head_moved && !structural && !remedied)),
+    ensures out <==> (retry is Later || (head_moved && !structural && remedy is None)),
 ))]
-pub(super) fn may_repeat(passes: bool, head_moved: bool, structural: bool, remedied: bool) -> bool {
-    passes || head_moved && !structural && !remedied
+pub(super) fn conflict_retry_step<T>(retry: Retry, head_moved: bool, structural: bool, remedy: Option<T>) -> bool {
+    matches!(retry, Retry::Later) || head_moved && !structural && remedy.is_none()
 }
 
 /// Whether two texts are the same, byte for byte.

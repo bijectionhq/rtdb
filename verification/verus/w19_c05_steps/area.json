@@ -85,7 +85,7 @@
     "proof::anomaly_step::table_name_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::predicate_status_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::early_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-    "proof::anomaly_step::may_repeat": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::conflict_retry_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::same_text": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::gone_cause_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::names_pins": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -1213,14 +1213,14 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "find": "    passes || head_moved && !structural && !remedied\n",
-          "replace": "    passes || head_moved && !structural\n"
+          "find": "    matches!(retry, Retry::Later) || head_moved && !structural && remedy.is_none()\n",
+          "replace": "    matches!(retry, Retry::Later) || head_moved && !structural\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "function": "may_repeat",
+          "function": "conflict_retry_step",
           "category": "postcondition not satisfied"
         }
       ]

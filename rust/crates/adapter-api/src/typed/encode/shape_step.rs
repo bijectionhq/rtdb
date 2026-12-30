@@ -9,6 +9,14 @@ use vstd::prelude::*;
 
 use super::encode_step::{self, JoinSource};
 
+/// Only fusion reads its predicates from the components instead of the request.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if (*shape) is Fuse { None } else { Some(predicate) },
+))]
+pub(super) fn predicate_step<P>(shape: &Shape, predicate: P) -> Option<P> {
+    encode_step::outer_predicate(matches!(shape, Shape::Fuse { .. }), predicate)
+}
+
 /// A row cursor belongs to the left page, even when its key is empty.
 /// A text ranking reserves its own index name and retains the complete ranking.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

@@ -232,7 +232,7 @@
         "rtdb_adapter_api::status::anomaly::anomaly_step::cut_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::early_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::limit_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-        "rtdb_adapter_api::status::anomaly::anomaly_step::may_repeat": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+        "rtdb_adapter_api::status::anomaly::anomaly_step::conflict_retry_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::gone_cause_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::names_pins": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::suspension_cut": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -322,6 +322,7 @@
         "rtdb_adapter_api::typed::changes::changes_step::transition_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::comparison_step::operator": "rust/crates/adapter-api/src/typed/comparison_step.rs",
         "rtdb_adapter_api::typed::comparison_step::tag": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+        "rtdb_adapter_api::typed::encode::shape_step::predicate_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::join_source_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::series_direction_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::wire_keyset_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
@@ -1147,6 +1148,13 @@
           "find": "JoinName::SpatialOrigin => !bytes.is_empty(),",
           "replace": "JoinName::SpatialOrigin => true,",
           "defect": "Encode a correlated spatial join without an origin."
+        },
+        "adapter_fusion_uses_request_predicate": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::predicate_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "matches!(shape, Shape::Fuse { .. })",
+          "replace": "matches!(shape, Shape::Text { .. })",
+          "defect": "Attach a request predicate to fusion and omit it from a text ranking."
         },
         "adapter_join_loses_left_cursor": {
           "function": "rtdb_adapter_api::typed::encode::shape_step::join_source_step",
@@ -3681,10 +3689,10 @@
           "defect": "Cuts a large limit short."
         },
         "w19_c05_anomaly_may_repeat": {
-          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::may_repeat",
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::conflict_retry_step",
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "find": "    passes || head_moved && !structural && !remedied\n",
-          "replace": "    passes || head_moved && !structural\n",
+          "find": "    matches!(retry, Retry::Later) || head_moved && !structural && remedy.is_none()\n",
+          "replace": "    matches!(retry, Retry::Later) || head_moved && !structural\n",
           "defect": "Repeats a request that needs a remedy."
         },
         "w19_c05_anomaly_gone_cause": {
@@ -4792,11 +4800,18 @@
           "replace": "detail == reply",
           "defect": "Admit a status with any number of details."
         },
-        "passing_anomaly_may_not_repeat": {
-          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::may_repeat",
+        "adapter_repeat_before_resolution": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::conflict_retry_step",
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "find": "passes || head_moved && !structural && !remedied",
-          "replace": "head_moved && !structural && !remedied",
+          "find": "matches!(retry, Retry::Later)",
+          "replace": "matches!(retry, Retry::Later | Retry::ResolveFirst)",
+          "defect": "Repeat a request whose receipt must be resolved first."
+        },
+        "passing_anomaly_may_not_repeat": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::conflict_retry_step",
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "matches!(retry, Retry::Later) || head_moved && !structural && remedy.is_none()",
+          "replace": "head_moved && !structural && remedy.is_none()",
           "defect": "Refuse to repeat after an anomaly that passes by itself."
         },
         "any_named_cause_is_ended": {

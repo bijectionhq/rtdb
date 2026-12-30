@@ -329,11 +329,11 @@ rust/crates/adapter-api/src/status/admission.rs	retry_decision	shell	Projects th
 rust/crates/adapter-api/src/status/admission.rs	select_route	shell	Projects the key and deadline tags to priority and supplies raw counts and decoded views only for inspected_route.
 rust/crates/adapter-api/src/status/anomaly.rs	absent_reason	shell	Renders refusal_step::absence and preserves the missing kind for the invalid request class.
 rust/crates/adapter-api/src/status/anomaly.rs	administration_conflict	shell	Renders the administration payload selected by refusal_step::conflict_leaf.
-rust/crates/adapter-api/src/status/anomaly.rs	anomaly_refusal	shell	gives a busy kind to busy_refusal and every other to non_busy_anomaly_refusal
+rust/crates/adapter-api/src/status/anomaly.rs	anomaly_refusal	shell	Uses fallback to render Busy with the original detail and diagnostic name before other refusal families.
 rust/crates/adapter-api/src/status/anomaly.rs	birth_conflict	shell	Renders the birth payload selected by refusal_step::conflict_leaf.
 rust/crates/adapter-api/src/status/anomaly.rs	busy_refusal	shell	Renders the exact pressure variant and uses overload_number only for its typed dimension.
 rust/crates/adapter-api/src/status/anomaly.rs	conflict	shell	builds the wire conflict of a whole request from what stands
-rust/crates/adapter-api/src/status/anomaly.rs	conflict_reason	shell	may_repeat decides; builds the refusal
+rust/crates/adapter-api/src/status/anomaly.rs	conflict_reason	shell	Renders the decision of conflict_retry_step from the original retry policy, head race, structural change and remedy.
 rust/crates/adapter-api/src/status/anomaly.rs	conflict_refusal	shell	Uses conflict_leaf to distinguish specific request conflicts from the category fallback.
 rust/crates/adapter-api/src/status/anomaly.rs	cut_undone	shell	restore_told decides both cuts; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	early_refusal	shell	Renders the early_step verdict with its original pool and route generation.
@@ -668,7 +668,7 @@ rust/crates/adapter-api/src/typed/encode.rs	column_to_wire	shell	projects each c
 rust/crates/adapter-api/src/typed/encode.rs	component_to_wire	shell	maps the parts of a component
 rust/crates/adapter-api/src/typed/encode.rs	compound_filter	shell	Projects keyset bounds, recursive Boolean terms and membership residuals.
 rust/crates/adapter-api/src/typed/encode.rs	correlated_join_to_wire	shell	Packs the checked left selection and right operand with the serialized origin, bounds and cursor.
-rust/crates/adapter-api/src/typed/encode.rs	data_query	shell	Uses outer_predicate for fusion and attaches the original staged edits and sealed cursor.
+rust/crates/adapter-api/src/typed/encode.rs	data_query	shell	Uses predicate_step on the original shape and attaches the original staged edits and sealed cursor.
 rust/crates/adapter-api/src/typed/encode.rs	describe_query	shell	Encodes only the table admitted by describe_table_step.
 rust/crates/adapter-api/src/typed/encode.rs	filter_area	shell	Copies all coordinates, geometry bytes and optional distance to the spatial oneof.
 rust/crates/adapter-api/src/typed/encode.rs	filter_to_wire	shell	Exhaustive filter-to-oneof projection, preserving nested operands, keyset and membership residuals.
