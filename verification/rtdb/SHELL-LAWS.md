@@ -4398,4 +4398,7 @@ It now follows the entry through `append_body` into the decision for the success
 The transaction path supplies the removal flag to the image limit decision, while every entry must fit the journal limit.
 The checkpoint rules follow the base, write, table and stream comparisons into the four decisions contracted in `w32_c01_steps`.
 When a comparison fails, the incremental path returns `None` and publication measures the successor before appending.
+The accounting rules follow the helper calls into the byte calculations for answers, signed addresses, batches and staged events.
+An index entry from another version, a repair of an uncovered section or an event that fails the lineage retention check forces exact measurement.
+The exact path measures the captured snapshot and keeps the stream layouts from that capture.
 These checks do not prove that the byte bound covers every serialized image.
