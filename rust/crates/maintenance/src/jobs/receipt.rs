@@ -9,9 +9,8 @@ use {rtdb_domain::retry_identity::{earlier_horizon, expired}, rtdb_value::timest
 use {rtdb_domain::retry_identity::{Deadlines, column, reached}, vstd::prelude::*};
 
 /// Independent obligations visible in one published receipt catalog.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReceiptWork {
     pub rewrite_pending: bool,
     pub next_witness: Option<Timestamp>,

@@ -17,9 +17,8 @@ pub(super) fn contribution(root: u64, record: u64, cut: u64) -> Contribution {
     Contribution { epoch: record == cut, suffix: record > root }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: export_checkpoint
 pub(super) enum Verdict {
     Exact,

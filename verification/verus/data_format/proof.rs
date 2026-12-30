@@ -8,7 +8,7 @@ mod table_keys {
     use vstd::prelude::*;
 
     verus! {
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     // lean-link: data_format
     pub enum DataFormat { ArrowIpc, Parquet }
     }
