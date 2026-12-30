@@ -64,6 +64,36 @@
     "proof::laws::an_unarmed_entry_preserves_the_earliest_deadline": "verification/verus/w15_c09_steps/laws.rs"
   },
   "controls": {
+    "a_tag_names_two_kinds": {
+      "defect": "Claim that requests with one tag are of different kinds.",
+      "mutate": [{"file": "verification/verus/w15_c09_steps/laws.rs", "find": "==> one == other,", "replace": "==> one != other,"}],
+      "expect": [{"file": "verification/verus/w15_c09_steps/laws.rs", "function": "a_tag_names_one_kind", "category": "postcondition not satisfied"}]
+    },
+    "only_an_activation_moves_readers": {
+      "defect": "Claim that the readers move by nothing but an activation.",
+      "mutate": [{"file": "verification/verus/w15_c09_steps/laws.rs", "find": "router_rows_step::activated(phase, at) is Some ==> ", "replace": ""}],
+      "expect": [{"file": "verification/verus/w15_c09_steps/laws.rs", "function": "an_activation_moves_readers", "category": "postcondition not satisfied"}]
+    },
+    "a_deeper_path_ends_five_bytes_later": {
+      "defect": "Claim one byte more than a level of a path has.",
+      "mutate": [{"file": "verification/verus/w15_c09_steps/laws.rs", "find": "vector_step::after_path(depth) + 4 <=", "replace": "vector_step::after_path(depth) + 5 <="}],
+      "expect": [{"file": "verification/verus/w15_c09_steps/laws.rs", "function": "a_deeper_path_ends_later", "category": "postcondition not satisfied"}]
+    },
+    "a_code_has_any_size": {
+      "defect": "Claim that a size which need not hold the bits is the size of the code.",
+      "mutate": [{"file": "verification/verus/w15_c09_steps/laws.rs", "find": "        vector_step::holds_bits(other, dimensions),\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/w15_c09_steps/laws.rs", "function": "a_code_has_one_size", "category": "postcondition not satisfied"}]
+    },
+    "every_exact_request_is_refused": {
+      "defect": "Claim that a request for an exact answer never gets one.",
+      "mutate": [{"file": "verification/verus/w15_c09_steps/laws.rs", "find": "vector_step::ends(excluded, certified, false) is Exact || ", "replace": ""}],
+      "expect": [{"file": "verification/verus/w15_c09_steps/laws.rs", "function": "an_exact_request_is_exact_or_refused", "category": "postcondition not satisfied"}]
+    },
+    "a_missing_doubt_is_told": {
+      "defect": "Claim that a doubt is told where none stands.",
+      "mutate": [{"file": "verification/verus/w15_c09_steps/laws.rs", "find": "carriage_step::told(names_fields, true),", "replace": "carriage_step::told(names_fields, false),"}],
+      "expect": [{"file": "verification/verus/w15_c09_steps/laws.rs", "function": "a_doubt_is_always_told", "category": "postcondition not satisfied"}]
+    },
     "writer_snapshot_matches": {
       "defect": "Accept a live generation from a different incarnation.",
       "mutate": [

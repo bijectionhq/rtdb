@@ -94,6 +94,26 @@
     "proof::laws::physical_run_lookups_are_in_bounds": "verification/verus/w13_c05_steps/laws.rs"
   },
   "controls": {
+    "an_uncovered_page_has_a_map": {
+      "defect": "Find a map for each page although the maps do not cover the pages.",
+      "mutate": [{"file": "verification/verus/w13_c05_steps/laws.rs", "find": "        page_directory_step::covers(maps, pages),\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/w13_c05_steps/laws.rs", "function": "every_published_page_has_a_map", "category": "postcondition not satisfied"}]
+    },
+    "an_unfenced_history_is_admitted": {
+      "defect": "Claim a fence from complete headers alone.",
+      "mutate": [{"file": "verification/verus/w13_c05_steps/laws.rs", "find": "requires entity_history_step::valid_range(nulls, fenced),", "replace": "requires entity_history_step::complete_header(nulls),"}],
+      "expect": [{"file": "verification/verus/w13_c05_steps/laws.rs", "function": "admitted_history_has_complete_headers", "category": "postcondition not satisfied"}]
+    },
+    "a_page_parents_its_own_height": {
+      "defect": "Let a page be the parent of one of its own height.",
+      "mutate": [{"file": "verification/verus/w13_c05_steps/laws.rs", "find": "requires cow_page_step::below(child, parent),", "replace": "requires child <= parent,"}],
+      "expect": [{"file": "verification/verus/w13_c05_steps/laws.rs", "function": "only_branches_can_parent_pages", "category": "postcondition not satisfied"}]
+    },
+    "headers_are_reused_across_layouts": {
+      "defect": "Claim one layout from equal counts alone.",
+      "mutate": [{"file": "verification/verus/w13_c05_steps/laws.rs", "find": "requires rows_step::reusable(rows_step::same_count(headers, rows), layout),", "replace": "requires rows_step::same_count(headers, rows),"}],
+      "expect": [{"file": "verification/verus/w13_c05_steps/laws.rs", "function": "reuse_preserves_header_count", "category": "postcondition not satisfied"}]
+    },
     "statistics_reads_runs_from_another_layout": {
       "defect": "A physical run of the wrong type supplies presence.",
       "mutate": [{"file":"rust/crates/format/src/statistics/statistics_step.rs","find":"if !same_layout { return Count::Cells; }","replace":"if !same_layout && ends.is_none() { return Count::Cells; }"}],

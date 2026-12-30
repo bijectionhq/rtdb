@@ -58,6 +58,26 @@
     "proof::read_step::witnesses_rank": "rust/crates/sql-indexes/src/vector/read/read_step.rs"
   },
   "controls": {
+    "no_bytes_are_missing": {
+      "defect": "Claim that a merge fits before it gets the missing bytes.",
+      "mutate": [{"file": "verification/verus/w23_c02_steps/laws.rs", "find": "maintenance_step::shortage(needed, held + maintenance_step::shortage(needed, held)) == 0,", "replace": "maintenance_step::shortage(needed, held) == 0,"}],
+      "expect": [{"file": "verification/verus/w23_c02_steps/laws.rs", "function": "the_missing_bytes_are_enough", "category": "postcondition not satisfied"}]
+    },
+    "a_shorter_posting_has_the_same_width": {
+      "defect": "Claim one width for two postings of different lengths.",
+      "mutate": [{"file": "verification/verus/w23_c02_steps/laws.rs", "find": "read_step::posting_bytes(one) == read_step::posting_bytes(other),", "replace": "read_step::posting_bytes(one) <= read_step::posting_bytes(other),"}],
+      "expect": [{"file": "verification/verus/w23_c02_steps/laws.rs", "function": "a_posting_has_one_width", "category": "postcondition not satisfied"}]
+    },
+    "no_read_asks_a_router": {
+      "defect": "Claim that also a read without overlays asks no router.",
+      "mutate": [{"file": "verification/verus/w23_c02_steps/laws.rs", "find": "read_step::pinned(true, true, same_time, true, true)", "replace": "read_step::pinned(true, true, same_time, true, false)"}],
+      "expect": [{"file": "verification/verus/w23_c02_steps/laws.rs", "function": "overlays_never_ask_a_router", "category": "postcondition not satisfied"}]
+    },
+    "fewer_nominations_stay_enough": {
+      "defect": "Claim that a probe has still read enough after it lost nominations.",
+      "mutate": [{"file": "verification/verus/w23_c02_steps/laws.rs", "find": "        held <= more,\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/w23_c02_steps/laws.rs", "function": "enough_stays_enough", "category": "postcondition not satisfied"}]
+    },
     "a_restore_link_undoes_nothing": {
       "defect": "A restore link gives a span that starts at its marker.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "        UndoneSpan { cap: self.cap.0, marker: self.marker.0 }\n", "replace": "        UndoneSpan { cap: self.marker.0, marker: self.marker.0 }\n"}],

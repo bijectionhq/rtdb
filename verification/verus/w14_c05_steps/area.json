@@ -96,6 +96,46 @@
     "proof::laws::a_cut_needs_one_opening_at_or_above_its_floor": "verification/verus/w14_c05_steps/laws.rs"
   },
   "controls": {
+    "escape_digits_read_in_reverse": {
+      "defect": "Weigh the low digit of an escape as the high one.",
+      "mutate": [{"file": "verification/verus/w14_c05_steps/laws.rs", "find": "uri::hex_weight(high) * 16 + uri::hex_weight(low) == byte,", "replace": "uri::hex_weight(low) * 16 + uri::hex_weight(high) == byte,"}],
+      "expect": [{"file": "verification/verus/w14_c05_steps/laws.rs", "function": "an_escaped_byte_reads_back", "category": "postcondition not satisfied"}]
+    },
+    "any_raised_letter_is_a_digit": {
+      "defect": "Claim that every raised byte is a hexadecimal digit.",
+      "mutate": [{"file": "verification/verus/w14_c05_steps/laws.rs", "find": "requires uri::hexadecimal(digit), raised ==", "replace": "requires raised =="}],
+      "expect": [{"file": "verification/verus/w14_c05_steps/laws.rs", "function": "a_folded_escape_keeps_its_byte", "category": "postcondition not satisfied"}]
+    },
+    "a_server_authority_admits_a_path": {
+      "defect": "Claim that a server authority admits the slash of a path.",
+      "mutate": [{"file": "verification/verus/w14_c05_steps/laws.rs", "find": "uri::admitted(byte, uri::Component::Registry) ==> ", "replace": "uri::admitted(byte, uri::Component::Path) ==> "}],
+      "expect": [{"file": "verification/verus/w14_c05_steps/laws.rs", "function": "a_server_authority_admits_its_parts", "category": "postcondition not satisfied"}]
+    },
+    "every_offset_is_east": {
+      "defect": "Claim that no admitted offset is negative.",
+      "mutate": [{"file": "verification/verus/w14_c05_steps/laws.rs", "find": "-86400 < offset < 86400,", "replace": "0 <= offset < 86400,"}],
+      "expect": [{"file": "verification/verus/w14_c05_steps/laws.rs", "function": "an_admitted_offset_is_written_as_it_was_read", "category": "postcondition not satisfied"}]
+    },
+    "no_place_is_admitted": {
+      "defect": "Claim that also a proper prefix grants no database.",
+      "mutate": [{"file": "verification/verus/w14_c05_steps/laws.rs", "find": "    requires place.whole,\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/w14_c05_steps/laws.rs", "function": "a_whole_prefix_grants_no_database", "category": "postcondition not satisfied"}]
+    },
+    "a_census_after_the_pass_is_settled": {
+      "defect": "Settle an image whose census is later than the pass.",
+      "mutate": [{"file": "verification/verus/w14_c05_steps/laws.rs", "find": "requires census <= now, recorded <= now,", "replace": "requires recorded <= now,"}],
+      "expect": [{"file": "verification/verus/w14_c05_steps/laws.rs", "function": "a_new_image_is_settled", "category": "postcondition not satisfied"}]
+    },
+    "a_recorded_loss_is_admitted_again": {
+      "defect": "Admit a recorded loss again with the same end of its grant.",
+      "mutate": [{"file": "verification/verus/w14_c05_steps/laws.rs", "find": "!cell::open_loss(Some((true, expires)), expires),", "replace": "cell::open_loss(Some((true, expires)), expires),"}],
+      "expect": [{"file": "verification/verus/w14_c05_steps/laws.rs", "function": "a_recorded_loss_is_admitted_once", "category": "postcondition not satisfied"}]
+    },
+    "a_range_past_the_plaintext_is_stored": {
+      "defect": "Keep a range within the plaintext although it ends behind it.",
+      "mutate": [{"file": "verification/verus/w14_c05_steps/laws.rs", "find": "requires unit::within(start, end, length),", "replace": "requires start <= end,"}],
+      "expect": [{"file": "verification/verus/w14_c05_steps/laws.rs", "function": "a_stored_range_keeps_its_place", "category": "postcondition not satisfied"}]
+    },
     "exclude_cut_floor": {
       "defect": "Discard the cut at its opening floor.",
       "mutate": [{"file": "verification/verus/w14_c05_steps/laws.rs", "find": "assert(retained <==> floor <= version);", "replace": "assert(retained <==> floor < version);"}],

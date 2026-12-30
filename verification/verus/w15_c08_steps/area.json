@@ -69,6 +69,41 @@
     "proof::columnar_step::decimal_scale": "rust/crates/submit/src/submit/columnar/columnar_step.rs"
   },
   "controls": {
+    "a_superseded_replica_is_kept": {
+      "defect": "Keep every live replica, also a superseded one.",
+      "mutate": [{"file": "verification/verus/w15_c08_steps/laws.rs", "find": "is Kept <==> current && followers_step", "replace": "is Kept <==> followers_step"}],
+      "expect": [{"file": "verification/verus/w15_c08_steps/laws.rs", "function": "a_kept_replica_still_follows", "category": "postcondition not satisfied"}]
+    },
+    "an_empty_file_clears_an_overfull_region": {
+      "defect": "Claim that a file of no bytes brings an overfull region within its limit.",
+      "mutate": [{"file": "verification/verus/w15_c08_steps/laws.rs", "find": "requires length > 0, length <= plaintext_cache_step::left(", "replace": "requires length <= plaintext_cache_step::left("}],
+      "expect": [{"file": "verification/verus/w15_c08_steps/laws.rs", "function": "a_cleared_region_holds_the_file", "category": "postcondition not satisfied"}]
+    },
+    "a_mapping_may_end_inside_a_page": {
+      "defect": "Claim one extent although the first is not of whole pages.",
+      "mutate": [{"file": "verification/verus/w15_c08_steps/laws.rs", "find": "        first % page == 0,\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/w15_c08_steps/laws.rs", "function": "a_mapping_has_one_extent", "category": "postcondition not satisfied"}]
+    },
+    "a_live_lease_has_ended": {
+      "defect": "Claim that an entry with a live lease has ended.",
+      "mutate": [{"file": "verification/verus/w15_c08_steps/laws.rs", "find": "plaintext_cache_step::held_as(false, admitted) is Ended,", "replace": "plaintext_cache_step::held_as(true, admitted) is Ended,"}],
+      "expect": [{"file": "verification/verus/w15_c08_steps/laws.rs", "function": "an_ended_lease_serves_nobody", "category": "postcondition not satisfied"}]
+    },
+    "a_cut_has_no_origin": {
+      "defect": "Claim that a cut has neither kind of origin.",
+      "mutate": [{"file": "verification/verus/w15_c08_steps/laws.rs", "find": "&& fields_step::anchors(fields_step::Origin::Genesis, position)", "replace": "|| fields_step::anchors(fields_step::Origin::Genesis, position)"}],
+      "expect": [{"file": "verification/verus/w15_c08_steps/laws.rs", "function": "a_cut_has_one_origin", "category": "postcondition not satisfied"}]
+    },
+    "a_feed_name_has_no_dot": {
+      "defect": "Claim that no feed name has a dot.",
+      "mutate": [{"file": "verification/verus/w15_c08_steps/laws.rs", "find": "ensures name[i] != 47, name[i] != 0,", "replace": "ensures name[i] != 47, name[i] != 46,"}],
+      "expect": [{"file": "verification/verus/w15_c08_steps/laws.rs", "function": "a_feed_name_is_one_component", "category": "postcondition not satisfied"}]
+    },
+    "a_sum_of_batches_always_fits": {
+      "defect": "Claim that the sum of the batches never overflows.",
+      "mutate": [{"file": "verification/verus/w15_c08_steps/laws.rs", "find": "ensures columnar_step::summed(after, before + batch),", "replace": "ensures after is Some,"}],
+      "expect": [{"file": "verification/verus/w15_c08_steps/laws.rs", "function": "batches_sum_in_turn", "category": "postcondition not satisfied"}]
+    },
     "a_limit_always_passes_a_page_start": {
       "defect": "Promise that every limit, also zero, is greater than its rest.",
       "mutate": [{"file": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs", "find": "least % page <= least,", "replace": "least % page < least,"}],

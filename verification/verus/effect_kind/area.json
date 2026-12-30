@@ -27,6 +27,159 @@
     "proof::recorded::Effect::commits_beyond_erasure": "rust/crates/tx-derive/src/record_effect/recorded.rs"
   },
   "controls": {
+    "an_erased_version_owes_an_address": {
+      "defect": "Claim that also the erase of named versions owes an address through its event.",
+      "mutate": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "find": "owed(change, true, true) || kind is EraseVersions,",
+          "replace": "owed(change, true, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "function": "a_typed_change_is_signed_or_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_placed_delete_passes_a_suspension": {
+      "defect": "Let a delete at a place pass a suspension that stops one by id.",
+      "mutate": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "find": "!passes_a_suspension(EffectKind::DeletePlaced),",
+          "replace": "passes_a_suspension(EffectKind::DeletePlaced),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "function": "a_placed_delete_is_a_row_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_an_erase_passes_a_suspension": {
+      "defect": "Claim that a suspended database records no count that an erase moves.",
+      "mutate": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "find": "erasing(kind) ==> passes_a_suspension(kind),",
+          "replace": "erasing(kind) <==> passes_a_suspension(kind),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "function": "an_erase_passes_a_suspension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_effect_names_rows_or_leaves_them": {
+      "defect": "Claim it of every effect, also of one that ends no row.",
+      "mutate": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "find": "    requires erasing(kind),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "function": "an_erase_names_its_rows_or_leaves_them",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_a_group_count_is_unheard": {
+      "defect": "Claim that the versions hear of a census recount.",
+      "mutate": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "find": "!erasing(kind), !(kind is Place),",
+          "replace": "!erasing(kind), kind is CountGroup,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "function": "an_unheard_effect_changes_no_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erased_version_stages_a_row": {
+      "defect": "Claim a staged row for a change that has no event.",
+      "mutate": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "find": "(change_of(kind) is Some && has_event(change_of(kind)->0))",
+          "replace": "change_of(kind) is Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "function": "a_staged_row_is_a_change_or_a_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closing_put_is_told_to_its_table": {
+      "defect": "Claim that a put that closes a unit advances its table.",
+      "mutate": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "find": "advances_table(entry) || (kind is Put && marks && advances_erasure(entry))",
+          "replace": "advances_table(entry)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "function": "a_changed_row_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_placement_is_told_to_its_table": {
+      "defect": "Claim that a placement advances the table instead of the catalog.",
+      "mutate": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "find": "part is Places ==> advances_catalog(entry)",
+          "replace": "part is Places ==> advances_table(entry)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "function": "a_ledger_change_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_an_erase_is_told_to_erasure": {
+      "defect": "Claim that a put that closes a unit is not told to erasure.",
+      "mutate": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "find": "erasing(kind) ==> advances_erasure(entry_of(",
+          "replace": "erasing(kind) <==> advances_erasure(entry_of("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/effect_kind/laws.rs",
+          "function": "an_unnamed_end_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_whole_erase_passes_unseen": {
       "mutate": [
         {

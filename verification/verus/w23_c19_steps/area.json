@@ -57,6 +57,142 @@
     "proof::scalar_step::bounds": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs"
   },
   "controls": {
+    "no_cache_fits_after_a_page": {
+      "defect": "Claim that no page fits, whatever the cache held.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "find": "    requires !source_step::fits(held as int, limit),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "function": "retaining_a_page_cannot_make_an_overfull_cache_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_subpath_may_end_past_the_page": {
+      "defect": "Let a subpath end past the page that holds it.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "find": "outer_lo <= lo, hi <= outer_hi,",
+          "replace": "outer_lo <= lo,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "function": "a_subpath_stays_inside_the_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_projection_stays_visible": {
+      "defect": "Claim that the first projection outlasts the second.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "find": "== ledger_step::visible(at, Some(second)),",
+          "replace": "== ledger_step::visible(at, Some(first)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "function": "a_second_projection_replaces_the_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_is_labelled_as_a_no": {
+      "defect": "Expect the label of a negative decision on a refusal.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "find": "(ledger_step::label(decision, 1, 2, 3) == 3)",
+          "replace": "(ledger_step::label(decision, 1, 2, 3) == 2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "function": "refusal_evidence_and_outcome_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_listed_point_contributes_its_root": {
+      "defect": "Claim that a point that is already listed adds its root again.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "find": "family_points_step::retained((root, false), whole)",
+          "replace": "family_points_step::retained((root, true), whole)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "function": "a_whole_unlisted_point_contributes_its_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_present_object_needs_a_missing_error": {
+      "defect": "Claim that an object that was read is kept only where its absence is allowed.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "find": "== Ok(family_points_step::retained(root, true)),",
+          "replace": "== Ok(family_points_step::retained(root, missing)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "function": "a_present_object_cannot_be_lost_to_missing_error_handling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_nanosecond_is_whole_at_microsecond_precision": {
+      "defect": "Claim that truncation to microseconds loses no nanosecond.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "find": "ensures scalar_step::truncated(scalar_step::ticks(value as int, 1_000_000))\n        == scalar_step::ticks(value as int, 1_000_000),",
+          "replace": "ensures scalar_step::truncated(scalar_step::ticks(value as int, 1))\n        == scalar_step::ticks(value as int, 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "function": "a_millisecond_is_already_whole_at_microsecond_precision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_null_bounds_are_unsupported": {
+      "defect": "Claim that two null bounds are unsupported ones.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "find": "scalar_step::paired(None, Some(None)) == None,",
+          "replace": "scalar_step::paired(Some(None), Some(None)) == None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "function": "an_unsupported_bound_takes_precedence_over_a_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "confirmation_sets_the_loss_byte_broken": {
       "defect": "The loss statement reverses the confirmation bit.",
       "mutate": [

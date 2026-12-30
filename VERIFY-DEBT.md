@@ -14373,3 +14373,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Confirm the five new live installation controls and the equal-neighbor swap control fail their named postconditions.
   Check the seven codec and four planner proofs and their controls in place.
   Only `git diff --check` ran locally.
+- **test(bindings): 56 composition lemmas of nine areas are challenged (2026-12-30, by reading).** Each is a contracted lemma in a `laws.rs` that no control expected to fail, and that its area does not name in `required_functions`.
+  Each edit drops a premise or states a false conclusion. A counterexample to each was looked for by reading, in the definitions of the steps.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim.
+  A throwaway text search found each edit once in its source, in the function that must fail. The control counts in `TRACE.md` were set from the registers by script, not by its renderer.
+  - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `effect_kind`, `w13_c05_steps`, `w14_c05_steps`, `w14_c06_steps`, `w15_c08_steps`, `w15_c09_steps`, `w23_c02_steps`, `w23_c19_steps`, `w26_c09_steps`.

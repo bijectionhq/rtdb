@@ -46,6 +46,31 @@
     "proof::decision_step::request_of": "rust/crates/submit/src/submit/decision_step.rs"
   },
   "controls": {
+    "the_request_reads_back_as_the_salt": {
+      "defect": "Read the salt from the half that holds the request.",
+      "mutate": [{"file": "verification/verus/w26_c09_steps/laws.rs", "find": "(salt + request).subrange(32, 64) == request,", "replace": "(salt + request).subrange(32, 64) == salt,"}],
+      "expect": [{"file": "verification/verus/w26_c09_steps/laws.rs", "function": "a_binding_is_read_back", "category": "postcondition not satisfied"}]
+    },
+    "no_read_of_one_tick_is_later": {
+      "defect": "Claim that neither of two reads of one tick is after the other.",
+      "mutate": [{"file": "verification/verus/w26_c09_steps/laws.rs", "find": "&& plaintext_hold_step::dated_later(Ordering::Equal, other, one)", "replace": "|| plaintext_hold_step::dated_later(Ordering::Equal, other, one)"}],
+      "expect": [{"file": "verification/verus/w26_c09_steps/laws.rs", "function": "two_reads_never_redate_each_other", "category": "postcondition not satisfied"}]
+    },
+    "a_later_tick_does_not_redate": {
+      "defect": "Claim that a read of a later tick does not date the rows.",
+      "mutate": [{"file": "verification/verus/w26_c09_steps/laws.rs", "find": "!plaintext_hold_step::dated_later(Ordering::Equal, read, read),", "replace": "!plaintext_hold_step::dated_later(Ordering::Greater, read, read),"}],
+      "expect": [{"file": "verification/verus/w26_c09_steps/laws.rs", "function": "a_read_redates_once", "category": "postcondition not satisfied"}]
+    },
+    "an_untaken_record_is_later": {
+      "defect": "Claim that a record which was not taken lies after the last one.",
+      "mutate": [{"file": "verification/verus/w26_c09_steps/laws.rs", "find": "        sources_step::taken(true, Some(at), later),\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/w26_c09_steps/laws.rs", "function": "a_taken_record_closes_its_past", "category": "postcondition not satisfied"}]
+    },
+    "half_a_negative_image_agrees": {
+      "defect": "Negate the length of an image and not its documents.",
+      "mutate": [{"file": "verification/verus/w26_c09_steps/laws.rs", "find": "sources_step::sign_of((-documents) as i128)", "replace": "sources_step::sign_of(documents)"}],
+      "expect": [{"file": "verification/verus/w26_c09_steps/laws.rs", "function": "a_negative_image_agrees_as_its_positive", "category": "postcondition not satisfied"}]
+    },
     "carry_negative_zero": {
       "defect": "Carry a negative zero weight as a contribution.",
       "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "if bits == 0 || bits == 1u64 << 63 { None }", "replace": "if bits == 0 { None }"}],

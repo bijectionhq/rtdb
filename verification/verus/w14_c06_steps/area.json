@@ -75,6 +75,31 @@
     "proof::served_step::within_tip": "rust/crates/served/src/served/served_step.rs"
   },
   "controls": {
+    "the_first_ceiling_is_forgotten": {
+      "defect": "Leave the first ceiling out of the allowance.",
+      "mutate": [{"file": "verification/verus/w14_c06_steps/laws.rs", "find": "== opener_step::widest(Some(opener_step::widest(current, second)), first),", "replace": "== opener_step::widest(current, second),"}],
+      "expect": [{"file": "verification/verus/w14_c06_steps/laws.rs", "function": "lineage_ceilings_commute", "category": "postcondition not satisfied"}]
+    },
+    "a_window_starts_at_any_pane": {
+      "defect": "Count a window that starts too late to end within the range.",
+      "mutate": [{"file": "verification/verus/w14_c06_steps/laws.rs", "find": "0 <= start < bucket_step::whole_windows(count, span),", "replace": "0 <= start < count,"}],
+      "expect": [{"file": "verification/verus/w14_c06_steps/laws.rs", "function": "a_counted_window_lies_in_the_range", "category": "postcondition not satisfied"}]
+    },
+    "any_charge_is_the_known_one": {
+      "defect": "Claim that a charge which nothing bound to the total equals it.",
+      "mutate": [{"file": "verification/verus/w14_c06_steps/laws.rs", "find": "registry_step::held(first, total), registry_step::held(second, total),", "replace": "registry_step::held(first, total),"}],
+      "expect": [{"file": "verification/verus/w14_c06_steps/laws.rs", "function": "a_charge_is_one_number", "category": "postcondition not satisfied"}]
+    },
+    "a_full_token_takes_every_character": {
+      "defect": "Claim that a full token has room for one more character.",
+      "mutate": [{"file": "verification/verus/w14_c06_steps/laws.rs", "find": "text_step::fits(0, width),", "replace": "text_step::fits(65_530, width),"}],
+      "expect": [{"file": "verification/verus/w14_c06_steps/laws.rs", "function": "a_new_token_takes_every_character", "category": "postcondition not satisfied"}]
+    },
+    "a_filtered_stop_word_is_heard": {
+      "defect": "Claim that also an analyzer with a filter is silent about empty words alone.",
+      "mutate": [{"file": "verification/verus/w14_c06_steps/laws.rs", "find": "text_step::silent(empty, false, listed) == empty,", "replace": "text_step::silent(empty, true, listed) == empty,"}],
+      "expect": [{"file": "verification/verus/w14_c06_steps/laws.rs", "function": "only_empty_words_are_silent_without_a_filter", "category": "postcondition not satisfied"}]
+    },
     "declaration_changes_version": {
       "defect": "The reader requires a different format version.",
       "mutate": [{"file": "rust/crates/text/src/text_step.rs", "find": "bytes.len() < 3 || bytes[0] != 1", "replace": "bytes.len() < 3 || bytes[0] != 2"}],
