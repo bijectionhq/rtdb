@@ -21,9 +21,8 @@ use super::rollover_step::{step_at, wrapped};
 use super::turn_step::Turn;
 
 /// A meter of values. `total` is what it counted since it started, and the other fields are its [`Turn`].
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Meter<T> {
     pub(super) total: T,
     pub(super) current: T,
