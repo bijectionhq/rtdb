@@ -13,8 +13,8 @@ use vstd::prelude::*;
 /// A registered root is its physical position and catalog digest.
 pub type RegisteredRoot = (u64, [u8; 32]);
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub(crate) enum Coverage {
@@ -26,8 +26,8 @@ pub(crate) enum Coverage {
 
 /// The same physical key carries different evidence in a replay fold
 /// and in a register. Only the former needs control positions.
-#[derive(Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[derive(Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub(crate) struct CoveredRoot<E: Copy = Coverage> {
@@ -51,7 +51,7 @@ pub(crate) const NO_ROOT: [u8; 32] = [
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*digest != NO_ROOT)))]
 pub(crate) fn names_root(digest: &[u8; 32]) -> bool { *digest != NO_ROOT }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RootHistory {
     pub(crate) publications: Vec<super::publication::Publication>,
@@ -61,7 +61,8 @@ pub struct RootHistory {
 
 /// Certified inside the root object. Its own publication is strictly later.
 /// Only the newest basis and still-required segment bases cross a clean.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct RootCheckpoint {

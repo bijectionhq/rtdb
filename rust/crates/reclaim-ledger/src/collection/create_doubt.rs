@@ -12,7 +12,7 @@ pub(super) const CREATES: u32 = 3;
 /// The creates of one edit that were not answered, and that the register did not show since. Each can still land, for as long as
 /// the register is absent.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Debug)]
 pub(super) struct CreateDoubt {
     open: u32,
 }

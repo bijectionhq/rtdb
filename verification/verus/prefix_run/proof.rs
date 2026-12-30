@@ -3,14 +3,8 @@
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_reclaim_ledger;
 
-pub mod coord {
-    use vstd::prelude::*;
-
-    verus! {
-    #[derive(Clone, Copy)]
-    pub struct Lsn(pub u64);
-    }
-}
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
+pub mod coord;
 
 #[path = "../../../rust/crates/reclaim-ledger/src/seal_archive/kept.rs"]
 mod kept;

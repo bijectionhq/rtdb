@@ -134,7 +134,7 @@ impl RegisteredEntry {
 
 /// A compact projection of the retained history. Staging
 /// holds protect bytes but cannot supply a publication to a reader.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RootRegister {
     pub epoch: u64,
