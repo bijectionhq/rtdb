@@ -14495,3 +14495,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Left open, because the text they name is gone and its successor needs a decision: `control-writer` (exclusive recovery operations), `group-commit` (the first record of a continuing segment), `root-chain` (a restore links its frame), and three laws of `seal-evidence` (a parked fence answer, both terminal batches of a fork, the batch of an exact seal).
   `quota-backstop` also stays open: `SeatLifecycle::open_writer` no longer compares the quota with the unpublished bound. Only the host does, when a node starts. Decide whether that suffices before the law goes.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write`.
+- **test(bindings): 52 planted errors challenge nine contracted functions (2026-12-30, by reading).** Each of the nine functions already had at least one control. The new edits are in `verification/in_place.json`.
+  They cover `adapter-api`, `cell`, `cell-registers`, `fold-persisted`, `format`, `reclaim`, `tx` and `value`.
+  A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the eight crates.
