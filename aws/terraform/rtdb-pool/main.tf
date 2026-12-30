@@ -242,15 +242,25 @@ resource "aws_cloudwatch_log_group" "unit" {
 resource "aws_ecs_task_definition" "unit" {
   for_each                 = local.units
   family                   = "${var.cell.identity.name}-${var.pool}-${each.key}"
-  requires_compatibilities = ["FARGATE"]
+  requires_compatibilities = [var.nvme == null ? "FARGATE" : "EC2"]
   network_mode             = "awsvpc"
   cpu                      = each.value.size.cpu
   memory                   = local.task_memory[each.key]
   task_role_arn            = aws_iam_role.unit[each.key].arn
   execution_role_arn       = local.member ? aws_iam_role.member_execution[each.key].arn : var.cell.process.execution_roles[each.key]
   # Leave room for the image and scratch I/O outside the disk cache.
-  ephemeral_storage {
-    size_in_gib = max(21, 10 + 2 * ceil(local.cache_bytes[each.key] / local.gib))
+  dynamic "ephemeral_storage" {
+    for_each = var.nvme == null ? [1] : []
+    content {
+      size_in_gib = max(21, 10 + 2 * ceil(local.cache_bytes[each.key] / local.gib))
+    }
+  }
+  dynamic "volume" {
+    for_each = var.nvme == null ? [] : [1]
+    content {
+      name      = "nvme"
+      host_path = "/run/rtdb-nvme"
+    }
   }
   runtime_platform {
     operating_system_family = "LINUX"
@@ -273,6 +283,7 @@ resource "aws_ecs_task_definition" "unit" {
         RTDB_MODULES    = local.metrics_modules
       },
       local.environment[each.key],
+      var.nvme == null ? {} : { RTDB_NVME_CAP = tostring(coalesce(var.nvme.maximum_bytes, 0)) },
     ) : { name = name, value = value } if value != null]
     secrets         = [for name, value in local.secrets[each.key] : { name = name, valueFrom = value }]
     stopTimeout     = local.stop_timeout[each.key]
@@ -283,6 +294,8 @@ resource "aws_ecs_task_definition" "unit" {
       awslogs-region        = var.cell.identity.region
       awslogs-stream-prefix = "${var.pool}-${each.key}"
     } }
+    }, var.nvme == null ? {} : {
+    mountPoints = [{ sourceVolume = "nvme", containerPath = "/mnt/rtdb-nvme", readOnly = false }]
     }, {
     # Beside an agent, the process keeps the memory that it has without one.
     for name, value in { cpu = each.value.size.cpu - local.agent.cpu, memory = each.value.size.memory } :
@@ -317,6 +330,16 @@ resource "aws_ecs_task_definition" "unit" {
     } }
   }]))
   lifecycle {
+    # The agent reserves another 256 MiB. No two tasks can share a host,
+    # even during a rolling deployment. Leave room for the kernel as well.
+    precondition {
+      condition = var.nvme == null ? true : (
+        !local.member && each.value.size.cpu <= var.nvme.host_cpu &&
+        each.value.size.memory * 2 >= var.nvme.host_memory &&
+        local.task_memory[each.key] + 768 <= var.nvme.host_memory
+      )
+      error_message = "Use a home pool and a host that fits every task with 768 MiB spare and at most twice each RTDB container's memory."
+    }
     precondition {
       condition     = local.cache_bytes.node >= 1 && floor(local.cache_bytes.node) == local.cache_bytes.node && local.cache_bytes.node <= 95 * local.gib
       error_message = "Use a whole positive node.disk_cache_max_size_bytes of at most 95 GiB, so that the task has room for scratch I/O and its image."
@@ -368,13 +391,21 @@ resource "aws_ecs_task_definition" "unit" {
 }
 
 resource "aws_ecs_service" "unit" {
-  for_each         = local.units
-  name             = "${var.pool}-${each.key}"
-  cluster          = local.cluster_arn
-  task_definition  = aws_ecs_task_definition.unit[each.key].arn
-  desired_count    = each.value.size.min
-  launch_type      = "FARGATE"
-  platform_version = "1.4.0"
+  for_each             = local.units
+  name                 = "${var.pool}-${each.key}"
+  cluster              = local.cluster_arn
+  task_definition      = aws_ecs_task_definition.unit[each.key].arn
+  desired_count        = each.value.size.min
+  launch_type          = var.nvme == null ? "FARGATE" : null
+  platform_version     = var.nvme == null ? "1.4.0" : null
+  force_new_deployment = var.nvme != null
+  dynamic "capacity_provider_strategy" {
+    for_each = var.nvme == null ? [] : [var.nvme.provider_name]
+    content {
+      capacity_provider = capacity_provider_strategy.value
+      weight            = 1
+    }
+  }
   # New tasks start before old ones stop: a draining node releases to a successor that is already a member.
   # The designated recovery node is the exception: it stops before its one successor starts.
   deployment_minimum_healthy_percent = local.designated && each.key == "node" ? 0 : 100

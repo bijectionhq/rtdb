@@ -247,3 +247,14 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "nvme" {
+  description = "The home cell's dedicated instance-store capacity provider and per-host cache cap."
+  type = object({
+    provider_name = string
+    host_memory   = number
+    host_cpu      = number
+    maximum_bytes = number
+  })
+  default = null
+}

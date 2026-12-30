@@ -51,6 +51,7 @@ REGISTERS_POLICY = f"{CELL}/registers-policy.generated.json.tftpl"
 WITNESS = f"{CELL}/witness.tf"
 INGRESS = f"{CELL}/ingress.tf"
 KEEPERS = f"{CELL}/keepers.tf"
+NVME = f"{CELL}/nvme.tf"
 LOGKEEPER = "https://github.com/bijectionhq/logkeeper.git"
 CLUSTER = "deploy/terraform/logkeeper-cluster"
 FLEET = f"{CLUSTER}/main.tf"
@@ -302,12 +303,14 @@ CELL_RULES = {
               'default_action { type = "forward" target_group_arn = aws_lb_target_group.ingress.arn }'),
     ),
     "keeper-disk-is-plaintext": (
-        only("aws_launch_template", "keeper"),
+        only("aws_launch_template", "keeper", "cache"),
         block(FLEET, 'resource "aws_launch_template" "keeper"',
               "block_device_mappings { device_name = data.aws_ami.keeper.root_device_name ebs { encrypted = true } }"),
     ),
     "keeper-groups-share-a-zone": (
-        only("aws_autoscaling_group", "keeper"),
+        only("aws_autoscaling_group", "keeper", "cache"),
+        block(NVME, 'resource "aws_autoscaling_group" "cache"',
+              "id = aws_launch_template.cache[0].id"),
         block(KEEPERS, 'module "keepers"', "private_subnet_ids = var.keepers.subnet_ids",
               "ca_issuer_endpoint = var.keepers.enrollment.endpoint",
               "ca_issuer_region = var.keepers.enrollment.region",
@@ -334,7 +337,7 @@ CELL_RULES = {
               'tag { key = "LogkeeperZone" value = each.key propagate_at_launch = true }'),
     ),
     "keeper-hibernates": (
-        only("aws_launch_template", "keeper"),
+        only("aws_launch_template", "keeper", "cache"),
         block(FLEET, 'resource "aws_launch_template" "keeper"', "hibernation_options { configured = false }"),
     ),
     "keeper-keeps-swap": (
@@ -352,7 +355,7 @@ keep_memory_off_disk() {
               '{ path = "/usr/local/sbin/logkeeper-keeper", permissions = "0755", content = file("${path.module}/keeper.sh") }'),
     ),
     "keeper-lives-twice": (
-        only("aws_launch_template", "keeper"),
+        only("aws_launch_template", "keeper", "cache"),
         block(FLEET, 'resource "aws_launch_template" "keeper"',
               "disable_api_stop = true", 'instance_initiated_shutdown_behavior = "terminate"'),
     ),
@@ -361,14 +364,16 @@ keep_memory_off_disk() {
         has(KEEPER_SCRIPT, "source /usr/local/lib/logkeeper/issuer.sh keep_memory_off_disk region="),
     ),
     "keeper-metadata-takes-no-token": (
-        only("aws_launch_template", "keeper"),
+        only("aws_launch_template", "keeper", "cache"),
         block(FLEET, 'resource "aws_launch_template" "keeper"', 'http_tokens = "required"'),
     ),
     # Every right of the role is in the fleet's own policies, where each put is in one of the statements below. The cell gives
     # it none.
     "keeper-writes-key-objects": (
         only("aws_iam_policy"),
-        only("aws_iam_role_policy_attachment", "execution"),
+        only("aws_iam_role_policy_attachment", "execution", "cache_host"),
+        block(NVME, 'resource "aws_iam_role_policy_attachment" "cache_host"',
+              "role = aws_iam_role.cache_host[0].name"),
         block(FLEET, 'resource "aws_launch_template" "keeper"',
               "iam_instance_profile { arn = aws_iam_instance_profile.keeper.arn }"),
         block(FLEET_IDENTITY, 'resource "aws_iam_instance_profile" "keeper"', "role = aws_iam_role.keeper.name"),
@@ -608,10 +613,12 @@ POOL_RULES = {
             follower = { size = local.sizing.followers, role_name = "rtdb.${local.cell}.${var.pool}.follower" }
         }"""),
         block(POOL_MAIN, 'resource "aws_ecs_task_definition" "unit"',
-              "for_each = local.units", 'requires_compatibilities = ["FARGATE"]'),
+              "for_each = local.units", 'requires_compatibilities = [var.nvme == null ? "FARGATE" : "EC2"]'),
         block(POOL_MAIN, 'resource "aws_ecs_service" "unit"',
               "for_each = local.units", "task_definition = aws_ecs_task_definition.unit[each.key].arn",
-              'launch_type = "FARGATE"'),
+              'launch_type = var.nvme == null ? "FARGATE" : null',
+              'for_each = var.nvme == null ? [] : [var.nvme.provider_name]',
+              'capacity_provider = capacity_provider_strategy.value'),
     ),
     "pool-task-uses-another-role": (
         block(POOL_IAM, 'resource "aws_iam_role" "unit"',

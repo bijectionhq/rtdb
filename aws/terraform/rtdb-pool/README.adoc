@@ -39,6 +39,8 @@ A member pool runs under its account's AWS provider in the cell's region and is 
 Member task definitions, including followers, use account-local execution roles and the cell's shared storage domain and issuer.
 Cell-owned pools use the serving subnets, which belong to a trusted member VPC once member transit is configured.
 Fargate ephemeral storage reserves room for the configured disk cache, the image and scratch I/O.
+Home pools selected for the link:../rtdb-cell/README.adoc#nvme-cache[NVMe cache] use the cell's EC2 capacity provider instead.
+Only the RTDB container receives the instance-store mount, and a missing ring directory disables the sealed cache.
 The deployment translates node, worker and follower zone names to the home cell's names by Availability Zone ID.
 
 [[member-network]]

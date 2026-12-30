@@ -125,7 +125,7 @@
     {
       "id": "pool-service-runs-wrong-task",
       "module": "rtdb-pool",
-      "summary": "Each node, worker and follower ECS service uses the Fargate task definition for its own process role.",
+      "summary": "Each node, worker and follower ECS service uses its own process role’s task definition on Fargate or the selected EC2 cache fleet.",
       "status": "enforced"
     },
     {

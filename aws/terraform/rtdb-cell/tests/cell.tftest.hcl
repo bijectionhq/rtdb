@@ -2683,6 +2683,48 @@ run "a_recovery_signer_key_is_named_once" {
 }
 
 # No run applies a pool: `terraform_data.commissioned_pool` would refuse the next run, which names none.
+run "ebs_only_classes_leave_the_pool_on_fargate" {
+  command = plan
+  variables {
+    pools      = { app = { class = "default" } }
+    nvme_cache = { pools = ["app"], instance_type = "c7g.xlarge", max_hosts = 72 }
+  }
+  override_data {
+    target = data.aws_ec2_instance_type.cache[0]
+    values = { instance_storage_supported = false }
+  }
+  assert {
+    condition     = length(aws_launch_template.cache) == 0 && length(aws_ecs_capacity_provider.cache) == 0
+    error_message = "An EBS-only instance type must provision no host fleet."
+  }
+}
+
+run "cache_hosts_prepare_only_instance_store_before_ecs" {
+  command = plan
+  variables {
+    pools      = { app = { class = "default" } }
+    nvme_cache = { pools = ["app"], max_hosts = 72 }
+  }
+  override_data {
+    target = data.aws_ec2_instance_type.cache[0]
+    values = {
+      instance_storage_supported = true
+      supported_architectures    = ["arm64"]
+      default_vcpus              = 4
+      memory_size                = 8192
+    }
+  }
+  assert {
+    condition = (
+      aws_autoscaling_group.cache[0].max_size == 72 &&
+      strcontains(base64decode(aws_launch_template.cache[0].user_data), "Amazon EC2 NVMe Instance Storage") &&
+      strcontains(base64decode(aws_launch_template.cache[0].user_data), "Before=docker.service ecs.service") &&
+      strcontains(local.launcher, "--nvme-cache-dir /mnt/rtdb-nvme --nvme-cache-bytes")
+    )
+    error_message = "Prepare the private instance store before the agent launches tasks and supply both flags together."
+  }
+}
+
 run "one_cell_runs_its_home_pools" {
   command = plan
   variables {

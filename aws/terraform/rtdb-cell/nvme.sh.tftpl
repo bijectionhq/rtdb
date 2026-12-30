@@ -1,0 +1,66 @@
+#!/bin/bash
+set -eu
+# cloud-final precedes the ECS agent on the ECS-optimized AMI. Run once now
+# and before Docker on subsequent boots, never on a task or agent restart.
+cat > /usr/local/sbin/rtdb-cache <<'SCRIPT'
+#!/bin/bash
+set -eu
+umask 077
+swapoff -a
+sysctl -q -w 'kernel.core_pattern=|/bin/false'
+test "$(cat /sys/kernel/kexec_crash_loaded 2>/dev/null || echo 0)" = 0
+
+root=/run/rtdb-nvme
+install -d -m 0700 "$root"
+udevadm settle --timeout=30 || exit 0
+for disk in /sys/block/nvme*n1; do
+  [ -r "$disk/device/model" ] || continue
+  read -r model < "$disk/device/model" || continue
+  [ "$model" = "Amazon EC2 NVMe Instance Storage" ] || continue
+  device=/dev/$(basename "$disk")
+  [ -b "$device" ] || continue
+  # Only an unclaimed whole namespace on this dedicated fleet. Never
+  # force mkfs past a mounted/busy device or a partition table.
+  [ "$(lsblk -nr -o TYPE "$device")" = disk ] || continue
+  mounts=$(lsblk -nr -o MOUNTPOINT "$device") || continue
+  holders=$(ls -A "$disk/holders") || continue
+  [ -z "$mounts$holders" ] || continue
+  # A single -F allows reformatting our own filesystem on reboot.
+  # Two would override the in-use check.
+  signature=$(wipefs -n -o TYPE --noheadings "$device") || continue
+  if [ -n "$signature" ]; then
+    [ "$(blkid -s LABEL -o value "$device")" = rtdb-cache ] || continue
+    [ "$signature" = ext4 ] || continue
+  fi
+  mkfs.ext4 -F -q -m 0 -L rtdb-cache "$device" || continue
+  mount -t ext4 -o nodev,nosuid,noexec,noatime "$device" "$root" || continue
+  chmod 0700 "$root"
+  chown 20000:20000 "$root"
+  exit 0
+done
+echo "No usable EC2 instance store; starting RTDB without the NVMe cache" >&2
+SCRIPT
+chmod 0700 /usr/local/sbin/rtdb-cache
+cat > /etc/systemd/system/rtdb-cache.service <<'UNIT'
+[Unit]
+After=local-fs.target
+Before=docker.service ecs.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/rtdb-cache
+RemainAfterExit=yes
+
+[Install]
+RequiredBy=ecs.service
+UNIT
+systemctl mask swap.target sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target kdump.service
+systemctl stop kdump.service || true
+systemctl daemon-reload
+systemctl enable --now rtdb-cache.service
+cat >> /etc/ecs/ecs.config <<'CONFIG'
+ECS_CLUSTER=${cluster}
+ECS_AWSVPC_BLOCK_IMDS=true
+ECS_ENABLE_AWSLOGS_EXECUTIONROLE_OVERRIDE=true
+ECS_RESERVED_MEMORY=256
+CONFIG

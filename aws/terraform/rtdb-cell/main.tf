@@ -171,7 +171,22 @@ locals {
       fi
     } > config.yaml
     unset RTDB_TRUST RTDB_DEPLOYMENT RTDB_PROCESS RTDB_ENGINE RTDB_DISK_CACHE RTDB_DOMAIN_STORAGE RTDB_AUTHN RTDB_MODULES
-    exec /usr/local/bin/rtdb run --config "$PWD/config.yaml"
+    set -- run --config "$PWD/config.yaml"
+    # Only the mounted ext4 volume (magic ef53) is writable by the task.
+    # The unmounted /run directory remains root-only on the host.
+    if [ -n "$${RTDB_NVME_CAP:-}" ] && [ -w /mnt/rtdb-nvme ] &&
+       [ "$(stat -f -c %t /mnt/rtdb-nvme)" = ef53 ] &&
+       stats=$(stat -f -c '%a %S' /mnt/rtdb-nvme); then
+      available=$(($${stats% *} * $${stats#* }))
+      bytes=$((available / 4 * 3))
+      if [ "$RTDB_NVME_CAP" -gt 0 ] && [ "$RTDB_NVME_CAP" -lt "$bytes" ]; then
+        bytes=$RTDB_NVME_CAP
+      fi
+      if [ "$bytes" -gt 0 ]; then
+        set -- "$@" --nvme-cache-dir /mnt/rtdb-nvme --nvme-cache-bytes "$bytes"
+      fi
+    fi
+    exec /usr/local/bin/rtdb "$@"
   SH
 
   # Secrets Manager selectors or SSM parameter ARNs that the node execution role resolves for every pool's nodes.

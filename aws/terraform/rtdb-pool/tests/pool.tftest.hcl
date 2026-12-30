@@ -501,6 +501,24 @@ run "a_metrics_agent_beside_each_process_can_neither_stop_nor_starve_it" {
   }
 }
 
+run "dedicated_hosts_mount_the_ring_for_each_data_role" {
+  command = apply
+  variables {
+    nvme = { provider_name = "rtdb-test-nvme", host_memory = 8192, host_cpu = 4096, maximum_bytes = 107374182400 }
+  }
+  assert {
+    condition = alltrue([for role, task in aws_ecs_task_definition.unit : (
+      one(task.requires_compatibilities) == "EC2" &&
+      one(aws_ecs_service.unit[role].capacity_provider_strategy).capacity_provider == "rtdb-test-nvme" &&
+      length(task.ephemeral_storage) == 0 &&
+      one(task.volume).host_path == "/run/rtdb-nvme" &&
+      one(jsondecode(task.container_definitions)[0].mountPoints).containerPath == "/mnt/rtdb-nvme" &&
+      one([for entry in jsondecode(task.container_definitions)[0].environment : entry.value if entry.name == "RTDB_NVME_CAP"]) == "107374182400"
+    )])
+    error_message = "Each data role needs its host's private mount and byte cap on EC2."
+  }
+}
+
 run "a_pool_given_no_limits_or_sizing_takes_the_published_defaults" {
   command = apply
   variables {
@@ -508,6 +526,10 @@ run "a_pool_given_no_limits_or_sizing_takes_the_published_defaults" {
   }
   assert {
     condition = (
+      alltrue([for task in aws_ecs_task_definition.unit :
+        one(task.requires_compatibilities) == "FARGATE" && length(task.volume) == 0 &&
+        !strcontains(task.container_definitions, "RTDB_NVME_CAP")
+      ]) &&
       one(aws_ecs_task_definition.unit["node"].ephemeral_storage).size_in_gib == 26 &&
       alltrue([for role in ["worker", "follower"] : one(aws_ecs_task_definition.unit[role].ephemeral_storage).size_in_gib == 21]) &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxSizeBytes: 8589934592")

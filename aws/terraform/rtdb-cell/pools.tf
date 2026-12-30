@@ -285,6 +285,13 @@ module "pool" {
   source   = "../rtdb-pool"
   for_each = var.pools
 
+  nvme = local.cache_hosts == 0 ? null : (contains(var.nvme_cache.pools, each.key) ? {
+    provider_name = one(aws_ecs_cluster_capacity_providers.cache[0].capacity_providers)
+    host_memory   = data.aws_ec2_instance_type.cache[0].memory_size
+    host_cpu      = data.aws_ec2_instance_type.cache[0].default_vcpus * 1024
+    maximum_bytes = var.nvme_cache.maximum_bytes
+  } : null)
+
   cell         = local.pool_contract
   pool         = each.key
   image        = coalesce(each.value.image, var.image)
