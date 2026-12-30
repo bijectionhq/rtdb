@@ -2483,7 +2483,9 @@ impl Reclamation<'_> {
 
     async fn chain_names(&self, db: Uuid, records: usize, retired: usize) -> Option<rtdb_keys::lineage::ObjectNameKey> {
         if collection_w50_step::needs_chain_names(records, retired) {
-            self.storage.object_names(db).await.ok()
+            self.storage.object_names(db).await.inspect_err(|error| {
+                tracing::warn!(database = %db, code = %error.code.name, "Retirement chain page evidence is unavailable");
+            }).ok()
         } else {
             None
         }

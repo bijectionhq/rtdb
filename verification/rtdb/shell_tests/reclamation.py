@@ -853,6 +853,10 @@ class ReclamationShellTests(ShellCase):
         rooted = "a claimed object is rooted by the published roots alone"
         revision = "republication preserves captured seals and invalidates stale completion"
         for law, original, mutant in (
+            (custody,
+             'self.storage.object_names(db).await.inspect_err(|error| {\n'
+             '                tracing::warn!(database = %db, code = %error.code.name, "Retirement chain page evidence is unavailable");\n'
+             '            }).ok()', "self.storage.object_names(db).await.ok()"),
             ("checkout refuses the wrong claim mount before tagging", "if !tag.covers(self) {", "if false {"),
             ("transfer registers its original bucket before send and refuses a different mount at retirement",
              "self.register_transfer(key, history.bucket_name()).await?;", ""),
