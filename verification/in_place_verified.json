@@ -3,11 +3,11 @@
   "schema": 6,
   "crates": {
     "rust/crates/adapter-api": {
-      "revision": "937a3bedb63145ac24b8db799f8b4616754364ed",
+      "revision": "0f7b291c2f605d36bf671fcdb46df42706c2b7a4",
       "verus": "0.2026.11.20.9da409b",
-      "source": "5b58dfcd9451656afc8ec5860490498774642c7c0e972754e1230bc182cb96d6",
-      "interface": "e9d8a3097819119127dd0f36f6f496992676caec7ab965097ee373f96b74ab3b",
-      "proof_interface": "f5f72a97dce1bfa92f6746087168bdd4478a2476385cd3cce49e1395af2f5ca7",
+      "source": "951cf6e819cc4cac3c223013d6d0fc3e87ace55a8c6664e8582d73905e2b0f4a",
+      "interface": "606d5b6c022ffd9b3228484261bd65fce9340d0d7c1164bf052d618458f3e5e7",
+      "proof_interface": "04619ca60cbd0b023589b6ecdb2027234b8d3a258f7ec13c036dd6dff2c9fddd",
       "modules": {
         "certificate_step": {
           "body": "630c3be5b0e96da1f3067e6717da7ff2ee1b857dc509f452c9a9b4c843933895",
