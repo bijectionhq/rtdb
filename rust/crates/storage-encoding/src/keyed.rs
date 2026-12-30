@@ -3482,6 +3482,127 @@ mod tests {
     }
 
     #[test]
+    fn adapter_calls_follow_the_live_map_across_take_write_and_replay() {
+        let sample = |map: &SharedMap<u32, u32>| (
+            (map.get(&0).copied(), map.get(&1).copied(), map.get(&u32::MAX).copied()), map.len(),
+        );
+        for original in oracle::slot_cases() {
+            let entries = oracle::slot_keys().into_iter().filter_map(|k| oracle::ordered_seed(original, k));
+            let saved: SharedMap<_, _> = entries.clone().collect();
+            let mut tree: BTreeMap<_, _> = entries.collect();
+            let mut live = saved.clone();
+            let mut rows = original;
+            for key in oracle::slot_keys() {
+                for value in [None, Some(0), Some(u32::MAX), None, None] {
+                    if let Some(v) = value {
+                        assert!(oracle::shared_set_call(rows, original, key, v, |k, made| {
+                            Edited::set(&mut live, &k, made);
+                            (sample(&live), sample(&saved))
+                        }).0);
+                        tree.insert(key, v);
+                    } else {
+                        assert!(oracle::shared_take_call(rows, original, key, |k| {
+                            let taken = Rows::take(&mut live, &k);
+                            (taken, sample(&live), sample(&saved))
+                        }).0);
+                        tree.remove(&key);
+                    }
+                    rows = oracle::slot_edit(rows, key, value);
+                    for probe in [0, 1, 2, u32::MAX] {
+                        assert!(oracle::tree_get_call(rows, probe, |k| Tables::get(&tree, &k).copied()).0);
+                        assert!(oracle::shared_get_call(rows, original, probe, |k| (
+                            Tables::get(&live, &k).copied(), Tables::get(&live, &&k).copied(),
+                            Tables::get(&saved, &&k).copied(),
+                        )).0);
+                    }
+                    for after in oracle::slot_cuts() {
+                        for through in oracle::slot_cuts() {
+                            for odd in [false, true] {
+                                assert!(oracle::first_where_call(rows, after, through, odd, |lo, hi, filter| {
+                                    oracle::copy_hit(tree.first_where(lo.as_ref(), hi.as_ref(), |_, v| {
+                                        oracle::passes_filter(*v, filter)
+                                    }))
+                                }).0);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn borrowed_member_calls_replay_under_owned_names_and_leave_the_snapshot_alone() {
+        let tree_sample = |set: &BTreeSet<u32>| (
+            (set.contains(&0), set.contains(&1), set.contains(&u32::MAX)), set.len(),
+        );
+        let sample = |set: &imbl::OrdSet<u32>| (
+            (set.contains(&0), set.contains(&1), set.contains(&u32::MAX)), set.len(),
+        );
+        for original in oracle::slot_cases() {
+            let mut saved = <imbl::OrdSet<u32> as EmptyGroup<&u32>>::none();
+            assert!(oracle::none_call(|| sample(&<imbl::OrdSet<u32> as EmptyGroup<u32>>::none())).0);
+            assert_eq!(sample(&saved), ((false, false, false), 0));
+            let mut local = BTreeSet::new();
+            for item in oracle::slot_keys() {
+                if oracle::slot_present(original, item) {
+                    saved.insert(item);
+                    local.insert(item);
+                }
+            }
+            let mut live = saved.clone();
+            let mut rows = original;
+            for item in oracle::slot_keys() {
+                for removing in [true, false, true] {
+                    if removing {
+                        assert!(oracle::leave_call(rows, original, item, |k| (
+                            (local.leave(&&k), tree_sample(&local), local.leave(&k), tree_sample(&local)),
+                            (live.leave(&&k), sample(&live), live.leave(&k), sample(&live)),
+                            sample(&saved),
+                        )).0);
+                    } else {
+                        assert!(oracle::enter_call(rows, original, item, |k| (
+                            (local.enter(&k), tree_sample(&local), local.enter(k), tree_sample(&local)),
+                            (live.enter(&k), sample(&live), live.enter(k), sample(&live)),
+                            sample(&saved),
+                        )).0);
+                    }
+                    rows = oracle::slot_member_plan(rows, item, removing).0;
+                    for probe in [0, 1, 2, u32::MAX] {
+                        assert!(oracle::holds_call(rows, probe, |k| (local.holds(&k), local.holds(&&k))).0);
+                    }
+                    assert!(oracle::is_none_call(rows, original, || (
+                        EmptyGroup::<u32>::is_none(&live), EmptyGroup::<&u32>::is_none(&live),
+                        EmptyGroup::<&u32>::is_none(&saved),
+                    )).0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn adapter_call_checks_reject_wrong_answers_replays_and_snapshot_leaks() {
+        let empty = (None, None, None);
+        let one = (Some(7), None, None);
+        let absent = ((false, false, false), 0);
+        let present = ((true, false, false), 1);
+        assert!(!oracle::tree_get_call(one, 0, |_| Some(8)).0);
+        assert!(!oracle::shared_get_call(empty, one, 0, |_| (None, None, None)).0);
+        assert!(!oracle::first_where_call(one, Some(0), None, false, |_, _, _| Some((0, 7))).0);
+        assert!(!oracle::shared_set_call(empty, empty, 0, 7, |_, _| ((one, 1), (one, 1))).0);
+        assert!(!oracle::shared_take_call(one, one, 0, |_| (Some(7), (empty, 1), (one, 1))).0);
+        assert!(!oracle::holds_call(one, 0, |_| (true, false)).0);
+        let added = (true, present, false, present);
+        let removed = (true, absent, false, absent);
+        assert!(!oracle::enter_call(empty, empty, 0, |_| (added, (true, present, true, present), absent)).0);
+        assert!(!oracle::enter_call(empty, empty, 0, |_| ((true, absent, false, present), added, absent)).0);
+        assert!(!oracle::leave_call(one, one, 0, |_| (removed, removed, absent)).0);
+        assert!(!oracle::leave_call(one, one, 0, |_| (removed, (true, absent, false, present), present)).0);
+        assert!(!oracle::none_call(|| ((false, false, false), 1)).0);
+        assert!(!oracle::is_none_call(empty, one, || (true, true, true)).0);
+    }
+
+    #[test]
     fn snapshot_checks_reject_stale_loans_damaged_siblings_and_excess_visits() {
         let rows = [(0, 8), (1, 7), (2, 9)];
         assert!(!oracle::snapshot_reads(&rows, 1, Some(7), Some(7), None).0);
