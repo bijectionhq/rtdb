@@ -124,6 +124,46 @@
     "proof::replay_step::decode_anchor": "rust/crates/tx/src/replay/replay_step.rs"
   },
   "controls": {
+    "parked_image_checks_itself": {
+      "defect": "Compare the image position with itself and admit a different publication prefix.",
+      "mutate": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "find": "parked_publication_valid(checkpoint, own, published, image)", "replace": "parked_publication_valid(checkpoint, own, image, image)"}],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "a_parked_publication_has_one_masked_prefix", "category": "assertion failed"}]
+    },
+    "assume_owned_basis": {
+      "defect": "Supply an owned cut even when the root has only a birth basis.",
+      "mutate": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "find": "cut_basis_kind(root_kind, basis_kind)", "replace": "cut_basis_kind(root_kind, BasisKindTag::Own)"}],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "cut_basis_pairing_is_exclusive", "category": "assertion failed"}]
+    },
+    "forget_birth_loss": {
+      "defect": "Ignore the predecessor loss when admitting an immutable birth.",
+      "mutate": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "find": "empty_birth_lineage(has_lost, is_immutable)", "replace": "empty_birth_lineage(false, is_immutable)"}],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "immutable_never_succeeds_loss", "category": "assertion failed"}]
+    },
+    "probe_assumes_full_magic": {
+      "defect": "Assume even a truncated file has four bytes of magic.",
+      "mutate": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "find": "format_probe_action(false, false, false, file_size)", "replace": "format_probe_action(false, false, false, 4)"}],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "format_probe_rejects_short_files", "category": "assertion failed"}]
+    },
+    "erase_uses_delete_flag": {
+      "defect": "Use the delete flag to identify an erase marker.",
+      "mutate": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "find": "erased_row_held(slot_kind, true, op_is_delete, holds_evidence)", "replace": "erased_row_held(slot_kind, op_is_delete, op_is_delete, holds_evidence)"}],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "erase_marker_is_never_held", "category": "assertion failed"}]
+    },
+    "restore_ignores_census": {
+      "defect": "Use the head time as the census bound and admit a regressed marker.",
+      "mutate": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "find": "restore_marker_order(marker, head, census)", "replace": "restore_marker_order(marker, head, head)"}],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "restore_marker_order_partitions", "category": "assertion failed"}]
+    },
+    "restore_hides_mask": {
+      "defect": "Ignore a simultaneous mask when classifying a restore.",
+      "mutate": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "find": "census_transition_kind(has_restore, has_mask,", "replace": "census_transition_kind(has_restore, false,"}],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "census_transition_is_exclusive", "category": "assertion failed"}]
+    },
+    "event_supplies_table_generation": {
+      "defect": "Let the event supply the table generation it must match.",
+      "mutate": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "find": "kept_event_section_valid(same_projection, table_generation, event_generation)", "replace": "kept_event_section_valid(same_projection, Some(event_generation), event_generation)"}],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "kept_event_requires_generation", "category": "assertion failed"}]
+    },
     "owned_cut_with_birth_basis": {
       "defect": "The decision and contract accept any basis for an owned root.",
       "mutate": [

@@ -22,6 +22,16 @@
     "proof::exchange::Ruling::map": "rust/crates/store/src/register/exchange.rs"
   },
   "controls": {
+    "unknown_as_failed_write": {
+      "defect": "Treat an unanswered write as a confirmed failure eligible for retry.",
+      "mutate": [{"file": "verification/verus/register_exchange/laws.rs", "find": "proposal.answered(landing, &mut rounds)", "replace": "proposal.answered(Landing::<L>::NotLanded, &mut rounds)"}],
+      "expect": [{"file": "verification/verus/register_exchange/laws.rs", "function": "a_write_without_an_answer_stays_unsettled", "category": "assertion failed"}]
+    },
+    "retry_resets_budget": {
+      "defect": "Grant two attempts even when the caller supplied only one.",
+      "mutate": [{"file": "verification/verus/register_exchange/laws.rs", "find": "Rounds::begin(Attempts::UpTo(budget))", "replace": "Rounds::begin(Attempts::UpTo(2))"}],
+      "expect": [{"file": "verification/verus/register_exchange/laws.rs", "function": "a_retry_spends_an_attempt", "category": "assertion failed"}]
+    },
     "a_write_forgets_its_reading": {
       "defect": "A write that was judged over a record goes out as a create.",
       "mutate": [

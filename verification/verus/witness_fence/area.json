@@ -28,6 +28,21 @@
     "proof::laws::no_answer_is_recorded_after_its_purge": "verification/verus/witness_fence/laws.rs"
   },
   "controls": {
+    "purge_reads_old_fence": {
+      "defect": "Judge a pre-purge reader against the old generation.",
+      "mutate": [{"file": "verification/verus/witness_fence/laws.rs", "find": "let admits = next.admits(admitted, minimum);", "replace": "let admits = fence.admits(admitted, minimum);"}],
+      "expect": [{"file": "verification/verus/witness_fence/laws.rs", "function": "a_purge_ends_every_reading_of_before", "category": "assertion failed"}]
+    },
+    "raise_only_to_minimum": {
+      "defect": "Raise the floor only to the reader’s minimum and admit that reader.",
+      "mutate": [{"file": "verification/verus/witness_fence/laws.rs", "find": "fence.changed(WitnessChange::Raise(floor))", "replace": "fence.changed(WitnessChange::Raise(minimum))"}],
+      "expect": [{"file": "verification/verus/witness_fence/laws.rs", "function": "a_raised_floor_admits_nothing_below_it", "category": "assertion failed"}]
+    },
+    "renew_refused_generation": {
+      "defect": "Replace the refused reader’s generation with the latest generation.",
+      "mutate": [{"file": "verification/verus/witness_fence/laws.rs", "find": "let after = next.admits(admitted, minimum);", "replace": "let after = next.admits(next, minimum);"}],
+      "expect": [{"file": "verification/verus/witness_fence/laws.rs", "function": "a_refused_answer_stays_refused", "category": "assertion failed"}]
+    },
     "missing_fence_refuses_genesis": {
       "defect": "An absent register refuses answers at position zero.",
       "mutate": [

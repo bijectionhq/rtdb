@@ -47,6 +47,26 @@
     "proof::laws::method_frame_round_trip": "verification/verus/ingress_route/laws.rs"
   },
   "controls": {
+    "ignore_extra_witness": {
+      "defect": "Check the first witness even when a second witness invalidates the reply.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "crate::ingress_step::answer(first, extra, bounded, terminal)", "replace": "crate::ingress_step::answer(first, false, bounded, terminal)"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "a_writer_body_requires_a_unique_witness", "category": "assertion failed"}]
+    },
+    "query_uses_transaction_witness_rule": {
+      "defect": "Apply the transaction exemption to a writer query.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "let out = needs_witness(Verb::Query);", "replace": "let out = needs_witness(Verb::Transact);"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "a_writer_read_needs_a_witness", "category": "assertion failed"}]
+    },
+    "request_witness_for_mutations": {
+      "defect": "Wait for a witness on calls that change state.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "let out = needs_witness(verb);", "replace": "let out = is_mutating(verb);"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "only_a_read_needs_a_witness", "category": "assertion failed"}]
+    },
+    "execute_transaction_for_query": {
+      "defect": "Classify the writer read as a transaction.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "let out = is_mutating(Verb::Query);", "replace": "let out = is_mutating(Verb::Transact);"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "a_writer_read_changes_nothing", "category": "assertion failed"}]
+    },
     "ingress_route_check_sole_header_pool_rule": {
       "defect": "Reports a missing selector as a repeated one.",
       "mutate": [{"file": "rust/crates/wire/src/pool_rule.rs", "find": "(None, _) => Err(SoleHeaderFault::Missing),", "replace": "(None, _) => Err(SoleHeaderFault::Duplicate),"}],

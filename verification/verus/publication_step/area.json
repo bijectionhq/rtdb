@@ -24,6 +24,41 @@
     "proof::laws::no_live_stage_outlives_the_closing": "verification/verus/publication_step/laws.rs"
   },
   "controls": {
+    "retire_named_payload": {
+      "defect": "Retire a payload even when the installed root names it.",
+      "mutate": [{"file": "verification/verus/publication_step/laws.rs", "find": "lets_payload_go(epoch, through, named)", "replace": "lets_payload_go(epoch, through, false)"}],
+      "expect": [{"file": "verification/verus/publication_step/laws.rs", "function": "a_named_payload_stays", "category": "assertion failed"}]
+    },
+    "discard_uses_later_time": {
+      "defect": "Use a later observation to justify discarding a part before its lease ended.",
+      "mutate": [{"file": "verification/verus/publication_step/laws.rs", "find": "let over = is_over(Some(until), earliest);\n    let found", "replace": "let over = is_over(Some(until), later);\n    let found"}],
+      "expect": [{"file": "verification/verus/publication_step/laws.rs", "function": "a_discarded_part_is_published_by_nobody", "category": "assertion failed"}]
+    },
+    "publish_without_release_lookup": {
+      "defect": "Open a released key whose directory may already have lost parts.",
+      "mutate": [{"file": "verification/verus/publication_step/laws.rs", "find": "let answer = key_answer(released);", "replace": "let answer = key_answer(None);"}],
+      "expect": [{"file": "verification/verus/publication_step/laws.rs", "function": "a_publication_has_every_part_or_none", "category": "assertion failed"}]
+    },
+    "undo_automatic_release": {
+      "defect": "Treat an automatic release as a caller abandonment that restore can undo.",
+      "mutate": [{"file": "verification/verus/publication_step/laws.rs", "find": "release_stands(false, undone)", "replace": "release_stands(true, undone)"}],
+      "expect": [{"file": "verification/verus/publication_step/laws.rs", "function": "a_key_that_lost_a_part_stays_closed", "category": "assertion failed"}]
+    },
+    "reopen_after_retry_window": {
+      "defect": "Reopen after the retry window even when a longer stage lease can survive.",
+      "mutate": [{"file": "verification/verus/publication_step/laws.rs", "find": "let kept = closed_for(window);", "replace": "let kept = window;"}],
+      "expect": [{"file": "verification/verus/publication_step/laws.rs", "function": "no_live_stage_outlives_the_closing", "category": "assertion failed"}]
+    },
+    "expire_at_future_deadline": {
+      "defect": "Test the lease at its own deadline and discard a live part.",
+      "mutate": [{"file": "verification/verus/publication_step/laws.rs", "find": "let over = is_over(Some(until), earliest);\n    assert(!over);", "replace": "let over = is_over(Some(until), until);\n    assert(!over);"}],
+      "expect": [{"file": "verification/verus/publication_step/laws.rs", "function": "a_part_that_can_be_published_stays", "category": "assertion failed"}]
+    },
+    "move_lapse_cutoff": {
+      "defect": "Move the lease cutoff to the later observation and lose the recorded lapse.",
+      "mutate": [{"file": "verification/verus/publication_step/laws.rs", "find": "let second = lapse(later, cutoff, ordered);", "replace": "let second = lapse(later, later, ordered);"}],
+      "expect": [{"file": "verification/verus/publication_step/laws.rs", "function": "a_recorded_lapse_stays", "category": "assertion failed"}]
+    },
     "a_named_payload_goes": {
       "defect": "The key of a payload that the root names is retired.",
       "mutate": [

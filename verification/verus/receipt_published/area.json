@@ -28,6 +28,21 @@
     "proof::laws::a_reader_gets_every_database_back": "verification/verus/receipt_published/laws.rs"
   },
   "controls": {
+    "late_debt_ignores_publication": {
+      "defect": "Charge a late debt as if the published receipt were absent.",
+      "mutate": [{"file": "verification/verus/receipt_published/laws.rs", "find": "let owe = owing(Some(held), late);", "replace": "let owe = owing::<P, L>(None, late);"}],
+      "expect": [{"file": "verification/verus/receipt_published/laws.rs", "function": "a_published_receipt_is_told_as_it_stands", "category": "assertion failed"}]
+    },
+    "proposal_refreshes_debt_count": {
+      "defect": "Refresh the debt count after collecting evidence and hide an intervening root.",
+      "mutate": [{"file": "verification/verus/receipt_published/laws.rs", "find": "let judged = owed(read);", "replace": "let judged = owed(at_proposal);"}],
+      "expect": [{"file": "verification/verus/receipt_published/laws.rs", "function": "what_is_published_knew_every_root", "category": "assertion failed"}]
+    },
+    "publish_before_charging_root": {
+      "defect": "Publish from the stale proposal that a new debt withdrew.",
+      "mutate": [{"file": "verification/verus/receipt_published/laws.rs", "find": "assert(next.owed == held.owed + 1);\n        let out = publishing(&next, checked);", "replace": "assert(next.owed == held.owed + 1);\n        let out = publishing(held, checked);"}],
+      "expect": [{"file": "verification/verus/receipt_published/laws.rs", "function": "a_root_owed_before_the_write_stops_it", "category": "assertion failed"}]
+    },
     "law_ascending_lists_hold_at_most_one": {
       "defect": "Claim that two equal ascending lists hold at most one entry.",
       "mutate": [{"file": "verification/verus/receipt_published/laws.rs", "find": "    ensures one =~= other,\n", "replace": "    ensures one =~= other,\n        one.len() <= 1,\n"}],
