@@ -88,6 +88,51 @@
     "proof::fork_cap::ForkCap::leaves": "rust/crates/catalog/src/fork_cap.rs"
   },
   "controls": {
+    "unreached_horizon_expires": {
+      "defect": "Return the deadline before the witness reaches it.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "if expired(horizon, witnessed) { horizon } else { None }", "replace": "horizon"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "expired_horizon", "category": "postcondition not satisfied"}]
+    },
+    "retain_scanned_tail": {
+      "defect": "Truncate at the number scanned and leave expired rows in the tail.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "rows.truncate(kept);", "replace": "rows.truncate(at);"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "retain_unexpired", "category": "postcondition not satisfied"}]
+    },
+    "expired_lookup_reports_absence": {
+      "defect": "Report a missing receipt when the retry floor already rules out the key.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "find": "Some(horizon) => Ok(Some(Retained::Expired { horizon })),", "replace": "Some(_) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "function": "above_floor", "category": "postcondition not satisfied"}]
+    },
+    "omit_witness_debt": {
+      "defect": "Return the current bound when the held head has a stronger one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/witness.rs", "find": "if self.covers(held) { None } else { held.0 }", "replace": "if self.covers(held) { None } else { self.0 }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/witness.rs", "function": "owes", "category": "postcondition not satisfied"}]
+    },
+    "prefer_weaker_bound": {
+      "defect": "Keep the earlier of two witnessed times.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/witness.rs", "find": "if prior.0 >= lo.0 { return; }", "replace": "if prior.0 <= lo.0 { return; }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/witness.rs", "function": "witness", "category": "postcondition not satisfied"}]
+    },
+    "persist_zero_time": {
+      "defect": "Store every present witness as time zero.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/witness.rs", "find": "            Some(t) => Some(t.0),", "replace": "            Some(_) => Some(0),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/witness.rs", "function": "persisted", "category": "postcondition not satisfied"}]
+    },
+    "lose_reopened_bound": {
+      "defect": "Discard a present bound when reopening the head.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/witness.rs", "find": "Some(t) => Some(Timestamp(t)),", "replace": "Some(_) => None,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/witness.rs", "function": "reopened", "category": "postcondition not satisfied"}]
+    },
+    "discard_tightest_cap": {
+      "defect": "Report no restriction after folding the applicable caps.",
+      "mutate": [{"file": "rust/crates/catalog/src/fork_cap.rs", "find": "        found\n    }", "replace": "        None\n    }"}],
+      "expect": [{"file": "rust/crates/catalog/src/fork_cap.rs", "function": "tightest", "category": "postcondition not satisfied"}]
+    },
+    "reverse_receipt_order": {
+      "defect": "Return the receipt cut before the head cut.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/model/granted.rs", "find": "        (self.head, self.receipt)\n", "replace": "        (self.receipt, self.head)\n"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/model/granted.rs", "function": "cuts", "category": "postcondition not satisfied"}]
+    },
     "append_forgets_old_rows": {
       "defect": "Recognize only the newly appended receipt in the extended directory.",
       "mutate": [{"file": "verification/verus/decided_once/proof.rs", "find": "ensures rows.push(last).contains(row) <==> rows.contains(row) || row == last,", "replace": "ensures rows.push(last).contains(row) <==> row == last,"}],

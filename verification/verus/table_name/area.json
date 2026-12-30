@@ -61,6 +61,106 @@
     "proof::laws::two_artefacts_have_two_names": "verification/verus/table_name/laws.rs"
   },
   "controls": {
+    "one_based_digit": {
+      "defect": "Count a single digit from one.",
+      "mutate": [{"file": "rust/crates/format-keys/src/key_number.rs", "find": "assert(counts(text[0]) == value);", "replace": "assert(counts(text[0]) == value + 1);"}],
+      "expect": [{"file": "rust/crates/format-keys/src/key_number.rs", "function": "a_numeral_is_plain", "category": "assertion failed"}]
+    },
+    "nonzero_empty_prefix": {
+      "defect": "Start the accumulator at one for a single digit.",
+      "mutate": [{"file": "rust/crates/format-keys/src/key_number.rs", "find": "assert(number(before, hex) == 0);", "replace": "assert(number(before, hex) == 1);"}],
+      "expect": [{"file": "rust/crates/format-keys/src/key_number.rs", "function": "a_plain_text_is_the_numeral", "category": "assertion failed"}]
+    },
+    "reject_maximum_numeral": {
+      "defect": "Classify the largest representable value as overflow.",
+      "mutate": [{"file": "rust/crates/format-keys/src/key_number.rs", "find": "requires !plain(text, hex) || number(text, hex) > u64::MAX,", "replace": "requires !plain(text, hex) || number(text, hex) >= u64::MAX,"}],
+      "expect": [{"file": "rust/crates/format-keys/src/key_number.rs", "function": "no_numeral", "category": "assertion failed"}]
+    },
+    "full_prefix_loses_digit": {
+      "defect": "Drop the last digit even when the requested prefix spans the text.",
+      "mutate": [{"file": "rust/crates/format-keys/src/key_number.rs", "find": "assert(text.take(size) =~= text);", "replace": "assert(size > 0 ==> text.take(size) =~= text.drop_last());"}],
+      "expect": [{"file": "rust/crates/format-keys/src/key_number.rs", "function": "a_longer_text_counts_no_less", "category": "assertion failed"}]
+    },
+    "quotient_loses_two_digits": {
+      "defect": "Remove two places from the width budget after dividing once.",
+      "mutate": [{"file": "rust/crates/format-keys/src/key_number.rs", "find": "assert(over(value, hex) < power(size - 1, hex));", "replace": "assert(size >= 2 && over(value, hex) < power(size - 2, hex));"}],
+      "expect": [{"file": "rust/crates/format-keys/src/key_number.rs", "function": "a_numeral_is_short", "category": "assertion failed"}]
+    },
+    "fifteen_hex_digits": {
+      "defect": "Allow only fifteen hexadecimal digits for a 64-bit count.",
+      "mutate": [{"file": "rust/crates/format-keys/src/key_number.rs", "find": "ensures 1 <= numeral(value as int, true).len() <= 16,", "replace": "ensures 1 <= numeral(value as int, true).len() <= 15,"}],
+      "expect": [{"file": "rust/crates/format-keys/src/key_number.rs", "function": "a_count_is_a_digit", "category": "postcondition not satisfied"}]
+    },
+    "strip_two_decimal_places": {
+      "defect": "Divide by one hundred to recover the prefix before the final digit.",
+      "mutate": [{"file": "rust/crates/format-keys/src/key_number.rs", "find": "assert(number(text, false) / 10 == number(before, false)", "replace": "assert(number(text, false) / 100 == number(before, false)"}],
+      "expect": [{"file": "rust/crates/format-keys/src/key_number.rs", "function": "digits_are_below", "category": "assertion failed"}]
+    },
+    "hex_remainder_in_decimal": {
+      "defect": "Use a hexadecimal remainder for the last padded decimal digit.",
+      "mutate": [{"file": "rust/crates/format-keys/src/key_number.rs", "find": "assert(counts(text.last()) == value % 10);", "replace": "assert(counts(text.last()) == value % 16);"}],
+      "expect": [{"file": "rust/crates/format-keys/src/key_number.rs", "function": "padded_digits_count", "category": "assertion failed"}]
+    },
+    "inclusive_decimal_capacity": {
+      "defect": "Use the largest four-digit number as the fourth power of ten.",
+      "mutate": [{"file": "rust/crates/format-keys/src/key_number.rs", "find": "reveal_with_fuel(power, 5);", "replace": "reveal_with_fuel(power, 5);\n    assert(power(4, false) == 9_999);"}],
+      "expect": [{"file": "rust/crates/format-keys/src/key_number.rs", "function": "small_powers", "category": "assertion failed"}]
+    },
+    "suffix_separator": {
+      "defect": "Count an extra separator between a component and its suffix.",
+      "mutate": [{"file": "rust/crates/format-keys/src/table_name.rs", "find": "assert(tail.len() == own.len() + rest.len());", "replace": "assert(tail.len() == own.len() + 1 + rest.len());"}],
+      "expect": [{"file": "rust/crates/format-keys/src/table_name.rs", "function": "behind", "category": "assertion failed"}]
+    },
+    "reverse_component_order": {
+      "defect": "Reconstruct the text with the suffix before its component.",
+      "mutate": [{"file": "rust/crates/format-keys/src/table_name.rs", "find": "assert(text.skip(at) =~= own + text.skip(at + own.len()));", "replace": "assert(text.skip(at) =~= text.skip(at + own.len()) + own);"}],
+      "expect": [{"file": "rust/crates/format-keys/src/table_name.rs", "function": "in_front", "category": "assertion failed"}]
+    },
+    "truncate_long_years": {
+      "defect": "Limit years above 9999 to four digits.",
+      "mutate": [{"file": "rust/crates/format-keys/src/table_name.rs", "find": "assert(size == 1 || size == 2 || size == 3 || size == 4 || size > 4);", "replace": "assert(size <= 4);"}],
+      "expect": [{"file": "rust/crates/format-keys/src/table_name.rs", "function": "a_year_has_four_digits", "category": "assertion failed"}]
+    },
+    "day_before_month": {
+      "defect": "Place the day before the month in the date.",
+      "mutate": [{"file": "rust/crates/format-keys/src/table_name.rs", "find": "assert(own =~= year + month + day);", "replace": "assert(own =~= year + day + month);"}],
+      "expect": [{"file": "rust/crates/format-keys/src/table_name.rs", "function": "a_date_stands", "category": "assertion failed"}]
+    },
+    "epoch_drops_suffix": {
+      "defect": "Lose the suffix when spelling the epoch.",
+      "mutate": [{"file": "rust/crates/format-keys/src/table_name.rs", "find": "assert(from_epoch(named, rest) =~= from_epoch(named, none) + rest);", "replace": "assert(from_epoch(named, rest) =~= from_epoch(named, none));"}],
+      "expect": [{"file": "rust/crates/format-keys/src/table_name.rs", "function": "a_place_goes_on", "category": "assertion failed"}]
+    },
+    "singleton_loses_suffix": {
+      "defect": "Discard the suffix after the only member.",
+      "mutate": [{"file": "rust/crates/format-keys/src/table_name.rs", "find": "assert(members_text(all.drop_first(), rest) == rest);", "replace": "assert(members_text(all.drop_first(), rest) == Seq::<u8>::empty());"}],
+      "expect": [{"file": "rust/crates/format-keys/src/table_name.rs", "function": "one_more_member", "category": "assertion failed"}]
+    },
+    "repeat_member_suffix": {
+      "defect": "Append the suffix twice after a nonempty member list.",
+      "mutate": [{"file": "rust/crates/format-keys/src/table_name.rs", "find": "assert(members_text(named, rest) =~= members_text(named, none) + rest);", "replace": "assert(members_text(named, rest) =~= members_text(named, none) + rest + rest);"}],
+      "expect": [{"file": "rust/crates/format-keys/src/table_name.rs", "function": "members_go_on", "category": "assertion failed"}]
+    },
+    "pack_suffix_first": {
+      "defect": "Put the suffix before the pack owner.",
+      "mutate": [{"file": "rust/crates/format-keys/src/table_name.rs", "find": "assert(owner_text(owned, rest) =~= owner_text(owned, Seq::empty()) + rest);", "replace": "assert(owner_text(owned, rest) =~= rest + owner_text(owned, Seq::empty()));"}],
+      "expect": [{"file": "rust/crates/format-keys/src/table_name.rs", "function": "an_owner_goes_on", "category": "assertion failed"}]
+    },
+    "slash_starts_member": {
+      "defect": "Expect a slash instead of a tilde at the first member boundary.",
+      "mutate": [{"file": "rust/crates/format-keys/src/table_name.rs", "find": "named.len() > 0 ==> members_text(named, rest)[0] == 126,\n{\n    reveal(members_text);", "replace": "named.len() > 0 ==> members_text(named, rest)[0] == 126,\n{\n    reveal(members_text);\n    assert(named.len() > 0 ==> members_text(named, rest)[0] == 47);"}],
+      "expect": [{"file": "rust/crates/format-keys/src/table_name.rs", "function": "members_stop", "category": "assertion failed"}]
+    },
+    "omit_extension_dot": {
+      "defect": "Count only the three letters of the file extension.",
+      "mutate": [{"file": "rust/crates/format-keys/src/table_name.rs", "find": "assert(text.len() == stop + 4);", "replace": "assert(text.len() == stop + 3);"}],
+      "expect": [{"file": "rust/crates/format-keys/src/table_name.rs", "function": "a_version_stands", "category": "assertion failed"}]
+    },
+    "slash_after_ordinal": {
+      "defect": "Separate the ordinal from the encoding with a slash.",
+      "mutate": [{"file": "rust/crates/format-keys/src/table_name.rs", "find": "assert(text[mark + 0] == seq![126u8][0]);", "replace": "assert(text[mark + 0] == seq![47u8][0]);"}],
+      "expect": [{"file": "rust/crates/format-keys/src/table_name.rs", "function": "the_pieces_stand", "category": "assertion failed"}]
+    },
     "owner_parser_leaves_suffix": {
       "defect": "Leave an unread suffix after parsing a complete owner name.",
       "mutate": [{"file": "verification/verus/table_name/laws.rs", "find": "assert((read->0).1 == name@.len());", "replace": "assert((read->0).1 < name@.len());"}],
