@@ -58,6 +58,41 @@
     "proof::qualified::parse_qualified_bytes": "rust/crates/sql-ident/src/qualified.rs"
   },
   "controls": {
+    "prepend_escaped_byte": {
+      "defect": "Place the escaped final byte ahead of the identifier prefix.",
+      "mutate": [{"file": "rust/crates/sql-ident/src/quoting.rs", "find": "ensures escaped(ident.push(byte)) == escaped(ident) + escape(byte),", "replace": "ensures escaped(ident.push(byte)) == escape(byte) + escaped(ident),"}],
+      "expect": [{"file": "rust/crates/sql-ident/src/quoting.rs", "function": "escaped_push", "category": "postcondition not satisfied"}]
+    },
+    "digits_can_start_words": {
+      "defect": "Require every byte of a simple identifier to start a word, excluding trailing digits.",
+      "mutate": [{"file": "rust/crates/sql-ident/src/unquoted.rs", "find": "forall|i: int| 0 <= i < ident.len() ==> in_word(#[trigger] ident[i]),", "replace": "forall|i: int| 0 <= i < ident.len() ==> starts_word(#[trigger] ident[i]),"}],
+      "expect": [{"file": "rust/crates/sql-ident/src/unquoted.rs", "function": "simple_reads_back", "category": "postcondition not satisfied"}]
+    },
+    "unique_spelling_in_first_slot": {
+      "defect": "Confuse the first match with the first entry in the keyword table.",
+      "mutate": [{"file": "rust/crates/sql-ident/src/lexicon.rs", "find": "ensures other == at,", "replace": "ensures other == 0,"}],
+      "expect": [{"file": "rust/crates/sql-ident/src/lexicon.rs", "function": "first_is_only", "category": "postcondition not satisfied"}]
+    },
+    "skip_two_spaces": {
+      "defect": "Advance two bytes after establishing only one whitespace byte.",
+      "mutate": [{"file": "rust/crates/sql-ident/src/qualified.rs", "find": "spaces_end_unique(bytes, from + 1, out);", "replace": "spaces_end_unique(bytes, from + 2, out);"}],
+      "expect": [{"file": "rust/crates/sql-ident/src/qualified.rs", "function": "spaces_end_unique", "category": "precondition not satisfied"}]
+    },
+    "tail_requires_leading_letter": {
+      "defect": "Reject a digit or dollar sign in the tail of a word.",
+      "mutate": [{"file": "rust/crates/sql-ident/src/qualified.rs", "find": "assert(unquoted::in_word(bytes[at]));", "replace": "assert(unquoted::starts_word(bytes[at]));"}],
+      "expect": [{"file": "rust/crates/sql-ident/src/qualified.rs", "function": "word_tail_unique", "category": "assertion failed"}]
+    },
+    "consume_second_word_byte": {
+      "defect": "Assume every nonempty word has a second byte.",
+      "mutate": [{"file": "rust/crates/sql-ident/src/qualified.rs", "find": "word_tail_unique(bytes, from + 1, out);", "replace": "word_tail_unique(bytes, from + 2, out);"}],
+      "expect": [{"file": "rust/crates/sql-ident/src/qualified.rs", "function": "word_end_unique", "category": "precondition not satisfied"}]
+    },
+    "require_content_before_quote": {
+      "defect": "Exclude a closing quote immediately after the opening quote.",
+      "mutate": [{"file": "rust/crates/sql-ident/src/qualified.rs", "find": "Some(read) => 1 <= read.1 && read.1 <= text.len(),", "replace": "Some(read) => 1 < read.1 && read.1 <= text.len(),"}],
+      "expect": [{"file": "rust/crates/sql-ident/src/qualified.rs", "function": "body_bounds", "category": "postcondition not satisfied"}]
+    },
     "a_quoted_part_has_one_quote": {
       "defect": "Count one quote of a quoted part and not the other.",
       "mutate": [{"file": "verification/verus/sql_ident/laws.rs", "find": "assert(end == start + quoting::escaped(ident).len() + 2);", "replace": "assert(end == start + quoting::escaped(ident).len() + 1);"}],

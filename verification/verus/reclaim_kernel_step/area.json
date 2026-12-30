@@ -147,6 +147,56 @@
     "proof::laws::a_way_follows_births": "verification/verus/reclaim_kernel_step/laws.rs"
   },
   "controls": {
+    "count_excluded_endpoint": {
+      "defect": "Count the excluded upper endpoint among the unseen IDs.",
+      "mutate": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "find": "ensures remaining(size, Seq::empty()) == size,", "replace": "ensures remaining(size, Seq::empty()) == size + 1,"}],
+      "expect": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "remaining_empty", "category": "postcondition not satisfied"}]
+    },
+    "charge_every_visit": {
+      "defect": "Reduce the remaining count even for an ID outside the counted prefix.",
+      "mutate": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "find": "remaining(size, seen.push(id)) + (if id < size { 1nat } else { 0nat }) == remaining(size, seen),", "replace": "remaining(size, seen.push(id)) + 1nat == remaining(size, seen),"}],
+      "expect": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "visit_one", "category": "postcondition not satisfied"}]
+    },
+    "push_only_seen_ids": {
+      "defect": "Require every pushed successor to have been visited already.",
+      "mutate": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "find": "&& !visited.contains(pushed_ids(successors, visited, upto)[k]),", "replace": "&& visited.contains(pushed_ids(successors, visited, upto)[k]),"}],
+      "expect": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "lemma_pushed_ids", "category": "postcondition not satisfied"}]
+    },
+    "push_overwrites_retained_id": {
+      "defect": "Assume the appended ID overwrites the slot holding an earlier ID.",
+      "mutate": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "find": "assert(items.push(pushed)[i] == kept);", "replace": "assert(items.push(pushed)[i] == pushed);"}],
+      "expect": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "lemma_push_keeps", "category": "assertion failed"}]
+    },
+    "empty_result_explains_pop": {
+      "defect": "Explain a missing unvisited ID by an empty result instead of its return.",
+      "mutate": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "find": "|| out == Some(queued(old_frontier, successors, old_visited)[k]),", "replace": "|| out == None,"}],
+      "expect": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "lemma_queued_survives", "category": "postcondition not satisfied"}]
+    },
+    "frontier_only_inherits": {
+      "defect": "Exclude newly queued successors from the surviving frontier.",
+      "mutate": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "find": "frontier.contains(x) ==> old_frontier.contains(x) || successors.contains(x),", "replace": "frontier.contains(x) ==> old_frontier.contains(x),"}],
+      "expect": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "lemma_step_members", "category": "postcondition not satisfied"}]
+    },
+    "start_requires_self_edge": {
+      "defect": "Require a self edge to reach the starting ID in zero visits.",
+      "mutate": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "find": "assert(within(visit, start, start, 0));", "replace": "assert(points(visit, start, start));"}],
+      "expect": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "the_start_is_within", "category": "assertion failed"}]
+    },
+    "free_successor_hop": {
+      "defect": "Reach the next successor without allowing an additional hop.",
+      "mutate": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "find": "assert(within(visit, start, x, more));", "replace": "assert(within(visit, start, x, steps));"}],
+      "expect": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "one_visit_further", "category": "assertion failed"}]
+    },
+    "return_previous_visit": {
+      "defect": "Require the returned ID to belong to the previous visited set.",
+      "mutate": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "find": "out matches Some(id) ==> visited.contains(id),", "replace": "out matches Some(id) ==> old_visited.contains(id),"}],
+      "expect": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "a_step_loses_nobody", "category": "postcondition not satisfied"}]
+    },
+    "new_successors_already_queued": {
+      "defect": "Treat every newly named successor as already visited or queued before processing it.",
+      "mutate": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "find": "assert(each_in(on, visited, frontier, on)) by {", "replace": "assert(each_in(on, visited, frontier, Seq::empty())) by {"}],
+      "expect": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "a_visit_is_taken", "category": "assertion failed"}]
+    },
     "narrowing_changes_object": {
       "defect": "Claim that narrowing the read bound changes the object covered by deletion evidence.",
       "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(narrowed.of_object() == object);", "replace": "assert(narrowed.of_object() != object);"}],

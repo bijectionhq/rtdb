@@ -12,6 +12,11 @@
     "proof::laws::a_number_finds_its_own_entry": "verification/verus/map_lookup/laws.rs"
   },
   "controls": {
+    "numeric_lookup_lacks_order": {
+      "defect": "Deny the ordering used for numeric map lookups while preserving key equality.",
+      "mutate": [{"file": "verification/verus/map_lookup/laws.rs", "find": "ensures obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(),", "replace": "ensures !obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(),"}],
+      "expect": [{"file": "verification/verus/map_lookup/laws.rs", "function": "numbers_are_ordered", "category": "postcondition not satisfied"}]
+    },
     "right_key_wrong_value": {
       "defect": "The contract permits a value other than the one stored at the requested number.",
       "mutate": [

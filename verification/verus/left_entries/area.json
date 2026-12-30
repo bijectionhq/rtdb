@@ -28,6 +28,11 @@
     "proof::laws::an_entry_is_told_once_for_a_table": "verification/verus/left_entries/laws.rs"
   },
   "controls": {
+    "left_keys_break_order": {
+      "defect": "Claim the composite entry key breaks comparison even though the row number obeys it.",
+      "mutate": [{"file": "verification/verus/left_entries/laws.rs", "find": "ensures obeys_cmp::<LeftKey>(), obeys_cmp::<u64>(),", "replace": "ensures !obeys_cmp::<LeftKey>(), obeys_cmp::<u64>(),"}],
+      "expect": [{"file": "verification/verus/left_entries/laws.rs", "function": "left_entries_are_ordered", "category": "postcondition not satisfied"}]
+    },
     "fresh_table_invents_an_erase_time": {
       "defect": "A table starts with a nonzero erase time before any entry was recorded.",
       "mutate": [

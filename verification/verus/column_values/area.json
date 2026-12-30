@@ -41,6 +41,46 @@
     "proof::laws::written_integers_read_back": "verification/verus/column_values/laws.rs"
   },
   "controls": {
+    "one_byte_per_stored_row": {
+      "defect": "Require the byte length of a packed column to equal its row count.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/column.rs", "find": "out matches Ok(read) && column.same_values(read),", "replace": "out matches Ok(read) && column.same_values(read) && stored.len() == rows,"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/column.rs", "function": "stored_columns_read_back", "category": "postcondition not satisfied"}]
+    },
+    "lengths_need_spare_byte": {
+      "defect": "Exclude a length stream with exactly one byte per row.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/column.rs", "find": "ends_in(input, rows, start) is Some ==> rows <= input.len(),", "replace": "ends_in(input, rows, start) is Some ==> rows < input.len(),"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/column.rs", "function": "each_row_takes_a_byte", "category": "postcondition not satisfied"}]
+    },
+    "reverse_integer_delta": {
+      "defect": "Use the code for the step back to the previous integer.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/column_store.rs", "find": "ensures followed(before, code) == Some(value) <==> code == code_of(before, value),", "replace": "ensures followed(before, code) == Some(value) <==> code == code_of(value, before),"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/column_store.rs", "function": "a_step_has_one_code", "category": "postcondition not satisfied"}]
+    },
+    "suffix_precedes_integers": {
+      "defect": "Reconstruct the accepted bytes with the unread suffix first.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/column_store.rs", "find": "values.len() == rows && input == written_integers(values, before) + after,", "replace": "values.len() == rows && input == after + written_integers(values, before),"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/column_store.rs", "function": "accepted_integers_are_canonical", "category": "postcondition not satisfied"}]
+    },
+    "reset_delta_base": {
+      "defect": "Start decoding at zero even when the writer used a nonzero previous value.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/column_store.rs", "find": "ensures integers_in(written_integers(values, before) + after, values.len(), before) == Some((values, after)),", "replace": "ensures integers_in(written_integers(values, before) + after, values.len(), 0) == Some((values, after)),"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/column_store.rs", "function": "integers_read_back", "category": "postcondition not satisfied"}]
+    },
+    "drop_length_suffix": {
+      "defect": "Consume the payload that follows the last encoded length.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/column_store.rs", "find": "ends_in(written_lengths(offsets) + after, (offsets.len() - 1) as nat, offsets[0]) == Some((offsets.skip(1), after)),", "replace": "ends_in(written_lengths(offsets) + after, (offsets.len() - 1) as nat, offsets[0]) == Some((offsets.skip(1), Seq::empty())),"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/column_store.rs", "function": "lengths_read_back", "category": "postcondition not satisfied"}]
+    },
+    "payload_before_lengths": {
+      "defect": "Put cell data before the lengths that delimit it.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/column_store.rs", "find": "ensures cells_in(written_lengths(offsets) + data, (offsets.len() - 1) as nat) == Some(cells_of(offsets, data)),", "replace": "ensures cells_in(data + written_lengths(offsets), (offsets.len() - 1) as nat) == Some(cells_of(offsets, data)),"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/column_store.rs", "function": "cells_read_back", "category": "postcondition not satisfied"}]
+    },
+    "next_before_prefix": {
+      "defect": "Move the next decoded value ahead of all earlier values.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/column_values.rs", "find": "led(front.push(next), read) == led(front, led(seq![next], read)),", "replace": "led(front.push(next), read) == led(seq![next], led(front, read)),"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/column_values.rs", "function": "one_more_is_led", "category": "postcondition not satisfied"}]
+    },
     "column_values_each_row_is_read": {
       "defect": "The decoder counts an extra offset before the first row.",
       "mutate": [{"file": "verification/verus/column_values/laws.rs", "find": "Some((ends, _)) ==> ends.len() == rows", "replace": "Some((ends, _)) ==> ends.len() == rows + 1"}],

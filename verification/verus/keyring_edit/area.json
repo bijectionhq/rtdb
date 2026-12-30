@@ -21,6 +21,11 @@
     "proof::laws::ordinals_are_ordered": "verification/verus/keyring_edit/laws.rs"
   },
   "controls": {
+    "ordinals_are_unordered": {
+      "defect": "Deny the comparison laws for keyring ordinals.",
+      "mutate": [{"file": "verification/verus/keyring_edit/laws.rs", "find": "ensures obeys_cmp::<u32>(),", "replace": "ensures !obeys_cmp::<u32>(),"}],
+      "expect": [{"file": "verification/verus/keyring_edit/laws.rs", "function": "ordinals_are_ordered", "category": "postcondition not satisfied"}]
+    },
     "a_repeat_is_presented_as_new": {
       "defect": "The caller forgets the existing reservation on a retry.",
       "mutate": [

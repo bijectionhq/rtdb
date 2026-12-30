@@ -17,6 +17,11 @@
     "proof::laws::integer_limits_are_ordered": "verification/verus/tighter_limit/laws.rs"
   },
   "controls": {
+    "signed_limits_break_order": {
+      "defect": "Claim that only unsigned limits obey the comparison laws.",
+      "mutate": [{"file": "verification/verus/tighter_limit/laws.rs", "find": "ensures obeys_cmp::<i64>(), obeys_cmp::<u64>(),", "replace": "ensures !obeys_cmp::<i64>(), obeys_cmp::<u64>(),"}],
+      "expect": [{"file": "verification/verus/tighter_limit/laws.rs", "function": "integer_limits_are_ordered", "category": "postcondition not satisfied"}]
+    },
     "the_right_limit_is_lost": {
       "defect": "The left limit is combined with itself.",
       "mutate": [

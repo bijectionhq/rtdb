@@ -41,6 +41,16 @@
     "proof::laws::bytes_are_keys": "verification/verus/chosen_rows/laws.rs"
   },
   "controls": {
+    "numeric_keys_disagree_on_equality": {
+      "defect": "Allow two numeric keys to compare equal without being the same key.",
+      "mutate": [{"file": "verification/verus/chosen_rows/laws.rs", "find": "ensures obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(),", "replace": "ensures obeys_cmp::<u64>(), !obeys_cmp_concrete_eq::<u64>(),"}],
+      "expect": [{"file": "verification/verus/chosen_rows/laws.rs", "function": "numbers_are_keys", "category": "postcondition not satisfied"}]
+    },
+    "bytes_have_no_order": {
+      "defect": "Deny that byte keys obey the comparison laws used to choose rows.",
+      "mutate": [{"file": "verification/verus/chosen_rows/laws.rs", "find": "ensures obeys_cmp::<u8>(), obeys_cmp_concrete_eq::<u8>(),", "replace": "ensures !obeys_cmp::<u8>(), obeys_cmp_concrete_eq::<u8>(),"}],
+      "expect": [{"file": "verification/verus/chosen_rows/laws.rs", "function": "bytes_are_keys", "category": "postcondition not satisfied"}]
+    },
     "every_row_of_a_list_stays": {
       "defect": "Claim that no row of a list is dropped.",
       "mutate": [
