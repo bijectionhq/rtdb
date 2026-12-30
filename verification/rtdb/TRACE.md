@@ -1492,11 +1492,11 @@ The table says what is registered. A run record says what passed.
 | [`registry_scan`](../verus/registry_scan/area.json) | 3 | 4 | `rust/crates/changes/src/interest/scan.rs` |
 | [`relay_admission`](../verus/relay_admission/area.json) | 8 | 18 | `rust/crates/cell/src/peer/relay_admission.rs` |
 | [`relayed_call`](../verus/relayed_call/area.json) | 2 | 4 | `rust/crates/grpc/src/relayed_call.rs` |
-| [`release_run`](../verus/release_run/area.json) | 7 | 11 | `rust/crates/cell/src/lifecycle/region_recovery/release_run.rs` |
+| [`release_run`](../verus/release_run/area.json) | 10 | 22 | `rust/crates/cell/src/lifecycle/region_recovery/release_run.rs` |
 | [`removal_standing`](../verus/removal_standing/area.json) | 4 | 6 | `rust/crates/maintenance/src/standing_step.rs` |
 | [`renewal_step`](../verus/renewal_step/area.json) | 14 | 16 | `rust/crates/identity/src/renewal_step.rs` |
 | [`repeat_ask`](../verus/repeat_ask/area.json) | 9 | 13 | `rust/crates/cell/src/control/repeat_ask.rs` |
-| [`replacement_run`](../verus/replacement_run/area.json) | 6 | 9 | `rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs` |
+| [`replacement_run`](../verus/replacement_run/area.json) | 9 | 23 | `rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs` |
 | [`replay_kept`](../verus/replay_kept/area.json) | 2 | 6 | `rust/crates/writer/src/pipeline/replay/kept.rs` |
 | [`replay_run`](../verus/replay_run/area.json) | 6 | 8 | `rust/crates/cell/src/lifecycle/acts/replay_run.rs` |
 | [`replayed_witness`](../verus/replayed_witness/area.json) | 3 | 5 | `rust/crates/fold-persisted/src/witness.rs`, `rust/crates/tx/src/replay/newest_fact.rs` |

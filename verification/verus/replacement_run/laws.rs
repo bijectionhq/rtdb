@@ -114,4 +114,51 @@ fn a_disposed_replacement_is_not_born<C, H, F>() -> (out: Turn<C, H, F>)
     run.on(Told::Withdrawn)
 }
 
+fn publication_readback<C, H, F>(why: F, read: Result<Option<C>, F>) -> (out: Turn<C, H, F>)
+    ensures out == match read {
+        Ok(Some(root)) => next::<C, H, F>(Act::Head(root), Stage::Heading),
+        Ok(None) => ends::<C, H, F>(Err(Unfinished::Failed(why))),
+        Err(failure) => ends::<C, H, F>(Err(Unfinished::Failed(failure))),
+    },
+{
+    let publish = ReplacementRun { stage: Stage::Publishing };
+    let turn: Turn<C, H, F> = publish.on(Told::Failed(why));
+    match turn {
+        Next::Ask(Act::Confirm, run) => run.on(match read {
+            Ok(Some(root)) => Told::Root(root),
+            Ok(None) => Told::NoRoot,
+            Err(failure) => Told::Failed(failure),
+        }),
+        _ => Next::Done(Err(Unfinished::Unsettled)),
+    }
+}
+
+fn a_missing_root_requires_a_disposal_check<C, H, F>(disposed: bool) -> (out: Turn<C, H, F>)
+    ensures out == if disposed {
+        next::<C, H, F>(Act::Withdraw, Stage::Withdrawing)
+    } else {
+        next::<C, H, F>(Act::Import, Stage::Importing)
+    },
+{
+    let lookup = ReplacementRun { stage: Stage::Looking };
+    let turn: Turn<C, H, F> = lookup.on(Told::NoRoot);
+    match turn {
+        Next::Ask(Act::Ask, run) => run.on(if disposed { Told::Disposed } else { Told::Lives }),
+        _ => Next::Done(Err(Unfinished::Unsettled)),
+    }
+}
+
+fn only_the_matching_head_is_armed<C, H, F>(head: Option<H>) -> (out: Turn<C, H, F>)
+    ensures out == match head {
+        Some(h) => next::<C, H, F>(Act::Arm(h), Stage::Arming),
+        None => ends::<C, H, F>(Err(Unfinished::Another)),
+    },
+{
+    let run = ReplacementRun { stage: Stage::Heading };
+    run.on(match head {
+        Some(h) => Told::Headed(h),
+        None => Told::Another,
+    })
+}
+
 }

@@ -126,4 +126,29 @@ fn a_receipt_stands<T, F>() -> (out: Turn<T, F>)
     run.on(Told::Found(Found::Installed))
 }
 
+fn a_changed_record_stops_release<T, F>(record: T) -> (out: Turn<T, F>)
+    ensures out == refuses::<T, F>(Why::Moved),
+{
+    let witness = ReleaseRun { stage: Stage::Asking };
+    let turn: Turn<T, F> = witness.on(Told::Witness { record, names: false });
+    match turn {
+        Next::Ask(Act::Free(_), run) => run.on(Told::Moved),
+        _ => Next::Done(Err(Unfinished::Unsettled)),
+    }
+}
+
+fn a_newly_freed_source_returns_its_claim<T, F>(record: T) -> (out: Turn<T, F>)
+    ensures out == next::<T, F>(Act::Return(record), Stage::Returning),
+{
+    let run = ReleaseRun { stage: Stage::Freeing };
+    run.on(Told::Freed(record))
+}
+
+fn write_failure_preserves_uncertainty<T, F>(returning: bool, why: F) -> (out: Turn<T, F>)
+    ensures out == ends::<T, F>(Err(Unfinished::Failed { why, wrote: true })),
+{
+    let stage = if returning { Stage::Returning } else { Stage::Freeing };
+    ReleaseRun { stage }.on(Told::Failed(why))
+}
+
 }
