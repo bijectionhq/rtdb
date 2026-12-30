@@ -803,6 +803,42 @@ class ReadShellTests(ShellCase):
             with self.subTest(law=law):
                 self.check_rejected_replacements("view-cache", law, original, (mutant,))
 
+    def test_only_the_named_undone_floor_is_released(self):
+        for law, original, mutant in (
+            ("the session lets go of the floor that a refusal names as undone, and of no other",
+             "refusal.context.get(\"floor\").and_then(|value| value.as_u64())", "Some(floor.position())"),
+            ("the session lets go of the floor that a refusal names as undone, and of no other",
+             "|cut| names_undone(refusal, cut)", "|_| true"),
+            ("the session lets go of the floor that a refusal names as undone, and of no other",
+             "let mut kept = held.value.clone();", "let mut kept = ReadFloor::default();"),
+            ("the session lets go of the floor that a refusal names as undone, and of no other",
+             "transaction_step::charge_floor(kept.is_empty(), kept,", "transaction_step::charge_floor(true, kept,"),
+            ("only a refused read with a held floor can release a cut",
+             "(Err(refusal), Some(floor)) => Some((refusal, floor)),", "(Err(_), Some(_)) => None,"),
+            ("failed placement supplies no cut for release",
+             "Ok(cut) => cut,", "Ok(_) => None,"),
+            ("only an empty floor drops its reservation",
+             "if empty { None } else { Some(floor) }", "None"),
+            ("release requires the refusal to name the placed cut",
+             "if named(cut) { Some(cut) } else { None }", "Some(cut)"),
+            ("a remaining floor requires a successful charge and preserves the refusal on failure",
+             "Ok(held) => Ok(Some(held)),", "Ok(_) => Ok(None),"),
+            ("a remaining floor requires a successful charge and preserves the refusal on failure",
+             "Ok(held) => Ok(Some(held)),\n            Err(reason) => Err(reason),", "Ok(held) => Ok(Some(held)),\n            Err(_) => Ok(None),"),
+            ("only a CutUndone refusal at the held position releases the floor",
+             "undone && refused == held", "undone"),
+            ("only a CutUndone refusal at the held position releases the floor",
+             "undone && refused == held", "refused == held"),
+            ("placement looks up the floor of the attached database",
+             "Ok(floor.basis_for(&self.database()?.database_id()))", "Ok(None)"),
+            ("a floor lookup preserves the database identity and its stored position",
+             "Basis::new(*database_id, version.0)", "Basis::new(*database_id, 0)"),
+            ("forget removes only the named database from the floor",
+             "self.versions.remove(database_id);", "self.versions.clear();"),
+        ):
+            with self.subTest(law=law, original=original):
+                self.check_rejected_replacements("view-cache", law, original, (mutant,))
+
     def test_an_admitted_read_cannot_leave_its_head_cut_or_tables(self):
         for law, original, replacement in (
             ("write preparation and execution both project the session floor",

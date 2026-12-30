@@ -48,8 +48,42 @@
         "rust/crates/session/src/session/state.rs"
       ],
       "require": {
-        "the session lets go of the floor that a refusal names as undone, and of no other": "(?s)lets_go\\(refusal\\.is\\(&Kind::Conflict\\(ConflictKind::CutUndone\\)\\), refusal\\.context\\.get\\(\"floor\"\\).*?, floor\\.position\\(\\)\\).*?fn told_undone_floor<T>.*?kept\\.forget\\(&floor\\.database_id\\(\\)\\);",
+        "the session lets go of the floor that a refusal names as undone, and of no other": "fn names_undone\\(refusal: &Anomaly, floor: Cut\\) -> bool \\{\\s*lets_go\\(refusal\\.is\\(&Kind::Conflict\\(ConflictKind::CutUndone\\)\\), refusal\\.context\\.get\\(\"floor\"\\)\\.and_then\\(\\|value\\| value\\.as_u64\\(\\)\\), floor\\.position\\(\\)\\)\\s*\\}[\\s\\S]*?fn told_undone_floor<T>\\(&mut self, read: Result<T>\\) -> Result<T> \\{\\s*let Some\\(\\(refusal, held\\)\\) = session_state_step::undo_candidate\\(read\\.as_ref\\(\\), self\\.read_floor\\.as_ref\\(\\)\\) else \\{\\s*return read;\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*let placement = self\\.service\\.placed_floor\\(&held\\.value\\);\\s*let Some\\(floor\\) = transaction_step::released_cut\\(placement, \\|cut\\| names_undone\\(refusal, cut\\)\\) else \\{ return read \\};\\s*let mut kept = held\\.value\\.clone\\(\\);\\s*kept\\.forget\\(&floor\\.database_id\\(\\)\\);\\s*self\\.read_floor = transaction_step::charge_floor\\(kept\\.is_empty\\(\\), kept, \\|floor\\| \\{\\s*HeldReadFloor::charge\\(floor, self\\.service\\.memory\\(\\)\\)\\s*\\}\\)\\?;\\s*read\\s*\\}",
         "write preparation and execution both project the session floor": "(?s)async fn opened_prepare_basis\\(&self\\).*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.settings\\(\\)\\.search_path\\(\\)\\.to_vec\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?async fn opened_unchecked_basis.*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.settings\\(\\)\\.search_path\\(\\)\\.to_vec\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?async fn read_in_transaction.*?require_seen\\(open\\.read_basis\\(timezone, search_path, self\\.read_floor\\.as_deref\\(\\)\\.map\\(\\|floor\\| &floor\\.value\\)\\)\\?\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/session/state/session_state_step.rs"],
+      "require": {
+        "only a refused read with a held floor can release a cut": "fn undo_candidate<T, E, F>\\(read: Result<T, E>, held: Option<F>\\) -> Option<\\(E, F\\)> \\{\\s*match \\(read, held\\) \\{\\s*\\(Err\\(refusal\\), Some\\(floor\\)\\) => Some\\(\\(refusal, floor\\)\\),\\s*_ => None,\\s*\\}\\s*\\}",
+        "failed placement supplies no cut for release": "fn placed_cut<T, E>\\(placement: Result<Option<T>, E>\\) -> Option<T> \\{\\s*match placement \\{\\s*Ok\\(cut\\) => cut,\\s*Err\\(_\\) => None,\\s*\\}\\s*\\}",
+        "only an empty floor drops its reservation": "fn retained_floor<T>\\(empty: bool, floor: T\\) -> Option<T> \\{\\s*if empty \\{ None \\} else \\{ Some\\(floor\\) \\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/session/state/transaction_step.rs"],
+      "require": {
+        "release requires the refusal to name the placed cut": "fn released_cut<C: Copy, E, F: FnOnce\\(C\\) -> bool>\\(placement: Result<Option<C>, E>, named: F\\) -> Option<C> \\{\\s*match super::session_state_step::placed_cut\\(placement\\) \\{\\s*Some\\(cut\\) => if named\\(cut\\) \\{ Some\\(cut\\) \\} else \\{ None \\},\\s*None => None,\\s*\\}\\s*\\}",
+        "a remaining floor requires a successful charge and preserves the refusal on failure": "fn charge_floor<T, U, E, F: FnOnce\\(T\\) -> Result<U, E>>\\(\\s*empty: bool, floor: T, charge: F,\\s*\\) -> Result<Option<U>, E> \\{\\s*match super::session_state_step::retained_floor\\(empty, floor\\) \\{\\s*None => Ok\\(None\\),\\s*Some\\(kept\\) => match charge\\(kept\\) \\{\\s*Ok\\(held\\) => Ok\\(Some\\(held\\)\\),\\s*Err\\(reason\\) => Err\\(reason\\),\\s*\\},\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/portable/floor_step.rs"],
+      "require": {
+        "only a CutUndone refusal at the held position releases the floor": "fn lets_go\\(undone: bool, refused: Option<u64>, held: u64\\) -> bool \\{\\s*match refused \\{\\s*Some\\(refused\\) => undone && refused == held,\\s*None => false,\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/connection/attached_connection.rs"],
+      "require": {
+        "placement looks up the floor of the attached database": "fn placed_floor\\(&self, floor: &ReadFloor\\) -> Result<Option<Basis>> \\{\\s*Ok\\(floor\\.basis_for\\(&self\\.database\\(\\)\\?\\.database_id\\(\\)\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/portable.rs"],
+      "require": {
+        "a floor lookup preserves the database identity and its stored position": "fn basis_for\\(&self, database_id: &\\[u8; 16\\]\\) -> Option<Basis> \\{\\s*self\\.versions\\.get\\(database_id\\)\\.map\\(\\|version\\| Basis::new\\(\\*database_id, version\\.0\\)\\)\\s*\\}",
+        "forget removes only the named database from the floor": "fn forget\\(&mut self, database_id: &\\[u8; 16\\]\\) \\{ self\\.versions\\.remove\\(database_id\\); \\}"
       }
     },
     {

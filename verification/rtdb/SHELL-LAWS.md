@@ -4370,6 +4370,13 @@ The cold follower law of `view-cache` follows the scoped pool log through both t
 It requires the follower to open the pool claim service before use and to pass that service and the cell's control records to the views.
 Three companion laws require recorded and live seats to ask for a claim and propagate a refusal for the database and tip they ask about.
 
+## Session floors after a restore
+
+The `view-cache` rule used to match the definition of `names_undone` and the call to `forget` even if the session ignored the predicate.
+It now follows the held floor through placement and requires `released_cut` to apply the predicate to that cut.
+Only a `CutUndone` refusal naming its position permits removal of the attached database's entry.
+The session charges the remaining entries before replacing its floor, so a failed charge leaves the original floor in place.
+
 ## Exact replica grants
 
 The capability law of `exact-replica-admission` follows both authorization paths into `release_step::replica_grant`.
