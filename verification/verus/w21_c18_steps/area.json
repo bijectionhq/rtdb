@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::literals_step::replay_batch_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::page_reservation_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::cut_step::same_database": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::segment_matches": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::signed_tip": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
@@ -108,6 +110,40 @@
     "proof::literals_step::cell_payload_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
+    "literal_replay_loses_empty_width": {
+      "defect": "Emit an empty page without its declared columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "None => empty(width),",
+          "replace": "None => empty(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "replay_batch_step",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "literal_backing_waives_field_charge": {
+      "defect": "Drop the field charge on a page with existing schema backing.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Some(held) => backed(bytes, held),",
+          "replace": "Some(held) => backed(0, held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "page_reservation_step",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
     "query_gather_declines_complete_page": {
       "defect": "Discard the completed literal page even after every column was gathered.",
       "mutate": [

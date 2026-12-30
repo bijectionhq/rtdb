@@ -628,6 +628,34 @@ fn replacement_typing_requires_both_the_function_and_literal_arguments() {
     assert_eq!(call_type_step(false, true, || Some(7)), CallRule::Replacement(7));
 }
 
+/// Equality validation precedes both declared type reuse and fresh overload selection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        pair matches Some((left, right)) ==> call_requires(check, (left, right)),
+        call_requires(resolve, ()),
+    ensures match pair {
+        None => call_ensures(resolve, (), out),
+        Some((left, right)) => (out matches Err(error) && call_ensures(check, (left, right), Err::<(), E>(error)))
+            || (call_ensures(check, (left, right), Ok::<(), E>(())) && call_ensures(resolve, (), out)),
+    },
+))]
+pub(super) fn checked_call_step<T, U, E, C: FnOnce(T, T) -> Result<(), E>, R: FnOnce() -> Result<U, E>>(
+    pair: Option<(T, T)>, check: C, resolve: R,
+) -> Result<U, E> {
+    if let Some((left, right)) = pair { check(left, right)?; }
+    resolve()
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn equality_refusal_preempts_resolution_even_with_an_unchanged_plan() {
+    let check = |left, right| if (left, right) == (3, 5) { Ok(()) } else { Err(7) };
+    assert_eq!(checked_call_step(None::<(u8, u8)>, |_, _| panic!(), || Ok::<_, u8>(9)), Ok(9));
+    assert_eq!(checked_call_step(Some((5, 3)), check, || -> Result<u8, _> { panic!() }), Err(7));
+    assert_eq!(checked_call_step(Some((3, 5)), check, || Ok(9)), Ok(9));
+    assert_eq!(checked_call_step(Some((3, 5)), check, || Err::<u8, _>(11)), Err(11));
+}
+
 /// Changed input types require a fresh field lookup or overload selection, including any refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires

@@ -23543,8 +23543,8 @@ rust/crates/query-operators/src/literals.rs	gather_measure	shell	Folds measure_c
 rust/crates/query-operators/src/literals.rs	literal_cell	shell	Borrows the value from a literal expression and declines other variants.
 rust/crates/query-operators/src/literals.rs	materialize_bound_rows	shell	Supplies layout and preparation to gather_ready_step and threads the funded page through gather_columns_step.
 rust/crates/query-operators/src/literals.rs	materialize_columns	shell	Reserves the bytes from table_inventory_step and supplies the whole-page probe and lazy column preparation to materialization_step.
-rust/crates/query-operators/src/literals.rs	materialize_literal_rows	shell	Reserves scratch using value_bytes and plus, delegates scalar typing and packing and transfers each charge to the batch.
-rust/crates/query-operators/src/literals.rs	next_batch	shell	Reads the page selected by replay_page and wraps its Arrow buffers under field_bytes charges or delegates row evaluation to materialize_columns.
+rust/crates/query-operators/src/literals.rs	materialize_literal_rows	shell	Threads the funded batch through gather_columns_step, reserving scratch and packing each literal column in order.
+rust/crates/query-operators/src/literals.rs	next_batch	shell	Reads the page selected by replay_page and supplies its schema backing to page_reservation_step or its materialized result and width to replay_batch_step.
 rust/crates/query-operators/src/literals.rs	pack_bound_values_column	shell	Supplies the first Arrow type and remaining cell checks to bound_column_step and packs its selected field
 rust/crates/query-operators/src/literals.rs	pack_cells	shell	Supplies pack_step with the Arrow builders and settles the copy_bound estimate against actual array bytes
 rust/crates/query-operators/src/literals.rs	pending_columns	shell	Reserves scratch_bytes_step before probe_step and allocates the scratch capacity and input mode selected by pending_step
@@ -23741,9 +23741,9 @@ rust/crates/query-operators/src/runtime_schema.rs	aggregates	shell	Borrows the t
 rust/crates/query-operators/src/runtime_schema.rs	appended_schema	shell	Uses check_inputs_step for window ordering and effect arguments before adding output fields, widening outer unnest elements with null_extend.
 rust/crates/query-operators/src/runtime_schema.rs	binary_type	shell	binary_rule of the verified schema_step decides; one answer for each rule
 rust/crates/query-operators/src/runtime_schema.rs	bitwise_type	shell	validates the operator over the execution types of its operands
-rust/crates/query-operators/src/runtime_schema.rs	call_type	shell	Supplies literal arguments to call_type_step and uses equality_pair_step and call_result_step for ordinary calls
+rust/crates/query-operators/src/runtime_schema.rs	call_type	shell	Supplies literal syntax to call_type_step and uses checked_call_step to validate equality_pair_step before call_result_step.
 rust/crates/query-operators/src/runtime_schema.rs	check_operands	shell	operand_check of the verified schema_step decides; the validators of the plan refuse
-rust/crates/query-operators/src/runtime_schema.rs	check_temporal	shell	types each bound that a temporal filter states
+rust/crates/query-operators/src/runtime_schema.rs	check_temporal	shell	Projects zero, one or two temporal bounds in written order for check_inputs_step.
 rust/crates/query-operators/src/runtime_schema.rs	child	shell	Clones the input selected by child_step or reports a missing runtime child
 rust/crates/query-operators/src/runtime_schema.rs	coalesce_type	shell	Maps expression_type over the arguments for try_coalesce_type to decide
 rust/crates/query-operators/src/runtime_schema.rs	collect	shell	declares of the verified schema_step decides; walks the relation with the parameters that each node binds
@@ -23770,7 +23770,7 @@ rust/crates/query-operators/src/runtime_schema.rs	relation_types	shell	Grows the
 rust/crates/query-operators/src/runtime_schema.rs	relation_types_at	shell	Supplies physical children to emit_child_step, orders pairs with emit_pair_step and retains aggregate types through emit_aggregate_step before assembling the node with emitted_step.
 rust/crates/query-operators/src/runtime_schema.rs	replacement_type	shell	source_rule of the verified schema_step decides; compiles a pattern that stands in the plan
 rust/crates/query-operators/src/runtime_schema.rs	scalar_result_type	shell	Projects the result type from both FunctionCatalog::select_scalar outcomes
-rust/crates/query-operators/src/runtime_schema.rs	scan_schema	shell	Emits fields chosen by scan_field_step and validates temporal bounds before passing predicates to check_inputs_step.
+rust/crates/query-operators/src/runtime_schema.rs	scan_schema	shell	Emits fields chosen by scan_field_step and uses check_inputs_step for valid time, system time and then predicates.
 rust/crates/query-operators/src/runtime_schema.rs	source_schema	shell	Reads the planned schema, literal rows, scan, binding or list elements selected by schema_step
 rust/crates/query-operators/src/runtime_schema.rs	unary_type	shell	unary_rule of the verified schema_step decides; one answer for each rule
 rust/crates/query-operators/src/scalar_key.rs	bind	shell	binds Arrow storage using scalar_key_step metadata and nullability checks

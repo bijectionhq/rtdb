@@ -35,8 +35,8 @@ pub fn supports_literal_rows(rows: &[Vec<Expr>]) -> bool {
 pub fn materialize_literal_rows(rows: &[Vec<Expr>], context: &dyn BatchWork) -> Result<Option<ColumnBatch>> {
     let Some(first) = rows.first() else { return Ok(None); };
     let memory = context.memory();
-    let mut batch = ColumnBatch::settled(vec![], rows.len(), memory.reserve(256)?)?;
-    for position in 0..first.len() {
+    let batch = ColumnBatch::settled(vec![], rows.len(), memory.reserve(256)?)?;
+    literals_step::gather_columns_step(batch, first.len(), |position, mut batch| {
         context.check_cancelled()?;
         let cells = rows.iter().map(|row| row.get(position).and_then(literal_cell)
             .ok_or_else(|| invalid(crate::errors::COLUMN_LITERAL, "A literal table has a row without a literal cell")));
@@ -50,8 +50,8 @@ pub fn materialize_literal_rows(rows: &[Vec<Expr>], context: &dyn BatchWork) -> 
         let (column, charge) = pack_scalar_values(&values, ty, memory)?;
         drop((values, scratch));
         batch.append_column(column, charge, memory)?;
-    }
-    Ok(Some(batch))
+        Ok(Some(batch))
+    })
 }
 
 fn literal_cell(expression: &Expr) -> Option<&Value> {
@@ -408,10 +408,11 @@ impl rtdb_columnar::BatchCursor for ArrowLiteralCursor {
             literals_step::field_bytes(bytes, field.size())
                 .ok_or_else(|| invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow"))
         })?;
-        let reservation = match page.schema_reservation() {
-            Some(schema_res) => self.context.memory().reserve_with_backing(bytes, std::iter::once(Arc::clone(schema_res)))?,
-            None => self.context.memory().reserve(bytes)?,
-        };
+        let reservation = literals_step::page_reservation_step(
+            bytes, page.schema_reservation(),
+            |size, owner| self.context.memory().reserve_with_backing(size, std::iter::once(Arc::clone(owner))),
+            |size| self.context.memory().reserve(size),
+        )?;
         let columns = batch.columns().iter().zip(batch.schema_ref().fields())
             .map(|(array, field)| Column::borrow_plain_arrow(array, field)).collect();
         Ok(Some(ColumnBatch::sharing(columns, batch.num_rows(), reservation)))
@@ -432,9 +433,10 @@ impl rtdb_columnar::BatchCursor for LiteralBatchCursor {
         let PhysicalOperator::LiteralPages { pages } = self.physical.operator() else { return Err(invalid(crate::errors::PAGE_SOURCE, "Expected literal pages")); };
         let Some((rows, next)) = replay_page(pages, self.next) else { return Ok(None); };
         self.next = next;
-        let batch = materialize_columns(rows, self.width, &self.execution).await?;
-        if batch.is_some() { return Ok(batch); }
-        rtdb_columnar::ColumnBatch::empty_with_width(self.width, self.execution.context.memory()).map(Some)
+        let batch = materialize_columns(rows, self.width, &self.execution).await;
+        literals_step::replay_batch_step(batch, self.width, |width| {
+            ColumnBatch::empty_with_width(width, self.execution.context.memory())
+        }).map(Some)
     }
 }
 

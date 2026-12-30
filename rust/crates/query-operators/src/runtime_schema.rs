@@ -327,22 +327,19 @@ fn scan_schema(scan: &rtdb_plan::Scan, emitter: &Emitter<'_>) -> Result<Schema> 
             ScanField::Execution => field_type(field, rtdb_columnar::execution_type(&field.data_type)),
         }
     }).collect())?;
-    for filter in [&scan.valid_time, &scan.system_time] { check_temporal(filter, emitter)?; }
+    schema_step::check_inputs_step(&[&scan.valid_time, &scan.system_time], |filter| check_temporal(filter, emitter))?;
     schema_step::check_inputs_step(&scan.predicates, |predicate| expression_type(predicate, &schema, emitter).map(drop))?;
     Ok(schema)
 }
 
 /// Refuses a bound of a temporal filter that has no type. A bound reads no column.
 fn check_temporal(filter: &rtdb_plan::TemporalFilter, emitter: &Emitter<'_>) -> Result<()> {
-    match filter {
-        rtdb_plan::TemporalFilter::At(at) => { expression_type(at, &Schema::default(), emitter)?; }
-        rtdb_plan::TemporalFilter::FromTo { from, to } | rtdb_plan::TemporalFilter::Between { from, to } => {
-            expression_type(from, &Schema::default(), emitter)?;
-            expression_type(to, &Schema::default(), emitter)?;
-        }
-        rtdb_plan::TemporalFilter::Default | rtdb_plan::TemporalFilter::All => {}
-    }
-    Ok(())
+    let bounds: &[&Expr] = match filter {
+        rtdb_plan::TemporalFilter::At(at) => &[at.as_ref()],
+        rtdb_plan::TemporalFilter::FromTo { from, to } | rtdb_plan::TemporalFilter::Between { from, to } => &[from.as_ref(), to.as_ref()],
+        rtdb_plan::TemporalFilter::Default | rtdb_plan::TemporalFilter::All => &[],
+    };
+    schema_step::check_inputs_step(bounds, |bound| expression_type(bound, &Schema::default(), emitter).map(drop))
 }
 
 fn aggregate_types(expression: &rtdb_plan::AggregateExpr, input: &Schema, global: bool, emitter: &Emitter<'_>) -> Result<crate::AggregateTypes> {
@@ -529,11 +526,13 @@ fn call_type(id: rtdb_plan::ScalarId, args: &[Expr], return_type: &L, input: &Sc
     }
     let types = args.iter().map(|arg| expression_type(arg, input, emitter)).collect::<Result<Vec<_>>>()?;
     let equality = matches!(id, NullEq | DistinctFrom | Nullif);
-    if let Some((left, right)) = schema_step::equality_pair_step(equality, &types) {
-        rtdb_plan::validate_equality_types(left, right)?;
-    }
-    let agrees = args.iter().map(Expr::data_type).eq(types.iter().cloned());
-    schema_step::call_result_step(agrees, || return_type.clone(), || scalar_result_type(id, &types))
+    schema_step::checked_call_step(
+        schema_step::equality_pair_step(equality, &types), rtdb_plan::validate_equality_types,
+        || {
+            let agrees = args.iter().map(Expr::data_type).eq(types.iter().cloned());
+            schema_step::call_result_step(agrees, || return_type.clone(), || scalar_result_type(id, &types))
+        },
+    )
 }
 
 /// The type of a `REGEXP_REPLACE` whose pattern and replacement stand in the plan. They are compiled here once, so that a wrong

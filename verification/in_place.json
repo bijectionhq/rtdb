@@ -132107,6 +132107,9 @@
     },
     "rust/crates/query-operators": {
       "required": {
+        "rtdb_query_operators::literals::literals_step::replay_batch_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::page_reservation_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::checked_call_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::truth_rows::every_row_is_known": "rust/crates/query-operators/src/truth_rows.rs",
         "rtdb_query_operators::truth_rows::moved_over": "rust/crates/query-operators/src/truth_rows.rs",
         "rtdb_query_operators::truth_rows::moved_up": "rust/crates/query-operators/src/truth_rows.rs",
@@ -133036,6 +133039,27 @@
         "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs"
       },
       "controls": {
+        "literal_replay_loses_empty_width": {
+          "function": "rtdb_query_operators::literals::literals_step::replay_batch_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "None => empty(width),",
+          "replace": "None => empty(0),",
+          "defect": "Emit an empty page without its declared columns."
+        },
+        "literal_backing_waives_field_charge": {
+          "function": "rtdb_query_operators::literals::literals_step::page_reservation_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Some(held) => backed(bytes, held),",
+          "replace": "Some(held) => backed(0, held),",
+          "defect": "Drop the field charge on a page with existing schema backing."
+        },
+        "runtime_call_skips_equality_refusal": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::checked_call_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if let Some((left, right)) = pair { check(left, right)?; }",
+          "replace": "",
+          "defect": "Resolve the result type without checking equality operands."
+        },
         "no_kind_averages_integers": {
           "function": "rtdb_query_operators::aggregate_types::kind_of",
           "file": "rust/crates/query-operators/src/aggregate_types.rs",

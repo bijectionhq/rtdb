@@ -893,6 +893,54 @@ pub(super) fn pending_step<T>(rows: usize, gathered: Option<usize>) -> (usize, C
     (capacity, input)
 }
 
+/// Keep the page's schema backing whenever it exists, charging the full field bound either way.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        owner matches Some(held) ==> call_requires(backed, (bytes, held)),
+        owner is None ==> call_requires(plain, (bytes,)),
+    ensures match owner {
+        Some(held) => call_ensures(backed, (bytes, held), out),
+        None => call_ensures(plain, (bytes,), out),
+    },
+))]
+pub(super) fn page_reservation_step<O, R, B: FnOnce(usize, O) -> R, P: FnOnce(usize) -> R>(
+    bytes: usize, owner: Option<O>, backed: B, plain: P,
+) -> R {
+    match owner {
+        Some(held) => backed(bytes, held),
+        None => plain(bytes),
+    }
+}
+
+/// A selected page always emits a batch, including a zero-row page of the requested width.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires batch matches Ok(None) ==> call_requires(empty, (width,)),
+    ensures match batch {
+        Ok(Some(page)) => out == Ok::<T, E>(page),
+        Ok(None) => call_ensures(empty, (width,), out),
+        Err(error) => out == Err::<T, E>(error),
+    },
+))]
+pub(super) fn replay_batch_step<T, E, F: FnOnce(usize) -> Result<T, E>>(
+    batch: Result<Option<T>, E>, width: usize, empty: F,
+) -> Result<T, E> {
+    match batch? {
+        Some(page) => Ok(page),
+        None => empty(width),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn page_replay_preserves_backing_charges_and_refusals() {
+    assert_eq!(page_reservation_step(17, Some(3), |size, owner| (size, owner), |_| panic!()), (17, 3));
+    assert_eq!(page_reservation_step(19, None::<u8>, |_, _| panic!(), |size| size), 19);
+    assert_eq!(replay_batch_step(Ok::<_, u8>(Some(5)), 2, |_| panic!()), Ok(5));
+    assert_eq!(replay_batch_step(Err::<Option<u8>, _>(7), 2, |_| panic!()), Err(7));
+    assert_eq!(replay_batch_step(Ok(None), 2, Ok::<_, u8>), Ok(2));
+    assert_eq!(replay_batch_step(Ok(None), 0, Err::<u8, _>), Err(0));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == pages@.len(),
 ))]
