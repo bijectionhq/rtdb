@@ -40,11 +40,11 @@
    "keys-fs",
    "local-log",
    "read-token",
-   "record-payload",
    "seal",
    "token-issuer",
    "tx-derive",
-   "unit-store"
+   "unit-store",
+   "writer"
   ]
  },
  "L-shape": {
@@ -134,7 +134,7 @@
   ],
   "lz4_flex": [
    "arrow-ipc",
-   "record-payload"
+   "writer"
   ],
   "parquet": [
    "format"
@@ -285,7 +285,6 @@
    "cow-tree",
    "eval",
    "file-rewrite",
-   "flush-cut",
    "fold-persisted",
    "format",
    "grpc-flight",
@@ -306,7 +305,8 @@
    "tx",
    "tx-contract",
    "tx-derive",
-   "unit-store"
+   "unit-store",
+   "writer"
   ],
   "arrow-buffer": [
    "adapter-feeds",
@@ -415,7 +415,6 @@
    "erase-ledger",
    "erasure",
    "flight-sql",
-   "flush-cut",
    "fold-persisted",
    "grpc",
    "keys",
@@ -458,10 +457,10 @@
    "query",
    "query-scan",
    "read-tiers",
-   "record-payload",
    "served",
    "session",
-   "unit-store"
+   "unit-store",
+   "writer"
   ],
   "tokio": [
    "adapter-services",
@@ -476,7 +475,6 @@
    "database",
    "embedded",
    "flight-sql",
-   "flush-cut",
    "grpc",
    "grpc-transport",
    "grpc-flight",
@@ -510,7 +508,6 @@
    "database",
    "erasure",
    "flight-sql",
-   "flush-cut",
    "fold-persisted",
    "grpc",
    "identity",
@@ -595,11 +592,8 @@
    "identity-aws"
   ],
   "aws-sdk-cloudwatch": [],
-  "aws-sdk-dynamodb": [
-   "aws-dr"
-  ],
+  "aws-sdk-dynamodb": [],
   "aws-sdk-kms": [
-   "aws-dr",
    "keys"
   ],
   "aws-sdk-s3": [],
@@ -649,7 +643,6 @@
    "dr-export",
    "erase-ledger",
    "erasure",
-   "flush-cut",
    "fold-persisted",
    "gc",
    "identity",

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/restore-plan/src/path_step.rs"]
+#[path = "../../../rust/crates/writer/src/restore_plan/path_step.rs"]
 mod path_step;
 
 

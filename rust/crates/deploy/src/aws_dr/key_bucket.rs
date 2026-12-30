@@ -12,7 +12,7 @@ use aws_sdk_kms::{
 use rtdb_domain::keystore::{DataKey, KeyFailure, KeyPosture, Keystore, WrapContext, data_key};
 use rtdb_value::error::{Anomaly, Code, Result};
 
-use crate::acts;
+use super::{acts, errors};
 
 #[path = "key_bucket_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -71,11 +71,11 @@ impl Keystore for KmsKeystore {
             .key_id(&self.key_arn)
             .send()
             .await
-            .map_err(|error| unavailable(crate::errors::DOMAIN_KEY, error))?;
+            .map_err(|error| unavailable(errors::DOMAIN_KEY, error))?;
         output
             .key_metadata()
             .map(posture_of)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::DOMAIN_KEY_ANSWER, "KMS described no key metadata"))
+            .ok_or_else(|| Anomaly::from_code(errors::DOMAIN_KEY_ANSWER, "KMS described no key metadata"))
     }
 
     async fn wrap(&self, key: &DataKey, context: &WrapContext) -> Result<Vec<u8>> {
@@ -85,11 +85,11 @@ impl Keystore for KmsKeystore {
             .set_encryption_context(Some(Self::context(context)))
             .send()
             .await
-            .map_err(|error| unavailable(crate::errors::DOMAIN_KEY, error))?;
+            .map_err(|error| unavailable(errors::DOMAIN_KEY, error))?;
         output
             .ciphertext_blob()
             .map(|blob| blob.as_ref().to_vec())
-            .ok_or_else(|| Anomaly::from_code(crate::errors::DOMAIN_KEY_ANSWER, "KMS returned no ciphertext"))
+            .ok_or_else(|| Anomaly::from_code(errors::DOMAIN_KEY_ANSWER, "KMS returned no ciphertext"))
     }
 
     async fn unwrap(&self, wrapped: &[u8], context: &WrapContext) -> std::result::Result<DataKey, KeyFailure> {
@@ -99,9 +99,9 @@ impl Keystore for KmsKeystore {
             .set_encryption_context(Some(Self::context(context)))
             .send()
             .await
-            .map_err(|error| KeyFailure::Unavailable(unavailable(crate::errors::DOMAIN_KEY, error)))?;
+            .map_err(|error| KeyFailure::Unavailable(unavailable(errors::DOMAIN_KEY, error)))?;
         let plaintext = output.plaintext().ok_or_else(|| {
-            KeyFailure::Unavailable(Anomaly::from_code(crate::errors::DOMAIN_KEY_ANSWER, "KMS returned no plaintext"))
+            KeyFailure::Unavailable(Anomaly::from_code(errors::DOMAIN_KEY_ANSWER, "KMS returned no plaintext"))
         })?;
         data_key(plaintext.as_ref())
     }

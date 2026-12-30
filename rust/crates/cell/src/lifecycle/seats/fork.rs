@@ -59,7 +59,7 @@ impl Seats {
             return Err(Anomaly::gone(format!("{db} has ended")));
         }
         observed.standing.require_unquarantined(db)?;
-        use rtdb_cell_bridge::standing_admission::StandingAdmission as _;
+        use crate::cell_bridge::standing_admission::StandingAdmission as _;
         observed.standing.writer_admission().require_unsuspended(&self.own.scope.db(db.0))
     }
 

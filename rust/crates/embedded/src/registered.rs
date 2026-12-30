@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, io, num::NonZeroU64, sync::Arc, time::Duration}
 
 use rtdb_domain::lapse::WitnessedLower;
 use rtdb_effects::Effects;
-use rtdb_journal::{CommitError, Expectation, Journal};
+use crate::journal::contract::{CommitError, Expectation, Journal};
 use crate::site::Kind;
 use std::path::PathBuf;
 use rtdb_storage_encoding::coord::{TimedCut, Version};

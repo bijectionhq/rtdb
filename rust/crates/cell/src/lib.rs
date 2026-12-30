@@ -38,6 +38,7 @@ mod act_begun;
 pub mod admin;
 pub mod agent;
 pub mod analytical_pool;
+mod cell_bridge;
 pub mod control;
 pub mod cut_views;
 pub mod damaged_receipts;

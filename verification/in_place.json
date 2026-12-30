@@ -13831,117 +13831,6 @@
         }
       }
     },
-    "rust/crates/aws-dr": {
-      "required": {
-        "rtdb_aws_dr::key_bucket::key_bucket_step::is_symmetric": "rust/crates/aws-dr/src/key_bucket_step.rs",
-        "rtdb_aws_dr::key_bucket::key_bucket_step::part_end": "rust/crates/aws-dr/src/key_bucket_step.rs",
-        "rtdb_aws_dr::key_bucket::key_bucket_step::part_start": "rust/crates/aws-dr/src/key_bucket_step.rs",
-        "rtdb_aws_dr::key_bucket::key_bucket_step::region_span": "rust/crates/aws-dr/src/key_bucket_step.rs",
-        "rtdb_aws_dr::key_bucket::key_bucket_step::serves": "rust/crates/aws-dr/src/key_bucket_step.rs",
-        "rtdb_aws_dr::key_bucket::key_bucket_step::spans_regions": "rust/crates/aws-dr/src/key_bucket_step.rs",
-        "rtdb_aws_dr::witness_registers::witness_registers_step::binary": "rust/crates/aws-dr/src/witness_registers_step.rs",
-        "rtdb_aws_dr::witness_registers::witness_registers_step::digit": "rust/crates/aws-dr/src/witness_registers_step.rs",
-        "rtdb_aws_dr::witness_registers::witness_registers_step::increment": "rust/crates/aws-dr/src/witness_registers_step.rs",
-        "rtdb_aws_dr::witness_registers::witness_registers_step::initial": "rust/crates/aws-dr/src/witness_registers_step.rs",
-        "rtdb_aws_dr::witness_registers::witness_registers_step::leading": "rust/crates/aws-dr/src/witness_registers_step.rs",
-        "rtdb_aws_dr::witness_registers::witness_registers_step::next": "rust/crates/aws-dr/src/witness_registers_step.rs",
-        "rtdb_aws_dr::witness_registers::witness_registers_step::shape": "rust/crates/aws-dr/src/witness_registers_step.rs",
-        "rtdb_aws_dr::witness_registers::witness_registers_step::version_syntax": "rust/crates/aws-dr/src/witness_registers_step.rs"
-      },
-      "controls": {
-        "w25_c07_key_bucket_is_symmetric": {
-          "function": "rtdb_aws_dr::key_bucket::key_bucket_step::is_symmetric",
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
-          "find": "    encrypts && default_spec\n",
-          "replace": "    encrypts || default_spec\n"
-        },
-        "w25_c07_key_bucket_part_end": {
-          "function": "rtdb_aws_dr::key_bucket::key_bucket_step::part_end",
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
-          "find": "return at;",
-          "replace": "return start;"
-        },
-        "w25_c07_key_bucket_part_start": {
-          "function": "rtdb_aws_dr::key_bucket::key_bucket_step::part_start",
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
-          "find": "    Some(at)\n",
-          "replace": "    Some(0)\n"
-        },
-        "w25_c07_key_bucket_region_span": {
-          "function": "rtdb_aws_dr::key_bucket::key_bucket_step::region_span",
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
-          "find": "Some((start, part_end(arn, start)))",
-          "replace": "Some((start, arn.len()))"
-        },
-        "w25_c07_key_bucket_serves": {
-          "function": "rtdb_aws_dr::key_bucket::key_bucket_step::serves",
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
-          "find": "    switched_on && state_enabled\n",
-          "replace": "    switched_on || state_enabled\n"
-        },
-        "w25_c07_key_bucket_spans_regions": {
-          "function": "rtdb_aws_dr::key_bucket::key_bucket_step::spans_regions",
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
-        },
-        "w27_c14_witness_registers_binary": {
-          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::binary",
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
-          "find": "    match field {\n        Some(value) => Ok(value),\n        None => Err(()),\n    }\n}\n",
-          "replace": "    match field {\n        Some(value) => Err(()),\n        None => Err(()),\n    }\n}\n"
-        },
-        "w27_c14_witness_registers_digit": {
-          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::digit",
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
-          "find": "    byte >= 48 && byte <= 57\n}\n",
-          "replace": "    byte >= 48 && byte < 57\n}\n"
-        },
-        "w27_c14_witness_registers_increment": {
-          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::increment",
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
-          "find": "    version + 1\n}\n",
-          "replace": "    version\n}\n"
-        },
-        "w27_c14_witness_registers_initial": {
-          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::initial",
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
-          "find": "    Some(1)\n}\n",
-          "replace": "    Some(2)\n}\n"
-        },
-        "w27_c14_witness_registers_leading": {
-          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::leading",
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
-          "find": "    match first {\n        Some(byte) => digit(byte) && byte != 48,\n        None => false,\n    }\n}\n",
-          "replace": "    match first {\n        Some(byte) => digit(byte) && byte >= 48,\n        None => false,\n    }\n}\n"
-        },
-        "a_missing_byte_leads_a_number": {
-          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::leading",
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
-          "find": "Some(byte) => digit(byte) && byte != 48,\n        None => false,",
-          "replace": "Some(byte) => digit(byte) && byte != 48,\n        None => true,",
-          "defect": "Let a number begin where there is no byte."
-        },
-        "w27_c14_witness_registers_next": {
-          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::next",
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
-          "find": "    match expected {\n        None => initial(),\n        Some(version) => {\n            if version == u64::MAX { None } else { Some(increment(version)) }\n        }\n    }\n}\n",
-          "replace": "    match expected {\n        None => initial(),\n        Some(version) => {\n            if version == u64::MAX { Some(version) } else { Some(increment(version)) }\n        }\n    }\n}\n"
-        },
-        "w27_c14_witness_registers_shape": {
-          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::shape",
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
-          "find": "    attributes == 3 && same_key\n}\n",
-          "replace": "    attributes == 3 || same_key\n}\n"
-        },
-        "w27_c14_witness_registers_version_syntax": {
-          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::version_syntax",
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
-          "find": "    leading(first) && digits\n}\n",
-          "replace": "    leading(first) || digits\n}\n"
-        }
-      }
-    },
     "rust/crates/blob": {
       "features": [
         "s3"
@@ -21350,6 +21239,7 @@
         "rust/crates/cell/src/tenure.rs"
       ],
       "required": {
+        "rtdb_cell::cell_bridge::standing_admission::step::admission": "rust/crates/cell/src/cell_bridge/standing_admission/step.rs",
         "rtdb_cell::dues::due_runner::director::one_place": "rust/crates/cell/src/dues/due_runner/director.rs",
         "rtdb_cell::dues::due_runner::director::tally_of_none": "rust/crates/cell/src/dues/due_runner/director.rs",
         "rtdb_cell::dues::due_runner::director::tally_of_push": "rust/crates/cell/src/dues/due_runner/director.rs",
@@ -22577,6 +22467,24 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "bridge_forgets_retirement_after_resume": {
+          "function": "rtdb_cell::cell_bridge::standing_admission::step::admission",
+          "file": "rust/crates/cell/src/cell_bridge/standing_admission/step.rs",
+          "find": "None => WriterAdmission::Serving { retired_through },",
+          "replace": "None => WriterAdmission::Serving { retired_through: 0 },"
+        },
+        "bridge_replaces_closing_epoch_with_retired_epoch": {
+          "function": "rtdb_cell::cell_bridge::standing_admission::step::admission",
+          "file": "rust/crates/cell/src/cell_bridge/standing_admission/step.rs",
+          "find": "WriterAdmission::Suspended { scope, fence: Some(fence), retired_through }",
+          "replace": "WriterAdmission::Suspended { scope: ScopeRef { database_id: scope.database_id, writer_epoch: retired_through }, fence: Some(fence), retired_through }"
+        },
+        "bridge_loses_suspension_fence": {
+          "function": "rtdb_cell::cell_bridge::standing_admission::step::admission",
+          "file": "rust/crates/cell/src/cell_bridge/standing_admission/step.rs",
+          "find": "        Some((scope, fence)) => WriterAdmission::Suspended { scope, fence: Some(fence), retired_through },\n        None => WriterAdmission::Serving { retired_through },\n    }\n",
+          "replace": "        Some((scope, _)) => WriterAdmission::Suspended { scope, fence: None, retired_through },\n        None => WriterAdmission::Serving { retired_through },\n    }\n"
+        },
         "a_claim_of_another_node_matches": {
           "function": "rtdb_cell::dues::due_queue::due_step::claimed_job_matches",
           "file": "rust/crates/cell/src/dues/due_queue/due_step.rs",
@@ -31270,34 +31178,6 @@
         "rust/crates/cell/src/dues/due_queue/unindex_run.rs": 1,
         "rust/crates/cell/src/dues/due_runner/director.rs": 1,
         "rust/crates/cell/src/dues/due_runner/tenure.rs": 1
-      }
-    },
-    "rust/crates/cell-bridge": {
-      "features": [
-        "writer"
-      ],
-      "required": {
-        "rtdb_cell_bridge::standing_admission::step::admission": "rust/crates/cell-bridge/src/standing_admission/step.rs"
-      },
-      "controls": {
-        "bridge_forgets_retirement_after_resume": {
-          "function": "rtdb_cell_bridge::standing_admission::step::admission",
-          "file": "rust/crates/cell-bridge/src/standing_admission/step.rs",
-          "find": "None => WriterAdmission::Serving { retired_through },",
-          "replace": "None => WriterAdmission::Serving { retired_through: 0 },"
-        },
-        "bridge_replaces_closing_epoch_with_retired_epoch": {
-          "function": "rtdb_cell_bridge::standing_admission::step::admission",
-          "file": "rust/crates/cell-bridge/src/standing_admission/step.rs",
-          "find": "WriterAdmission::Suspended { scope, fence: Some(fence), retired_through }",
-          "replace": "WriterAdmission::Suspended { scope: ScopeRef { database_id: scope.database_id, writer_epoch: retired_through }, fence: Some(fence), retired_through }"
-        },
-        "bridge_loses_suspension_fence": {
-          "function": "rtdb_cell_bridge::standing_admission::step::admission",
-          "file": "rust/crates/cell-bridge/src/standing_admission/step.rs",
-          "find": "        Some((scope, fence)) => WriterAdmission::Suspended { scope, fence: Some(fence), retired_through },\n        None => WriterAdmission::Serving { retired_through },\n    }\n",
-          "replace": "        Some((scope, _)) => WriterAdmission::Suspended { scope, fence: None, retired_through },\n        None => WriterAdmission::Serving { retired_through },\n    }\n"
-        }
       }
     },
     "rust/crates/cell-custody": {
@@ -47060,6 +46940,20 @@
     },
     "rust/crates/deploy": {
       "required": {
+        "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::is_symmetric": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+        "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::part_end": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+        "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::part_start": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+        "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::region_span": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+        "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::serves": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+        "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::spans_regions": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+        "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::binary": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+        "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::digit": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+        "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::increment": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+        "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::initial": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+        "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::leading": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+        "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::next": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+        "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::shape": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+        "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::version_syntax": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
         "rtdb_deploy::config::config_step::chosen": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::collide": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::combined": "rust/crates/deploy/src/config/config_step.rs",
@@ -47138,6 +47032,97 @@
         "rtdb_deploy::providers::standing_step::phase": "rust/crates/deploy/src/providers/standing_step.rs"
       },
       "controls": {
+        "w25_c07_key_bucket_is_symmetric": {
+          "function": "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::is_symmetric",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+          "find": "    encrypts && default_spec\n",
+          "replace": "    encrypts || default_spec\n"
+        },
+        "w25_c07_key_bucket_part_end": {
+          "function": "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::part_end",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+          "find": "return at;",
+          "replace": "return start;"
+        },
+        "w25_c07_key_bucket_part_start": {
+          "function": "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::part_start",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+          "find": "    Some(at)\n",
+          "replace": "    Some(0)\n"
+        },
+        "w25_c07_key_bucket_region_span": {
+          "function": "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::region_span",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+          "find": "Some((start, part_end(arn, start)))",
+          "replace": "Some((start, arn.len()))"
+        },
+        "w25_c07_key_bucket_serves": {
+          "function": "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::serves",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+          "find": "    switched_on && state_enabled\n",
+          "replace": "    switched_on || state_enabled\n"
+        },
+        "w25_c07_key_bucket_spans_regions": {
+          "function": "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::spans_regions",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        },
+        "w27_c14_witness_registers_binary": {
+          "function": "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::binary",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+          "find": "    match field {\n        Some(value) => Ok(value),\n        None => Err(()),\n    }\n}\n",
+          "replace": "    match field {\n        Some(value) => Err(()),\n        None => Err(()),\n    }\n}\n"
+        },
+        "w27_c14_witness_registers_digit": {
+          "function": "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::digit",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+          "find": "    byte >= 48 && byte <= 57\n}\n",
+          "replace": "    byte >= 48 && byte < 57\n}\n"
+        },
+        "w27_c14_witness_registers_increment": {
+          "function": "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::increment",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+          "find": "    version + 1\n}\n",
+          "replace": "    version\n}\n"
+        },
+        "w27_c14_witness_registers_initial": {
+          "function": "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::initial",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+          "find": "    Some(1)\n}\n",
+          "replace": "    Some(2)\n}\n"
+        },
+        "w27_c14_witness_registers_leading": {
+          "function": "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::leading",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+          "find": "    match first {\n        Some(byte) => digit(byte) && byte != 48,\n        None => false,\n    }\n}\n",
+          "replace": "    match first {\n        Some(byte) => digit(byte) && byte >= 48,\n        None => false,\n    }\n}\n"
+        },
+        "a_missing_byte_leads_a_number": {
+          "function": "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::leading",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+          "find": "Some(byte) => digit(byte) && byte != 48,\n        None => false,",
+          "replace": "Some(byte) => digit(byte) && byte != 48,\n        None => true,",
+          "defect": "Let a number begin where there is no byte."
+        },
+        "w27_c14_witness_registers_next": {
+          "function": "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::next",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+          "find": "    match expected {\n        None => initial(),\n        Some(version) => {\n            if version == u64::MAX { None } else { Some(increment(version)) }\n        }\n    }\n}\n",
+          "replace": "    match expected {\n        None => initial(),\n        Some(version) => {\n            if version == u64::MAX { Some(version) } else { Some(increment(version)) }\n        }\n    }\n}\n"
+        },
+        "w27_c14_witness_registers_shape": {
+          "function": "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::shape",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+          "find": "    attributes == 3 && same_key\n}\n",
+          "replace": "    attributes == 3 || same_key\n}\n"
+        },
+        "w27_c14_witness_registers_version_syntax": {
+          "function": "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::version_syntax",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+          "find": "    leading(first) && digits\n}\n",
+          "replace": "    leading(first) || digits\n}\n"
+        },
         "a_bucket_name_has_no_joins": {
           "function": "rtdb_deploy::deployment::deployment_step::has_letter",
           "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
@@ -53572,6 +53557,79 @@
           "file": "rust/crates/engine/src/process_runtime_step.rs",
           "find": "Ok(count) => Cleanup::Removed(count)",
           "replace": "Ok(_) => Cleanup::Quiet"
+        }
+      }
+    },
+    "rust/crates/embedded": {
+      "areas_only": [
+        "rust/crates/embedded/src/capability/capability_step.rs",
+        "rust/crates/embedded/src/database/database_w33_step.rs",
+        "rust/crates/embedded/src/database/database_w40_step.rs",
+        "rust/crates/embedded/src/database/database_w47_step.rs",
+        "rust/crates/embedded/src/decision_log_step.rs",
+        "rust/crates/embedded/src/fold_step.rs",
+        "rust/crates/embedded/src/images/images_step.rs",
+        "rust/crates/embedded/src/journal/journal_step.rs",
+        "rust/crates/embedded/src/journal/journal_w34_step.rs",
+        "rust/crates/embedded/src/limits_step.rs",
+        "rust/crates/embedded/src/log/log_step.rs",
+        "rust/crates/embedded/src/maintenance/maintenance_step.rs",
+        "rust/crates/embedded/src/record/record_step.rs",
+        "rust/crates/embedded/src/registered/registered_step.rs",
+        "rust/crates/embedded/src/registered/registered_w41_step.rs",
+        "rust/crates/embedded/src/registered/registered_w46_step.rs",
+        "rust/crates/embedded/src/replica/replica_step.rs",
+        "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+        "rust/crates/embedded/src/session/interests/interest_step.rs",
+        "rust/crates/embedded/src/session/session_step.rs",
+        "rust/crates/embedded/src/session/session_w40_step.rs",
+        "rust/crates/embedded/src/simulation/simulation_step.rs",
+        "rust/crates/embedded/src/site/site_step.rs",
+        "rust/crates/embedded/src/site/site_w40_step.rs",
+        "rust/crates/embedded/src/upkeep/upkeep_step.rs"
+      ],
+      "required": {
+        "rtdb_embedded::journal::contract::journal_step::ends_with": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+        "rtdb_embedded::journal::contract::journal_step::holds_checkpoint": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+        "rtdb_embedded::journal::contract::journal_step::is_root": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+        "rtdb_embedded::journal::contract::journal_step::names_write": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+        "rtdb_embedded::journal::contract::journal_step::next_decision": "rust/crates/embedded/src/journal/contract/journal_step.rs"
+      },
+      "controls": {
+        "w32_c08_journal_ends_with": {
+          "function": "rtdb_embedded::journal::contract::journal_step::ends_with",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+          "find": "    end == appended\n",
+          "replace": "    end >= appended\n",
+          "defect": "A journal that went past the appended decision counts as ending with it."
+        },
+        "w32_c08_journal_holds_checkpoint": {
+          "function": "rtdb_embedded::journal::contract::journal_step::holds_checkpoint",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+          "find": "is_root(root, through, same_image) && ends_with(after, before)",
+          "replace": "is_root(root, through, same_image)",
+          "defect": "A checkpoint that dropped decisions counts as held."
+        },
+        "w32_c08_journal_is_root": {
+          "function": "rtdb_embedded::journal::contract::journal_step::is_root",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+          "find": "fn is_root(root: u64, through: u64, same_image: bool) -> bool {\n    root == through && same_image",
+          "replace": "fn is_root(root: u64, through: u64, same_image: bool) -> bool {\n    root >= through && same_image",
+          "defect": "A root for another prefix counts as the checkpoint."
+        },
+        "w32_c08_journal_names_write": {
+          "function": "rtdb_embedded::journal::contract::journal_step::names_write",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+          "find": "    receipt.0 == sent.0 && receipt.1 == sent.1\n",
+          "replace": "    receipt.1 == sent.1\n",
+          "defect": "The receipt of a decision counts for the checkpoint at its position."
+        },
+        "w32_c08_journal_next_decision": {
+          "function": "rtdb_embedded::journal::contract::journal_step::next_decision",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+          "find": "{ Some(end + 1) } else",
+          "replace": "{ Some(end) } else",
+          "defect": "An append takes the position of the decision before it."
         }
       }
     },
@@ -60959,96 +61017,6 @@
           "file": "rust/crates/flight-sql/src/service_w50_step.rs",
           "find": "            if cookie || forwarded { return Some(Conflict::Ambiguous); }",
           "replace": "            if cookie { return Some(Conflict::Ambiguous); }"
-        }
-      }
-    },
-    "rust/crates/flush-cut": {
-      "required": {
-        "rtdb_flush_cut::cut_step::at_cut": "rust/crates/flush-cut/src/cut_step.rs",
-        "rtdb_flush_cut::cut_step::both_bytes": "rust/crates/flush-cut/src/cut_step.rs",
-        "rtdb_flush_cut::cut_step::cut_bytes": "rust/crates/flush-cut/src/cut_step.rs",
-        "rtdb_flush_cut::cut_step::is_due": "rust/crates/flush-cut/src/cut_step.rs",
-        "rtdb_flush_cut::cut_step::is_full": "rust/crates/flush-cut/src/cut_step.rs",
-        "rtdb_flush_cut::cut_step::leaf_budget": "rust/crates/flush-cut/src/cut_step.rs",
-        "rtdb_flush_cut::cut_step::precedes": "rust/crates/flush-cut/src/cut_step.rs",
-        "rtdb_flush_cut::cut_step::source": "rust/crates/flush-cut/src/cut_step.rs",
-        "rtdb_flush_cut::cut_step::weighing_bytes": "rust/crates/flush-cut/src/cut_step.rs",
-        "rtdb_flush_cut::cut_step::with_label": "rust/crates/flush-cut/src/cut_step.rs",
-        "rtdb_flush_cut::receipt::observe": "rust/crates/flush-cut/src/receipt.rs"
-      },
-      "controls": {
-        "a_frozen_cut_accepts_an_earlier_position": {
-          "function": "rtdb_flush_cut::cut_step::at_cut",
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
-          "find": "Some(at) => at == through, None => false",
-          "replace": "Some(at) => at <= through, None => false"
-        },
-        "a_leaf_bypasses_the_weighing_charge": {
-          "function": "rtdb_flush_cut::cut_step::leaf_budget",
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
-          "find": "Some(weighing_bytes(rows))",
-          "replace": "Some(0)"
-        },
-        "a_reserved_table_becomes_a_file": {
-          "function": "rtdb_flush_cut::cut_step::source",
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
-          "find": "else if local { Source::Reserved }",
-          "replace": "else if !local { Source::Reserved }"
-        },
-        "flush_cut_receipt_observe_ignores_rows": {
-          "function": "rtdb_flush_cut::receipt::observe",
-          "file": "rust/crates/flush-cut/src/receipt.rs",
-          "find": "summary = earlier_horizon(summary, next);",
-          "replace": "let _ = next;"
-        },
-        "w19_c01_cut_both_bytes": {
-          "function": "rtdb_flush_cut::cut_step::both_bytes",
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
-          "find": "Some(metadata + directory)",
-          "replace": "Some(metadata)"
-        },
-        "w19_c01_cut_cut_bytes": {
-          "function": "rtdb_flush_cut::cut_step::cut_bytes",
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
-          "find": "if unpublished < 2 { 1 } else { unpublished / 2 }",
-          "replace": "unpublished / 2"
-        },
-        "w19_c01_cut_is_due": {
-          "function": "rtdb_flush_cut::cut_step::is_due",
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
-          "find": "    live >= bytes || aged\n",
-          "replace": "    live >= bytes\n"
-        },
-        "w19_c01_cut_is_full": {
-          "function": "rtdb_flush_cut::cut_step::is_full",
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
-          "find": "    pending >= most\n",
-          "replace": "    pending > most\n"
-        },
-        "w19_c01_cut_precedes": {
-          "function": "rtdb_flush_cut::cut_step::precedes",
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
-          "find": "Some(at) => holds_rows && at > through,",
-          "replace": "Some(at) => holds_rows && at >= through,"
-        },
-        "an_unflushed_table_precedes_the_cut": {
-          "function": "rtdb_flush_cut::cut_step::precedes",
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
-          "find": "None => false,",
-          "replace": "None => holds_rows,",
-          "defect": "Put a table that was never flushed behind the cut."
-        },
-        "w19_c01_cut_weighing_bytes": {
-          "function": "rtdb_flush_cut::cut_step::weighing_bytes",
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
-          "find": "else { rows * 64 + 1024 }",
-          "replace": "else { rows * 64 }"
-        },
-        "w19_c01_cut_with_label": {
-          "function": "rtdb_flush_cut::cut_step::with_label",
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
-          "find": "Some(total + label + value)",
-          "replace": "Some(total + label)"
         }
       }
     },
@@ -108349,52 +108317,6 @@
         }
       }
     },
-    "rust/crates/journal": {
-      "required": {
-        "rtdb_journal::journal_step::ends_with": "rust/crates/journal/src/journal_step.rs",
-        "rtdb_journal::journal_step::holds_checkpoint": "rust/crates/journal/src/journal_step.rs",
-        "rtdb_journal::journal_step::is_root": "rust/crates/journal/src/journal_step.rs",
-        "rtdb_journal::journal_step::names_write": "rust/crates/journal/src/journal_step.rs",
-        "rtdb_journal::journal_step::next_decision": "rust/crates/journal/src/journal_step.rs"
-      },
-      "controls": {
-        "w32_c08_journal_ends_with": {
-          "function": "rtdb_journal::journal_step::ends_with",
-          "file": "rust/crates/journal/src/journal_step.rs",
-          "find": "    end == appended\n",
-          "replace": "    end >= appended\n",
-          "defect": "A journal that went past the appended decision counts as ending with it."
-        },
-        "w32_c08_journal_holds_checkpoint": {
-          "function": "rtdb_journal::journal_step::holds_checkpoint",
-          "file": "rust/crates/journal/src/journal_step.rs",
-          "find": "is_root(root, through, same_image) && ends_with(after, before)",
-          "replace": "is_root(root, through, same_image)",
-          "defect": "A checkpoint that dropped decisions counts as held."
-        },
-        "w32_c08_journal_is_root": {
-          "function": "rtdb_journal::journal_step::is_root",
-          "file": "rust/crates/journal/src/journal_step.rs",
-          "find": "fn is_root(root: u64, through: u64, same_image: bool) -> bool {\n    root == through && same_image",
-          "replace": "fn is_root(root: u64, through: u64, same_image: bool) -> bool {\n    root >= through && same_image",
-          "defect": "A root for another prefix counts as the checkpoint."
-        },
-        "w32_c08_journal_names_write": {
-          "function": "rtdb_journal::journal_step::names_write",
-          "file": "rust/crates/journal/src/journal_step.rs",
-          "find": "    receipt.0 == sent.0 && receipt.1 == sent.1\n",
-          "replace": "    receipt.1 == sent.1\n",
-          "defect": "The receipt of a decision counts for the checkpoint at its position."
-        },
-        "w32_c08_journal_next_decision": {
-          "function": "rtdb_journal::journal_step::next_decision",
-          "file": "rust/crates/journal/src/journal_step.rs",
-          "find": "{ Some(end + 1) } else",
-          "replace": "{ Some(end) } else",
-          "defect": "An append takes the position of the decision before it."
-        }
-      }
-    },
     "rust/crates/keys": {
       "features": [
         "key-home"
@@ -149252,107 +149174,6 @@
         "key-home"
       ]
     },
-    "rust/crates/record-payload": {
-      "required": {
-        "rtdb_record_payload::record_payload_step::assigned_after": "rust/crates/record-payload/src/record_payload_step.rs",
-        "rtdb_record_payload::record_payload_step::body_length": "rust/crates/record-payload/src/record_payload_step.rs",
-        "rtdb_record_payload::record_payload_step::compressible": "rust/crates/record-payload/src/record_payload_step.rs",
-        "rtdb_record_payload::record_payload_step::framing": "rust/crates/record-payload/src/record_payload_step.rs",
-        "rtdb_record_payload::record_payload_step::is_record": "rust/crates/record-payload/src/record_payload_step.rs",
-        "rtdb_record_payload::record_payload_step::is_spent": "rust/crates/record-payload/src/record_payload_step.rs",
-        "rtdb_record_payload::record_payload_step::is_whole": "rust/crates/record-payload/src/record_payload_step.rs",
-        "rtdb_record_payload::record_payload_step::salted_length": "rust/crates/record-payload/src/record_payload_step.rs",
-        "rtdb_record_payload::record_payload_step::saves_space": "rust/crates/record-payload/src/record_payload_step.rs",
-        "rtdb_record_payload::record_payload_step::seals_again": "rust/crates/record-payload/src/record_payload_step.rs",
-        "rtdb_record_payload::record_payload_step::wire_length": "rust/crates/record-payload/src/record_payload_step.rs"
-      },
-      "controls": {
-        "w18_c06_record_assigned_after": {
-          "function": "rtdb_record_payload::record_payload_step::assigned_after",
-          "file": "rust/crates/record-payload/src/record_payload_step.rs",
-          "find": "-> u16 {\n    if assigned >= most { 1 }",
-          "replace": "-> u16 {\n    if assigned >= most { 0 }",
-          "defect": "Forgets the record that begins a new keyring."
-        },
-        "w18_c06_record_body_length": {
-          "function": "rtdb_record_payload::record_payload_step::body_length",
-          "file": "rust/crates/record-payload/src/record_payload_step.rs",
-          "find": "if length > most || length <= held {",
-          "replace": "if length > most {",
-          "defect": "Takes a compressed body that states less than it holds."
-        },
-        "w18_c06_record_compressible": {
-          "function": "rtdb_record_payload::record_payload_step::compressible",
-          "file": "rust/crates/record-payload/src/record_payload_step.rs",
-          "find": "    64 <= length && length <= most\n",
-          "replace": "    length <= most\n",
-          "defect": "Compresses a body that is too short to gain by it."
-        },
-        "w18_c06_record_framing": {
-          "function": "rtdb_record_payload::record_payload_step::framing",
-          "file": "rust/crates/record-payload/src/record_payload_step.rs",
-          "find": "        1 => Some(Framing::Plain),\n",
-          "replace": "        1 => Some(Framing::Compressed),\n",
-          "defect": "Reads a plain payload as a compressed one."
-        },
-        "three_chunks_are_a_compressed_payload": {
-          "function": "rtdb_record_payload::record_payload_step::framing",
-          "file": "rust/crates/record-payload/src/record_payload_step.rs",
-          "find": "        2 => Some(Framing::Compressed),",
-          "replace": "        2 | 3 => Some(Framing::Compressed),",
-          "defect": "Read a page of three chunks as a compressed payload."
-        },
-        "w18_c06_record_is_record": {
-          "function": "rtdb_record_payload::record_payload_step::is_record",
-          "file": "rust/crates/record-payload/src/record_payload_step.rs",
-          "find": "    ours && pages == 1\n",
-          "replace": "    pages == 1\n",
-          "defect": "Takes a record of another family."
-        },
-        "w18_c06_record_is_spent": {
-          "function": "rtdb_record_payload::record_payload_step::is_spent",
-          "file": "rust/crates/record-payload/src/record_payload_step.rs",
-          "find": "    assigned >= most\n",
-          "replace": "    assigned > most\n",
-          "defect": "Seals one record more under a keyring than it may."
-        },
-        "w18_c06_record_is_whole": {
-          "function": "rtdb_record_payload::record_payload_step::is_whole",
-          "file": "rust/crates/record-payload/src/record_payload_step.rs",
-          "find": "    written == stated\n",
-          "replace": "    true\n",
-          "defect": "Takes a block that gave fewer bytes than it states."
-        },
-        "w18_c06_record_salted_length": {
-          "function": "rtdb_record_payload::record_payload_step::salted_length",
-          "file": "rust/crates/record-payload/src/record_payload_step.rs",
-          "find": "Some(32 + body)",
-          "replace": "Some(body)",
-          "defect": "Leaves no room for the salt."
-        },
-        "w18_c06_record_saves_space": {
-          "function": "rtdb_record_payload::record_payload_step::saves_space",
-          "file": "rust/crates/record-payload/src/record_payload_step.rs",
-          "find": "    block < body && budget < body - block && 4 < body - block - budget\n",
-          "replace": "    block < body\n",
-          "defect": "Stores a block that saves less than its second chunk costs."
-        },
-        "w18_c06_record_seals_again": {
-          "function": "rtdb_record_payload::record_payload_step::seals_again",
-          "file": "rust/crates/record-payload/src/record_payload_step.rs",
-          "find": "    attempt == 0 && expired\n",
-          "replace": "    attempt == 0\n",
-          "defect": "Tries again after a refusal that no new lease heals."
-        },
-        "w18_c06_record_wire_length": {
-          "function": "rtdb_record_payload::record_payload_step::wire_length",
-          "file": "rust/crates/record-payload/src/record_payload_step.rs",
-          "find": "Some(36 + block)",
-          "replace": "Some(block)",
-          "defect": "Leaves the salt and the length out of the room for a payload."
-        }
-      }
-    },
     "rust/crates/recovery-proof": {
       "required": {
         "rtdb_recovery_proof::bucket_step::admission": "rust/crates/recovery-proof/src/bucket_step.rs",
@@ -151105,691 +150926,6 @@
           "find": "    supplied && !has_previous",
           "replace": "    supplied && has_previous"
         }
-      }
-    },
-    "rust/crates/restore-plan": {
-      "required": {
-        "rtdb_restore_plan::admit_step::awaits_register": "rust/crates/restore-plan/src/admit_step.rs",
-        "rtdb_restore_plan::admit_step::looks_up_time": "rust/crates/restore-plan/src/admit_step.rs",
-        "rtdb_restore_plan::admit_step::seat_stands": "rust/crates/restore-plan/src/admit_step.rs",
-        "rtdb_restore_plan::attempt_run::AttemptRun::step": "rust/crates/restore-plan/src/attempt_run.rs",
-        "rtdb_restore_plan::attempt_run::begin": "rust/crates/restore-plan/src/attempt_run.rs",
-        "rtdb_restore_plan::attempt_run::decline": "rust/crates/restore-plan/src/attempt_run.rs",
-        "rtdb_restore_plan::evidence_step::cap_time": "rust/crates/restore-plan/src/evidence_step.rs",
-        "rtdb_restore_plan::evidence_step::follows_same": "rust/crates/restore-plan/src/evidence_step.rs",
-        "rtdb_restore_plan::evidence_step::stands_unwoken": "rust/crates/restore-plan/src/evidence_step.rs",
-        "rtdb_restore_plan::evidence_step::unmoved": "rust/crates/restore-plan/src/evidence_step.rs",
-        "rtdb_restore_plan::expose_run::ExposeRun::shows_only_a_registered_head": "rust/crates/restore-plan/src/expose_run.rs",
-        "rtdb_restore_plan::expose_run::ExposeRun::step": "rust/crates/restore-plan/src/expose_run.rs",
-        "rtdb_restore_plan::expose_run::begin": "rust/crates/restore-plan/src/expose_run.rs",
-        "rtdb_restore_plan::floor_step::birth_floor": "rust/crates/restore-plan/src/floor_step.rs",
-        "rtdb_restore_plan::floor_step::loss_floor": "rust/crates/restore-plan/src/floor_step.rs",
-        "rtdb_restore_plan::floor_step::reads_recorded": "rust/crates/restore-plan/src/floor_step.rs",
-        "rtdb_restore_plan::floor_step::source": "rust/crates/restore-plan/src/floor_step.rs",
-        "rtdb_restore_plan::floor_step::stands_on_birth": "rust/crates/restore-plan/src/floor_step.rs",
-        "rtdb_restore_plan::give_up_run::GiveUpRun::no_mark_goes_before_the_word": "rust/crates/restore-plan/src/give_up_run.rs",
-        "rtdb_restore_plan::give_up_run::GiveUpRun::step": "rust/crates/restore-plan/src/give_up_run.rs",
-        "rtdb_restore_plan::give_up_run::begin": "rust/crates/restore-plan/src/give_up_run.rs",
-        "rtdb_restore_plan::judge_step::evidence": "rust/crates/restore-plan/src/judge_step.rs",
-        "rtdb_restore_plan::judge_step::hidden": "rust/crates/restore-plan/src/judge_step.rs",
-        "rtdb_restore_plan::judge_step::kept": "rust/crates/restore-plan/src/judge_step.rs",
-        "rtdb_restore_plan::mark_run::MarkRun::no_mark_without_its_due": "rust/crates/restore-plan/src/mark_run.rs",
-        "rtdb_restore_plan::mark_run::MarkRun::step": "rust/crates/restore-plan/src/mark_run.rs",
-        "rtdb_restore_plan::mark_run::begin": "rust/crates/restore-plan/src/mark_run.rs",
-        "rtdb_restore_plan::order_step::at_head": "rust/crates/restore-plan/src/order_step.rs",
-        "rtdb_restore_plan::order_step::ordered": "rust/crates/restore-plan/src/order_step.rs",
-        "rtdb_restore_plan::path_step::decided": "rust/crates/restore-plan/src/path_step.rs",
-        "rtdb_restore_plan::path_step::enter": "rust/crates/restore-plan/src/path_step.rs",
-        "rtdb_restore_plan::path_step::fit": "rust/crates/restore-plan/src/path_step.rs",
-        "rtdb_restore_plan::path_step::left": "rust/crates/restore-plan/src/path_step.rs",
-        "rtdb_restore_plan::path_step::resume": "rust/crates/restore-plan/src/path_step.rs",
-        "rtdb_restore_plan::plan_step::base_needs_settle": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::committed_page_valid": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::cut_time_agrees": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::passed_answers_due": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::private_scope_valid": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::receipt_identity_matches": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::restore_deadlines_empty": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::restore_epoch_matches": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::rewind_record_valid": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::starts_resumed": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::unreadable_answer_floor": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::unscoped_head_shows_restore": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::unwoken_birth_matches": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::port_step::time_or_least": "rust/crates/restore-plan/src/port_step.rs",
-        "rtdb_restore_plan::record_step::expected_cap": "rust/crates/restore-plan/src/record_step.rs",
-        "rtdb_restore_plan::record_step::first_kept": "rust/crates/restore-plan/src/record_step.rs",
-        "rtdb_restore_plan::record_step::keeps_fork": "rust/crates/restore-plan/src/record_step.rs",
-        "rtdb_restore_plan::record_step::lapsed": "rust/crates/restore-plan/src/record_step.rs",
-        "rtdb_restore_plan::record_step::recorded_time": "rust/crates/restore-plan/src/record_step.rs",
-        "rtdb_restore_plan::record_step::review_at": "rust/crates/restore-plan/src/record_step.rs",
-        "rtdb_restore_plan::restore_step::ends_answers": "rust/crates/restore-plan/src/restore_step.rs",
-        "rtdb_restore_plan::restore_step::fence_time": "rust/crates/restore-plan/src/restore_step.rs",
-        "rtdb_restore_plan::restore_step::hand": "rust/crates/restore-plan/src/restore_step.rs",
-        "rtdb_restore_plan::restore_step::has_moved": "rust/crates/restore-plan/src/restore_step.rs",
-        "rtdb_restore_plan::restore_step::is_consistent": "rust/crates/restore-plan/src/restore_step.rs",
-        "rtdb_restore_plan::restore_step::knows_format": "rust/crates/restore-plan/src/restore_step.rs",
-        "rtdb_restore_plan::restore_step::leaves_nothing": "rust/crates/restore-plan/src/restore_step.rs",
-        "rtdb_restore_plan::restore_step::owes_none": "rust/crates/restore-plan/src/restore_step.rs",
-        "rtdb_restore_plan::restore_step::shown_cap": "rust/crates/restore-plan/src/restore_step.rs",
-        "rtdb_restore_plan::rewind_run::RewindRun::step": "rust/crates/restore-plan/src/rewind_run.rs",
-        "rtdb_restore_plan::rewind_run::begin": "rust/crates/restore-plan/src/rewind_run.rs",
-        "rtdb_restore_plan::show_run::ShowRun::step": "rust/crates/restore-plan/src/show_run.rs",
-        "rtdb_restore_plan::show_run::begin": "rust/crates/restore-plan/src/show_run.rs",
-        "rtdb_restore_plan::word_run::WordRun::step": "rust/crates/restore-plan/src/word_run.rs",
-        "rtdb_restore_plan::word_run::begin": "rust/crates/restore-plan/src/word_run.rs"
-      },
-      "controls": {
-        "show_unregistered_head": {
-          "function": "rtdb_restore_plan::expose_run::ExposeRun::shows_only_a_registered_head",
-          "file": "rust/crates/restore-plan/src/expose_run.rs",
-          "find": "ensures stored(), registered(),",
-          "replace": "ensures stored(), !registered(),",
-          "defect": "Show a stored head before registration."
-        },
-        "release_before_word": {
-          "function": "rtdb_restore_plan::give_up_run::GiveUpRun::no_mark_goes_before_the_word",
-          "file": "rust/crates/restore-plan/src/give_up_run.rs",
-          "find": "ensures open(), worded(),",
-          "replace": "ensures open(), !worded(),",
-          "defect": "Release the mark before recording the word."
-        },
-        "mark_disarmed_round": {
-          "function": "rtdb_restore_plan::mark_run::MarkRun::no_mark_without_its_due",
-          "file": "rust/crates/restore-plan/src/mark_run.rs",
-          "find": "ensures bare(round), armed(round),",
-          "replace": "ensures bare(round), !armed(round),",
-          "defect": "Mark a round without arming its due."
-        },
-        "attempt_releases_before_send": {
-          "function": "rtdb_restore_plan::attempt_run::begin",
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
-          "find": "Next::Ask(Ask::Send, AttemptRun { known, stage: Stage::Sending })",
-          "replace": "Next::Ask(Ask::Release, AttemptRun { known, stage: Stage::Releasing(None) })",
-          "defect": "Release an append reservation before establishing an empty fence."
-        },
-        "attempt_unmarks_reserved": {
-          "function": "rtdb_restore_plan::attempt_run::decline",
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
-          "find": "Known::Reserved => Next::Ask(Ask::Fence, AttemptRun { known, stage: Stage::Fencing(why) })",
-          "replace": "Known::Reserved => Next::Ask(Ask::Unmark, AttemptRun { known, stage: Stage::Unmarking(why) })",
-          "defect": "Unmark a reserved attempt without fencing the segment."
-        },
-        "attempt_claims_return_on_send": {
-          "function": "rtdb_restore_plan::attempt_run::AttemptRun::step",
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
-          "find": "(Stage::Sending, Told::Sent) => Next::Ask(Ask::Land, AttemptRun { known, stage: Stage::Landing })",
-          "replace": "(Stage::Sending, Told::Sent) => Next::Done(Ok(Ended::Unchanged))",
-          "defect": "Report an unchanged head on send before the attempt has been returned."
-        },
-        "expose_skips_registration": {
-          "function": "rtdb_restore_plan::expose_run::ExposeRun::step",
-          "file": "rust/crates/restore-plan/src/expose_run.rs",
-          "find": "Next::Ask(Ask::Register, ExposeRun { scoped, stage: Stage::Register })",
-          "replace": "Next::Ask(Ask::Show, ExposeRun { scoped, stage: Stage::Show })",
-          "defect": "Show a stored object before registering its head."
-        },
-        "give_up_skips_judgment": {
-          "function": "rtdb_restore_plan::give_up_run::begin",
-          "file": "rust/crates/restore-plan/src/give_up_run.rs",
-          "find": "Next::Ask(Ask::Judge, GiveUpRun { hidden, stage: Stage::Judge })",
-          "replace": "Next::Ask(Ask::Word, GiveUpRun { hidden, stage: Stage::Word })",
-          "defect": "Write the refusal before learning whether the attempt is open."
-        },
-        "give_up_claims_settled_as_abandoned": {
-          "function": "rtdb_restore_plan::give_up_run::GiveUpRun::step",
-          "file": "rust/crates/restore-plan/src/give_up_run.rs",
-          "find": "(Stage::Judge, Told::Settles) => Next::Done(Ok(false))",
-          "replace": "(Stage::Judge, Told::Settles) => Next::Done(Ok(true))",
-          "defect": "Report successful abandonment for an attempt that settles."
-        },
-        "mark_arms_before_read": {
-          "function": "rtdb_restore_plan::mark_run::begin",
-          "file": "rust/crates/restore-plan/src/mark_run.rs",
-          "find": "Next::Ask(Ask::Read { round: rounds }, MarkRun { round: rounds, stage: Stage::Read })",
-          "replace": "Next::Ask(Ask::Arm { round: rounds }, MarkRun { round: rounds, stage: Stage::Arm })",
-          "defect": "Arm the first round without checking that the head is bare."
-        },
-        "mark_skips_arm": {
-          "function": "rtdb_restore_plan::mark_run::MarkRun::step",
-          "file": "rust/crates/restore-plan/src/mark_run.rs",
-          "find": "(Stage::Read, Told::Bare) => Next::Ask(Ask::Arm { round }, MarkRun { round, stage: Stage::Arm })",
-          "replace": "(Stage::Read, Told::Bare) => Next::Ask(Ask::Mark { round }, MarkRun { round, stage: Stage::Mark })",
-          "defect": "Mark a bare head before arming its round."
-        },
-        "rewind_flushes_before_judgment": {
-          "function": "rtdb_restore_plan::rewind_run::begin",
-          "file": "rust/crates/restore-plan/src/rewind_run.rs",
-          "find": "Next::Ask(Ask::Judge, RewindRun { hidden, stage: Stage::Judge })",
-          "replace": "Next::Ask(Ask::Flush, RewindRun { hidden, stage: Stage::Flush { position: 0 } })",
-          "defect": "Flush at position zero before obtaining a rewind order."
-        },
-        "rewind_reuses_last_place": {
-          "function": "rtdb_restore_plan::rewind_run::RewindRun::step",
-          "file": "rust/crates/restore-plan/src/rewind_run.rs",
-          "find": "Told::Stands { last, at }) => if last < at {",
-          "replace": "Told::Stands { last, at }) => if last <= at {",
-          "defect": "Accept a place equal to the last one already given."
-        },
-        "show_assumes_archive": {
-          "function": "rtdb_restore_plan::show_run::begin",
-          "file": "rust/crates/restore-plan/src/show_run.rs",
-          "find": "Next::Ask(Ask::Archived, ShowRun { scoped, stage: Stage::Archived })",
-          "replace": "Next::Ask(Ask::Receipt, ShowRun { scoped, stage: Stage::Receipt { kept: false } })",
-          "defect": "Request a receipt before establishing that the pack is archived."
-        },
-        "show_skips_parking": {
-          "function": "rtdb_restore_plan::show_run::ShowRun::step",
-          "file": "rust/crates/restore-plan/src/show_run.rs",
-          "find": "Next::Ask(Ask::Park, ShowRun { scoped, stage: Stage::Park })",
-          "replace": "Next::Ask(Ask::Show, ShowRun { scoped, stage: Stage::Show })",
-          "defect": "Show the restored head before parking it."
-        },
-        "word_stores_before_base": {
-          "function": "rtdb_restore_plan::word_run::begin",
-          "file": "rust/crates/restore-plan/src/word_run.rs",
-          "find": "Next::Ask(Ask::Base, WordRun::Base)",
-          "replace": "Next::Ask(Ask::Store, WordRun::Store)",
-          "defect": "Store the restore word before establishing its base."
-        },
-        "word_finishes_without_keys": {
-          "function": "rtdb_restore_plan::word_run::WordRun::step",
-          "file": "rust/crates/restore-plan/src/word_run.rs",
-          "find": "(WordRun::Store, Told::Done) => Next::Ask(Ask::Keys, WordRun::Keys)",
-          "replace": "(WordRun::Store, Told::Done) => Next::Done(Ok(()))",
-          "defect": "Report success after storing the word while the keys are still outstanding."
-        },
-        "restore_plan_step_committed_page_valid_ignores_count": {
-          "function": "rtdb_restore_plan::plan_step::committed_page_valid",
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "fn committed_page_valid(same_segment: bool, same_lsn: bool, record_count: usize) -> bool {\n    same_segment && same_lsn && record_count == 1\n}",
-          "replace": "fn committed_page_valid(same_segment: bool, same_lsn: bool, record_count: usize) -> bool {\n    let _ = record_count;\n    same_segment && same_lsn\n}"
-        },
-        "w14_c02_record_step_expected_cap": {
-          "function": "rtdb_restore_plan::record_step::expected_cap",
-          "file": "rust/crates/restore-plan/src/record_step.rs",
-          "find": "if position > 0 { cut_time } else { None }",
-          "replace": "{ let _ = position; cut_time }"
-        },
-        "w14_c02_record_step_first_kept": {
-          "function": "rtdb_restore_plan::record_step::first_kept",
-          "file": "rust/crates/restore-plan/src/record_step.rs",
-          "find": "if floor <= other { floor } else { other }",
-          "replace": "if floor <= other { other } else { floor }"
-        },
-        "w14_c02_record_step_keeps_fork": {
-          "function": "rtdb_restore_plan::record_step::keeps_fork",
-          "file": "rust/crates/restore-plan/src/record_step.rs",
-          "find": "            None => false,\n        },",
-          "replace": "            None => true,\n        },"
-        },
-        "w14_c02_record_step_lapsed": {
-          "function": "rtdb_restore_plan::record_step::lapsed",
-          "file": "rust/crates/restore-plan/src/record_step.rs",
-          "find": "if time <= limit { Some(time) } else { None }",
-          "replace": "if time < limit { Some(time) } else { None }"
-        },
-        "w14_c02_record_step_recorded_time": {
-          "function": "rtdb_restore_plan::record_step::recorded_time",
-          "file": "rust/crates/restore-plan/src/record_step.rs",
-          "find": "if time == i64::MIN { None } else { Some(time) }",
-          "replace": "if time == i64::MIN { Some(time) } else { Some(time) }"
-        },
-        "w14_c02_record_step_review_at": {
-          "function": "rtdb_restore_plan::record_step::review_at",
-          "file": "rust/crates/restore-plan/src/record_step.rs",
-          "find": "{ now + wait } else { i64::MAX }",
-          "replace": "{ now + wait } else { now }"
-        },
-        "w15_c02_evidence_cap_time": {
-          "function": "rtdb_restore_plan::evidence_step::cap_time",
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
-          "find": "None => i64::MIN,",
-          "replace": "None => 0,"
-        },
-        "w15_c02_evidence_follows_same": {
-          "function": "rtdb_restore_plan::evidence_step::follows_same",
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
-          "find": "(None, None) => true,",
-          "replace": "(None, None) => false,"
-        },
-        "w15_c02_evidence_stands_unwoken": {
-          "function": "rtdb_restore_plan::evidence_step::stands_unwoken",
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
-        },
-        "w15_c02_evidence_unmoved": {
-          "function": "rtdb_restore_plan::evidence_step::unmoved",
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
-          "find": "    now == judged\n}",
-          "replace": "    now >= judged\n}"
-        },
-        "w16_c04_restore_awaits_register": {
-          "function": "rtdb_restore_plan::admit_step::awaits_register",
-          "file": "rust/crates/restore-plan/src/admit_step.rs",
-          "find": "None => true,",
-          "replace": "None => false,"
-        },
-        "w16_c04_restore_looks_up_time": {
-          "function": "rtdb_restore_plan::admit_step::looks_up_time",
-          "file": "rust/crates/restore-plan/src/admit_step.rs",
-          "find": "    at_birth && !timed\n",
-          "replace": "    let _ = timed;\n    at_birth\n"
-        },
-        "w16_c04_restore_seat_stands": {
-          "function": "rtdb_restore_plan::admit_step::seat_stands",
-          "file": "rust/crates/restore-plan/src/admit_step.rs",
-          "find": "seat_epoch == granted_epoch && over_head\n}",
-          "replace": "{ let _ = (seat_epoch, granted_epoch); over_head }\n}"
-        },
-        "w18_c02_restore_ends_answers": {
-          "function": "rtdb_restore_plan::restore_step::ends_answers",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "floor > 0",
-          "replace": "floor > 1",
-          "defect": "Leaves the answer at the first version readable."
-        },
-        "w18_c02_restore_fence_time": {
-          "function": "rtdb_restore_plan::restore_step::fence_time",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "Some(None) | None => i64::MIN",
-          "replace": "Some(None) | None => 0",
-          "defect": "Holds a restore above a time that no fence names."
-        },
-        "w18_c02_restore_hand": {
-          "function": "rtdb_restore_plan::restore_step::hand",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "    if recovered {",
-          "replace": "    if recovered && !pending {",
-          "defect": "Sends a record again that an earlier writer committed."
-        },
-        "w18_c02_restore_has_moved": {
-          "function": "rtdb_restore_plan::restore_step::has_moved",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "fn has_moved(found: u64, expected: u64) -> bool {\n    found != expected",
-          "replace": "fn has_moved(found: u64, expected: u64) -> bool {\n    found > expected",
-          "defect": "Restores over a head older than the one read."
-        },
-        "w18_c02_restore_is_consistent": {
-          "function": "rtdb_restore_plan::restore_step::is_consistent",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "sealed && names_cut\n",
-          "replace": "(sealed || names_cut)\n",
-          "defect": "Takes a receipt whose marker names another cut."
-        },
-        "w18_c02_restore_knows_format": {
-          "function": "rtdb_restore_plan::restore_step::knows_format",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "    rewind || given_up\n}",
-          "replace": "    rewind\n}",
-          "defect": "A restore that was given up has no recognized format."
-        },
-        "w18_c02_restore_leaves_nothing": {
-          "function": "rtdb_restore_plan::restore_step::leaves_nothing",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "fn leaves_nothing(standing: Option<bool>) -> bool {\n    match standing {\n        Some(standing) => standing,\n        None => true",
-          "replace": "fn leaves_nothing(standing: Option<bool>) -> bool {\n    match standing {\n        Some(standing) => standing,\n        None => false",
-          "defect": "Gives up a restore of a log that holds no mark."
-        },
-        "w18_c02_restore_owes_none": {
-          "function": "rtdb_restore_plan::restore_step::owes_none",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "Some(scoped) => !scoped",
-          "replace": "Some(scoped) => scoped",
-          "defect": "Lets a log go whose head can owe a restore."
-        },
-        "w18_c02_restore_shown_cap": {
-          "function": "rtdb_restore_plan::restore_step::shown_cap",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "None => asked",
-          "replace": "None => 0",
-          "defect": "Reports another time than was asked for."
-        },
-        "w19_c02_restore_time_or_least": {
-          "function": "rtdb_restore_plan::port_step::time_or_least",
-          "file": "rust/crates/restore-plan/src/port_step.rs",
-          "find": "        None => i64::MIN,\n    }\n",
-          "replace": "        None => 0,\n    }\n"
-        },
-        "one_agreement_gives_the_birth_floor": {
-          "function": "rtdb_restore_plan::floor_step::birth_floor",
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
-          "find": "if own && at == cut {",
-          "replace": "if own || at == cut {",
-          "defect": "Takes a floor from a birth record that agrees in one of two ways."
-        },
-        "a_head_that_never_parked_has_a_time": {
-          "function": "rtdb_restore_plan::floor_step::reads_recorded",
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
-          "find": "{ parked && recorded && !unwoken }",
-          "replace": "{ (parked || recorded) && !unwoken }",
-          "defect": "Reads a recorded time that is absent, or from a head that is not parked."
-        },
-        "a_woken_fork_counts_as_unwoken": {
-          "function": "rtdb_restore_plan::floor_step::source",
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
-          "find": "} else if unwoken {",
-          "replace": "} else if !unwoken {",
-          "defect": "Swaps a fork that woke and one that never did."
-        },
-        "a_successor_stands_on_any_image": {
-          "function": "rtdb_restore_plan::floor_step::stands_on_birth",
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
-          "find": "{ same_image && !after_loss }",
-          "replace": "{ same_image || !after_loss }",
-          "defect": "Stands on a birth root of another image."
-        },
-        "history_before_the_floor_is_kept": {
-          "function": "rtdb_restore_plan::judge_step::kept",
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
-          "find": "-> bool { floor <= position }",
-          "replace": "-> bool { position <= floor }",
-          "defect": "Keeps the history before the floor and drops the rest."
-        },
-        "a_restore_to_the_head_moves_it": {
-          "function": "rtdb_restore_plan::order_step::at_head",
-          "file": "rust/crates/restore-plan/src/order_step.rs",
-          "find": "-> bool { cut >= head }",
-          "replace": "-> bool { cut > head }",
-          "defect": "Moves the head for a restore to the head itself."
-        },
-        "an_unrooted_cut_is_rewound_to": {
-          "function": "rtdb_restore_plan::order_step::ordered",
-          "file": "rust/crates/restore-plan/src/order_step.rs",
-          "find": "(false, false) => RestoreOrder::Unrooted,",
-          "replace": "(false, false) => RestoreOrder::Rewind(cut),",
-          "defect": "Orders a rewind to a cut that has no root."
-        },
-        "a_rewind_word_decides_nothing": {
-          "function": "rtdb_restore_plan::path_step::decided",
-          "file": "rust/crates/restore-plan/src/path_step.rs",
-          "find": "matches!(word, KeyWord::Rewind | KeyWord::GivenUp)",
-          "replace": "matches!(word, KeyWord::GivenUp)",
-          "defect": "Asks for the keepers of a restore that is committed."
-        },
-        "an_unrecorded_order_counts_as_recorded": {
-          "function": "rtdb_restore_plan::path_step::enter",
-          "file": "rust/crates/restore-plan/src/path_step.rs",
-          "find": "} else if recorded {",
-          "replace": "} else if !recorded {",
-          "defect": "Swaps a fresh order and a recorded one."
-        },
-        "a_rewind_left_behind_is_recorded_again": {
-          "function": "rtdb_restore_plan::path_step::left",
-          "file": "rust/crates/restore-plan/src/path_step.rs",
-          "find": "(KeyWord::Rewind, _) => LeftOrder::Rewind,",
-          "replace": "(KeyWord::Rewind, _) => LeftOrder::Record,",
-          "defect": "Records again an order that was rewound."
-        },
-        "either_half_of_a_commit_shows_the_head": {
-          "function": "rtdb_restore_plan::path_step::resume",
-          "file": "rust/crates/restore-plan/src/path_step.rs",
-          "find": "if hidden.working > hidden.base && hidden.parked {",
-          "replace": "if hidden.working > hidden.base || hidden.parked {",
-          "defect": "Shows a head that is parked on its base, or is not parked."
-        },
-        "a_warm_base_is_settled": {
-          "function": "rtdb_restore_plan::plan_step::base_needs_settle",
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "    is_cold && has_checkpoint\n",
-          "replace": "    is_cold || has_checkpoint\n",
-          "defect": "Settles a base that is not cold, or has no checkpoint."
-        },
-        "an_earlier_cut_time_agrees": {
-          "function": "rtdb_restore_plan::plan_step::cut_time_agrees",
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "Some(r) => r == t,",
-          "replace": "Some(r) => r <= t,",
-          "defect": "Accepts a cut that was recorded before the time asked for."
-        },
-        "answers_are_ended_without_a_floor": {
-          "function": "rtdb_restore_plan::plan_step::passed_answers_due",
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "    in_force != 0 && !readable_is_min\n",
-          "replace": "    in_force != 0 || !readable_is_min\n",
-          "defect": "Searches for a cut where no floor is in force."
-        },
-        "a_scope_of_another_cell_is_valid": {
-          "function": "rtdb_restore_plan::plan_step::private_scope_valid",
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "    same_database && same_pool && same_cell\n",
-          "replace": "    same_database && (same_pool || same_cell)\n",
-          "defect": "Accepts the scope of another pool or another cell."
-        },
-        "a_receipt_of_another_retry_matches": {
-          "function": "rtdb_restore_plan::plan_step::receipt_identity_matches",
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "    same_database && same_retry\n",
-          "replace": "    same_database || same_retry\n",
-          "defect": "Accepts a receipt of another database or another retry."
-        },
-        "folded_deadlines_count_as_none": {
-          "function": "rtdb_restore_plan::plan_step::restore_deadlines_empty",
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "    pre_roots_default && folded_empty && !has_expiry_indexes\n",
-          "replace": "    pre_roots_default && (folded_empty || !has_expiry_indexes)\n",
-          "defect": "Skips deadlines that were folded, or an expiry index."
-        },
-        "half_a_foreign_receipt_shows_the_head": {
-          "function": "rtdb_restore_plan::expose_run::begin",
-          "file": "rust/crates/restore-plan/src/expose_run.rs",
-          "find": "if named.receipt_epoch != named.epoch || named.receipt_at != named.at {",
-          "replace": "if named.receipt_epoch != named.epoch && named.receipt_at != named.at {",
-          "defect": "Shows a head whose receipt differs in its epoch or its place."
-        },
-        "a_loss_without_a_cut_starts_at_zero": {
-          "function": "rtdb_restore_plan::floor_step::loss_floor",
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
-          "find": "(None, LossRoot::Unread) => Some(0),",
-          "replace": "(None, LossRoot::Unread) => Some(1),",
-          "defect": "Starts a loss without a cut one record too late."
-        },
-        "a_floor_needs_its_proof": {
-          "function": "rtdb_restore_plan::judge_step::evidence",
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
-          "find": "    if at_floor && cut.floor_proof {",
-          "replace": "    if at_floor || cut.floor_proof {",
-          "defect": "Takes a cut at the floor for proven without the proof of the floor."
-        },
-        "a_word_of_another_format_is_unread": {
-          "function": "rtdb_restore_plan::judge_step::hidden",
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
-          "find": "StoredWord::OtherFormat => HiddenVerdict::Unread,",
-          "replace": "StoredWord::OtherFormat => HiddenVerdict::Settles,",
-          "defect": "Judges a word that this build cannot read."
-        },
-        "a_receipt_fits_one_root_and_one_previous": {
-          "function": "rtdb_restore_plan::path_step::fit",
-          "file": "rust/crates/restore-plan/src/path_step.rs",
-          "find": "&& same_previous && same_root {",
-          "replace": "&& (same_previous || same_root) {",
-          "defect": "Fits a receipt to a base with another root or another previous one."
-        },
-        "a_later_writer_is_not_the_successor": {
-          "function": "rtdb_restore_plan::plan_step::restore_epoch_matches",
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "    scope_successor == writer_epoch\n}",
-          "replace": "    scope_successor <= writer_epoch\n}",
-          "defect": "Takes a later writer for the one that follows the scope."
-        },
-        "a_rewind_record_names_its_previous": {
-          "function": "rtdb_restore_plan::plan_step::rewind_record_valid",
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "    masking && same_through && same_root && same_previous\n",
-          "replace": "    masking && same_through && (same_root || same_previous)\n",
-          "defect": "Accepts a rewind record of another root or another previous one."
-        },
-        "a_claim_alone_resumes_nothing": {
-          "function": "rtdb_restore_plan::plan_step::starts_resumed",
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "    has_claim && has_segment\n",
-          "replace": "    has_claim || has_segment\n",
-          "defect": "Resumes a restore that has a claim and no segment."
-        },
-        "an_unreadable_answer_takes_the_higher_floor": {
-          "function": "rtdb_restore_plan::plan_step::unreadable_answer_floor",
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "if restored >= raised { restored } else { raised }",
-          "replace": "if restored >= raised { raised } else { restored }",
-          "defect": "Takes the lower of the two floors."
-        },
-        "a_head_below_the_marker_shows_nothing": {
-          "function": "rtdb_restore_plan::plan_step::unscoped_head_shows_restore",
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "    recorded_lsn >= marker_lsn\n",
-          "replace": "    recorded_lsn <= marker_lsn\n",
-          "defect": "Shows a restore whose marker is not recorded yet."
-        },
-        "an_unwoken_birth_holds_its_state_at_the_root": {
-          "function": "rtdb_restore_plan::plan_step::unwoken_birth_matches",
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "    is_cold_birth && head_recorded == root_lsn && state_head == root_lsn\n",
-          "replace": "    is_cold_birth && (head_recorded == root_lsn || state_head == root_lsn)\n",
-          "defect": "Accepts a birth whose state or head has left the root."
-        },
-        "an_untimed_cut_is_looked_up_without_a_birth": {
-          "function": "rtdb_restore_plan::admit_step::looks_up_time",
-          "file": "rust/crates/restore-plan/src/admit_step.rs",
-          "find": "    at_birth && !timed\n",
-          "replace": "    let _ = at_birth;\n    !timed\n",
-          "defect": "Look up the time of a cut whose evidence is no birth."
-        },
-        "a_seat_stands_over_another_head": {
-          "function": "rtdb_restore_plan::admit_step::seat_stands",
-          "file": "rust/crates/restore-plan/src/admit_step.rs",
-          "find": "    seat_epoch == granted_epoch && over_head\n",
-          "replace": "    let _ = over_head;\n    seat_epoch == granted_epoch\n",
-          "defect": "Let a seat write over a head other than the one that was just read."
-        },
-        "a_recorded_cap_is_read_at_the_beginning": {
-          "function": "rtdb_restore_plan::evidence_step::cap_time",
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
-          "find": "        Some(time) => time,",
-          "replace": "        Some(_) => i64::MIN,",
-          "defect": "Read a cut with a recorded time at the earliest time."
-        },
-        "an_opening_follows_a_later_restore": {
-          "function": "rtdb_restore_plan::evidence_step::follows_same",
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
-          "find": "(Some(one), Some(other)) => one == other,",
-          "replace": "(Some(one), Some(other)) => one <= other,",
-          "defect": "Accept a receipt that names a later restore than the opening."
-        },
-        "an_earlier_head_counts_as_unmoved": {
-          "function": "rtdb_restore_plan::evidence_step::unmoved",
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
-          "find": "    now == judged\n",
-          "replace": "    now <= judged\n",
-          "defect": "Call a head below the judged version unmoved."
-        },
-        "an_unborn_root_gives_a_floor": {
-          "function": "rtdb_restore_plan::floor_step::birth_floor",
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
-          "find": "None => None,",
-          "replace": "None => Some(cut),",
-          "defect": "Give a birth floor although the opened root inherits no version."
-        },
-        "a_successor_of_a_loss_stands_on_its_birth": {
-          "function": "rtdb_restore_plan::floor_step::stands_on_birth",
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
-          "find": "{ same_image && !after_loss }",
-          "replace": "{ let _ = after_loss; same_image }",
-          "defect": "Let the successor of a lost database stand on the birth root."
-        },
-        "a_recorded_time_is_read_as_the_least": {
-          "function": "rtdb_restore_plan::port_step::time_or_least",
-          "file": "rust/crates/restore-plan/src/port_step.rs",
-          "find": "        Some(time) => time,",
-          "replace": "        Some(_) => i64::MIN,",
-          "defect": "Drop the recorded time of a cut or a floor."
-        },
-        "the_first_position_has_no_cap": {
-          "function": "rtdb_restore_plan::record_step::expected_cap",
-          "file": "rust/crates/restore-plan/src/record_step.rs",
-          "find": "if position > 0 {",
-          "replace": "if position > 1 {",
-          "defect": "Name no cap for a restore to position one."
-        },
-        "a_record_of_a_later_fork_is_kept": {
-          "function": "rtdb_restore_plan::record_step::keeps_fork",
-          "file": "rust/crates/restore-plan/src/record_step.rs",
-          "find": "Some(kept) => fork == kept,",
-          "replace": "Some(kept) => fork <= kept,",
-          "defect": "Accept a record that binds another fork than the request names."
-        },
-        "an_unwritten_batch_has_lapsed": {
-          "function": "rtdb_restore_plan::record_step::lapsed",
-          "file": "rust/crates/restore-plan/src/record_step.rs",
-          "find": "None => None,",
-          "replace": "None => Some(limit),",
-          "defect": "Say that a batch without a time was written at the limit."
-        },
-        "a_time_before_the_epoch_is_unrecorded": {
-          "function": "rtdb_restore_plan::record_step::recorded_time",
-          "file": "rust/crates/restore-plan/src/record_step.rs",
-          "find": "if time == i64::MIN {",
-          "replace": "if time <= 0 {",
-          "defect": "Drop each recorded time that is not positive."
-        },
-        "a_restore_is_reviewed_without_a_wait": {
-          "function": "rtdb_restore_plan::record_step::review_at",
-          "file": "rust/crates/restore-plan/src/record_step.rs",
-          "find": "{ now + wait } else",
-          "replace": "{ now } else",
-          "defect": "Look at a restore again at once."
-        },
-        "a_census_fence_has_no_time": {
-          "function": "rtdb_restore_plan::restore_step::fence_time",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "        Some(Some(time)) => time,",
-          "replace": "        Some(Some(_)) => i64::MIN,",
-          "defect": "Drop the time of a fence that was read."
-        },
-        "a_settled_restore_is_sent": {
-          "function": "rtdb_restore_plan::restore_step::hand",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "} else if pending {",
-          "replace": "} else if !pending {",
-          "defect": "Send a restore where nothing is pending, and none where one is."
-        },
-        "a_sealed_receipt_of_another_log_is_consistent": {
-          "function": "rtdb_restore_plan::restore_step::is_consistent",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "    identity && same_log && sealed && names_cut\n",
-          "replace": "    identity && (same_log || sealed) && names_cut\n",
-          "defect": "Accept a receipt of another log when its marker is sealed."
-        },
-        "one_known_format_is_unknown": {
-          "function": "rtdb_restore_plan::restore_step::knows_format",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "    rewind || given_up\n",
-          "replace": "    rewind && given_up\n",
-          "defect": "Know the format only of a word that is both a rewind and given up."
-        },
-        "a_log_without_a_seat_owes_a_restore": {
-          "function": "rtdb_restore_plan::restore_step::owes_none",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "        Some(scoped) => !scoped,\n        None => true,",
-          "replace": "        Some(scoped) => !scoped,\n        None => false,",
-          "defect": "Say that a log without a seat owes its head a restore."
-        },
-        "a_recorded_cap_gives_way_to_the_request": {
-          "function": "rtdb_restore_plan::restore_step::shown_cap",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "Some(cap) => cap,",
-          "replace": "Some(_) => asked,",
-          "defect": "Report the time that was asked for in place of the recorded one."
-        }
-      },
-      "left_out": {
-        "rust/crates/restore-plan/src/attempt_run.rs": 1,
-        "rust/crates/restore-plan/src/expose_run.rs": 1,
-        "rust/crates/restore-plan/src/give_up_run.rs": 1,
-        "rust/crates/restore-plan/src/mark_run.rs": 1,
-        "rust/crates/restore-plan/src/rewind_run.rs": 1,
-        "rust/crates/restore-plan/src/show_run.rs": 1,
-        "rust/crates/restore-plan/src/word_run.rs": 1
       }
     },
     "rust/crates/run-plan": {
@@ -217003,6 +216139,97 @@
         "rust/crates/writer/src/pipeline/writer/stages/answer.rs"
       ],
       "required": {
+        "rtdb_writer::restore_plan::admit_step::awaits_register": "rust/crates/writer/src/restore_plan/admit_step.rs",
+        "rtdb_writer::restore_plan::admit_step::looks_up_time": "rust/crates/writer/src/restore_plan/admit_step.rs",
+        "rtdb_writer::restore_plan::admit_step::seat_stands": "rust/crates/writer/src/restore_plan/admit_step.rs",
+        "rtdb_writer::restore_plan::attempt_run::AttemptRun::step": "rust/crates/writer/src/restore_plan/attempt_run.rs",
+        "rtdb_writer::restore_plan::attempt_run::begin": "rust/crates/writer/src/restore_plan/attempt_run.rs",
+        "rtdb_writer::restore_plan::attempt_run::decline": "rust/crates/writer/src/restore_plan/attempt_run.rs",
+        "rtdb_writer::restore_plan::evidence_step::cap_time": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+        "rtdb_writer::restore_plan::evidence_step::follows_same": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+        "rtdb_writer::restore_plan::evidence_step::stands_unwoken": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+        "rtdb_writer::restore_plan::evidence_step::unmoved": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+        "rtdb_writer::restore_plan::expose_run::ExposeRun::shows_only_a_registered_head": "rust/crates/writer/src/restore_plan/expose_run.rs",
+        "rtdb_writer::restore_plan::expose_run::ExposeRun::step": "rust/crates/writer/src/restore_plan/expose_run.rs",
+        "rtdb_writer::restore_plan::expose_run::begin": "rust/crates/writer/src/restore_plan/expose_run.rs",
+        "rtdb_writer::restore_plan::floor_step::birth_floor": "rust/crates/writer/src/restore_plan/floor_step.rs",
+        "rtdb_writer::restore_plan::floor_step::loss_floor": "rust/crates/writer/src/restore_plan/floor_step.rs",
+        "rtdb_writer::restore_plan::floor_step::reads_recorded": "rust/crates/writer/src/restore_plan/floor_step.rs",
+        "rtdb_writer::restore_plan::floor_step::source": "rust/crates/writer/src/restore_plan/floor_step.rs",
+        "rtdb_writer::restore_plan::floor_step::stands_on_birth": "rust/crates/writer/src/restore_plan/floor_step.rs",
+        "rtdb_writer::restore_plan::give_up_run::GiveUpRun::no_mark_goes_before_the_word": "rust/crates/writer/src/restore_plan/give_up_run.rs",
+        "rtdb_writer::restore_plan::give_up_run::GiveUpRun::step": "rust/crates/writer/src/restore_plan/give_up_run.rs",
+        "rtdb_writer::restore_plan::give_up_run::begin": "rust/crates/writer/src/restore_plan/give_up_run.rs",
+        "rtdb_writer::restore_plan::judge_step::evidence": "rust/crates/writer/src/restore_plan/judge_step.rs",
+        "rtdb_writer::restore_plan::judge_step::hidden": "rust/crates/writer/src/restore_plan/judge_step.rs",
+        "rtdb_writer::restore_plan::judge_step::kept": "rust/crates/writer/src/restore_plan/judge_step.rs",
+        "rtdb_writer::restore_plan::mark_run::MarkRun::no_mark_without_its_due": "rust/crates/writer/src/restore_plan/mark_run.rs",
+        "rtdb_writer::restore_plan::mark_run::MarkRun::step": "rust/crates/writer/src/restore_plan/mark_run.rs",
+        "rtdb_writer::restore_plan::mark_run::begin": "rust/crates/writer/src/restore_plan/mark_run.rs",
+        "rtdb_writer::restore_plan::order_step::at_head": "rust/crates/writer/src/restore_plan/order_step.rs",
+        "rtdb_writer::restore_plan::order_step::ordered": "rust/crates/writer/src/restore_plan/order_step.rs",
+        "rtdb_writer::restore_plan::path_step::decided": "rust/crates/writer/src/restore_plan/path_step.rs",
+        "rtdb_writer::restore_plan::path_step::enter": "rust/crates/writer/src/restore_plan/path_step.rs",
+        "rtdb_writer::restore_plan::path_step::fit": "rust/crates/writer/src/restore_plan/path_step.rs",
+        "rtdb_writer::restore_plan::path_step::left": "rust/crates/writer/src/restore_plan/path_step.rs",
+        "rtdb_writer::restore_plan::path_step::resume": "rust/crates/writer/src/restore_plan/path_step.rs",
+        "rtdb_writer::restore_plan::plan_step::base_needs_settle": "rust/crates/writer/src/restore_plan/plan_step.rs",
+        "rtdb_writer::restore_plan::plan_step::committed_page_valid": "rust/crates/writer/src/restore_plan/plan_step.rs",
+        "rtdb_writer::restore_plan::plan_step::cut_time_agrees": "rust/crates/writer/src/restore_plan/plan_step.rs",
+        "rtdb_writer::restore_plan::plan_step::passed_answers_due": "rust/crates/writer/src/restore_plan/plan_step.rs",
+        "rtdb_writer::restore_plan::plan_step::private_scope_valid": "rust/crates/writer/src/restore_plan/plan_step.rs",
+        "rtdb_writer::restore_plan::plan_step::receipt_identity_matches": "rust/crates/writer/src/restore_plan/plan_step.rs",
+        "rtdb_writer::restore_plan::plan_step::restore_deadlines_empty": "rust/crates/writer/src/restore_plan/plan_step.rs",
+        "rtdb_writer::restore_plan::plan_step::restore_epoch_matches": "rust/crates/writer/src/restore_plan/plan_step.rs",
+        "rtdb_writer::restore_plan::plan_step::rewind_record_valid": "rust/crates/writer/src/restore_plan/plan_step.rs",
+        "rtdb_writer::restore_plan::plan_step::starts_resumed": "rust/crates/writer/src/restore_plan/plan_step.rs",
+        "rtdb_writer::restore_plan::plan_step::unreadable_answer_floor": "rust/crates/writer/src/restore_plan/plan_step.rs",
+        "rtdb_writer::restore_plan::plan_step::unscoped_head_shows_restore": "rust/crates/writer/src/restore_plan/plan_step.rs",
+        "rtdb_writer::restore_plan::plan_step::unwoken_birth_matches": "rust/crates/writer/src/restore_plan/plan_step.rs",
+        "rtdb_writer::restore_plan::port_step::time_or_least": "rust/crates/writer/src/restore_plan/port_step.rs",
+        "rtdb_writer::restore_plan::record_step::expected_cap": "rust/crates/writer/src/restore_plan/record_step.rs",
+        "rtdb_writer::restore_plan::record_step::first_kept": "rust/crates/writer/src/restore_plan/record_step.rs",
+        "rtdb_writer::restore_plan::record_step::keeps_fork": "rust/crates/writer/src/restore_plan/record_step.rs",
+        "rtdb_writer::restore_plan::record_step::lapsed": "rust/crates/writer/src/restore_plan/record_step.rs",
+        "rtdb_writer::restore_plan::record_step::recorded_time": "rust/crates/writer/src/restore_plan/record_step.rs",
+        "rtdb_writer::restore_plan::record_step::review_at": "rust/crates/writer/src/restore_plan/record_step.rs",
+        "rtdb_writer::restore_plan::restore_step::ends_answers": "rust/crates/writer/src/restore_plan/restore_step.rs",
+        "rtdb_writer::restore_plan::restore_step::fence_time": "rust/crates/writer/src/restore_plan/restore_step.rs",
+        "rtdb_writer::restore_plan::restore_step::hand": "rust/crates/writer/src/restore_plan/restore_step.rs",
+        "rtdb_writer::restore_plan::restore_step::has_moved": "rust/crates/writer/src/restore_plan/restore_step.rs",
+        "rtdb_writer::restore_plan::restore_step::is_consistent": "rust/crates/writer/src/restore_plan/restore_step.rs",
+        "rtdb_writer::restore_plan::restore_step::knows_format": "rust/crates/writer/src/restore_plan/restore_step.rs",
+        "rtdb_writer::restore_plan::restore_step::leaves_nothing": "rust/crates/writer/src/restore_plan/restore_step.rs",
+        "rtdb_writer::restore_plan::restore_step::owes_none": "rust/crates/writer/src/restore_plan/restore_step.rs",
+        "rtdb_writer::restore_plan::restore_step::shown_cap": "rust/crates/writer/src/restore_plan/restore_step.rs",
+        "rtdb_writer::restore_plan::rewind_run::RewindRun::step": "rust/crates/writer/src/restore_plan/rewind_run.rs",
+        "rtdb_writer::restore_plan::rewind_run::begin": "rust/crates/writer/src/restore_plan/rewind_run.rs",
+        "rtdb_writer::restore_plan::show_run::ShowRun::step": "rust/crates/writer/src/restore_plan/show_run.rs",
+        "rtdb_writer::restore_plan::show_run::begin": "rust/crates/writer/src/restore_plan/show_run.rs",
+        "rtdb_writer::restore_plan::word_run::WordRun::step": "rust/crates/writer/src/restore_plan/word_run.rs",
+        "rtdb_writer::restore_plan::word_run::begin": "rust/crates/writer/src/restore_plan/word_run.rs",
+        "rtdb_writer::record_payload::record_payload_step::assigned_after": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+        "rtdb_writer::record_payload::record_payload_step::body_length": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+        "rtdb_writer::record_payload::record_payload_step::compressible": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+        "rtdb_writer::record_payload::record_payload_step::framing": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+        "rtdb_writer::record_payload::record_payload_step::is_record": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+        "rtdb_writer::record_payload::record_payload_step::is_spent": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+        "rtdb_writer::record_payload::record_payload_step::is_whole": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+        "rtdb_writer::record_payload::record_payload_step::salted_length": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+        "rtdb_writer::record_payload::record_payload_step::saves_space": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+        "rtdb_writer::record_payload::record_payload_step::seals_again": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+        "rtdb_writer::record_payload::record_payload_step::wire_length": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+        "rtdb_writer::flush_cut::cut_step::at_cut": "rust/crates/writer/src/flush_cut/cut_step.rs",
+        "rtdb_writer::flush_cut::cut_step::both_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
+        "rtdb_writer::flush_cut::cut_step::cut_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
+        "rtdb_writer::flush_cut::cut_step::is_due": "rust/crates/writer/src/flush_cut/cut_step.rs",
+        "rtdb_writer::flush_cut::cut_step::is_full": "rust/crates/writer/src/flush_cut/cut_step.rs",
+        "rtdb_writer::flush_cut::cut_step::leaf_budget": "rust/crates/writer/src/flush_cut/cut_step.rs",
+        "rtdb_writer::flush_cut::cut_step::precedes": "rust/crates/writer/src/flush_cut/cut_step.rs",
+        "rtdb_writer::flush_cut::cut_step::source": "rust/crates/writer/src/flush_cut/cut_step.rs",
+        "rtdb_writer::flush_cut::cut_step::weighing_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
+        "rtdb_writer::flush_cut::cut_step::with_label": "rust/crates/writer/src/flush_cut/cut_step.rs",
+        "rtdb_writer::flush_cut::receipt::observe": "rust/crates/writer/src/flush_cut/receipt.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::departed_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
         "rtdb_writer::home_log::home_log_step::after_refusal": "rust/crates/writer/src/home_log_step.rs",
         "rtdb_writer::home_log::home_log_step::sends_finished": "rust/crates/writer/src/home_log_step.rs",
@@ -218009,6 +217236,764 @@
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
+        "show_unregistered_head": {
+          "function": "rtdb_writer::restore_plan::expose_run::ExposeRun::shows_only_a_registered_head",
+          "file": "rust/crates/writer/src/restore_plan/expose_run.rs",
+          "find": "ensures stored(), registered(),",
+          "replace": "ensures stored(), !registered(),",
+          "defect": "Show a stored head before registration."
+        },
+        "release_before_word": {
+          "function": "rtdb_writer::restore_plan::give_up_run::GiveUpRun::no_mark_goes_before_the_word",
+          "file": "rust/crates/writer/src/restore_plan/give_up_run.rs",
+          "find": "ensures open(), worded(),",
+          "replace": "ensures open(), !worded(),",
+          "defect": "Release the mark before recording the word."
+        },
+        "mark_disarmed_round": {
+          "function": "rtdb_writer::restore_plan::mark_run::MarkRun::no_mark_without_its_due",
+          "file": "rust/crates/writer/src/restore_plan/mark_run.rs",
+          "find": "ensures bare(round), armed(round),",
+          "replace": "ensures bare(round), !armed(round),",
+          "defect": "Mark a round without arming its due."
+        },
+        "attempt_releases_before_send": {
+          "function": "rtdb_writer::restore_plan::attempt_run::begin",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
+          "find": "Next::Ask(Ask::Send, AttemptRun { known, stage: Stage::Sending })",
+          "replace": "Next::Ask(Ask::Release, AttemptRun { known, stage: Stage::Releasing(None) })",
+          "defect": "Release an append reservation before establishing an empty fence."
+        },
+        "attempt_unmarks_reserved": {
+          "function": "rtdb_writer::restore_plan::attempt_run::decline",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
+          "find": "Known::Reserved => Next::Ask(Ask::Fence, AttemptRun { known, stage: Stage::Fencing(why) })",
+          "replace": "Known::Reserved => Next::Ask(Ask::Unmark, AttemptRun { known, stage: Stage::Unmarking(why) })",
+          "defect": "Unmark a reserved attempt without fencing the segment."
+        },
+        "attempt_claims_return_on_send": {
+          "function": "rtdb_writer::restore_plan::attempt_run::AttemptRun::step",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
+          "find": "(Stage::Sending, Told::Sent) => Next::Ask(Ask::Land, AttemptRun { known, stage: Stage::Landing })",
+          "replace": "(Stage::Sending, Told::Sent) => Next::Done(Ok(Ended::Unchanged))",
+          "defect": "Report an unchanged head on send before the attempt has been returned."
+        },
+        "expose_skips_registration": {
+          "function": "rtdb_writer::restore_plan::expose_run::ExposeRun::step",
+          "file": "rust/crates/writer/src/restore_plan/expose_run.rs",
+          "find": "Next::Ask(Ask::Register, ExposeRun { scoped, stage: Stage::Register })",
+          "replace": "Next::Ask(Ask::Show, ExposeRun { scoped, stage: Stage::Show })",
+          "defect": "Show a stored object before registering its head."
+        },
+        "give_up_skips_judgment": {
+          "function": "rtdb_writer::restore_plan::give_up_run::begin",
+          "file": "rust/crates/writer/src/restore_plan/give_up_run.rs",
+          "find": "Next::Ask(Ask::Judge, GiveUpRun { hidden, stage: Stage::Judge })",
+          "replace": "Next::Ask(Ask::Word, GiveUpRun { hidden, stage: Stage::Word })",
+          "defect": "Write the refusal before learning whether the attempt is open."
+        },
+        "give_up_claims_settled_as_abandoned": {
+          "function": "rtdb_writer::restore_plan::give_up_run::GiveUpRun::step",
+          "file": "rust/crates/writer/src/restore_plan/give_up_run.rs",
+          "find": "(Stage::Judge, Told::Settles) => Next::Done(Ok(false))",
+          "replace": "(Stage::Judge, Told::Settles) => Next::Done(Ok(true))",
+          "defect": "Report successful abandonment for an attempt that settles."
+        },
+        "mark_arms_before_read": {
+          "function": "rtdb_writer::restore_plan::mark_run::begin",
+          "file": "rust/crates/writer/src/restore_plan/mark_run.rs",
+          "find": "Next::Ask(Ask::Read { round: rounds }, MarkRun { round: rounds, stage: Stage::Read })",
+          "replace": "Next::Ask(Ask::Arm { round: rounds }, MarkRun { round: rounds, stage: Stage::Arm })",
+          "defect": "Arm the first round without checking that the head is bare."
+        },
+        "mark_skips_arm": {
+          "function": "rtdb_writer::restore_plan::mark_run::MarkRun::step",
+          "file": "rust/crates/writer/src/restore_plan/mark_run.rs",
+          "find": "(Stage::Read, Told::Bare) => Next::Ask(Ask::Arm { round }, MarkRun { round, stage: Stage::Arm })",
+          "replace": "(Stage::Read, Told::Bare) => Next::Ask(Ask::Mark { round }, MarkRun { round, stage: Stage::Mark })",
+          "defect": "Mark a bare head before arming its round."
+        },
+        "rewind_flushes_before_judgment": {
+          "function": "rtdb_writer::restore_plan::rewind_run::begin",
+          "file": "rust/crates/writer/src/restore_plan/rewind_run.rs",
+          "find": "Next::Ask(Ask::Judge, RewindRun { hidden, stage: Stage::Judge })",
+          "replace": "Next::Ask(Ask::Flush, RewindRun { hidden, stage: Stage::Flush { position: 0 } })",
+          "defect": "Flush at position zero before obtaining a rewind order."
+        },
+        "rewind_reuses_last_place": {
+          "function": "rtdb_writer::restore_plan::rewind_run::RewindRun::step",
+          "file": "rust/crates/writer/src/restore_plan/rewind_run.rs",
+          "find": "Told::Stands { last, at }) => if last < at {",
+          "replace": "Told::Stands { last, at }) => if last <= at {",
+          "defect": "Accept a place equal to the last one already given."
+        },
+        "show_assumes_archive": {
+          "function": "rtdb_writer::restore_plan::show_run::begin",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
+          "find": "Next::Ask(Ask::Archived, ShowRun { scoped, stage: Stage::Archived })",
+          "replace": "Next::Ask(Ask::Receipt, ShowRun { scoped, stage: Stage::Receipt { kept: false } })",
+          "defect": "Request a receipt before establishing that the pack is archived."
+        },
+        "show_skips_parking": {
+          "function": "rtdb_writer::restore_plan::show_run::ShowRun::step",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
+          "find": "Next::Ask(Ask::Park, ShowRun { scoped, stage: Stage::Park })",
+          "replace": "Next::Ask(Ask::Show, ShowRun { scoped, stage: Stage::Show })",
+          "defect": "Show the restored head before parking it."
+        },
+        "word_stores_before_base": {
+          "function": "rtdb_writer::restore_plan::word_run::begin",
+          "file": "rust/crates/writer/src/restore_plan/word_run.rs",
+          "find": "Next::Ask(Ask::Base, WordRun::Base)",
+          "replace": "Next::Ask(Ask::Store, WordRun::Store)",
+          "defect": "Store the restore word before establishing its base."
+        },
+        "word_finishes_without_keys": {
+          "function": "rtdb_writer::restore_plan::word_run::WordRun::step",
+          "file": "rust/crates/writer/src/restore_plan/word_run.rs",
+          "find": "(WordRun::Store, Told::Done) => Next::Ask(Ask::Keys, WordRun::Keys)",
+          "replace": "(WordRun::Store, Told::Done) => Next::Done(Ok(()))",
+          "defect": "Report success after storing the word while the keys are still outstanding."
+        },
+        "restore_plan_step_committed_page_valid_ignores_count": {
+          "function": "rtdb_writer::restore_plan::plan_step::committed_page_valid",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "fn committed_page_valid(same_segment: bool, same_lsn: bool, record_count: usize) -> bool {\n    same_segment && same_lsn && record_count == 1\n}",
+          "replace": "fn committed_page_valid(same_segment: bool, same_lsn: bool, record_count: usize) -> bool {\n    let _ = record_count;\n    same_segment && same_lsn\n}"
+        },
+        "w14_c02_record_step_expected_cap": {
+          "function": "rtdb_writer::restore_plan::record_step::expected_cap",
+          "file": "rust/crates/writer/src/restore_plan/record_step.rs",
+          "find": "if position > 0 { cut_time } else { None }",
+          "replace": "{ let _ = position; cut_time }"
+        },
+        "w14_c02_record_step_first_kept": {
+          "function": "rtdb_writer::restore_plan::record_step::first_kept",
+          "file": "rust/crates/writer/src/restore_plan/record_step.rs",
+          "find": "if floor <= other { floor } else { other }",
+          "replace": "if floor <= other { other } else { floor }"
+        },
+        "w14_c02_record_step_keeps_fork": {
+          "function": "rtdb_writer::restore_plan::record_step::keeps_fork",
+          "file": "rust/crates/writer/src/restore_plan/record_step.rs",
+          "find": "            None => false,\n        },",
+          "replace": "            None => true,\n        },"
+        },
+        "w14_c02_record_step_lapsed": {
+          "function": "rtdb_writer::restore_plan::record_step::lapsed",
+          "file": "rust/crates/writer/src/restore_plan/record_step.rs",
+          "find": "if time <= limit { Some(time) } else { None }",
+          "replace": "if time < limit { Some(time) } else { None }"
+        },
+        "w14_c02_record_step_recorded_time": {
+          "function": "rtdb_writer::restore_plan::record_step::recorded_time",
+          "file": "rust/crates/writer/src/restore_plan/record_step.rs",
+          "find": "if time == i64::MIN { None } else { Some(time) }",
+          "replace": "if time == i64::MIN { Some(time) } else { Some(time) }"
+        },
+        "w14_c02_record_step_review_at": {
+          "function": "rtdb_writer::restore_plan::record_step::review_at",
+          "file": "rust/crates/writer/src/restore_plan/record_step.rs",
+          "find": "{ now + wait } else { i64::MAX }",
+          "replace": "{ now + wait } else { now }"
+        },
+        "w15_c02_evidence_cap_time": {
+          "function": "rtdb_writer::restore_plan::evidence_step::cap_time",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+          "find": "None => i64::MIN,",
+          "replace": "None => 0,"
+        },
+        "w15_c02_evidence_follows_same": {
+          "function": "rtdb_writer::restore_plan::evidence_step::follows_same",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+          "find": "(None, None) => true,",
+          "replace": "(None, None) => false,"
+        },
+        "w15_c02_evidence_stands_unwoken": {
+          "function": "rtdb_writer::restore_plan::evidence_step::stands_unwoken",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        },
+        "w15_c02_evidence_unmoved": {
+          "function": "rtdb_writer::restore_plan::evidence_step::unmoved",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+          "find": "    now == judged\n}",
+          "replace": "    now >= judged\n}"
+        },
+        "w16_c04_restore_awaits_register": {
+          "function": "rtdb_writer::restore_plan::admit_step::awaits_register",
+          "file": "rust/crates/writer/src/restore_plan/admit_step.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        },
+        "w16_c04_restore_looks_up_time": {
+          "function": "rtdb_writer::restore_plan::admit_step::looks_up_time",
+          "file": "rust/crates/writer/src/restore_plan/admit_step.rs",
+          "find": "    at_birth && !timed\n",
+          "replace": "    let _ = timed;\n    at_birth\n"
+        },
+        "w16_c04_restore_seat_stands": {
+          "function": "rtdb_writer::restore_plan::admit_step::seat_stands",
+          "file": "rust/crates/writer/src/restore_plan/admit_step.rs",
+          "find": "seat_epoch == granted_epoch && over_head\n}",
+          "replace": "{ let _ = (seat_epoch, granted_epoch); over_head }\n}"
+        },
+        "w18_c02_restore_ends_answers": {
+          "function": "rtdb_writer::restore_plan::restore_step::ends_answers",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "floor > 0",
+          "replace": "floor > 1",
+          "defect": "Leaves the answer at the first version readable."
+        },
+        "w18_c02_restore_fence_time": {
+          "function": "rtdb_writer::restore_plan::restore_step::fence_time",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "Some(None) | None => i64::MIN",
+          "replace": "Some(None) | None => 0",
+          "defect": "Holds a restore above a time that no fence names."
+        },
+        "w18_c02_restore_hand": {
+          "function": "rtdb_writer::restore_plan::restore_step::hand",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "    if recovered {",
+          "replace": "    if recovered && !pending {",
+          "defect": "Sends a record again that an earlier writer committed."
+        },
+        "w18_c02_restore_has_moved": {
+          "function": "rtdb_writer::restore_plan::restore_step::has_moved",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "fn has_moved(found: u64, expected: u64) -> bool {\n    found != expected",
+          "replace": "fn has_moved(found: u64, expected: u64) -> bool {\n    found > expected",
+          "defect": "Restores over a head older than the one read."
+        },
+        "w18_c02_restore_is_consistent": {
+          "function": "rtdb_writer::restore_plan::restore_step::is_consistent",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "sealed && names_cut\n",
+          "replace": "(sealed || names_cut)\n",
+          "defect": "Takes a receipt whose marker names another cut."
+        },
+        "w18_c02_restore_knows_format": {
+          "function": "rtdb_writer::restore_plan::restore_step::knows_format",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "    rewind || given_up\n}",
+          "replace": "    rewind\n}",
+          "defect": "A restore that was given up has no recognized format."
+        },
+        "w18_c02_restore_leaves_nothing": {
+          "function": "rtdb_writer::restore_plan::restore_step::leaves_nothing",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "fn leaves_nothing(standing: Option<bool>) -> bool {\n    match standing {\n        Some(standing) => standing,\n        None => true",
+          "replace": "fn leaves_nothing(standing: Option<bool>) -> bool {\n    match standing {\n        Some(standing) => standing,\n        None => false",
+          "defect": "Gives up a restore of a log that holds no mark."
+        },
+        "w18_c02_restore_owes_none": {
+          "function": "rtdb_writer::restore_plan::restore_step::owes_none",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "Some(scoped) => !scoped",
+          "replace": "Some(scoped) => scoped",
+          "defect": "Lets a log go whose head can owe a restore."
+        },
+        "w18_c02_restore_shown_cap": {
+          "function": "rtdb_writer::restore_plan::restore_step::shown_cap",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "None => asked",
+          "replace": "None => 0",
+          "defect": "Reports another time than was asked for."
+        },
+        "w19_c02_restore_time_or_least": {
+          "function": "rtdb_writer::restore_plan::port_step::time_or_least",
+          "file": "rust/crates/writer/src/restore_plan/port_step.rs",
+          "find": "        None => i64::MIN,\n    }\n",
+          "replace": "        None => 0,\n    }\n"
+        },
+        "one_agreement_gives_the_birth_floor": {
+          "function": "rtdb_writer::restore_plan::floor_step::birth_floor",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
+          "find": "if own && at == cut {",
+          "replace": "if own || at == cut {",
+          "defect": "Takes a floor from a birth record that agrees in one of two ways."
+        },
+        "a_head_that_never_parked_has_a_time": {
+          "function": "rtdb_writer::restore_plan::floor_step::reads_recorded",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
+          "find": "{ parked && recorded && !unwoken }",
+          "replace": "{ (parked || recorded) && !unwoken }",
+          "defect": "Reads a recorded time that is absent, or from a head that is not parked."
+        },
+        "a_woken_fork_counts_as_unwoken": {
+          "function": "rtdb_writer::restore_plan::floor_step::source",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
+          "find": "} else if unwoken {",
+          "replace": "} else if !unwoken {",
+          "defect": "Swaps a fork that woke and one that never did."
+        },
+        "a_successor_stands_on_any_image": {
+          "function": "rtdb_writer::restore_plan::floor_step::stands_on_birth",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
+          "find": "{ same_image && !after_loss }",
+          "replace": "{ same_image || !after_loss }",
+          "defect": "Stands on a birth root of another image."
+        },
+        "history_before_the_floor_is_kept": {
+          "function": "rtdb_writer::restore_plan::judge_step::kept",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
+          "find": "-> bool { floor <= position }",
+          "replace": "-> bool { position <= floor }",
+          "defect": "Keeps the history before the floor and drops the rest."
+        },
+        "a_restore_to_the_head_moves_it": {
+          "function": "rtdb_writer::restore_plan::order_step::at_head",
+          "file": "rust/crates/writer/src/restore_plan/order_step.rs",
+          "find": "-> bool { cut >= head }",
+          "replace": "-> bool { cut > head }",
+          "defect": "Moves the head for a restore to the head itself."
+        },
+        "an_unrooted_cut_is_rewound_to": {
+          "function": "rtdb_writer::restore_plan::order_step::ordered",
+          "file": "rust/crates/writer/src/restore_plan/order_step.rs",
+          "find": "(false, false) => RestoreOrder::Unrooted,",
+          "replace": "(false, false) => RestoreOrder::Rewind(cut),",
+          "defect": "Orders a rewind to a cut that has no root."
+        },
+        "a_rewind_word_decides_nothing": {
+          "function": "rtdb_writer::restore_plan::path_step::decided",
+          "file": "rust/crates/writer/src/restore_plan/path_step.rs",
+          "find": "matches!(word, KeyWord::Rewind | KeyWord::GivenUp)",
+          "replace": "matches!(word, KeyWord::GivenUp)",
+          "defect": "Asks for the keepers of a restore that is committed."
+        },
+        "an_unrecorded_order_counts_as_recorded": {
+          "function": "rtdb_writer::restore_plan::path_step::enter",
+          "file": "rust/crates/writer/src/restore_plan/path_step.rs",
+          "find": "} else if recorded {",
+          "replace": "} else if !recorded {",
+          "defect": "Swaps a fresh order and a recorded one."
+        },
+        "a_rewind_left_behind_is_recorded_again": {
+          "function": "rtdb_writer::restore_plan::path_step::left",
+          "file": "rust/crates/writer/src/restore_plan/path_step.rs",
+          "find": "(KeyWord::Rewind, _) => LeftOrder::Rewind,",
+          "replace": "(KeyWord::Rewind, _) => LeftOrder::Record,",
+          "defect": "Records again an order that was rewound."
+        },
+        "either_half_of_a_commit_shows_the_head": {
+          "function": "rtdb_writer::restore_plan::path_step::resume",
+          "file": "rust/crates/writer/src/restore_plan/path_step.rs",
+          "find": "if hidden.working > hidden.base && hidden.parked {",
+          "replace": "if hidden.working > hidden.base || hidden.parked {",
+          "defect": "Shows a head that is parked on its base, or is not parked."
+        },
+        "a_warm_base_is_settled": {
+          "function": "rtdb_writer::restore_plan::plan_step::base_needs_settle",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    is_cold && has_checkpoint\n",
+          "replace": "    is_cold || has_checkpoint\n",
+          "defect": "Settles a base that is not cold, or has no checkpoint."
+        },
+        "an_earlier_cut_time_agrees": {
+          "function": "rtdb_writer::restore_plan::plan_step::cut_time_agrees",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "Some(r) => r == t,",
+          "replace": "Some(r) => r <= t,",
+          "defect": "Accepts a cut that was recorded before the time asked for."
+        },
+        "answers_are_ended_without_a_floor": {
+          "function": "rtdb_writer::restore_plan::plan_step::passed_answers_due",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    in_force != 0 && !readable_is_min\n",
+          "replace": "    in_force != 0 || !readable_is_min\n",
+          "defect": "Searches for a cut where no floor is in force."
+        },
+        "a_scope_of_another_cell_is_valid": {
+          "function": "rtdb_writer::restore_plan::plan_step::private_scope_valid",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    same_database && same_pool && same_cell\n",
+          "replace": "    same_database && (same_pool || same_cell)\n",
+          "defect": "Accepts the scope of another pool or another cell."
+        },
+        "a_receipt_of_another_retry_matches": {
+          "function": "rtdb_writer::restore_plan::plan_step::receipt_identity_matches",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    same_database && same_retry\n",
+          "replace": "    same_database || same_retry\n",
+          "defect": "Accepts a receipt of another database or another retry."
+        },
+        "folded_deadlines_count_as_none": {
+          "function": "rtdb_writer::restore_plan::plan_step::restore_deadlines_empty",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    pre_roots_default && folded_empty && !has_expiry_indexes\n",
+          "replace": "    pre_roots_default && (folded_empty || !has_expiry_indexes)\n",
+          "defect": "Skips deadlines that were folded, or an expiry index."
+        },
+        "half_a_foreign_receipt_shows_the_head": {
+          "function": "rtdb_writer::restore_plan::expose_run::begin",
+          "file": "rust/crates/writer/src/restore_plan/expose_run.rs",
+          "find": "if named.receipt_epoch != named.epoch || named.receipt_at != named.at {",
+          "replace": "if named.receipt_epoch != named.epoch && named.receipt_at != named.at {",
+          "defect": "Shows a head whose receipt differs in its epoch or its place."
+        },
+        "a_loss_without_a_cut_starts_at_zero": {
+          "function": "rtdb_writer::restore_plan::floor_step::loss_floor",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
+          "find": "(None, LossRoot::Unread) => Some(0),",
+          "replace": "(None, LossRoot::Unread) => Some(1),",
+          "defect": "Starts a loss without a cut one record too late."
+        },
+        "a_floor_needs_its_proof": {
+          "function": "rtdb_writer::restore_plan::judge_step::evidence",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
+          "find": "    if at_floor && cut.floor_proof {",
+          "replace": "    if at_floor || cut.floor_proof {",
+          "defect": "Takes a cut at the floor for proven without the proof of the floor."
+        },
+        "a_word_of_another_format_is_unread": {
+          "function": "rtdb_writer::restore_plan::judge_step::hidden",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
+          "find": "StoredWord::OtherFormat => HiddenVerdict::Unread,",
+          "replace": "StoredWord::OtherFormat => HiddenVerdict::Settles,",
+          "defect": "Judges a word that this build cannot read."
+        },
+        "a_receipt_fits_one_root_and_one_previous": {
+          "function": "rtdb_writer::restore_plan::path_step::fit",
+          "file": "rust/crates/writer/src/restore_plan/path_step.rs",
+          "find": "&& same_previous && same_root {",
+          "replace": "&& (same_previous || same_root) {",
+          "defect": "Fits a receipt to a base with another root or another previous one."
+        },
+        "a_later_writer_is_not_the_successor": {
+          "function": "rtdb_writer::restore_plan::plan_step::restore_epoch_matches",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    scope_successor == writer_epoch\n}",
+          "replace": "    scope_successor <= writer_epoch\n}",
+          "defect": "Takes a later writer for the one that follows the scope."
+        },
+        "a_rewind_record_names_its_previous": {
+          "function": "rtdb_writer::restore_plan::plan_step::rewind_record_valid",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    masking && same_through && same_root && same_previous\n",
+          "replace": "    masking && same_through && (same_root || same_previous)\n",
+          "defect": "Accepts a rewind record of another root or another previous one."
+        },
+        "a_claim_alone_resumes_nothing": {
+          "function": "rtdb_writer::restore_plan::plan_step::starts_resumed",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    has_claim && has_segment\n",
+          "replace": "    has_claim || has_segment\n",
+          "defect": "Resumes a restore that has a claim and no segment."
+        },
+        "an_unreadable_answer_takes_the_higher_floor": {
+          "function": "rtdb_writer::restore_plan::plan_step::unreadable_answer_floor",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "if restored >= raised { restored } else { raised }",
+          "replace": "if restored >= raised { raised } else { restored }",
+          "defect": "Takes the lower of the two floors."
+        },
+        "a_head_below_the_marker_shows_nothing": {
+          "function": "rtdb_writer::restore_plan::plan_step::unscoped_head_shows_restore",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    recorded_lsn >= marker_lsn\n",
+          "replace": "    recorded_lsn <= marker_lsn\n",
+          "defect": "Shows a restore whose marker is not recorded yet."
+        },
+        "an_unwoken_birth_holds_its_state_at_the_root": {
+          "function": "rtdb_writer::restore_plan::plan_step::unwoken_birth_matches",
+          "file": "rust/crates/writer/src/restore_plan/plan_step.rs",
+          "find": "    is_cold_birth && head_recorded == root_lsn && state_head == root_lsn\n",
+          "replace": "    is_cold_birth && (head_recorded == root_lsn || state_head == root_lsn)\n",
+          "defect": "Accepts a birth whose state or head has left the root."
+        },
+        "an_untimed_cut_is_looked_up_without_a_birth": {
+          "function": "rtdb_writer::restore_plan::admit_step::looks_up_time",
+          "file": "rust/crates/writer/src/restore_plan/admit_step.rs",
+          "find": "    at_birth && !timed\n",
+          "replace": "    let _ = at_birth;\n    !timed\n",
+          "defect": "Look up the time of a cut whose evidence is no birth."
+        },
+        "a_seat_stands_over_another_head": {
+          "function": "rtdb_writer::restore_plan::admit_step::seat_stands",
+          "file": "rust/crates/writer/src/restore_plan/admit_step.rs",
+          "find": "    seat_epoch == granted_epoch && over_head\n",
+          "replace": "    let _ = over_head;\n    seat_epoch == granted_epoch\n",
+          "defect": "Let a seat write over a head other than the one that was just read."
+        },
+        "a_recorded_cap_is_read_at_the_beginning": {
+          "function": "rtdb_writer::restore_plan::evidence_step::cap_time",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+          "find": "        Some(time) => time,",
+          "replace": "        Some(_) => i64::MIN,",
+          "defect": "Read a cut with a recorded time at the earliest time."
+        },
+        "an_opening_follows_a_later_restore": {
+          "function": "rtdb_writer::restore_plan::evidence_step::follows_same",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+          "find": "(Some(one), Some(other)) => one == other,",
+          "replace": "(Some(one), Some(other)) => one <= other,",
+          "defect": "Accept a receipt that names a later restore than the opening."
+        },
+        "an_earlier_head_counts_as_unmoved": {
+          "function": "rtdb_writer::restore_plan::evidence_step::unmoved",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+          "find": "    now == judged\n",
+          "replace": "    now <= judged\n",
+          "defect": "Call a head below the judged version unmoved."
+        },
+        "an_unborn_root_gives_a_floor": {
+          "function": "rtdb_writer::restore_plan::floor_step::birth_floor",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
+          "find": "None => None,",
+          "replace": "None => Some(cut),",
+          "defect": "Give a birth floor although the opened root inherits no version."
+        },
+        "a_successor_of_a_loss_stands_on_its_birth": {
+          "function": "rtdb_writer::restore_plan::floor_step::stands_on_birth",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
+          "find": "{ same_image && !after_loss }",
+          "replace": "{ let _ = after_loss; same_image }",
+          "defect": "Let the successor of a lost database stand on the birth root."
+        },
+        "a_recorded_time_is_read_as_the_least": {
+          "function": "rtdb_writer::restore_plan::port_step::time_or_least",
+          "file": "rust/crates/writer/src/restore_plan/port_step.rs",
+          "find": "        Some(time) => time,",
+          "replace": "        Some(_) => i64::MIN,",
+          "defect": "Drop the recorded time of a cut or a floor."
+        },
+        "the_first_position_has_no_cap": {
+          "function": "rtdb_writer::restore_plan::record_step::expected_cap",
+          "file": "rust/crates/writer/src/restore_plan/record_step.rs",
+          "find": "if position > 0 {",
+          "replace": "if position > 1 {",
+          "defect": "Name no cap for a restore to position one."
+        },
+        "a_record_of_a_later_fork_is_kept": {
+          "function": "rtdb_writer::restore_plan::record_step::keeps_fork",
+          "file": "rust/crates/writer/src/restore_plan/record_step.rs",
+          "find": "Some(kept) => fork == kept,",
+          "replace": "Some(kept) => fork <= kept,",
+          "defect": "Accept a record that binds another fork than the request names."
+        },
+        "an_unwritten_batch_has_lapsed": {
+          "function": "rtdb_writer::restore_plan::record_step::lapsed",
+          "file": "rust/crates/writer/src/restore_plan/record_step.rs",
+          "find": "None => None,",
+          "replace": "None => Some(limit),",
+          "defect": "Say that a batch without a time was written at the limit."
+        },
+        "a_time_before_the_epoch_is_unrecorded": {
+          "function": "rtdb_writer::restore_plan::record_step::recorded_time",
+          "file": "rust/crates/writer/src/restore_plan/record_step.rs",
+          "find": "if time == i64::MIN {",
+          "replace": "if time <= 0 {",
+          "defect": "Drop each recorded time that is not positive."
+        },
+        "a_restore_is_reviewed_without_a_wait": {
+          "function": "rtdb_writer::restore_plan::record_step::review_at",
+          "file": "rust/crates/writer/src/restore_plan/record_step.rs",
+          "find": "{ now + wait } else",
+          "replace": "{ now } else",
+          "defect": "Look at a restore again at once."
+        },
+        "a_census_fence_has_no_time": {
+          "function": "rtdb_writer::restore_plan::restore_step::fence_time",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "        Some(Some(time)) => time,",
+          "replace": "        Some(Some(_)) => i64::MIN,",
+          "defect": "Drop the time of a fence that was read."
+        },
+        "a_settled_restore_is_sent": {
+          "function": "rtdb_writer::restore_plan::restore_step::hand",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "} else if pending {",
+          "replace": "} else if !pending {",
+          "defect": "Send a restore where nothing is pending, and none where one is."
+        },
+        "a_sealed_receipt_of_another_log_is_consistent": {
+          "function": "rtdb_writer::restore_plan::restore_step::is_consistent",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "    identity && same_log && sealed && names_cut\n",
+          "replace": "    identity && (same_log || sealed) && names_cut\n",
+          "defect": "Accept a receipt of another log when its marker is sealed."
+        },
+        "one_known_format_is_unknown": {
+          "function": "rtdb_writer::restore_plan::restore_step::knows_format",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "    rewind || given_up\n",
+          "replace": "    rewind && given_up\n",
+          "defect": "Know the format only of a word that is both a rewind and given up."
+        },
+        "a_log_without_a_seat_owes_a_restore": {
+          "function": "rtdb_writer::restore_plan::restore_step::owes_none",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "        Some(scoped) => !scoped,\n        None => true,",
+          "replace": "        Some(scoped) => !scoped,\n        None => false,",
+          "defect": "Say that a log without a seat owes its head a restore."
+        },
+        "a_recorded_cap_gives_way_to_the_request": {
+          "function": "rtdb_writer::restore_plan::restore_step::shown_cap",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
+          "find": "Some(cap) => cap,",
+          "replace": "Some(_) => asked,",
+          "defect": "Report the time that was asked for in place of the recorded one."
+        },
+        "w18_c06_record_assigned_after": {
+          "function": "rtdb_writer::record_payload::record_payload_step::assigned_after",
+          "file": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+          "find": "-> u16 {\n    if assigned >= most { 1 }",
+          "replace": "-> u16 {\n    if assigned >= most { 0 }",
+          "defect": "Forgets the record that begins a new keyring."
+        },
+        "w18_c06_record_body_length": {
+          "function": "rtdb_writer::record_payload::record_payload_step::body_length",
+          "file": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+          "find": "if length > most || length <= held {",
+          "replace": "if length > most {",
+          "defect": "Takes a compressed body that states less than it holds."
+        },
+        "w18_c06_record_compressible": {
+          "function": "rtdb_writer::record_payload::record_payload_step::compressible",
+          "file": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+          "find": "    64 <= length && length <= most\n",
+          "replace": "    length <= most\n",
+          "defect": "Compresses a body that is too short to gain by it."
+        },
+        "w18_c06_record_framing": {
+          "function": "rtdb_writer::record_payload::record_payload_step::framing",
+          "file": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+          "find": "        1 => Some(Framing::Plain),\n",
+          "replace": "        1 => Some(Framing::Compressed),\n",
+          "defect": "Reads a plain payload as a compressed one."
+        },
+        "three_chunks_are_a_compressed_payload": {
+          "function": "rtdb_writer::record_payload::record_payload_step::framing",
+          "file": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+          "find": "        2 => Some(Framing::Compressed),",
+          "replace": "        2 | 3 => Some(Framing::Compressed),",
+          "defect": "Read a page of three chunks as a compressed payload."
+        },
+        "w18_c06_record_is_record": {
+          "function": "rtdb_writer::record_payload::record_payload_step::is_record",
+          "file": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+          "find": "    ours && pages == 1\n",
+          "replace": "    pages == 1\n",
+          "defect": "Takes a record of another family."
+        },
+        "w18_c06_record_is_spent": {
+          "function": "rtdb_writer::record_payload::record_payload_step::is_spent",
+          "file": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+          "find": "    assigned >= most\n",
+          "replace": "    assigned > most\n",
+          "defect": "Seals one record more under a keyring than it may."
+        },
+        "w18_c06_record_is_whole": {
+          "function": "rtdb_writer::record_payload::record_payload_step::is_whole",
+          "file": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+          "find": "    written == stated\n",
+          "replace": "    true\n",
+          "defect": "Takes a block that gave fewer bytes than it states."
+        },
+        "w18_c06_record_salted_length": {
+          "function": "rtdb_writer::record_payload::record_payload_step::salted_length",
+          "file": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+          "find": "Some(32 + body)",
+          "replace": "Some(body)",
+          "defect": "Leaves no room for the salt."
+        },
+        "w18_c06_record_saves_space": {
+          "function": "rtdb_writer::record_payload::record_payload_step::saves_space",
+          "file": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+          "find": "    block < body && budget < body - block && 4 < body - block - budget\n",
+          "replace": "    block < body\n",
+          "defect": "Stores a block that saves less than its second chunk costs."
+        },
+        "w18_c06_record_seals_again": {
+          "function": "rtdb_writer::record_payload::record_payload_step::seals_again",
+          "file": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+          "find": "    attempt == 0 && expired\n",
+          "replace": "    attempt == 0\n",
+          "defect": "Tries again after a refusal that no new lease heals."
+        },
+        "w18_c06_record_wire_length": {
+          "function": "rtdb_writer::record_payload::record_payload_step::wire_length",
+          "file": "rust/crates/writer/src/record_payload/record_payload_step.rs",
+          "find": "Some(36 + block)",
+          "replace": "Some(block)",
+          "defect": "Leaves the salt and the length out of the room for a payload."
+        },
+        "a_frozen_cut_accepts_an_earlier_position": {
+          "function": "rtdb_writer::flush_cut::cut_step::at_cut",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "Some(at) => at == through, None => false",
+          "replace": "Some(at) => at <= through, None => false"
+        },
+        "a_leaf_bypasses_the_weighing_charge": {
+          "function": "rtdb_writer::flush_cut::cut_step::leaf_budget",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "Some(weighing_bytes(rows))",
+          "replace": "Some(0)"
+        },
+        "a_reserved_table_becomes_a_file": {
+          "function": "rtdb_writer::flush_cut::cut_step::source",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "else if local { Source::Reserved }",
+          "replace": "else if !local { Source::Reserved }"
+        },
+        "flush_cut_receipt_observe_ignores_rows": {
+          "function": "rtdb_writer::flush_cut::receipt::observe",
+          "file": "rust/crates/writer/src/flush_cut/receipt.rs",
+          "find": "summary = earlier_horizon(summary, next);",
+          "replace": "let _ = next;"
+        },
+        "w19_c01_cut_both_bytes": {
+          "function": "rtdb_writer::flush_cut::cut_step::both_bytes",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "Some(metadata + directory)",
+          "replace": "Some(metadata)"
+        },
+        "w19_c01_cut_cut_bytes": {
+          "function": "rtdb_writer::flush_cut::cut_step::cut_bytes",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "if unpublished < 2 { 1 } else { unpublished / 2 }",
+          "replace": "unpublished / 2"
+        },
+        "w19_c01_cut_is_due": {
+          "function": "rtdb_writer::flush_cut::cut_step::is_due",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "    live >= bytes || aged\n",
+          "replace": "    live >= bytes\n"
+        },
+        "w19_c01_cut_is_full": {
+          "function": "rtdb_writer::flush_cut::cut_step::is_full",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "    pending >= most\n",
+          "replace": "    pending > most\n"
+        },
+        "w19_c01_cut_precedes": {
+          "function": "rtdb_writer::flush_cut::cut_step::precedes",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "Some(at) => holds_rows && at > through,",
+          "replace": "Some(at) => holds_rows && at >= through,"
+        },
+        "an_unflushed_table_precedes_the_cut": {
+          "function": "rtdb_writer::flush_cut::cut_step::precedes",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "None => false,",
+          "replace": "None => holds_rows,",
+          "defect": "Put a table that was never flushed behind the cut."
+        },
+        "w19_c01_cut_weighing_bytes": {
+          "function": "rtdb_writer::flush_cut::cut_step::weighing_bytes",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "else { rows * 64 + 1024 }",
+          "replace": "else { rows * 64 }"
+        },
+        "w19_c01_cut_with_label": {
+          "function": "rtdb_writer::flush_cut::cut_step::with_label",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "Some(total + label + value)",
+          "replace": "Some(total + label)"
+        },
         "a_failure_is_told_an_instant_late": {
           "function": "rtdb_writer::pipeline::writer::recovery::lasting::after",
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
@@ -225229,6 +225214,13 @@
         }
       },
       "left_out": {
+        "rust/crates/writer/src/restore_plan/attempt_run.rs": 1,
+        "rust/crates/writer/src/restore_plan/expose_run.rs": 1,
+        "rust/crates/writer/src/restore_plan/give_up_run.rs": 1,
+        "rust/crates/writer/src/restore_plan/mark_run.rs": 1,
+        "rust/crates/writer/src/restore_plan/rewind_run.rs": 1,
+        "rust/crates/writer/src/restore_plan/show_run.rs": 1,
+        "rust/crates/writer/src/restore_plan/word_run.rs": 1,
         "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs": 1,
         "rust/crates/writer/src/pipeline/erasure/finish_run.rs": 1,
         "rust/crates/writer/src/pipeline/erasure/owed_run.rs": 1,

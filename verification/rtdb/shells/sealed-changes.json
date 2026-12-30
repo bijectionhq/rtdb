@@ -304,7 +304,7 @@
     },
     {
       "paths": [
-        "rust/crates/flush-cut/src/lib.rs"
+        "rust/crates/writer/src/flush_cut/mod.rs"
       ],
       "require": {
         "a flush refuses a file with a row out of its place": "metadata\\.require_placed\\(trie\\.part\\(\\)\\)\\?;\\n    let iids = metadata\\.iid_prefixes\\(\\);\\n\\s*let \\(metadata_file, mut summary\\) = metadata\\.finish\\([\\s\\S]*?trie_key: Some\\(trie\\.to_string\\(\\)\\),[\\s\\S]*?\\.with_iid_prefixes\\(iids\\),"

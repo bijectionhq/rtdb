@@ -64,6 +64,7 @@ FILELESS_STORAGE = {name for name, band in ideal.MAP.items() if band == 'Storage
     'rtdb-local-log', 'rtdb-log', 'rtdb-read-tiers', 'rtdb-scratch', 'rtdb-unit-store',
 }
 CLOCKLESS = BELOW_ROOTS - set(CLOCK_READERS)
+SCANNED = PURE | CLOCKLESS | DECIDING | {'rtdb-deploy'}
 # The one crate below the roots that may reach the runtime's `spawn` and an ambient source of identities.
 PORTS = {'rtdb-effects'}
 
@@ -174,7 +175,15 @@ def publication_barrier(code, match):
 
 def check_file(crate_name, rel_path, source_file):
     """Return a list of (crate_name, rel_path, line, kind, snippet) violations."""
+    rel = rel_path.replace(os.sep, '/')
     kinds = forbidden(crate_name)
+    # These modules retain tighter effect boundaries than their surrounding crates.
+    if rel.startswith('rust/crates/embedded/src/journal/contract/'):
+        kinds.update(EFFECTS)
+    elif rel.startswith('rust/crates/writer/src/record_payload/'):
+        kinds.update({'fs', 'tokio_fs'})
+    elif rel.startswith('rust/crates/deploy/src/aws_dr/'):
+        kinds.update({'spawn', 'identity', 'runtime_access', 'host_effects', 'hash_order', 'random', 'clock', 'timer'})
     if 'hash_order' in kinds and HASH_ALLOWANCE.search(source_file.attrs):
         kinds.discard('hash_order')
     if not kinds:
@@ -182,7 +191,6 @@ def check_file(crate_name, rel_path, source_file):
     if is_test_region(source_file.region, source_file.features):
         return []
 
-    rel = rel_path.replace(os.sep, '/')
     violations = []
     port = HOST_ASSEMBLY.get((crate_name, rel))
     assembly = port.search(source_file.code) if port else None
@@ -221,7 +229,7 @@ def scan(root, crates):
         c = crates.get(name)
         if c and not any(reads_clock(source) for source in c.files.values()):
             violations.append((name, os.path.relpath(__file__, root), 0, 'clock', 'CLOCK_READERS entry reads no clock'))
-    for name in sorted(PURE | CLOCKLESS | DECIDING):
+    for name in sorted(SCANNED):
         c = crates.get(name)
         if not c:
             continue
@@ -242,6 +250,12 @@ def _check_snippet(crate_name, rel_path, source, region=cg.PROD, features=()):
 
 def selftest():
     mutants = [
+        ('journal port reaching the runtime', 'rtdb-embedded', 'rust/crates/embedded/src/journal/contract/mod.rs',
+         'use tokio::sync::Mutex;', 'runtime'),
+        ('frame payload opening a file', 'rtdb-writer', 'rust/crates/writer/src/record_payload/mod.rs',
+         'use std::fs::File;', 'fs'),
+        ('witness adapter reading the clock', 'rtdb-deploy', 'rust/crates/deploy/src/aws_dr/witness_registers.rs',
+         'fn now() { SystemTime::now(); }', 'clock'),
         (
             'writer spawning outside the seam',
             'rtdb-writer',
@@ -560,7 +574,7 @@ def selftest():
     # Each split inherits both constraints, even if a future change moves it to another band.
     for crate in (
         'rtdb-cell-ingress', 'rtdb-cell-custody', 'rtdb-pool-feed', 'rtdb-dr-export',
-        'rtdb-writer-index', 'rtdb-writer-retention', 'rtdb-flush-cut',
+        'rtdb-writer-index', 'rtdb-writer-retention', 'rtdb-writer',
     ):
         if crate not in DECIDING or crate not in CLOCKLESS:
             failures.append(f'{crate} must remain deciding and clockless')
@@ -610,7 +624,7 @@ def main(argv=None, loaded=None):
         by_kind = collections.Counter(kind for _, _, _, kind, _ in violations)
         by_crate = collections.Counter(crate for crate, _, _, _, _ in violations)
         print(
-            f'PURITY: {len(violations)} forbidden effects in {len(PURE | CLOCKLESS | DECIDING)} crates: '
+            f'PURITY: {len(violations)} forbidden effects in {len(SCANNED)} crates: '
             + ', '.join(f'{k} {by_kind[k]}' for k in EFFECTS if by_kind[k])
         )
         if by_crate:

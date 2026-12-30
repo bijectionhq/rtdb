@@ -1,4 +1,4 @@
-//! The error codes this crate raises, each bound to its kind where it is declared.
+//! The error codes this module raises, each bound to its kind where it is declared.
 
 use rtdb_value::error::{Code, FaultKind, Kind, UnavailableKind};
 

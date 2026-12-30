@@ -13,7 +13,7 @@ The model below counts the following encoding components for a continuing frame.
 * the opening (`FrameOpening::encode`, rust/crates/frame-evidence/src/frame_header/opening.rs): the 32-byte record leaf, then
   `FrameHeader::encode`: version, variant, segment (16), hiding digest (32) and tag byte, 51 bytes, then 8 for a
   committed time, 8 for a nonzero version offset, and 33 for a restore commitment (untimed only);
-* the sealed unit (`RecordPayload::seal`, rust/crates/record-payload/src/lib.rs; `unit::seal`,
+* the sealed unit (`RecordPayload::seal`, rust/crates/writer/src/record_payload/mod.rs; `unit::seal`,
   rust/crates/keys/src/unit.rs; `Frames`, rust/crates/seal/src/frames.rs): a 34-byte key locator, the 38-byte
   fixed frame header, 7 bytes and a 16-byte GCM tag per chunk, and the payload wire.
   The wire is the 32-byte salt and the entry in one chunk, or, when the entry is 64 bytes to 16 MiB and its LZ4 block

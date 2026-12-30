@@ -79,10 +79,10 @@
     "proof::providers_step::next_look": "rust/crates/deploy/src/providers/providers_step.rs",
     "proof::providers_step::holds_retirement": "rust/crates/deploy/src/providers/providers_step.rs",
     "proof::providers_step::reads_recovery": "rust/crates/deploy/src/providers/providers_step.rs",
-    "proof::evidence_step::follows_same": "rust/crates/restore-plan/src/evidence_step.rs",
-    "proof::evidence_step::stands_unwoken": "rust/crates/restore-plan/src/evidence_step.rs",
-    "proof::evidence_step::unmoved": "rust/crates/restore-plan/src/evidence_step.rs",
-    "proof::evidence_step::cap_time": "rust/crates/restore-plan/src/evidence_step.rs",
+    "proof::evidence_step::follows_same": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+    "proof::evidence_step::stands_unwoken": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+    "proof::evidence_step::unmoved": "rust/crates/writer/src/restore_plan/evidence_step.rs",
+    "proof::evidence_step::cap_time": "rust/crates/writer/src/restore_plan/evidence_step.rs",
     "proof::tenant_step::right_named": "rust/crates/domain/src/tenant/tenant_step.rs",
     "proof::tenant_step::right_names": "rust/crates/domain/src/tenant/tenant_step.rs",
     "proof::laws::birth_rights_round_trip": "verification/verus/w15_c02_steps/laws.rs",
@@ -1061,14 +1061,14 @@
       "defect": "Refuses the first restore of a database.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
           "find": "(None, None) => true,",
           "replace": "(None, None) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
           "function": "follows_same",
           "category": "postcondition not satisfied"
         }
@@ -1078,14 +1078,14 @@
       "defect": "Takes a database without a birth root for one that nobody woke.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
           "find": "fn stands_unwoken(unwoken: Option<bool>) -> bool {\n    match unwoken {\n        Some(stands) => stands,\n        None => false,",
           "replace": "fn stands_unwoken(unwoken: Option<bool>) -> bool {\n    match unwoken {\n        Some(stands) => stands,\n        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
           "function": "stands_unwoken",
           "category": "postcondition not satisfied"
         }
@@ -1095,14 +1095,14 @@
       "defect": "Restores over a head that moved.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
           "find": "    now == judged\n}",
           "replace": "    now >= judged\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
           "function": "unmoved",
           "category": "postcondition not satisfied"
         }
@@ -1112,14 +1112,14 @@
       "defect": "Reads a cut without a time at the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
           "find": "None => i64::MIN,",
           "replace": "None => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/evidence_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/evidence_step.rs",
           "function": "cap_time",
           "category": "postcondition not satisfied"
         }

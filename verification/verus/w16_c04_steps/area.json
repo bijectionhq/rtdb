@@ -60,9 +60,9 @@
     "proof::session_service_step::plan_answers": "rust/crates/native-api/src/grpc/session_service_step.rs",
     "proof::session_service_step::plans_full": "rust/crates/native-api/src/grpc/session_service_step.rs",
     "proof::session_service_step::is_query": "rust/crates/native-api/src/grpc/session_service_step.rs",
-    "proof::admit_step::seat_stands": "rust/crates/restore-plan/src/admit_step.rs",
-    "proof::admit_step::awaits_register": "rust/crates/restore-plan/src/admit_step.rs",
-    "proof::admit_step::looks_up_time": "rust/crates/restore-plan/src/admit_step.rs",
+    "proof::admit_step::seat_stands": "rust/crates/writer/src/restore_plan/admit_step.rs",
+    "proof::admit_step::awaits_register": "rust/crates/writer/src/restore_plan/admit_step.rs",
+    "proof::admit_step::looks_up_time": "rust/crates/writer/src/restore_plan/admit_step.rs",
     "proof::laws::a_type_word_reads_back_under_its_own_heights": "verification/verus/w16_c04_steps/laws.rs",
     "proof::laws::a_run_is_made_of_its_positions": "verification/verus/w16_c04_steps/laws.rs",
     "proof::laws::a_later_attempt_ends_no_earlier": "verification/verus/w16_c04_steps/laws.rs",
@@ -824,14 +824,14 @@
       "defect": "Restores under an epoch that another writer has.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/admit_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/admit_step.rs",
           "find": "seat_epoch == granted_epoch && over_head\n}",
           "replace": "{ let _ = (seat_epoch, granted_epoch); over_head }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/admit_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/admit_step.rs",
           "function": "seat_stands",
           "category": "postcondition not satisfied"
         }
@@ -841,14 +841,14 @@
       "defect": "Leaves the root of a parked head out of an empty register.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/admit_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/admit_step.rs",
           "find": "fn awaits_register(selected: Option<bool>) -> bool {\n    match selected {\n        Some(selected) => !selected,\n        None => true,",
           "replace": "fn awaits_register(selected: Option<bool>) -> bool {\n    match selected {\n        Some(selected) => !selected,\n        None => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/admit_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/admit_step.rs",
           "function": "awaits_register",
           "category": "postcondition not satisfied"
         }
@@ -858,14 +858,14 @@
       "defect": "Looks up a time that the cut names itself.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/admit_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/admit_step.rs",
           "find": "    at_birth && !timed\n",
           "replace": "    let _ = timed;\n    at_birth\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/admit_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/admit_step.rs",
           "function": "looks_up_time",
           "category": "postcondition not satisfied"
         }

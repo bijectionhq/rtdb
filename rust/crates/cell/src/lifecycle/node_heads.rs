@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use bijection_effects::{Monotonic, WallClock};
-use rtdb_cell_bridge::standing_admission::StandingAdmission;
+use crate::cell_bridge::standing_admission::StandingAdmission;
 use rtdb_store::register::{Db, Pool};
 use rtdb_storage_encoding::counter::next_u64;
 use rtdb_value::error::{Anomaly, Result};

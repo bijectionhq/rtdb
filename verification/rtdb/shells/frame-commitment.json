@@ -74,7 +74,7 @@
     },
     {
       "paths": [
-        "rust/crates/record-payload/src/lib.rs"
+        "rust/crates/writer/src/record_payload/mod.rs"
       ],
       "require": {
         "record construction draws on the owning keyrings": "pub fn payload\\(&self, plaintext: &\\[u8\\]\\) -> Result<RecordPayload> \\{\\s*RecordPayload::new\\(plaintext, self\\.keys\\.entropy\\(\\)\\.as_ref\\(\\)\\)\\s*\\}",

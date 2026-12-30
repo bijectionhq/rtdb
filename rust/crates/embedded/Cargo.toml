@@ -6,7 +6,43 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.verus]
+verify = true
+
 [features]
+verus = [
+    "bijection-effects/verus",
+    "rtdb-adapter-feeds/verus",
+    "rtdb-blob/verus",
+    "rtdb-budget/verus",
+    "rtdb-catalog/verus",
+    "rtdb-changes/verus",
+    "rtdb-client-api/verus",
+    "rtdb-crypto/verus",
+    "rtdb-domain/verus",
+    "rtdb-effects/verus",
+    "rtdb-fold-core/verus",
+    "rtdb-fold-persisted/verus",
+    "rtdb-format/verus",
+    "rtdb-frame-evidence/verus",
+    "rtdb-history/verus",
+    "rtdb-index/verus",
+    "rtdb-index-witness/verus",
+    "rtdb-keys/verus",
+    "rtdb-local-log/verus",
+    "rtdb-log/verus",
+    "rtdb-query/verus",
+    "rtdb-read/verus",
+    "rtdb-reclaim-ledger/verus",
+    "rtdb-scalar/verus",
+    "rtdb-schema/verus",
+    "rtdb-storage-encoding/verus",
+    "rtdb-submit/verus",
+    "rtdb-tx/verus",
+    "rtdb-tx-contract?/verus",
+    "rtdb-unit-store/verus",
+    "rtdb-value/verus",
+]
 # The same database over Logkeeper's simulated disk.
 sim = ["rtdb-local-log/sim"]
 # Differential and recovery test peers.
@@ -19,7 +55,7 @@ futures.workspace = true
 bijection-effects = { workspace = true, features = ["fs"] }
 bytes.workspace = true
 rtdb-schema.workspace = true
-rtdb-journal.workspace = true
+rtdb-scalar.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true
 rtdb-client-api = { workspace = true, features = ["arrow"] }

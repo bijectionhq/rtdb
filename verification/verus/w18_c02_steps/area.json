@@ -48,15 +48,15 @@
     "proof::cose_step::is_named": "rust/crates/recovery-proof/src/cose/cose_step.rs",
     "proof::cose_step::fills": "rust/crates/recovery-proof/src/cose/cose_step.rs",
     "proof::cose_step::open_erase": "rust/crates/recovery-proof/src/cose/cose_step.rs",
-    "proof::restore_step::hand": "rust/crates/restore-plan/src/restore_step.rs",
-    "proof::restore_step::fence_time": "rust/crates/restore-plan/src/restore_step.rs",
-    "proof::restore_step::leaves_nothing": "rust/crates/restore-plan/src/restore_step.rs",
-    "proof::restore_step::knows_format": "rust/crates/restore-plan/src/restore_step.rs",
-    "proof::restore_step::owes_none": "rust/crates/restore-plan/src/restore_step.rs",
-    "proof::restore_step::ends_answers": "rust/crates/restore-plan/src/restore_step.rs",
-    "proof::restore_step::shown_cap": "rust/crates/restore-plan/src/restore_step.rs",
-    "proof::restore_step::has_moved": "rust/crates/restore-plan/src/restore_step.rs",
-    "proof::restore_step::is_consistent": "rust/crates/restore-plan/src/restore_step.rs",
+    "proof::restore_step::hand": "rust/crates/writer/src/restore_plan/restore_step.rs",
+    "proof::restore_step::fence_time": "rust/crates/writer/src/restore_plan/restore_step.rs",
+    "proof::restore_step::leaves_nothing": "rust/crates/writer/src/restore_plan/restore_step.rs",
+    "proof::restore_step::knows_format": "rust/crates/writer/src/restore_plan/restore_step.rs",
+    "proof::restore_step::owes_none": "rust/crates/writer/src/restore_plan/restore_step.rs",
+    "proof::restore_step::ends_answers": "rust/crates/writer/src/restore_plan/restore_step.rs",
+    "proof::restore_step::shown_cap": "rust/crates/writer/src/restore_plan/restore_step.rs",
+    "proof::restore_step::has_moved": "rust/crates/writer/src/restore_plan/restore_step.rs",
+    "proof::restore_step::is_consistent": "rust/crates/writer/src/restore_plan/restore_step.rs",
     "proof::password_step::work_factor": "rust/crates/auth/src/password/password_step.rs",
     "proof::password_step::memory_bytes": "rust/crates/auth/src/password/password_step.rs",
     "proof::password_step::costlier": "rust/crates/auth/src/password/password_step.rs",
@@ -696,14 +696,14 @@
       "defect": "Sends a record again that an earlier writer committed.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "find": "    if recovered {",
           "replace": "    if recovered && !pending {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "function": "hand",
           "category": "postcondition not satisfied"
         }
@@ -713,14 +713,14 @@
       "defect": "Holds a restore above a time that no fence names.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "find": "Some(None) | None => i64::MIN",
           "replace": "Some(None) | None => 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "function": "fence_time",
           "category": "postcondition not satisfied"
         }
@@ -730,14 +730,14 @@
       "defect": "Gives up a restore of a log that holds no mark.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "find": "pub fn leaves_nothing(standing: Option<bool>) -> bool {\n    match standing {\n        Some(standing) => standing,\n        None => true",
           "replace": "pub fn leaves_nothing(standing: Option<bool>) -> bool {\n    match standing {\n        Some(standing) => standing,\n        None => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "function": "leaves_nothing",
           "category": "postcondition not satisfied"
         }
@@ -747,14 +747,14 @@
       "defect": "A restore that was given up has no recognized format.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "find": "    rewind || given_up\n}",
           "replace": "    rewind\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "function": "knows_format",
           "category": "postcondition not satisfied"
         }
@@ -764,14 +764,14 @@
       "defect": "Lets a log go whose head can owe a restore.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "find": "Some(scoped) => !scoped",
           "replace": "Some(scoped) => scoped"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "function": "owes_none",
           "category": "postcondition not satisfied"
         }
@@ -781,14 +781,14 @@
       "defect": "Leaves the answer at the first version readable.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "find": "fn ends_answers(floor: u64) -> bool {\n    floor > 0\n}",
           "replace": "fn ends_answers(floor: u64) -> bool {\n    floor > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "function": "ends_answers",
           "category": "postcondition not satisfied"
         }
@@ -798,14 +798,14 @@
       "defect": "Reports another time than was asked for.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "find": "None => asked",
           "replace": "None => 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "function": "shown_cap",
           "category": "postcondition not satisfied"
         }
@@ -815,14 +815,14 @@
       "defect": "Restores over a head older than the one read.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "find": "pub fn has_moved(found: u64, expected: u64) -> bool {\n    found != expected",
           "replace": "pub fn has_moved(found: u64, expected: u64) -> bool {\n    found > expected"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "function": "has_moved",
           "category": "postcondition not satisfied"
         }
@@ -832,14 +832,14 @@
       "defect": "Takes a receipt whose marker names another cut.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "find": "sealed && names_cut\n",
           "replace": "(sealed || names_cut)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/restore_step.rs",
           "function": "is_consistent",
           "category": "postcondition not satisfied"
         }

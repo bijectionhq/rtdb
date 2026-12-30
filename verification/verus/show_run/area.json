@@ -8,8 +8,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::show_run::begin": "rust/crates/restore-plan/src/show_run.rs",
-    "proof::show_run::ShowRun::step": "rust/crates/restore-plan/src/show_run.rs",
+    "proof::show_run::begin": "rust/crates/writer/src/restore_plan/show_run.rs",
+    "proof::show_run::ShowRun::step": "rust/crates/writer/src/restore_plan/show_run.rs",
     "proof::laws::a_shown_restore_rests_on_nothing_missing": "verification/verus/show_run/laws.rs"
   },
   "controls": {
@@ -17,14 +17,14 @@
       "defect": "The run takes it that the archive names the pack.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "find": "Next::Ask(Ask::Archived, ShowRun { scoped, stage: Stage::Archived }) }",
           "replace": "Next::Ask(Ask::Receipt, ShowRun { scoped, stage: Stage::Receipt { kept: false } }) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "function": "begin",
           "category": "postcondition not satisfied"
         }
@@ -34,14 +34,14 @@
       "defect": "The archive names no pack, and none is stored.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "find": "(Stage::Archived, Told::Named(false)) => Next::Ask(Ask::Keep, ShowRun { scoped, stage: Stage::Keep }),",
           "replace": "(Stage::Archived, Told::Named(false)) => Next::Ask(Ask::Receipt, ShowRun { scoped, stage: Stage::Receipt { kept: false } }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -51,14 +51,14 @@
       "defect": "The run stored a pack and goes on as if the archive named it.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "find": "(Stage::Keep, Told::Done) => Next::Ask(Ask::Receipt, ShowRun { scoped, stage: Stage::Receipt { kept: true } }),",
           "replace": "(Stage::Keep, Told::Done) => Next::Ask(Ask::Receipt, ShowRun { scoped, stage: Stage::Receipt { kept: false } }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -68,14 +68,14 @@
       "defect": "The keys become durable before the opening is stored.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "find": "(Stage::Receipt { kept }, Told::Done) => Next::Ask(Ask::Opening, ShowRun { scoped, stage: Stage::Opening { kept } }),",
           "replace": "(Stage::Receipt { kept }, Told::Done) => Next::Ask(Ask::Keys, ShowRun { scoped, stage: Stage::Keys { kept } }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -85,14 +85,14 @@
       "defect": "The archive names the pack before anybody can open it.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "find": "(Stage::Opening { kept }, Told::Done) => Next::Ask(Ask::Keys, ShowRun { scoped, stage: Stage::Keys { kept } }),",
           "replace": "(Stage::Opening { kept }, Told::Done) => Next::Ask(Ask::Publish, ShowRun { scoped, stage: Stage::Publish }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -102,14 +102,14 @@
       "defect": "The keys are durable, and the pack that this run stored is never named.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "find": "(Stage::Keys { kept: true }, Told::Done) => Next::Ask(Ask::Publish, ShowRun { scoped, stage: Stage::Publish }),",
           "replace": "(Stage::Keys { kept: true }, Told::Done) => Next::Ask(Ask::Reread, ShowRun { scoped, stage: Stage::Reread }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -119,14 +119,14 @@
       "defect": "Another receipt stands under the order's key, and the rewind is shown.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "find": "(Stage::Reread, Told::Same(true)) =>",
           "replace": "(Stage::Reread, Told::Same(_)) =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -136,14 +136,14 @@
       "defect": "The index stages come back without their ends.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "find": "(Stage::Reread, Told::Same(true)) => Next::Ask(Ask::Stages, ShowRun { scoped, stage: Stage::Stages }),",
           "replace": "(Stage::Reread, Told::Same(true)) => Next::Ask(Ask::Park, ShowRun { scoped, stage: Stage::Park }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -153,14 +153,14 @@
       "defect": "The head is shown although the restored root is not sealed.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "find": "(Stage::Stages, Told::Done) => Next::Ask(Ask::Park, ShowRun { scoped, stage: Stage::Park }),",
           "replace": "(Stage::Stages, Told::Done) => Next::Ask(Ask::Show, ShowRun { scoped, stage: Stage::Show }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -170,14 +170,14 @@
       "defect": "The restored root is sealed, and the caller hears that every reader sees it.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "find": "(Stage::Park, Told::Done) => Next::Ask(Ask::Show, ShowRun { scoped, stage: Stage::Show }),",
           "replace": "(Stage::Park, Told::Done) => Next::Done(Ok(())),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -187,14 +187,14 @@
       "defect": "An act that failed ends the run as if the head were shown.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "find": "(_, Told::Failed(why)) => Next::Done(Err(Refusal::Failed(why))),",
           "replace": "(_, Told::Failed(_)) => Next::Done(Ok(())),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -204,7 +204,7 @@
       "defect": "The word that a restore is done no longer says that what it rests on is stored.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "find": "Ok(_) => shown() && parked() && whole() && stages_armed(),",
           "replace": "Ok(_) => shown() && parked() && stages_armed(),"
         }
@@ -221,7 +221,7 @@
       "defect": "The plan promises visibility without requiring the restored root to be sealed as the private head.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/show_run.rs",
           "find": "Ok(_) => shown() && parked() && whole() && stages_armed(),",
           "replace": "Ok(_) => shown() && whole() && stages_armed(),"
         }

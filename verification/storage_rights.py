@@ -26,7 +26,7 @@ from logkeeper_sources import keeper_sources  # noqa: E402
 from terraform_text import Module  # noqa: E402
 
 ACTS = "rust/crates/iam/src/acts.rs"
-SENDERS = ("rust/crates/s3/src/acts.rs", "rust/crates/aws-dr/src/acts.rs")
+SENDERS = ("rust/crates/s3/src/acts.rs", "rust/crates/deploy/src/aws_dr/acts.rs")
 TABLE = "rust/crates/iam/src/storage_rights.rs"
 TOPOLOGY = "contracts/topology.json"
 HOME, PARTNER, MEMBER = "111111111111", "222222222222", "333333333333"

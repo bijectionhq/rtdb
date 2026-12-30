@@ -5,7 +5,7 @@ use bytes::Bytes;
 use rtdb_format_keys::log_record::RecordFacts;
 use rtdb_storage_encoding::{coord::Lsn, schema::Schema};
 use rtdb_tx::{log_entry::OpenedBody, record_codec::{OpeningPurpose, RecordProtection, ReleasedRecord, SealHeader}};
-use rtdb_record_payload::{RecordKeys, RecordPayload};
+use crate::record_payload::{RecordKeys, RecordPayload};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_frame_evidence::frame_header::{FrameAddress, FrameOpening, RestoredRecordOpening}};
 
 #[path = "record_protection_step.rs"]

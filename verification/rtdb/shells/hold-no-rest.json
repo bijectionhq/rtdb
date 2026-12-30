@@ -3,7 +3,6 @@
     {
       "paths": [
         "rust/crates/fold-persisted/src/obligations/**/*.rs",
-        "rust/crates/restore-plan/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs"
       ],
       "forbid": {

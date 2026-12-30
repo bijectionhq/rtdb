@@ -1,7 +1,7 @@
 {
   "summary": "What an ordering owner has granted and not yet ended (RESERVATION-BOOK-1). A grant is given only while the turns that stand, with the new one, are within the count and the lease time of the stock, and it lapses at its deadline or after the longest lease. A turn ends when its holder has used it, at its own instant or by a restore, and no ticket admits it again. A book rebuilt from its records holds the turns that still stand and issues no sequence a second time. Of two turns the later yields to the earlier.",
   "caller_sources": [
-    "rust/crates/cell-bridge/src/writer_ports.rs",
+    "rust/crates/cell/src/cell_bridge/writer_ports.rs",
     "rust/crates/fold-persisted/src/history/reservation.rs",
     "rust/crates/tx/src/reservation.rs",
     "rust/crates/writer/src/pipeline/turns.rs"

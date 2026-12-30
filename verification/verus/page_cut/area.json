@@ -8,7 +8,7 @@
     "laws"
   ],
   "caller_sources": [
-    "rust/crates/flush-cut/src/lib.rs",
+    "rust/crates/writer/src/flush_cut/mod.rs",
     "rust/crates/maintenance/src/merge/layout.rs"
   ],
   "required_functions": {

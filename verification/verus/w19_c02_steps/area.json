@@ -63,7 +63,7 @@
     "proof::held_step::duration_parts": "rust/crates/clock/src/held_step.rs",
     "proof::held_step::elapsed_parts": "rust/crates/clock/src/held_step.rs",
     "proof::held_step::held_span": "rust/crates/clock/src/held_step.rs",
-    "proof::port_step::time_or_least": "rust/crates/restore-plan/src/port_step.rs",
+    "proof::port_step::time_or_least": "rust/crates/writer/src/restore_plan/port_step.rs",
     "proof::laws::walks_need_the_same_evidence": "verification/verus/w19_c02_steps/laws.rs",
     "proof::walk_step::covers_audit": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
     "proof::walk_step::joins_clean": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
@@ -910,14 +910,14 @@
       "defect": "Reads from zero where no time is recorded.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/port_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/port_step.rs",
           "find": "        None => i64::MIN,\n    }\n",
           "replace": "        None => 0,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/port_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/port_step.rs",
           "function": "time_or_least",
           "category": "postcondition not satisfied"
         }

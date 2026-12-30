@@ -1,12 +1,12 @@
 # Writer subsystem
 
-Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer` · Crates: `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-flush-cut`, `rtdb-dr-export`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-resolve`.
+Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer` · Crates: `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-resolve`.
 
 ## Scope and invariants
 
 `rtdb-writer` sequences, applies and publishes database writes under bounded memory and derivation-work capacity.
 `rtdb-writer-index` prepares directory edits and allocates their pages while the writer owns append authority and installation of the resulting prefix.
-`rtdb-flush-cut` prepares files from frozen tables for flush and fork projection.
+`rtdb_writer::flush_cut` prepares files from frozen tables for flush and fork projection.
 `rtdb-writer-retention` projects a floor from a captured prefix and reads parked floors independently.
 The active seat compares the current stream, holds, restore links, window and suspension fence against the capture before committing a raise.
 Speculation, ordering and publication of the new head remain together because they share the writer's mutable prefix.

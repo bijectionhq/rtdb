@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{
 use crate::decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, Refusal as LogRefusal, ReplayLog, ReplayedLog, Settled, Tip};
 use rtdb_frame_evidence::frame_header::DecisionKind;
 use rtdb_history::history_pin::{self, FeedPinRequest, FloorClamp, FloorHolder, PinRejection, PinTerms, RaisedFloor};
-use rtdb_journal::AnswerGuard;
+use crate::journal::contract::AnswerGuard;
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
 use rtdb_storage_encoding::{coord::{LogId, TimedCut, Version}, hash::Digest, schema::{Framed, Schema}};
 use rtdb_domain::row_ends::ShownEnd;

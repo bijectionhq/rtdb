@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/record-payload/src/record_payload_step.rs"]
+#[path = "../../../rust/crates/writer/src/record_payload/record_payload_step.rs"]
 mod record_payload_step;
 #[path = "../../../rust/crates/cell/src/peer/node/node_step.rs"]
 mod node_step;

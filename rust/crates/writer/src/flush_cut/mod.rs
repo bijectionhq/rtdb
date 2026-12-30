@@ -1,13 +1,6 @@
 //! Prepare immutable level-zero files and publication records from a frozen prefix.
 
-#![allow(unexpected_cfgs)]
-#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
-#![forbid(unsafe_code)]
-#![recursion_limit = "256"]
-#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
-
-pub mod errors;
+mod errors;
 
 use rtdb_unit_store::{allocation::{FileNames, ObjectAllocator}, unit_store::UnitStore};
 use std::collections::{BTreeMap, BTreeSet};
@@ -527,10 +520,10 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_FLUSH, message)
 }
 fn io_error(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::FLUSH_IO, error.to_string())
+    Anomaly::from_code(errors::FLUSH_IO, error.to_string())
 }
 fn cancelled() -> Anomaly {
-    Anomaly::from_code(crate::errors::INGESTION_INTERRUPTED, "Replication operation was cancelled")
+    Anomaly::from_code(errors::INGESTION_INTERRUPTED, "Replication operation was cancelled")
 }
 fn check_cancelled(cancellation: &CancellationToken) -> Result<()> {
     if cancellation.is_cancelled() {
@@ -822,7 +815,6 @@ mod tests {
             })
         );
     }
-
 
     #[test]
     fn a_fresh_name_resolves_to_the_key_it_was_written_under() {

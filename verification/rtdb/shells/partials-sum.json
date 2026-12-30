@@ -12,7 +12,6 @@
         "rust/crates/tx/src/transact/**/*.rs",
         "rust/crates/database/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
-        "rust/crates/restore-plan/src/**/*.rs",
         "rust/crates/fold-persisted/src/obligations/**/*.rs",
         "rust/crates/cell/src/**/*.rs",
         "rust/crates/cell-registers/src/**/*.rs",

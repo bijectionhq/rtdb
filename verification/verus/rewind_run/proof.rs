@@ -6,9 +6,9 @@ extern crate self as rtdb_run_plan;
 pub mod contract;
 pub use contract::{Next, Plan};
 
-#[path = "../../../rust/crates/restore-plan/src/order_step.rs"]
+#[path = "../../../rust/crates/writer/src/restore_plan/order_step.rs"]
 mod order_step;
-#[path = "../../../rust/crates/restore-plan/src/rewind_run.rs"]
+#[path = "../../../rust/crates/writer/src/restore_plan/rewind_run.rs"]
 mod rewind_run;
 
 mod laws;

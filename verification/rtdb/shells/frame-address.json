@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/record-payload/src/lib.rs"
+        "rust/crates/writer/src/record_payload/mod.rs"
       ],
       "require": {
         "the unit name is the database and the address in fixed-width fields": "let\\s+FrameAddress\\s+\\{\\s+stream,\\s+version,\\s+ordinal\\s+\\}\\s+=\\s+address;\\s*Ok\\(ObjectKey::new\\(format!\\(\"log\\-records/\\{\\}/\\{stream:08x\\}/\\{:016x\\}/\\{ordinal:08x\\}\",\\s+database\\.simple\\(\\),\\s+version\\.0\\)\\)\\?\\)",

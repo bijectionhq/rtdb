@@ -12,7 +12,7 @@ mod timing_step;
 mod header_step;
 #[path = "../../../rust/crates/native-api/src/grpc/session_service_step.rs"]
 mod session_service_step;
-#[path = "../../../rust/crates/restore-plan/src/admit_step.rs"]
+#[path = "../../../rust/crates/writer/src/restore_plan/admit_step.rs"]
 mod admit_step;
 
 mod laws;

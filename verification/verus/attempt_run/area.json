@@ -11,9 +11,9 @@
     "rust/crates/writer/src/pipeline/restore.rs"
   ],
   "required_functions": {
-    "proof::attempt_run::begin": "rust/crates/restore-plan/src/attempt_run.rs",
-    "proof::attempt_run::decline": "rust/crates/restore-plan/src/attempt_run.rs",
-    "proof::attempt_run::AttemptRun::step": "rust/crates/restore-plan/src/attempt_run.rs",
+    "proof::attempt_run::begin": "rust/crates/writer/src/restore_plan/attempt_run.rs",
+    "proof::attempt_run::decline": "rust/crates/writer/src/restore_plan/attempt_run.rs",
+    "proof::attempt_run::AttemptRun::step": "rust/crates/writer/src/restore_plan/attempt_run.rs",
     "proof::laws::a_committed_record_is_never_told_as_refused": "verification/verus/attempt_run/laws.rs",
     "proof::laws::an_attempt_that_is_over_left_nothing_half_done": "verification/verus/attempt_run/laws.rs"
   },
@@ -22,14 +22,14 @@
       "defect": "A refused attempt returns the head without asking its reserved segment.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "find": "Known::Reserved => Next::Ask(Ask::Fence, AttemptRun { known, stage: Stage::Fencing(why) }),",
           "replace": "Known::Reserved => Next::Ask(Ask::Unmark, AttemptRun { known, stage: Stage::Unmarking(why) }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "function": "decline",
           "category": "postcondition not satisfied"
         }
@@ -39,14 +39,14 @@
       "defect": "A seal without an answer is taken for one that reserved no segment.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "find": "Known::Asked => Next::Ask(Ask::Look, AttemptRun { known, stage: Stage::Looking(why) }),",
           "replace": "Known::Asked => Next::Ask(Ask::Unmark, AttemptRun { known, stage: Stage::Unmarking(why) }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "function": "decline",
           "category": "postcondition not satisfied"
         }
@@ -56,14 +56,14 @@
       "defect": "Work that was refused ends the attempt at once, and the head stays hidden behind a restore that is told as over.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "find": "Work::Refused(why) => decline(known, Some(why)),",
           "replace": "Work::Refused(why) => Next::Done(Err(Refusal::Refused(why))),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "function": "begin",
           "category": "postcondition not satisfied"
         }
@@ -73,14 +73,14 @@
       "defect": "The keepers' refusal of the append is taken for the segment's emptiness.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "find": "(Stage::Sending, Told::Failed(why)) | (Stage::Landing, Told::NotTaken(why)) => decline(known, Some(why)),",
           "replace": "(Stage::Sending, Told::Failed(why)) | (Stage::Landing, Told::NotTaken(why)) => Next::Done(Err(Refusal::Refused(why))),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -90,14 +90,14 @@
       "defect": "An append whose answer was lost is told as a restore that did not happen.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "find": "(Stage::Landing, Told::Maybe(why) | Told::Failed(why)) => Next::Done(Err(Refusal::Open(why))),",
           "replace": "(Stage::Landing, Told::Maybe(why) | Told::Failed(why)) => Next::Done(Err(Refusal::Refused(why))),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -107,14 +107,14 @@
       "defect": "The head returns to its base although the fence found the record.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "find": "(Stage::Fencing(why), Told::Holds(false)) =>",
           "replace": "(Stage::Fencing(why), Told::Holds(_)) =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -124,14 +124,14 @@
       "defect": "A fence that nobody answered is told as an empty segment.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "find": "(Stage::Fencing(Some(why)), Told::Holds(true)) | (Stage::Fencing(_), Told::Failed(why)) =>\n                Next::Done(Err(Refusal::Open(why))),",
           "replace": "(Stage::Fencing(Some(why)), Told::Holds(true)) | (Stage::Fencing(_), Told::Failed(why)) =>\n                Next::Done(Err(Refusal::Marked(why))),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -141,14 +141,14 @@
       "defect": "The working head names a segment, and the mark is taken away as if it did not.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "find": "(Stage::Looking(why), Told::Segment(true)) => Next::Ask(Ask::Fence, AttemptRun { known, stage: Stage::Fencing(why) }),",
           "replace": "(Stage::Looking(why), Told::Segment(true)) => Next::Ask(Ask::Unmark, AttemptRun { known, stage: Stage::Unmarking(why) }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -158,14 +158,14 @@
       "defect": "The mark could not be taken away, and the caller hears that the head is back.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "find": "                Next::Done(Err(Refusal::Marked(why))),",
           "replace": "                Next::Done(Err(Refusal::Refused(why))),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -175,14 +175,14 @@
       "defect": "There was nothing to do, and the record of an earlier writer is passed over.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "find": "(Stage::Fencing(None), Told::Holds(true)) => Next::Done(Err(Refusal::Recorded)),",
           "replace": "(Stage::Fencing(None), Told::Holds(true)) => Next::Done(Ok(Ended::Unchanged)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -192,7 +192,7 @@
       "defect": "The word that a restore was refused no longer says that its segment is empty.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "find": "Err(Refusal::Refused(_)) => returned() && void(),",
           "replace": "Err(Refusal::Refused(_)) => returned(),"
         }
@@ -209,7 +209,7 @@
       "defect": "The word that a restore was refused no longer says that the head is back.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "file": "rust/crates/writer/src/restore_plan/attempt_run.rs",
           "find": "Err(Refusal::Refused(_)) => returned() && void(),",
           "replace": "Err(Refusal::Refused(_)) => void(),"
         }

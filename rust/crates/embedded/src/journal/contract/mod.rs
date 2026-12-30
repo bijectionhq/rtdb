@@ -1,10 +1,7 @@
 //! A passive writer receives a journal from its host. The host chooses the
 //! installation and media. The journal orders opaque decisions and completes
 //! physical retirement before acknowledging the replacement checkpoint.
-//! A standalone database keeps typed decisions through `rtdb_local_log::decision_log` instead.
-#![allow(unexpected_cfgs)]
-#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
-#![forbid(unsafe_code)]
+//! A standalone database keeps typed decisions through `crate::decision_log` instead.
 
 use std::io;
 

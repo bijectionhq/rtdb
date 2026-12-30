@@ -100,7 +100,7 @@ fn generations(bound: &Bound<'_>, bucket: &str, key: &KmsKeyArn) -> Result<Arc<d
 pub(super) fn medium(bound: &Bound<'_>, bucket: &str, key: &KmsKeyArn) -> Result<rtdb_keys::Medium> {
     Ok(rtdb_keys::Medium {
         bucket: generations(bound, bucket, key)?,
-        keystore: Arc::new(rtdb_aws_dr::key_bucket::KmsKeystore::new(kms_client(bound.aws()?, key)?, key.as_str().to_owned())),
+        keystore: Arc::new(crate::aws_dr::key_bucket::KmsKeystore::new(kms_client(bound.aws()?, key)?, key.as_str().to_owned())),
     })
 }
 

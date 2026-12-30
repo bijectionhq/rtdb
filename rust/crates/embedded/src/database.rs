@@ -5,7 +5,7 @@ use {crate::{decision_log::{Claim, CreateLog, DecisionLog, Settled, Tip}}, rtdb_
 use rtdb_read::query::Query;
 use rtdb_submit::submit::{Evidence, Refusal, Submit};
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
-use rtdb_journal::AnswerGuard;
+use crate::journal::contract::AnswerGuard;
 use crate::{
     engine::{Engine, MAX_IMAGE_LIMIT, Page, ReadOptions},
     local::{DEFAULT_IMAGE_LIMIT, Local, SweepFailure, Swept, WitnessedSubmission},

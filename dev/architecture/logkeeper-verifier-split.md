@@ -64,7 +64,7 @@ Paths are below `rust/crates`.
 | `log/src/ended_node.rs` (`settle`) | Heads and claims of a node that ended | KEPT |
 | `log/src/scoped_head/own_log.rs`, `log/src/ended_node/covered_end.rs`, `cell-custody/src/pools/{give_up,settle_node}.rs` | Nothing: they decide over positions, versions and claims that were judged before | none |
 | `log/src/segment_continuity.rs`, `log/src/segment_log/commitment.rs`, `log/src/fence_backed.rs` | Links, bindings and fences of standing segments | KEPT |
-| `cell-bridge/src/seal_history.rs`, `pool-feed/src/lib.rs`, `fold-persisted/src/durable_roots/fetch.rs` | Walks and heads as read | KEPT |
+| `cell/src/seal_history.rs`, `pool-feed/src/lib.rs`, `fold-persisted/src/durable_roots/fetch.rs` | Walks and heads as read | KEPT |
 | `writer/src/recovery.rs`, `writer/src/pipeline/writer/recovery.rs`, `flush.rs` (`advance`, `boundary_checkpoint`), `fork/boundary.rs` | Replay base, predecessors, boundaries | KEPT |
 | `cell/src/head_access.rs`, `head_evidence.rs`, `lifecycle/incident.rs`, `lifecycle/seats/quarantine.rs`, `lifecycle/seats/wake.rs` | Births, parked ends, disputes and heads as read | KEPT |
 | `erasure/src/passes/collection.rs` (`ship_recovery_checkpoint`), `collection/history_floor.rs` | The checkpoint of the registered root, a head | KEPT |

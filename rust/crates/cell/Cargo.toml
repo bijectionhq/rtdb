@@ -31,7 +31,6 @@ verus = [
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-catalog/verus",
-    "rtdb-cell-bridge/verus",
     "rtdb-cell-membership/verus",
     "rtdb-cell-records/verus",
     "rtdb-cell-registers/verus",
@@ -91,7 +90,6 @@ rtdb-adapter-feeds = { workspace = true, features = ["writer"] }
 rtdb-cell-records.workspace = true
 rtdb-seal-history.workspace = true
 rtdb-buggify.workspace = true
-rtdb-cell-bridge = { workspace = true, features = ["writer"] }
 bijection-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-cell-membership = { workspace = true, features = ["network"] }

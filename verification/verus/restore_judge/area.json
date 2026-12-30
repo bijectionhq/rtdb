@@ -11,9 +11,9 @@
     "rust/crates/writer/src/pipeline/restore.rs"
   ],
   "required_functions": {
-    "proof::judge_step::evidence": "rust/crates/restore-plan/src/judge_step.rs",
-    "proof::judge_step::kept": "rust/crates/restore-plan/src/judge_step.rs",
-    "proof::judge_step::hidden": "rust/crates/restore-plan/src/judge_step.rs",
+    "proof::judge_step::evidence": "rust/crates/writer/src/restore_plan/judge_step.rs",
+    "proof::judge_step::kept": "rust/crates/writer/src/restore_plan/judge_step.rs",
+    "proof::judge_step::hidden": "rust/crates/writer/src/restore_plan/judge_step.rs",
     "proof::laws::a_cut_without_a_frame_stands_alone": "verification/verus/restore_judge/laws.rs",
     "proof::laws::a_word_stays": "verification/verus/restore_judge/laws.rs",
     "proof::laws::a_given_up_order_never_takes_effect": "verification/verus/restore_judge/laws.rs",
@@ -24,14 +24,14 @@
       "defect": "A cut above the floor goes with the proof of the birth.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "find": "if at_floor && cut.floor_proof {",
           "replace": "if cut.floor_proof {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "function": "evidence",
           "category": "postcondition not satisfied"
         }
@@ -41,14 +41,14 @@
       "defect": "Position 0 of a database that took history over is told as its beginning.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "find": "} else if cut.position == 0 && !cut.at_birth {",
           "replace": "} else if cut.position == 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "function": "evidence",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "The evidence of the birth is missing, and the restore goes on without a proof.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "find": "} else if at_floor && cut.at_head {",
           "replace": "} else if at_floor {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "function": "evidence",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
       "defect": "A cut of the parent's log is looked for in this database's own.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "find": "} else if !cut.at_birth {",
           "replace": "} else if !cut.at_birth || !at_floor {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "function": "evidence",
           "category": "postcondition not satisfied"
         }
@@ -92,19 +92,19 @@
       "defect": "A cut one position below the floor is told as kept.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "find": "-> bool { floor <= position }",
           "replace": "-> bool { floor <= position + 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "function": "kept",
           "category": "possible arithmetic underflow/overflow"
         },
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "function": "kept",
           "category": "postcondition not satisfied"
         }
@@ -114,14 +114,14 @@
       "defect": "The lowest position that is kept is told as retired.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "find": "-> bool { floor <= position }",
           "replace": "-> bool { floor < position }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "function": "kept",
           "category": "postcondition not satisfied"
         }
@@ -131,14 +131,14 @@
       "defect": "A restore that has no receipt yet is told as one that nobody can finish.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "find": "StoredWord::Absent => if parked { HiddenVerdict::Lost } else { HiddenVerdict::Settles },",
           "replace": "StoredWord::Absent => HiddenVerdict::Lost,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "function": "hidden",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "A receipt that can't be read is told as one that finishes the restore.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "find": "StoredWord::Damaged => HiddenVerdict::Lost,",
           "replace": "StoredWord::Damaged => HiddenVerdict::Settles,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "function": "hidden",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "A restore that was given up is reported as lost.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "find": "StoredWord::GivenUp => HiddenVerdict::Settles,",
           "replace": "StoredWord::GivenUp => HiddenVerdict::Lost,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "function": "hidden",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "The receipt names another end than the private segment has, and it is taken.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "find": "StoredWord::Rewind { fits: Some(false) } => if parked { HiddenVerdict::Settles } else { HiddenVerdict::Lost },",
           "replace": "StoredWord::Rewind { fits: Some(false) } => HiddenVerdict::Settles,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "function": "hidden",
           "category": "postcondition not satisfied"
         }
@@ -199,7 +199,7 @@
       "defect": "A cut at the head needs no proof wherever it lies, says the law's own premise.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "find": "    ||| cut.position == cut.floor && cut.at_birth && cut.at_head\n",
           "replace": ""
         }
@@ -272,14 +272,14 @@
       "defect": "A receipt in a format that this build does not know is told as damaged, so the restore as lost.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "find": "StoredWord::OtherFormat => HiddenVerdict::Unread,",
           "replace": "StoredWord::OtherFormat => HiddenVerdict::Lost,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/judge_step.rs",
           "function": "hidden",
           "category": "postcondition not satisfied"
         }

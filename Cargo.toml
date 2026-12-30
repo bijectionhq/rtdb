@@ -10,7 +10,6 @@ default-members = [
     "rust/crates/adapter-services",
     "rust/crates/arrow-ipc",
     "rust/crates/auth",
-    "rust/crates/aws-dr",
     "rust/crates/blob",
     "rust/crates/bounds",
     "rust/crates/budget",
@@ -20,7 +19,6 @@ default-members = [
     "rust/crates/pool-feed",
     "rust/crates/cell-custody",
     "rust/crates/cell-ingress",
-    "rust/crates/cell-bridge",
     "rust/crates/seal-history",
     "rust/crates/served",
     "rust/crates/cell-membership",
@@ -77,7 +75,6 @@ default-members = [
     "rust/crates/index-section",
     "rust/crates/index-witness",
     "rust/crates/ipc",
-    "rust/crates/journal",
     "rust/crates/keys",
     "rust/crates/keys-fs",
     "rust/crates/lang",
@@ -101,11 +98,9 @@ default-members = [
     "rust/crates/read-token",
     "rust/crates/reclaim",
     "rust/crates/reclaim-ledger",
-    "rust/crates/record-payload",
     "rust/crates/recovery-proof",
     "rust/crates/register-schema",
     "rust/crates/resolve",
-    "rust/crates/restore-plan",
     "rust/crates/run-plan",
     "rust/crates/s3",
     "rust/crates/scalar",
@@ -138,7 +133,6 @@ default-members = [
     "rust/crates/wire",
     "rust/crates/wire-build",
     "rust/crates/writer",
-    "rust/crates/flush-cut",
     "rust/crates/dr-export",
     "rust/crates/writer-retention",
     "rust/crates/writer-index",
@@ -194,7 +188,6 @@ rtdb-history = { path = "rust/crates/history" }
 rtdb-seal = { path = "rust/crates/seal" }
 rtdb-blob = { path = "rust/crates/blob" }
 rtdb-file-rewrite = { path = "rust/crates/file-rewrite" }
-rtdb-record-payload = { path = "rust/crates/record-payload" }
 rtdb-token-issuer = { path = "rust/crates/token-issuer" }
 rtdb-read-tiers = { path = "rust/crates/read-tiers" }
 rtdb-read-token = { path = "rust/crates/read-token" }
@@ -204,12 +197,10 @@ rtdb-store-fs = { path = "rust/crates/store-fs" }
 rtdb-schema = { path = "rust/crates/schema" }
 rtdb-schema-vocab = { path = "rust/crates/schema-vocab" }
 rtdb-scratch = { path = "rust/crates/scratch" }
-rtdb-journal = { path = "rust/crates/journal" }
 rtdb-keys = { path = "rust/crates/keys" }
 rtdb-keys-fs = { path = "rust/crates/keys-fs" }
 rtdb-dr-recovery = { path = "rust/crates/dr-recovery" }
 rtdb-recovery-proof = { path = "rust/crates/recovery-proof" }
-rtdb-restore-plan = { path = "rust/crates/restore-plan" }
 rtdb-run-plan = { path = "rust/crates/run-plan" }
 rtdb-unit-store = { path = "rust/crates/unit-store" }
 rtdb-reclaim-ledger = { path = "rust/crates/reclaim-ledger" }
@@ -249,7 +240,6 @@ rtdb-tx-derive = { path = "rust/crates/tx-derive" }
 rtdb-resolve = { path = "rust/crates/resolve" }
 rtdb-maintenance = { path = "rust/crates/maintenance" }
 rtdb-writer = { path = "rust/crates/writer" }
-rtdb-flush-cut = { path = "rust/crates/flush-cut" }
 rtdb-dr-export = { path = "rust/crates/dr-export" }
 rtdb-writer-retention = { path = "rust/crates/writer-retention" }
 rtdb-writer-index = { path = "rust/crates/writer-index" }
@@ -258,7 +248,6 @@ rtdb-gc = { path = "rust/crates/gc" }
 rtdb-local-log = { path = "rust/crates/local-log" }
 rtdb-log = { path = "rust/crates/log" }
 rtdb-session = { path = "rust/crates/session" }
-rtdb-aws-dr = { path = "rust/crates/aws-dr" }
 rtdb-s3 = { path = "rust/crates/s3" }
 rtdb-pg-codec = { path = "rust/crates/pg-codec" }
 rtdb-pgwire = { path = "rust/crates/pgwire" }
@@ -302,7 +291,6 @@ rtdb-cell-ingress = { path = "rust/crates/cell-ingress" }
 rtdb-seal-history = { path = "rust/crates/seal-history" }
 rtdb-served = { path = "rust/crates/served" }
 rtdb-cell-membership = { path = "rust/crates/cell-membership" }
-rtdb-cell-bridge = { path = "rust/crates/cell-bridge" }
 rtdb-cell-records = { path = "rust/crates/cell-records" }
 rtdb-cell-registers = { path = "rust/crates/cell-registers" }
 rtdb-head-look = { path = "rust/crates/head-look" }

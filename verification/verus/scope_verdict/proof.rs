@@ -23,7 +23,7 @@ mod scope_step;
 mod seat_grant;
 
 use self::seat_grant::WriterAdmission;
-#[path = "../../../rust/crates/cell-bridge/src/standing_admission/step.rs"]
+#[path = "../../../rust/crates/cell/src/cell_bridge/standing_admission/step.rs"]
 mod standing_step;
 
 mod laws;

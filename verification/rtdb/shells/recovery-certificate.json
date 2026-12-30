@@ -184,7 +184,7 @@
     },
     {
       "paths": [
-        "rust/crates/aws-dr/src/witness_registers.rs"
+        "rust/crates/deploy/src/aws_dr/witness_registers.rs"
       ],
       "require": {
         "a conditional witness write is sent once, so its own landed send never reads as a refusal": "retry_config\\(aws_sdk_dynamodb::config::retry::RetryConfig::disabled\\(\\)\\);\\s*match request\\.customize\\(\\)\\.config_override\\(once\\)\\.send\\(\\)",

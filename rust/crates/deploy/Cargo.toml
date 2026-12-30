@@ -16,7 +16,6 @@ verus = [
     "bijection-object-store/verus",
     "rtdb-operator-client/verus",
     "rtdb-auth/verus",
-    "rtdb-aws-dr/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-cell-custody/verus",
@@ -58,7 +57,6 @@ rtdb-cell-custody = { workspace = true, features = ["keeper"] }
 rtdb-pool-feed.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-deploy-config.workspace = true
-rtdb-aws-dr.workspace = true
 rtdb-telemetry.workspace = true
 bijection-effects.workspace = true
 rtdb-domain.workspace = true

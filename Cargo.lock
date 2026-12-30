@@ -3937,17 +3937,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-aws-dr"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "aws-sdk-dynamodb",
- "aws-sdk-kms",
- "rtdb-domain",
- "rtdb-value",
-]
-
-[[package]]
 name = "rtdb-blob"
 version = "0.1.0"
 dependencies = [
@@ -4063,7 +4052,6 @@ dependencies = [
  "rtdb-buggify",
  "rtdb-catalog",
  "rtdb-cell",
- "rtdb-cell-bridge",
  "rtdb-cell-membership",
  "rtdb-cell-records",
  "rtdb-cell-registers",
@@ -4123,21 +4111,6 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
-]
-
-[[package]]
-name = "rtdb-cell-bridge"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "rtdb-cell-bridge",
- "rtdb-cell-registers",
- "rtdb-domain",
- "rtdb-register-schema",
- "rtdb-storage-encoding",
- "rtdb-tx-contract",
- "rtdb-value",
- "uuid",
 ]
 
 [[package]]
@@ -4535,7 +4508,6 @@ dependencies = [
  "logkeeper",
  "logkeeper-net",
  "rtdb-auth",
- "rtdb-aws-dr",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-cell",
@@ -4704,13 +4676,13 @@ dependencies = [
  "rtdb-history",
  "rtdb-index",
  "rtdb-index-witness",
- "rtdb-journal",
  "rtdb-keys",
  "rtdb-local-log",
  "rtdb-log",
  "rtdb-query",
  "rtdb-read",
  "rtdb-reclaim-ledger",
+ "rtdb-scalar",
  "rtdb-schema",
  "rtdb-storage-encoding",
  "rtdb-submit",
@@ -5034,36 +5006,6 @@ dependencies = [
  "tonic-prost",
  "uuid",
  "zeroize",
-]
-
-[[package]]
-name = "rtdb-flush-cut"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "bytes",
- "futures",
- "rtdb-blob",
- "rtdb-budget",
- "rtdb-buggify",
- "rtdb-catalog",
- "rtdb-domain",
- "rtdb-fold-core",
- "rtdb-fold-persisted",
- "rtdb-format",
- "rtdb-format-keys",
- "rtdb-index",
- "rtdb-ipc",
- "rtdb-keys",
- "rtdb-scratch",
- "rtdb-storage-encoding",
- "rtdb-store",
- "rtdb-unit-store",
- "rtdb-value",
- "tokio",
- "tokio-util",
- "tracing",
- "uuid",
 ]
 
 [[package]]
@@ -5391,7 +5333,6 @@ dependencies = [
  "rtdb-buggify",
  "rtdb-catalog",
  "rtdb-cell",
- "rtdb-cell-bridge",
  "rtdb-cell-custody",
  "rtdb-cell-ingress",
  "rtdb-cell-membership",
@@ -5409,7 +5350,6 @@ dependencies = [
  "rtdb-erasure",
  "rtdb-eval",
  "rtdb-flight-sql",
- "rtdb-flush-cut",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -5713,13 +5653,6 @@ dependencies = [
  "rtdb-storage-encoding",
  "rtdb-value",
  "sha2 0.10.9",
-]
-
-[[package]]
-name = "rtdb-journal"
-version = "0.1.0"
-dependencies = [
- "rtdb-scalar",
 ]
 
 [[package]]
@@ -6368,25 +6301,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-record-payload"
-version = "0.1.0"
-dependencies = [
- "bijection-effects",
- "bytes",
- "lz4_flex 0.13.1",
- "parking_lot",
- "rtdb-blob",
- "rtdb-effects",
- "rtdb-frame-evidence",
- "rtdb-keys",
- "rtdb-storage-encoding",
- "rtdb-value",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
 name = "rtdb-recovery-proof"
 version = "0.1.0"
 dependencies = [
@@ -6446,13 +6360,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
-]
-
-[[package]]
-name = "rtdb-restore-plan"
-version = "0.1.0"
-dependencies = [
- "rtdb-run-plan",
 ]
 
 [[package]]
@@ -7215,6 +7122,7 @@ dependencies = [
  "ciborium",
  "futures",
  "lz4_flex 0.13.1",
+ "parking_lot",
  "rtdb-blob",
  "rtdb-bounds",
  "rtdb-budget",
@@ -7227,7 +7135,6 @@ dependencies = [
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
- "rtdb-flush-cut",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -7236,6 +7143,7 @@ dependencies = [
  "rtdb-gc",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-ipc",
  "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
@@ -7245,11 +7153,11 @@ dependencies = [
  "rtdb-read",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
- "rtdb-record-payload",
  "rtdb-recovery-proof",
- "rtdb-restore-plan",
+ "rtdb-run-plan",
  "rtdb-schema",
  "rtdb-schema-vocab",
+ "rtdb-scratch",
  "rtdb-series",
  "rtdb-served",
  "rtdb-storage-encoding",

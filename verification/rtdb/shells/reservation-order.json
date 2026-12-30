@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell-bridge/src/writer_ports.rs"
+        "rust/crates/cell/src/cell_bridge/writer_ports.rs"
       ],
       "require": {
         "the writer receives only the dedicated attempt lease from the requested birth record": "impl ReservationLimitsReader for WriterPorts \\{\\s*async fn read\\(&self, cell: &Cell, db: Db\\) -> Result<Option<Limits>> \\{\\s*Ok\\(self\\.0\\.named\\(cell, db\\)\\.await\\?\\.and_then\\(\\|birth\\| birth\\.value\\.ordering\\.dedicated\\(\\)\\)\\s*\\.map\\(\\|lease\\| Limits \\{ attempt_lease_micros: lease\\.attempt_lease_micros \\}\\)\\)\\s*\\}"

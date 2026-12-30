@@ -141,12 +141,12 @@ impl<'a> Projection<'a> {
         let (keys, output) = self.units.publication(self.tag.clone());
         let names = output.object_allocator()?;
         let objects = birth.stored.entry(table.clone()).or_default();
-        let (mut file, _) = rtdb_flush_cut::write_l0(&rows, Vec::new(), birth.version, &output, self.memory, head.snapshot().stats_seed(), names.reserve_file()?, objects).await?;
+        let (mut file, _) = crate::flush_cut::write_l0(&rows, Vec::new(), birth.version, &output, self.memory, head.snapshot().stats_seed(), names.reserve_file()?, objects).await?;
         if let Some(defined) = rtdb_schema::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
             let generation = projection_step::section_generation(head.meta.table(table).map(|definition| definition.generation));
             let sections = rtdb_tx::typed::derive::derive_fork_rows(defined, generation, birth.cut.system_time, &rows)?;
             let sections = sections.into_iter().map(|(key, entries)| (key, rtdb_index::section::Section::new(entries))).collect::<Vec<_>>();
-            file.sections = rtdb_flush_cut::write_sections(sections, &output, &names, objects).await?;
+            file.sections = crate::flush_cut::write_sections(sections, &output, &names, objects).await?;
         }
         keys.publish().await?;
         let stated = file.summary.as_ref().and_then(|summary| summary.metadata.as_ref()).and_then(|trie| trie.row_count);

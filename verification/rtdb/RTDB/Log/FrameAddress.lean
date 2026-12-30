@@ -9,7 +9,7 @@ Source, bound in `shells/frame-address.json`:
   `FrameHeader::address(at)` is its coordinates' address; `FrameHeader::coordinates` returns the coordinates either
   header kind was built with; `FrameAddress::birth(at)` is the default coordinates' address (home, offset 0,
   ordinal 0).
-- `record-payload/src/lib.rs`: `record_object(database, address)` is
+- `writer/src/record_payload/mod.rs`: `record_object(database, address)` is
   `log-records/{database}/{stream:08x}/{version:016x}/{ordinal:08x}`, fixed-width fields, never the log position;
   `RecordKeys::{seal, open, puncture, stage_fork_filter, open_staged_fork_filter, seal_fork_birth}` each name the unit
   `record_object(self.database, address)` of the address they are given. The name is the unit's associated data.

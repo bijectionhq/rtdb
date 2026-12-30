@@ -18,20 +18,20 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc bounds budget buggify clock codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-section index-witness ipc journal observe read-token recovery-proof register-schema run-plan scalar schema schema-vocab seal series sql-ident sql-syntax storage-encoding text text-epochs typed-plan value wire-build',
+    'Foundation': 'arrow-ipc bounds budget buggify clock codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-section index-witness ipc observe read-token recovery-proof register-schema run-plan scalar schema schema-vocab seal series sql-ident sql-syntax storage-encoding text text-epochs typed-plan value wire-build',
     'Data models and wire contracts': 'changes client-api pg-codec read submit tx-contract wire',
     'Transport and security': 'auth identity identity-records net outbound trust',
-    'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
+    'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger scratch served store token-issuer unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted typed-index',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes xtql',
-    'Write path': 'erasure file-rewrite gc maintenance restore-plan tx tx-derive writer writer-index writer-retention dr-export flush-cut',
+    'Write path': 'erasure file-rewrite gc maintenance tx tx-derive writer writer-index writer-retention dr-export',
     'Database serving': 'database adapter-feeds embedded',
     'Write resolution': 'resolve',
-    'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell head-look cell-ingress cell-custody pool-feed',
+    'Control plane': 'cell-records cell-registers seal-history cell-membership cell head-look cell-ingress cell-custody pool-feed',
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight grpc-transport native-api operator-client pgwire',
-    'Provider leaves': 'aws-dr identity-aws keys-fs s3 store-fs telemetry',
+    'Provider leaves': 'identity-aws keys-fs s3 store-fs telemetry',
     'Assembly': 'deploy deploy-config engine engine-memory ffi-core host host-config iam',
     'Artifacts': 'acceptance cli conformance ffi ffi-ephemeral ffi-sql identity-issuer sim testkit',
 }
@@ -54,7 +54,7 @@ PROTOCOL_CLIENTS = {'client', 'operator-client'}
 
 EMBEDDED_USES = {
     'bijection-effects',
-    'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-journal', 'rtdb-local-log', 'rtdb-log', 'rtdb-storage-encoding',
+    'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-scalar', 'rtdb-local-log', 'rtdb-log', 'rtdb-storage-encoding',
     'rtdb-query', 'rtdb-read', 'rtdb-schema', 'rtdb-changes', 'rtdb-submit', 'rtdb-value',
     'rtdb-arrow-ipc', 'rtdb-format',
     'rtdb-adapter-feeds', 'rtdb-blob', 'rtdb-budget', 'rtdb-catalog', 'rtdb-crypto', 'rtdb-effects',
@@ -93,7 +93,6 @@ LOWER_LAYERS = {
 # Named production dependencies narrower than an entire layer.
 USES = {
     'pool-feed': '',
-    'flush-cut': '',
     'dr-export': '',
     'writer-retention': '',
     'writer-index': 'tx-derive',
@@ -118,7 +117,6 @@ USES = {
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob identity identity-records net',  # The peer cache serves over the member channels of the cell.
     'unit-store': 'blob dr-recovery keys lineage read-tiers reclaim scratch store',
-    'record-payload': 'blob keys',
     'token-issuer': 'blob keys',
     'lineage': '',
     'served': 'log',
@@ -128,7 +126,7 @@ USES = {
     'store-fs': 'blob',
     'erasure': 'file-rewrite gc',  # It carries out what collection decides.
     'maintenance': 'file-rewrite tx-derive',  # It derives the sections of the typed tables with the derivation of the write path.
-    'writer': 'query flush-cut writer-retention writer-index maintenance restore-plan tx',  # Its read index scope and the adoption of bindings are judged there.
+    'writer': 'query writer-retention writer-index maintenance tx',  # Its read index scope and the adoption of bindings are judged there.
     'sql': 'lang plan',  # It plans a query of another language through the port of `plan`.
     'xtql': 'lang plan',
     'plan': 'lang',
@@ -140,9 +138,8 @@ USES = {
     'database': 'query adapter-feeds',
     'resolve': 'eval plan query sql tx unit-store',  # It implements the resolution port of the transaction layer over the query engine.
     'cell-registers': 'cell-records head-look pool-feed',
-    'cell-bridge': 'cell-registers',  # It answers the ports of the write path from the registers.
     'cell-membership': 'cell-records cell-registers',
-    'cell': 'pool-feed adapter-feeds cell-bridge cell-records cell-registers cell-membership database head-look seal-history',
+    'cell': 'pool-feed adapter-feeds cell-records cell-registers cell-membership database head-look seal-history',
     'auth': 'outbound trust',
     'session': 'adapter-feeds database trust',
     'adapter-server': 'grpc-transport wire',
@@ -187,7 +184,6 @@ PRODUCTION_ONLY_BANS = {
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
     ('rtdb-adapter-feeds', 'rtdb-plan'): 'Feed readers disclose typed plan receipts without linking the relational planner.',
-    ('rtdb-aws-dr', 'rtdb-keys'): 'The KMS provider implements the domain keystore port without linking key custody.',
     ('rtdb-iam', 'rtdb-keys'): 'Policy and custody share the domain key directories, purposes and wrapping contexts.',
     ('rtdb-typed-index', 'rtdb-read'): 'Query evaluates covered predicates over the postings that typed indexes produce.',
     **PRODUCTION_ONLY_BANS,
@@ -199,26 +195,21 @@ FORBIDDEN = {
     ('rtdb-served', 'rtdb-effects'): 'The clock library owns suspend-aware lease timing.',
     ('rtdb-s3', 'rtdb-identity-records'): 'The issuer binds its register port to the bounded S3 reader.',
     ('rtdb-lineage', 'rtdb-value'): 'The lineage contract needs only the scalar timestamp.',
-    ('rtdb-journal', 'rtdb-value'): 'The journal contract needs only the scalar timestamp.',
     ('rtdb-adapter-server', 'rtdb-grpc'): 'Adapter dispatch consumes routed services and body budgets without listener admission.',
     ('rtdb-cell-ingress', 'rtdb-identity'): 'The cell dialer authenticates a pool member and supplies its relay proof with its stream.',
-    ('rtdb-aws-dr', 'rtdb-dr-recovery'): 'The AWS provider implements conditional registers below the recovery protocol.',
     ('rtdb-plan', 'rtdb-read'): 'Only the query engine lowers typed read requests to section page operators.',
     ('rtdb-client-api', 'rtdb-budget'): 'The database owns planning, execution and operator memory.',
     ('rtdb-client-api', 'rtdb-plan'): 'The database owns planning, execution and operator memory.',
     ('rtdb-client-api', 'rtdb-query-operators'): 'The database owns planning, execution and operator memory.',
     ('rtdb-client-api', 'rtdb-query'): 'The database owns planning, execution and operator memory.',
     ('rtdb-plan', 'rtdb-submit'): 'The query planner owns relational plans, not write submissions.',
-    ('rtdb-cell-bridge', 'rtdb-writer'): 'The bridge answers writer ports from tx-contract without linking the write pipeline.',
     ('rtdb-gc', 'rtdb-fold-persisted'): 'Collection coverage receives the newest readable root from erasure without linking the persisted fold.',
     ('rtdb-cell-custody', 'rtdb-erasure'): 'The host reads successors for a pool without linking the erasure executor into custody.',
     ('rtdb-dr-export', 'rtdb-tx'): 'Exports read durable history through fold-persisted replay ports without linking the transaction or query engine.',
     ('rtdb-writer-retention', 'rtdb-tx'): 'Parked floor projection opens cold roots through fold-persisted without linking the transaction or query engine.',
-    ('rtdb-record-payload', 'rtdb-unit-store'): 'A payload record names its unit through the key crate without linking the reader of stored units.',
     ('rtdb-resolve', 'rtdb-database'): 'Resolution implements a port of the transaction layer and cannot reach the database that calls it.',
     ('rtdb-iam', 'rtdb-dr-recovery'): 'Account policy names a witness key through the domain without linking the recovery path.',
     ('rtdb-seal-history', 'rtdb-store'): 'Sealed history reads the register schema without linking the object store client.',
-    ('rtdb-cell-bridge', 'rtdb-store'): 'The bridge takes register types from the register schema, not from the object store client.',
     ('rtdb-cell-custody', 'rtdb-store'): 'Custody takes register types from the register schema, not from the object store client.',
     ('rtdb-format', 'rtdb-history'): 'A file format uses the shared encoding of ordered trees without linking history.',
     ('rtdb-seal-history', 'rtdb-history'): 'Sealed history uses the shared restore interval without linking the history of a database.',
@@ -234,12 +225,9 @@ FORBIDDEN = {
     ('rtdb-cell-custody', 'rtdb-catalog'): 'The host builds what reads persisted history; custody keeps the logs and keys of a pool.',
     ('rtdb-cell-custody', 'rtdb-erase-ledger'): 'The host builds what reads persisted history; custody keeps the logs and keys of a pool.',
     ('rtdb-cell-custody', 'rtdb-unit-store'): 'The host builds what reads stored units; custody keeps the logs and keys of a pool.',
-    ('rtdb-cell-bridge', 'rtdb-unit-store'): 'The cell resolves the founder of a fork family; the bridge reads registers alone.',
-    ('rtdb-restore-plan', 'rtdb-effects'): 'A restore plan states its order over run-plan without linking the runtime port.',
     ('rtdb-dr-recovery', 'rtdb-history'): 'A certified image takes the terms of a birth from the domain without linking history.',
     ('rtdb-cell-custody', 'rtdb-cell'): 'Custody implements pool contracts without depending on the lifecycle executor.',
     ('rtdb-pool-feed', 'rtdb-cell'): 'A subscription follows keeper evidence without access to control or lifecycle state.',
-    ('rtdb-flush-cut', 'rtdb-writer'): 'A frozen table cut writes files without reaching a live writer.',
     ('rtdb-dr-export', 'rtdb-writer'): 'Exports read durable history through a private replay seat and cannot reach the serving writer.',
     ('rtdb-writer-retention', 'rtdb-writer'): 'Floor projection reads a captured prefix and cannot reach a live writer.',
     ('rtdb-writer-index', 'rtdb-writer'): 'The staging directory acts on supplied pages and owns no writer seat.',
@@ -331,21 +319,21 @@ FORBIDDEN = {
     ('rtdb-pgwire', 'rtdb-tx'): "The session provides the protocol translator's write ports.",
     ('rtdb-pgwire', 'rtdb-unit-store'): 'The database serving layer owns access to stored objects.',
     ('rtdb-pgwire', 'rtdb-writer'): "The session provides the protocol translator's write ports.",
-    ('rtdb-cell-records', 'rtdb-bounds'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-changes'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-database'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-erasure'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-fold-persisted'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-lineage'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-reclaim-ledger'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-series'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-submit'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-tx'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-query'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-read'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-typed-plan'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-unit-store'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-writer'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-bounds'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-changes'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-database'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-erasure'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-fold-persisted'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-lineage'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-reclaim-ledger'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-series'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-submit'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-tx'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-query'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-read'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-typed-plan'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-unit-store'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-writer'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'tokio'): 'Register schemas and records have no runtime.',
     ('rtdb-query', 'rustls'): 'A query opens no TLS connections.',
     ('rtdb-query', 'logkeeper-net'): 'Query readers take log evidence without a keeper transport.',
@@ -359,13 +347,11 @@ FORBIDDEN = {
     ('rtdb-ffi-sql', 'keyhome'): 'Only Logkeeper’s local journal supplies the directory keeper and its key home.',
     ('rtdb-ffi-sql', 'logkeeper-keeper'): 'Only Logkeeper’s local journal supplies the directory keeper and its key home.',
     ('rtdb-ffi-sql', 'parquet'): 'The directory ABI needs only the embedded engine and its local journal.',
-    ('rtdb-restore-plan', 'tokio'): 'Passive decisions and memory reads use the caller’s executor.',
-    ('rtdb-cell-records', 'rustls'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rustls'): 'The registers of a cell are records; `rtdb_cell::cell_bridge` joins them to the data plane.',
     ('rtdb-sql-indexes', 'rtdb-store'): 'Section objects are reached only through the captured section ports.',
     ('rtdb-sql-indexes', 'tokio'): 'Runtime and file access go through ports the host implements.',
     ('rtdb-session', 'rtdb-auth'): 'A session runs for a principal that somebody else proved.',
     ('rtdb-session', 'rtdb-cell'): 'Session uses the database contract.',
-    ('rtdb-session', 'rtdb-cell-bridge'): 'Session uses the database contract.',
     ('rtdb-session', 'rtdb-cell-records'): 'Session uses the database contract.',
     ('rtdb-session', 'rtdb-cell-membership'): 'Session uses the database contract.',
     ('rtdb-session', 'rtdb-fold-core'): "The database serving layer provides session's read and write ports.",
@@ -748,13 +734,52 @@ def quarantined_edges(packages):
             if unlisted_upstream(dep) or quarantined(src, dep['name'], dep['kind'] or 'normal')}
 
 
+# These modules consume their inputs without reaching back into their owner.
+# Include test imports here too, as for the forbidden crate edges.
+MODULE_INPUTS = {
+    'rtdb-embedded': {'journal/contract': 'rtdb-scalar'},
+    'rtdb-writer': {
+        'restore_plan': 'rtdb-run-plan',
+        'record_payload': 'bijection-effects bytes lz4_flex parking_lot rtdb-blob rtdb-effects rtdb-frame-evidence '
+                          'rtdb-keys rtdb-storage-encoding rtdb-value tokio uuid zeroize',
+        'flush_cut': 'arrow-array bytes futures rtdb-blob rtdb-budget rtdb-buggify rtdb-catalog rtdb-domain '
+                     'rtdb-fold-core rtdb-fold-persisted rtdb-format rtdb-format-keys rtdb-index rtdb-ipc rtdb-keys '
+                     'rtdb-scratch rtdb-storage-encoding rtdb-store rtdb-unit-store rtdb-value tokio tokio-util tracing uuid',
+    },
+    'rtdb-cell': {'cell_bridge': 'async-trait rtdb-cell-registers rtdb-domain rtdb-register-schema '
+                                 'rtdb-storage-encoding rtdb-tx-contract rtdb-value uuid'},
+    'rtdb-deploy': {'aws_dr': 'async-trait aws-sdk-dynamodb aws-sdk-kms rtdb-domain rtdb-value'},
+}
+
+
+def module_input_violations(owner, package, crate, repo):
+    for folder, inputs in MODULE_INPUTS.get(owner, {}).items():
+        root = crate / 'src' / folder
+        allowed = set(inputs.split())
+        banned = {(dep['name'], cg.ref_pattern((dep.get('rename') or dep['name']).replace('-', '_')))
+                  for dep in package.get('dependencies', ()) if dep['name'] not in allowed}
+        for source in root.rglob('*.rs'):
+            path = source.relative_to(repo.resolve()).as_posix()
+            code = cg.blank(source.read_text(encoding='utf-8'))
+            for name, pattern in banned:
+                if pattern.search(code):
+                    yield 'module', path, name
+            # A parent path may climb as far as the module root, including from inline tests.
+            depth = len(source.relative_to(root).parts) - (source.name == 'mod.rs')
+            inline = [(a, b) for a, b, kind, _ in cg.blocks(code) if kind == 'mod']
+            for ref in re.finditer(r'\bcrate\s*::|(?:\bsuper\s*::\s*)+', code):
+                if ref[0].startswith('crate') or ref[0].count('super') > depth + sum(a < ref.start() < b for a, b in inline):
+                    yield 'module', path, owner
+
+
 def module_uses(packages, repo):
-    """Reject the old physical log facade in the adapter and its consumers, including tests."""
+    """Keep internal module boundaries and the physical log facade closed, including in tests."""
     found = set()
     declaration = re.compile(r'\bpub\s+mod\s+physical\b')
     reference = re.compile(r'\brtdb_log\s*::\s*(?:\{[^;]*?\b)?physical\b')
     for name, package in packages.items():
         crate = Path(package['manifest_path']).parent.resolve()
+        found.update(module_input_violations(name, package, crate, repo))
         pattern = declaration if name == 'rtdb-log' else reference
         for source in crate.rglob('*.rs'):
             raw = source.read_text(encoding='utf-8')
@@ -767,7 +792,8 @@ def outright_reason(entry):
     """Why no allowlist entry can exempt this edge, or None if one can."""
     kind, src, dst = entry
     if kind == 'module':
-        return MODULE_REASON
+        return (MODULE_REASON if dst == 'rtdb-log::physical'
+                else 'The module may use only its declared inputs and its own implementation.')
     if reason := FORBIDDEN.get((src, dst)):
         return reason
     if quarantined(src, dst, kind):

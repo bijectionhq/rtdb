@@ -41,13 +41,13 @@ PLANNING = ("rtdb-lang", "rtdb-plan", "rtdb-sql", "rtdb-xtql")
 CLIENT_TYPES = ("rtdb-bounds", "rtdb-changes", "rtdb-client-api", "rtdb-read", "rtdb-series", "rtdb-submit", "rtdb-typed-plan")
 FORMAT_FREE = (
     "rtdb-format-keys", "rtdb-schema-vocab", "rtdb-log", "rtdb-unit-store", "rtdb-head-look",
-    "rtdb-pool-feed", "rtdb-reclaim-ledger", "rtdb-erase-ledger", "rtdb-token-issuer", "rtdb-record-payload",
-    "rtdb-cell-registers", "rtdb-cell-membership", "rtdb-cell-bridge", "rtdb-sql-indexes",
+    "rtdb-pool-feed", "rtdb-reclaim-ledger", "rtdb-erase-ledger", "rtdb-token-issuer",
+    "rtdb-cell-registers", "rtdb-cell-membership", "rtdb-sql-indexes",
     "rtdb-writer-index", "rtdb-writer-retention", "rtdb-identity-records", "rtdb-s3", "rtdb-iam",
 )
 TLS_OPT_IN = (
     "rtdb-identity-records", "rtdb-s3", "rtdb-iam", "rtdb-cell-registers", "rtdb-cell-membership",
-    "rtdb-cell-bridge", "rtdb-cell-custody", "rtdb-log", "rtdb-reclaim-ledger", "rtdb-erase-ledger",
+    "rtdb-cell-custody", "rtdb-log", "rtdb-reclaim-ledger", "rtdb-erase-ledger",
 )
 ARROW_OPT_IN = CLIENT_TYPES + PLANNING + FORMAT_FREE + ("rtdb-operator-client",)
 TLS = {"rtdb-identity", "rtdb-net", "rustls", "tokio-rustls", "rustls-webpki"}
@@ -56,7 +56,7 @@ RELATIONAL_ENGINE = {"rtdb-eval", "rtdb-lang", "rtdb-plan", "rtdb-query-operator
 INDEX_SECTION_FREE = (
     "rtdb-history", "rtdb-frame-evidence", "rtdb-log", "rtdb-local-log", "rtdb-dr-recovery",
     "rtdb-pool-feed", "rtdb-served", "rtdb-cell-membership", "rtdb-cell-registers",
-    "rtdb-operator-client", "rtdb-record-payload",
+    "rtdb-operator-client",
 )
 INDEX_FREE = (*INDEX_SECTION_FREE, "rtdb-gc", "rtdb-reclaim-ledger")
 SCHEMA_FREE = (*INDEX_FREE, "rtdb-catalog", "rtdb-erase-ledger", "rtdb-file-rewrite")
@@ -94,7 +94,6 @@ for root in INDEX_FREE:
 for root in INDEX_SECTION_FREE:
     DEFAULT_EXCLUSIONS[root].add("rtdb-index-section")
 DEFAULT_EXCLUSIONS["rtdb-cell-registers"].add("rtdb-recovery-proof")
-DEFAULT_EXCLUSIONS["rtdb-cell-bridge"].update({"rtdb-register-schema", "rtdb-value"})
 DEFAULT_EXCLUSIONS["rtdb-format-keys"].add("lz4_flex")
 DEFAULT_EXCLUSIONS["rtdb-unit-store"].add("rtdb-dr-recovery")
 for root in CLIENT_TYPES:

@@ -228,11 +228,10 @@ class Architecture(unittest.TestCase):
             'cell-records': set(),
             'cell-registers': {'cell-records'},
             'seal-history': set(),
-            'cell-bridge': {'cell-registers'},
             'cell-membership': {'cell-records', 'cell-registers'},
             'cell-ingress': {'cell-records'},
             'cell-custody': {'cell-membership', 'cell-registers'},
-            'cell': {'cell-records', 'cell-registers', 'seal-history', 'cell-bridge', 'cell-membership'},
+            'cell': {'cell-records', 'cell-registers', 'seal-history', 'cell-membership'},
         }
         for owner, leaves in contracts.items():
             for leaf in contracts.keys() - {owner}:
@@ -364,7 +363,7 @@ class Architecture(unittest.TestCase):
     def test_only_the_directory_adapter_opens_local_logkeeper(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-embedded'] = package([
-            ('effects', 'dev'), ('frame-evidence', None), ('history', None), ('journal', None), ('local-log', None), ('query', None), ('read', None), ('tx', None), ('value', None),
+            ('effects', 'dev'), ('frame-evidence', None), ('history', None), ('scalar', None), ('local-log', None), ('query', None), ('read', None), ('tx', None), ('value', None),
             ('log', None),
             ('tx', 'dev'),
         ])
@@ -494,6 +493,39 @@ class Architecture(unittest.TestCase):
         })
         self.assertEqual({ideal.outright_reason(entry) for entry in found}, {ideal.MODULE_REASON})
 
+    def test_internal_modules_cannot_borrow_their_owners_dependencies(self):
+        cases = {
+            ('embedded', 'journal/contract'): ['rtdb-value'],
+            ('writer', 'record_payload'): ['rtdb-unit-store'],
+            ('writer', 'restore_plan'): ['rtdb-effects', 'tokio'],
+            ('writer', 'flush_cut'): ['rtdb-tx'],
+            ('cell', 'cell_bridge'): ['rtdb-store', 'rtdb-unit-store', 'rtdb-writer'],
+            ('deploy', 'aws_dr'): ['rtdb-keys', 'rtdb-dr-recovery'],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            packages, expected = {}, set()
+            for (owner, folder), names in cases.items():
+                crate = repo / owner
+                key = f'rtdb-{owner}'
+                pkg = packages.setdefault(key, dict(manifest_path=str(crate / 'Cargo.toml'), dependencies=[]))
+                file = crate / 'src' / folder / 'mod.rs'
+                file.parent.mkdir(parents=True)
+                code = 'mod tests { use super::*; }\nuse crate::pipeline;\n'
+                expected.add(('module', file.relative_to(repo).as_posix(), key))
+                for name in names:
+                    alias = name.replace('-', '_') + '_port'
+                    pkg['dependencies'].append(dict(name=name, rename=alias, kind='dev'))
+                    code += f'use {alias}::Port;\n'
+                    expected.add(('module', file.relative_to(repo).as_posix(), name))
+                file.write_text(code)
+            leaf = repo / 'writer/src/restore_plan/step.rs'
+            leaf.write_text('use super::order_step;\nmod tests { use super::*; }')
+            self.assertEqual(ideal.module_uses(packages, repo), expected)
+            leaf.write_text('use super::super::pipeline;')
+            expected.add(('module', 'writer/src/restore_plan/step.rs', 'rtdb-writer'))
+            self.assertEqual(ideal.module_uses(packages, repo), expected)
+
     def test_only_a_dev_self_dependency_is_exempt_from_the_layer_rules(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-host'] = package([('host', 'dev'), ('host', 'build'), ('host', None), ('cli', 'dev'), ('deploy', 'dev')])
@@ -592,11 +624,6 @@ class Architecture(unittest.TestCase):
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
             ('rtdb-adapter-server', 'rtdb-grpc'),
-            ('rtdb-aws-dr', 'rtdb-dr-recovery'),
-            ('rtdb-aws-dr', 'rtdb-keys'),
-            ('rtdb-cell-bridge', 'rtdb-store'),
-            ('rtdb-cell-bridge', 'rtdb-unit-store'),
-            ('rtdb-cell-bridge', 'rtdb-writer'),
             ('rtdb-cell-custody', 'rtdb-catalog'),
             ('rtdb-cell-custody', 'rtdb-erase-ledger'),
             ('rtdb-cell-custody', 'rtdb-erasure'),
@@ -621,16 +648,13 @@ class Architecture(unittest.TestCase):
             ('rtdb-guidance', 'rtdb-effects'),
             ('rtdb-iam', 'rtdb-dr-recovery'),
             ('rtdb-iam', 'rtdb-keys'),
-            ('rtdb-journal', 'rtdb-value'),
             ('rtdb-lineage', 'rtdb-value'),
             ('rtdb-maintenance', 'rtdb-tx'),
             ('rtdb-plan', 'rtdb-read'),
             ('rtdb-plan', 'rtdb-schema'),
             ('rtdb-plan', 'rtdb-submit'),
             ('rtdb-read-token', 'rtdb-index'),
-            ('rtdb-record-payload', 'rtdb-unit-store'),
             ('rtdb-resolve', 'rtdb-database'),
-            ('rtdb-restore-plan', 'rtdb-effects'),
             ('rtdb-s3', 'rtdb-identity-records'),
             ('rtdb-seal-history', 'rtdb-history'),
             ('rtdb-seal-history', 'rtdb-store'),
@@ -651,7 +675,6 @@ class Architecture(unittest.TestCase):
             ('rtdb-cell-custody', 'rtdb-cell-ingress'),
             ('rtdb-cell-ingress', 'rtdb-cell'),
             ('rtdb-dr-export', 'rtdb-writer'),
-            ('rtdb-flush-cut', 'rtdb-writer'),
             ('rtdb-pool-feed', 'rtdb-cell'),
             ('rtdb-writer-index', 'rtdb-writer'),
             ('rtdb-writer-retention', 'rtdb-writer'),
@@ -689,7 +712,6 @@ class Architecture(unittest.TestCase):
             ('rtdb-ffi-sql', 'keyhome'),
             ('rtdb-ffi-sql', 'logkeeper-keeper'),
             ('rtdb-ffi-sql', 'parquet'),
-            ('rtdb-restore-plan', 'tokio'),
             ('rtdb-cell-records', 'rustls'),
             ('rtdb-embedded', 'hyper'),
             ('rtdb-embedded', 'rtdb-client'),
@@ -770,7 +792,6 @@ class Architecture(unittest.TestCase):
             ('rtdb-session', 'rtdb-catalog'),
             ('rtdb-session', 'rtdb-cell'),
             ('rtdb-session', 'rtdb-cell-membership'),
-            ('rtdb-session', 'rtdb-cell-bridge'),
             ('rtdb-session', 'rtdb-cell-records'),
             ('rtdb-session', 'rtdb-cow-tree'),
             ('rtdb-session', 'rtdb-erase-ledger'),

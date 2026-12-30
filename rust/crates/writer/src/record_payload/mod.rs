@@ -1,8 +1,4 @@
 //! The erasable inner payload of a log frame, sealed as a unit of its database so that a puncture erases it.
-#![allow(unexpected_cfgs)]
-#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
-#![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 use bytes::Bytes;
 #[cfg(test)]
@@ -16,7 +12,7 @@ use zeroize::Zeroizing;
 
 use rtdb_keys::unit::{self, SealingKeyring};
 
-pub mod errors;
+mod errors;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_payload_step;
@@ -150,11 +146,11 @@ impl RecordPayload {
 }
 
 fn expired_lease() -> Anomaly {
-    Anomaly::from_code(crate::errors::RECORD_KEY_LEASE, "The log record key lease expired")
+    Anomaly::from_code(errors::RECORD_KEY_LEASE, "The log record key lease expired")
 }
 
 fn invalid_payload() -> Anomaly {
-    Anomaly::from_code(crate::errors::RECORD_PAYLOAD, "Invalid erasable log record payload")
+    Anomaly::from_code(errors::RECORD_PAYLOAD, "Invalid erasable log record payload")
 }
 
 /// The keyring unit a log frame's payload is sealed as: its database, stream, version and ordinal, never its log position
@@ -208,7 +204,7 @@ impl RecordKeys {
             let assigned = publication.assign(&name).await?;
             match payload.seal(&assigned, assigned.seal, &name) {
                 Ok(bytes) => return Ok(bytes),
-                Err(error) if record_payload_step::seals_again(attempt, error.code == crate::errors::RECORD_KEY_LEASE) => {
+                Err(error) if record_payload_step::seals_again(attempt, error.code == errors::RECORD_KEY_LEASE) => {
                     self.replace_expired(&publication);
                 }
                 Err(error) => return Err(error),
@@ -316,3 +312,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod round_trip;

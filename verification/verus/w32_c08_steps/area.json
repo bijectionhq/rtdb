@@ -1,7 +1,7 @@
 {
   "summary": "Journal receipts, family ends, writer admission and scan pages. After waiting publications, an interleaved write or byte pressure requests another cut only with a settled prefix and no pending control.",
   "caller_sources": [
-    "rust/crates/journal/src/lib.rs",
+    "rust/crates/embedded/src/journal/contract/mod.rs",
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/frame-evidence/src/certificate.rs"
@@ -14,11 +14,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::journal_step::next_decision": "rust/crates/journal/src/journal_step.rs",
-    "proof::journal_step::ends_with": "rust/crates/journal/src/journal_step.rs",
-    "proof::journal_step::is_root": "rust/crates/journal/src/journal_step.rs",
-    "proof::journal_step::holds_checkpoint": "rust/crates/journal/src/journal_step.rs",
-    "proof::journal_step::names_write": "rust/crates/journal/src/journal_step.rs",
+    "proof::journal_step::next_decision": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+    "proof::journal_step::ends_with": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+    "proof::journal_step::is_root": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+    "proof::journal_step::holds_checkpoint": "rust/crates/embedded/src/journal/contract/journal_step.rs",
+    "proof::journal_step::names_write": "rust/crates/embedded/src/journal/contract/journal_step.rs",
     "proof::collection_w32_step::is_object_of": "rust/crates/gc/src/collection_w32_step.rs",
     "proof::collection_w32_step::is_founder": "rust/crates/gc/src/collection_w32_step.rs",
     "proof::collection_w32_step::is_other": "rust/crates/gc/src/collection_w32_step.rs",
@@ -107,14 +107,14 @@
       "defect": "An append takes the position of the decision before it.",
       "mutate": [
         {
-          "file": "rust/crates/journal/src/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
           "find": "{ Some(end + 1) } else",
           "replace": "{ Some(end) } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/journal/src/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
           "function": "next_decision",
           "category": "postcondition not satisfied"
         }
@@ -124,14 +124,14 @@
       "defect": "A journal that went past the appended decision counts as ending with it.",
       "mutate": [
         {
-          "file": "rust/crates/journal/src/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
           "find": "    end == appended\n",
           "replace": "    end >= appended\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/journal/src/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
           "function": "ends_with",
           "category": "postcondition not satisfied"
         }
@@ -141,14 +141,14 @@
       "defect": "A root for another prefix counts as the checkpoint.",
       "mutate": [
         {
-          "file": "rust/crates/journal/src/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
           "find": "fn is_root(root: u64, through: u64, same_image: bool) -> bool {\n    root == through && same_image",
           "replace": "fn is_root(root: u64, through: u64, same_image: bool) -> bool {\n    root >= through && same_image"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/journal/src/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
           "function": "is_root",
           "category": "postcondition not satisfied"
         }
@@ -158,14 +158,14 @@
       "defect": "A checkpoint that dropped decisions counts as held.",
       "mutate": [
         {
-          "file": "rust/crates/journal/src/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
           "find": "is_root(root, through, same_image) && ends_with(after, before)",
           "replace": "is_root(root, through, same_image)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/journal/src/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
           "function": "holds_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -175,14 +175,14 @@
       "defect": "The receipt of a decision counts for the checkpoint at its position.",
       "mutate": [
         {
-          "file": "rust/crates/journal/src/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
           "find": "    receipt.0 == sent.0 && receipt.1 == sent.1\n",
           "replace": "    receipt.1 == sent.1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/journal/src/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/contract/journal_step.rs",
           "function": "names_write",
           "category": "postcondition not satisfied"
         }

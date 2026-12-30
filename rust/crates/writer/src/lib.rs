@@ -13,6 +13,9 @@ mod cell_fence;
 pub mod erasure_time;
 pub mod errors;
 pub mod exact_mirror;
+mod flush_cut;
+#[cfg(feature = "test-support")]
+pub use flush_cut::flush_cut;
 mod home_log;
 pub mod incidents;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -54,6 +57,8 @@ extern crate self as rtdb_writer;
 use pipeline::test_support::cell_logs;
 pub use pipeline::restore::{BIRTH_EVIDENCE_MISSING, RecordedRestore, Restored};
 
+mod record_payload;
+mod restore_plan;
 pub mod record_protection;
 pub use record_protection::DomainRecordKeys;
 pub mod recovery;

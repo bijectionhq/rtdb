@@ -24,7 +24,7 @@
     "rust/crates/session/src/txn.rs",
     "rust/crates/cell/src/lifecycle/seats/physical.rs",
     "rust/crates/tx/src/replay.rs",
-    "rust/crates/flush-cut/src/lib.rs",
+    "rust/crates/writer/src/flush_cut/mod.rs",
     "rust/crates/writer/src/pipeline/writer/recovery.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs",

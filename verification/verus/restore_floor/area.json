@@ -15,12 +15,12 @@
     "proof::basis::agrees": "rust/crates/tx/src/restore_proof/basis.rs",
     "proof::laws::fork_floor_agrees_with_replay": "verification/verus/restore_floor/laws.rs",
     "proof::laws::inherited_loss_agrees_with_replay": "verification/verus/restore_floor/laws.rs",
-    "proof::floor_step::source": "rust/crates/restore-plan/src/floor_step.rs",
-    "proof::floor_step::birth_floor": "rust/crates/restore-plan/src/floor_step.rs",
+    "proof::floor_step::source": "rust/crates/writer/src/restore_plan/floor_step.rs",
+    "proof::floor_step::birth_floor": "rust/crates/writer/src/restore_plan/floor_step.rs",
     "proof::laws::an_inherited_history_has_a_floor": "verification/verus/restore_floor/laws.rs",
-    "proof::floor_step::reads_recorded": "rust/crates/restore-plan/src/floor_step.rs",
-    "proof::floor_step::loss_floor": "rust/crates/restore-plan/src/floor_step.rs",
-    "proof::floor_step::stands_on_birth": "rust/crates/restore-plan/src/floor_step.rs",
+    "proof::floor_step::reads_recorded": "rust/crates/writer/src/restore_plan/floor_step.rs",
+    "proof::floor_step::loss_floor": "rust/crates/writer/src/restore_plan/floor_step.rs",
+    "proof::floor_step::stands_on_birth": "rust/crates/writer/src/restore_plan/floor_step.rs",
     "proof::laws::a_loss_floor_is_the_surviving_cut": "verification/verus/restore_floor/laws.rs"
   },
   "controls": {
@@ -130,14 +130,14 @@
       "defect": "A fork is told that nothing left its history, so a restore below its birth is let through.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "find": "    } else if !born {\n",
           "replace": "    } else if born {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "function": "source",
           "category": "postcondition not satisfied"
         }
@@ -147,14 +147,14 @@
       "defect": "The head's floor was raised by a trim, and the birth answers in its place.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "find": "    if raised > 0 {\n",
           "replace": "    if raised > 1 {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "function": "source",
           "category": "postcondition not satisfied"
         }
@@ -164,14 +164,14 @@
       "defect": "The birth record of another child is taken.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "find": "if own && at == cut {",
           "replace": "if at == cut {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "function": "birth_floor",
           "category": "postcondition not satisfied"
         }
@@ -181,14 +181,14 @@
       "defect": "The record disagrees with the root that was opened.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "find": "if own && at == cut {",
           "replace": "if own && at <= cut {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "function": "birth_floor",
           "category": "postcondition not satisfied"
         }
@@ -215,14 +215,14 @@
       "defect": "A fork that never woke takes the time that its head recorded for a later version.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "find": "{ parked && recorded && !unwoken }",
           "replace": "{ let _ = unwoken; parked && recorded }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "function": "reads_recorded",
           "category": "postcondition not satisfied"
         }
@@ -232,14 +232,14 @@
       "defect": "The floor is the version that the opened root was born at, although the birth signed an earlier cut.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "find": "(Some(cut), LossRoot::Inherited(Some(at))) => if at == cut { Some(cut) } else { None },\n        _ => None,\n    }\n}",
           "replace": "(Some(_), LossRoot::Inherited(Some(at))) => Some(at),\n        _ => None,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "function": "loss_floor",
           "category": "postcondition not satisfied"
         }
@@ -249,14 +249,14 @@
       "defect": "An image that the birth did not sign gives the floor.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "find": "(Some(cut), LossRoot::Imported { signed, placed, owned }) => if signed && placed && owned {",
           "replace": "(Some(cut), LossRoot::Imported { signed, placed, owned }) => if (signed || !signed) && placed && owned {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "function": "loss_floor",
           "category": "postcondition not satisfied"
         }
@@ -266,14 +266,14 @@
       "defect": "The birth names another lost database than the opened root follows.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "find": "    if !birth.own || !birth.succeeds { return None; }\n",
           "replace": "    if !birth.own { return None; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "function": "loss_floor",
           "category": "postcondition not satisfied"
         }
@@ -283,14 +283,14 @@
       "defect": "A fork takes the floor of a birth root that it does not stand on.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "find": "{ same_image && !after_loss }",
           "replace": "{ let _ = same_image; !after_loss }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/floor_step.rs",
           "function": "stands_on_birth",
           "category": "postcondition not satisfied"
         }

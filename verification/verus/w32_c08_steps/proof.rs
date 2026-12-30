@@ -6,7 +6,7 @@ extern crate self as rtdb_domain;
 mod interval;
 mod cell { pub use crate::interval::CellRange; }
 
-#[path = "../../../rust/crates/journal/src/journal_step.rs"]
+#[path = "../../../rust/crates/embedded/src/journal/contract/journal_step.rs"]
 mod journal_step;
 #[path = "../../../rust/crates/gc/src/collection_w32_step.rs"]
 mod collection_w32_step;

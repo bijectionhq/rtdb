@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/restore-plan/src/judge_step.rs"]
+#[path = "../../../rust/crates/writer/src/restore_plan/judge_step.rs"]
 mod judge_step;
 
 mod laws;

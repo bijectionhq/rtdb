@@ -4,7 +4,7 @@
 //! A flush cut writes one file per table it owes, a `Publish` appends each, the live index then drops what the files
 //! hold, and a root claims every row at or below its cut. Each of these asks the same question of the same data: which
 //! table has a live row at or below the cut that its files do not reach. [`decide`] answers it for the writer
-//! (`rtdb_flush_cut`, `FlushWriter::checkpoint`, `cut_root`) and for every node that replays the log
+//! (`rtdb_writer::flush_cut`, `FlushWriter::checkpoint`, `cut_root`) and for every node that replays the log
 //! (`HeadState::step`, `Committed::admit_publication`). `HeadState::coverage` projects a head onto its arguments.
 //!
 //! A row leaves the live index with the file record of its own table: [`table_leaving`] forms a [`TableLeaving`], and

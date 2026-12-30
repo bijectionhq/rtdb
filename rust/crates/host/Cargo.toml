@@ -220,8 +220,6 @@ rtdb-keys-fs.workspace = true
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-store-fs.workspace = true
 rtdb-lineage.workspace = true
-rtdb-flush-cut.workspace = true
-rtdb-cell-bridge = { workspace = true, features = ["writer"] }
 rtdb-cell-records.workspace = true
 rtdb-index-witness.workspace = true
 rtdb-adapter-feeds = { workspace = true, features = ["test-support"] }
@@ -278,7 +276,7 @@ rtdb-text.workspace = true
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-value.workspace = true
 rtdb-wire.workspace = true
-rtdb-writer.workspace = true
+rtdb-writer = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "test-util", "time"] }
 tokio-postgres = "0.7"

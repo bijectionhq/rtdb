@@ -2943,22 +2943,22 @@ rust/crates/auth/src/token.rs	from_signed	shell	Applies within_limit and asks Si
 rust/crates/auth/src/token.rs	invalid	shell	Constructs the typed WORKLOAD_GRANT refusal for invalid bearers.
 rust/crates/auth/src/token.rs	sign	shell	Signs the claims and sends the envelope through the normal CBOR decoder.
 rust/crates/auth/src/token.rs	verify	shell	Checks issuer_separate, verifies the signature through Signed and constructs the role only under live and admits.
-rust/crates/aws-dr/src/acts.rs	decrypt	shell	starts the one SDK request of its name
-rust/crates/aws-dr/src/acts.rs	describe_key	shell	starts the one SDK request of its name
-rust/crates/aws-dr/src/acts.rs	encrypt	shell	starts the one SDK request of its name
-rust/crates/aws-dr/src/acts.rs	get_item	shell	starts the one SDK request of its name
-rust/crates/aws-dr/src/acts.rs	put_item	shell	starts the one SDK request of its name
-rust/crates/aws-dr/src/key_bucket.rs	context	shell	copies the wrap context into the map of the SDK
-rust/crates/aws-dr/src/key_bucket.rs	posture	shell	one call of KMS; posture_of reads its answer
-rust/crates/aws-dr/src/key_bucket.rs	posture_of	shell	copies the answer of KMS; spans_regions, serves and is_symmetric decide
-rust/crates/aws-dr/src/key_bucket.rs	region_of	shell	cuts the ARN at region_span
-rust/crates/aws-dr/src/key_bucket.rs	unavailable	shell	names the code of a failed call with the text of its error
-rust/crates/aws-dr/src/key_bucket.rs	unwrap	shell	one call of KMS; an answer without a plaintext is refused, and data_key takes only a whole key
-rust/crates/aws-dr/src/key_bucket.rs	wrap	shell	one call of KMS; an answer without a ciphertext is refused
-rust/crates/aws-dr/src/witness_registers.rs	decode_item	shell	reads DynamoDB attributes and renders shape, version and binary payload errors
-rust/crates/aws-dr/src/witness_registers.rs	get	shell	issues a consistent GetItem and hands the returned attributes to decode_item
-rust/crates/aws-dr/src/witness_registers.rs	item_version	shell	reads a numeric attribute and parses the decimal spelling accepted by witness_registers_step
-rust/crates/aws-dr/src/witness_registers.rs	put	shell	sends one conditional write with the checked successor and translates the service reply
+rust/crates/deploy/src/aws_dr/acts.rs	decrypt	shell	starts the one SDK request of its name
+rust/crates/deploy/src/aws_dr/acts.rs	describe_key	shell	starts the one SDK request of its name
+rust/crates/deploy/src/aws_dr/acts.rs	encrypt	shell	starts the one SDK request of its name
+rust/crates/deploy/src/aws_dr/acts.rs	get_item	shell	starts the one SDK request of its name
+rust/crates/deploy/src/aws_dr/acts.rs	put_item	shell	starts the one SDK request of its name
+rust/crates/deploy/src/aws_dr/key_bucket.rs	context	shell	copies the wrap context into the map of the SDK
+rust/crates/deploy/src/aws_dr/key_bucket.rs	posture	shell	one call of KMS; posture_of reads its answer
+rust/crates/deploy/src/aws_dr/key_bucket.rs	posture_of	shell	copies the answer of KMS; spans_regions, serves and is_symmetric decide
+rust/crates/deploy/src/aws_dr/key_bucket.rs	region_of	shell	cuts the ARN at region_span
+rust/crates/deploy/src/aws_dr/key_bucket.rs	unavailable	shell	names the code of a failed call with the text of its error
+rust/crates/deploy/src/aws_dr/key_bucket.rs	unwrap	shell	one call of KMS; an answer without a plaintext is refused, and data_key takes only a whole key
+rust/crates/deploy/src/aws_dr/key_bucket.rs	wrap	shell	one call of KMS; an answer without a ciphertext is refused
+rust/crates/deploy/src/aws_dr/witness_registers.rs	decode_item	shell	reads DynamoDB attributes and renders shape, version and binary payload errors
+rust/crates/deploy/src/aws_dr/witness_registers.rs	get	shell	issues a consistent GetItem and hands the returned attributes to decode_item
+rust/crates/deploy/src/aws_dr/witness_registers.rs	item_version	shell	reads a numeric attribute and parses the decimal spelling accepted by witness_registers_step
+rust/crates/deploy/src/aws_dr/witness_registers.rs	put	shell	sends one conditional write with the checked successor and translates the service reply
 rust/crates/blob/src/consulted.rs	abort	shell	runs abort of the inner store through call, named by the key of the token
 rust/crates/blob/src/consulted.rs	allocate_fork	shell	runs allocate_fork of the inner store through call, named by the object key
 rust/crates/blob/src/consulted.rs	before_effect	shell	names the call site and passes the effect that the schedule drew on
@@ -3900,10 +3900,10 @@ rust/crates/catalog/src/unit_set.rs	of	shell	sorts and deduplicates the fingerpr
 rust/crates/catalog/src/unit_set.rs	of_units	shell	takes the fingerprint of each unit
 rust/crates/catalog/src/unit_set.rs	put_unit_set	shell	writes and names the encoded set only when needs_sidecar requires an object
 rust/crates/catalog/src/unit_set.rs	read_unit_set	shell	charges and reads the object, and answers none for one that is missing or damaged
-rust/crates/cell-bridge/src/standing_admission.rs	require_reader_scope	shell	checks quarantine and resumption before passing the epochs to WriterAdmission::require_scope
-rust/crates/cell-bridge/src/standing_admission.rs	writer_admission	shell	projects the closing scope, fence and retired epoch from Standing into WriterAdmission
-rust/crates/cell-bridge/src/writer_ports.rs	read	shell	reads the restore time fence or projects the attempt lease from the named record's dedicated ordering
-rust/crates/cell-bridge/src/writer_ports.rs	read_principal_revocations	shell	forwards the requested cell to the supplied ControlRecords, retaining its shared revocation observations and propagating lookup errors
+rust/crates/cell/src/cell_bridge/standing_admission.rs	require_reader_scope	shell	checks quarantine and resumption before passing the epochs to WriterAdmission::require_scope
+rust/crates/cell/src/cell_bridge/standing_admission.rs	writer_admission	shell	projects the closing scope, fence and retired epoch from Standing into WriterAdmission
+rust/crates/cell/src/cell_bridge/writer_ports.rs	read	shell	reads the restore time fence or projects the attempt lease from the named record's dedicated ordering
+rust/crates/cell/src/cell_bridge/writer_ports.rs	read_principal_revocations	shell	forwards the requested cell to the supplied ControlRecords, retaining its shared revocation observations and propagating lookup errors
 rust/crates/cell-custody/src/due_signing.rs	open	shell	passes the version to the custody of the keys
 rust/crates/cell-custody/src/due_signing.rs	stage	shell	passes the version to the custody of the keys
 rust/crates/cell-custody/src/pool_kek/key_home.rs	answer	shell	Forwards newest and rotate requests to PoolKeyGenerations and maps each reply to the corresponding PoolKekAnswer.
@@ -12936,31 +12936,31 @@ rust/crates/flight-sql/src/upload.rs	upload_prepared_update	shell	runs the prepa
 rust/crates/flight-sql/src/upload.rs	upload_query_arguments	shell	binds the arguments that query_arguments keeps
 rust/crates/flight-sql/src/upload.rs	upload_statement	shell	settles the grant by query_charge and shared_charge, then runs the update
 rust/crates/flight-sql/src/upload.rs	validate_ingest	shell	is_foreign_catalog decides; then the fixed refusals of a target
-rust/crates/flush-cut/src/lib.rs	batch_time_rows	shell	copies the batch times that `coverage::unfiled` names and reserves what `cut_step::with_label` counts
-rust/crates/flush-cut/src/lib.rs	cancelled	shell	puts one fixed error code and its text together
-rust/crates/flush-cut/src/lib.rs	check_cancelled	shell	refuses where the token is cancelled
-rust/crates/flush-cut/src/lib.rs	due	shell	leaves the answer to `cut_step::is_due`; the other operand is a planted fault
-rust/crates/flush-cut/src/lib.rs	file	shell	writes one file with its sections and plans its record from `Written`
-rust/crates/flush-cut/src/lib.rs	flush_cut	shell	prepares the files that `coverage::decide` names, as many at a time as `cut_step::is_full` admits, and takes their records in order
-rust/crates/flush-cut/src/lib.rs	frozen_tables	shell	inserts the exact Keyed pairs from cut_step::source in name order and maps Reserved to INVALID_FLUSH
-rust/crates/flush-cut/src/lib.rs	io_error	shell	puts one fixed error code and its text together
-rust/crates/flush-cut/src/lib.rs	metadata_serialization_bound	shell	one call of `cut_step::both_bytes`
-rust/crates/flush-cut/src/lib.rs	note_unread	shell	notes the id of each row that it is given
-rust/crates/flush-cut/src/lib.rs	observe_receipt_horizons	shell	one call of `receipt::observe`
-rust/crates/flush-cut/src/lib.rs	of	shell	reserves the names of one file and refuses a producer that is taken
-rust/crates/flush-cut/src/lib.rs	owed_group	shell	reads the extents, refuses what `cut_step::precedes` finds, and leaves the group to `coverage::decide`
-rust/crates/flush-cut/src/lib.rs	positions	shell	puts both ends of the range in their fields
-rust/crates/flush-cut/src/lib.rs	publication	shell	passes the call on with its own arguments
-rust/crates/flush-cut/src/lib.rs	require_position	shell	feeds the optional frozen version to at_cut before any table is selected
-rust/crates/flush-cut/src/lib.rs	row_times	shell	puts each range in the field that names it
-rust/crates/flush-cut/src/lib.rs	settle_first	shell	waits for one file and takes its record
-rust/crates/flush-cut/src/lib.rs	tell_unread	shell	tells an operator of the rows that it is given
-rust/crates/flush-cut/src/lib.rs	write_branch	shell	looks up the children of a branch and joins their summaries
-rust/crates/flush-cut/src/lib.rs	write_file_page	shell	opens the writer at the first page and writes one page
-rust/crates/flush-cut/src/lib.rs	write_l0	shell	Streams trie pages through the file writer and receipt observer, stores data, metadata and unit evidence, and assembles the publication.
-rust/crates/flush-cut/src/lib.rs	write_leaf	shell	reserves leaf_budget before weighing and passes the selected rows of each cut to the page and metadata writers
-rust/crates/flush-cut/src/lib.rs	write_nodes	shell	writes each stored node in order
-rust/crates/flush-cut/src/lib.rs	write_sections	shell	puts one object for each section and names it
+rust/crates/writer/src/flush_cut/mod.rs	batch_time_rows	shell	copies the batch times that `coverage::unfiled` names and reserves what `cut_step::with_label` counts
+rust/crates/writer/src/flush_cut/mod.rs	cancelled	shell	puts one fixed error code and its text together
+rust/crates/writer/src/flush_cut/mod.rs	check_cancelled	shell	refuses where the token is cancelled
+rust/crates/writer/src/flush_cut/mod.rs	due	shell	leaves the answer to `cut_step::is_due`; the other operand is a planted fault
+rust/crates/writer/src/flush_cut/mod.rs	file	shell	writes one file with its sections and plans its record from `Written`
+rust/crates/writer/src/flush_cut/mod.rs	flush_cut	shell	prepares the files that `coverage::decide` names, as many at a time as `cut_step::is_full` admits, and takes their records in order
+rust/crates/writer/src/flush_cut/mod.rs	frozen_tables	shell	inserts the exact Keyed pairs from cut_step::source in name order and maps Reserved to INVALID_FLUSH
+rust/crates/writer/src/flush_cut/mod.rs	io_error	shell	puts one fixed error code and its text together
+rust/crates/writer/src/flush_cut/mod.rs	metadata_serialization_bound	shell	one call of `cut_step::both_bytes`
+rust/crates/writer/src/flush_cut/mod.rs	note_unread	shell	notes the id of each row that it is given
+rust/crates/writer/src/flush_cut/mod.rs	observe_receipt_horizons	shell	one call of `receipt::observe`
+rust/crates/writer/src/flush_cut/mod.rs	of	shell	reserves the names of one file and refuses a producer that is taken
+rust/crates/writer/src/flush_cut/mod.rs	owed_group	shell	reads the extents, refuses what `cut_step::precedes` finds, and leaves the group to `coverage::decide`
+rust/crates/writer/src/flush_cut/mod.rs	positions	shell	puts both ends of the range in their fields
+rust/crates/writer/src/flush_cut/mod.rs	publication	shell	passes the call on with its own arguments
+rust/crates/writer/src/flush_cut/mod.rs	require_position	shell	feeds the optional frozen version to at_cut before any table is selected
+rust/crates/writer/src/flush_cut/mod.rs	row_times	shell	puts each range in the field that names it
+rust/crates/writer/src/flush_cut/mod.rs	settle_first	shell	waits for one file and takes its record
+rust/crates/writer/src/flush_cut/mod.rs	tell_unread	shell	tells an operator of the rows that it is given
+rust/crates/writer/src/flush_cut/mod.rs	write_branch	shell	looks up the children of a branch and joins their summaries
+rust/crates/writer/src/flush_cut/mod.rs	write_file_page	shell	opens the writer at the first page and writes one page
+rust/crates/writer/src/flush_cut/mod.rs	write_l0	shell	Streams trie pages through the file writer and receipt observer, stores data, metadata and unit evidence, and assembles the publication.
+rust/crates/writer/src/flush_cut/mod.rs	write_leaf	shell	reserves leaf_budget before weighing and passes the selected rows of each cut to the page and metadata writers
+rust/crates/writer/src/flush_cut/mod.rs	write_nodes	shell	writes each stored node in order
+rust/crates/writer/src/flush_cut/mod.rs	write_sections	shell	puts one object for each section and names it
 rust/crates/fold-core/src/digest.rs	chain_link	shell	supplies the link domain and ordered pair to hash_digests
 rust/crates/fold-core/src/digest.rs	chain_seed	shell	supplies the seed domain and database ID to hash_digests
 rust/crates/fold-core/src/digest.rs	hash_digests	shell	streams the domain and fixed-width fields in order into SHA-256
@@ -19876,12 +19876,12 @@ rust/crates/ipc/src/write.rs	write_stream	shell	thin Arrow IPC writer wrapper de
 rust/crates/ipc/src/write.rs	write_stream_to	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/ipc/src/write.rs	write_uncompressed_buffer	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/ipc/src/write.rs	write_uncompressed_stream_from_buffers	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
-rust/crates/journal/src/lib.rs	append	shell	next_decision and ends_with decide around the publication
-rust/crates/journal/src/lib.rs	checkpoint	shell	holds_checkpoint decides after the publication
-rust/crates/journal/src/lib.rs	fmt	shell	words the failure of a commit
-rust/crates/journal/src/lib.rs	place	shell	maps a position to its kind and number
-rust/crates/journal/src/lib.rs	publish	shell	names_write decides over the receipt
-rust/crates/journal/src/lib.rs	source	shell	gives the cause of a failed commit
+rust/crates/embedded/src/journal/contract/mod.rs	append	shell	next_decision and ends_with decide around the publication
+rust/crates/embedded/src/journal/contract/mod.rs	checkpoint	shell	holds_checkpoint decides after the publication
+rust/crates/embedded/src/journal/contract/mod.rs	fmt	shell	words the failure of a commit
+rust/crates/embedded/src/journal/contract/mod.rs	place	shell	maps a position to its kind and number
+rust/crates/embedded/src/journal/contract/mod.rs	publish	shell	names_write decides over the receipt
+rust/crates/embedded/src/journal/contract/mod.rs	source	shell	gives the cause of a failed commit
 rust/crates/keys/src/bucket.rs	admit_change	shell	asks both media again until they showed their settings; is_in_step decides
 rust/crates/keys/src/bucket.rs	answer	shell	carries out the one step that make_run asks for
 rust/crates/keys/src/bucket.rs	bind	shell	adds each pair of the wrap context to the binding
@@ -25665,31 +25665,31 @@ rust/crates/reclaim/src/removal.rs	rank_root_objects	shell	passes register membe
 rust/crates/reclaim/src/removal.rs	superseded_damaged	shell	projects a damaged root at the first readable publication bound for ranking
 rust/crates/reclaim/src/removal.rs	superseded_roots	shell	joins kernel deletion keys to their listed coordinates
 rust/crates/reclaim/src/removal.rs	unneeded	shell	passes the post-probe register, claim and lineage holds to Unneeded::decide
-rust/crates/record-payload/src/lib.rs	compressed	shell	compressible, wire_length and saves_space decide; LZ4 writes the block
-rust/crates/record-payload/src/lib.rs	count_record	shell	is_spent and assigned_after decide which keyring counts the record
-rust/crates/record-payload/src/lib.rs	decode	shell	framing decides how the body is read
-rust/crates/record-payload/src/lib.rs	decompressed	shell	body_length, salted_length and is_whole decide; LZ4 reads the block
-rust/crates/record-payload/src/lib.rs	digest	shell	passes the salt and the plain text to hiding_digest
-rust/crates/record-payload/src/lib.rs	expired_lease	shell	names the refusal of an expired lease
-rust/crates/record-payload/src/lib.rs	fresh_publication	shell	makes a keyring for the lineage
-rust/crates/record-payload/src/lib.rs	invalid_payload	shell	names the refusal of an invalid payload
-rust/crates/record-payload/src/lib.rs	leaf	shell	passes the salt and the plain text to record_leaf
-rust/crates/record-payload/src/lib.rs	new	shell	draws a salt, or a first keyring, and passes it to the constructor
-rust/crates/record-payload/src/lib.rs	open	shell	answers none for a punctured key and compares the digest and the commitment of what was opened
-rust/crates/record-payload/src/lib.rs	parts	shell	splits the salt off, which each constructor puts first
-rust/crates/record-payload/src/lib.rs	payload	shell	passes the plain text and the entropy to RecordPayload::new
-rust/crates/record-payload/src/lib.rs	plaintext	shell	projects the plain text of the parts; open callees: parts (this file)
-rust/crates/record-payload/src/lib.rs	puncture	shell	names the record and passes its seal to puncture_object; open callees: unit_seal (this file)
-rust/crates/record-payload/src/lib.rs	record_object	shell	names the unit of a record by its database and address
-rust/crates/record-payload/src/lib.rs	replace_expired	shell	takes a new keyring unless another record replaced the expired one, by the identity of the shared pointer
-rust/crates/record-payload/src/lib.rs	restore_digest	shell	passes the salt and the fields to restore_digest
-rust/crates/record-payload/src/lib.rs	restore_open_salt	shell	passes the salt to restore_open_salt
-rust/crates/record-payload/src/lib.rs	restored_opening	shell	refuses fields that are not valid and passes the derived salt
-rust/crates/record-payload/src/lib.rs	salt	shell	projects the salt of the parts; open callees: parts (this file)
-rust/crates/record-payload/src/lib.rs	seal	shell	seals_again decides whether a refused seal is tried once more; the payload seals under its layout; open callees: assign (keys/src/keyrings.rs)
-rust/crates/record-payload/src/lib.rs	unit_seal	shell	is_record decides whether the header names a record of this lineage
-rust/crates/record-payload/src/lib.rs	unseal	shell	opens the unit and answers none for a punctured key; decode reads it
-rust/crates/record-payload/src/lib.rs	with_salt	shell	puts the plain text behind the salt
+rust/crates/writer/src/record_payload/mod.rs	compressed	shell	compressible, wire_length and saves_space decide; LZ4 writes the block
+rust/crates/writer/src/record_payload/mod.rs	count_record	shell	is_spent and assigned_after decide which keyring counts the record
+rust/crates/writer/src/record_payload/mod.rs	decode	shell	framing decides how the body is read
+rust/crates/writer/src/record_payload/mod.rs	decompressed	shell	body_length, salted_length and is_whole decide; LZ4 reads the block
+rust/crates/writer/src/record_payload/mod.rs	digest	shell	passes the salt and the plain text to hiding_digest
+rust/crates/writer/src/record_payload/mod.rs	expired_lease	shell	names the refusal of an expired lease
+rust/crates/writer/src/record_payload/mod.rs	fresh_publication	shell	makes a keyring for the lineage
+rust/crates/writer/src/record_payload/mod.rs	invalid_payload	shell	names the refusal of an invalid payload
+rust/crates/writer/src/record_payload/mod.rs	leaf	shell	passes the salt and the plain text to record_leaf
+rust/crates/writer/src/record_payload/mod.rs	new	shell	draws a salt, or a first keyring, and passes it to the constructor
+rust/crates/writer/src/record_payload/mod.rs	open	shell	answers none for a punctured key and compares the digest and the commitment of what was opened
+rust/crates/writer/src/record_payload/mod.rs	parts	shell	splits the salt off, which each constructor puts first
+rust/crates/writer/src/record_payload/mod.rs	payload	shell	passes the plain text and the entropy to RecordPayload::new
+rust/crates/writer/src/record_payload/mod.rs	plaintext	shell	projects the plain text of the parts; open callees: parts (this file)
+rust/crates/writer/src/record_payload/mod.rs	puncture	shell	names the record and passes its seal to puncture_object; open callees: unit_seal (this file)
+rust/crates/writer/src/record_payload/mod.rs	record_object	shell	names the unit of a record by its database and address
+rust/crates/writer/src/record_payload/mod.rs	replace_expired	shell	takes a new keyring unless another record replaced the expired one, by the identity of the shared pointer
+rust/crates/writer/src/record_payload/mod.rs	restore_digest	shell	passes the salt and the fields to restore_digest
+rust/crates/writer/src/record_payload/mod.rs	restore_open_salt	shell	passes the salt to restore_open_salt
+rust/crates/writer/src/record_payload/mod.rs	restored_opening	shell	refuses fields that are not valid and passes the derived salt
+rust/crates/writer/src/record_payload/mod.rs	salt	shell	projects the salt of the parts; open callees: parts (this file)
+rust/crates/writer/src/record_payload/mod.rs	seal	shell	seals_again decides whether a refused seal is tried once more; the payload seals under its layout; open callees: assign (keys/src/keyrings.rs)
+rust/crates/writer/src/record_payload/mod.rs	unit_seal	shell	is_record decides whether the header names a record of this lineage
+rust/crates/writer/src/record_payload/mod.rs	unseal	shell	opens the unit and answers none for a punctured key; decode reads it
+rust/crates/writer/src/record_payload/mod.rs	with_salt	shell	puts the plain text behind the salt
 rust/crates/recovery-proof/src/bucket.rs	available_region_settlement_bound	shell	Passes the window, width and deletion delay to settlement_bound_micros and reports an invalid bucket on overflow.
 rust/crates/recovery-proof/src/bucket.rs	check	shell	Checks the storage domain and key generations, obtains the term and passes the founder, class, expiry and admission time to bucket_fields_valid.
 rust/crates/recovery-proof/src/bucket.rs	check_live_bucket	shell	Checks that the opened bucket is the expected one and maps admission to success, an unsettled read or an expired key.

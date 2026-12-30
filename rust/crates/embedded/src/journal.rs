@@ -1,4 +1,4 @@
-//! The opaque journal of a family, installation or attachment: a [`rtdb_journal::Journal`] over the decision log of a
+//! The opaque journal of a family, installation or attachment: a [`crate::journal::contract::Journal`] over the decision log of a
 //! standalone database. It adds to `log` what an opaque journal has more: objects larger than one append, a checkpoint of a
 //! prefix, and settlement by position and digest.
 //!
@@ -7,7 +7,7 @@
 use std::io;
 use rtdb_effects::Effects;
 
-use rtdb_journal::{
+use crate::journal::contract::{
     AnswerGuard, CommitError, Expectation, Held, Journal, Position, RekeyError, Replay, Settlement, Write,
 };
 use crate::decision_log::{Decision, DecisionLog as _, ReplayLog as _, Settled, Tip};
@@ -26,6 +26,7 @@ use self::{
     object::{Assembly, Root, RootWriter},
 };
 
+pub(crate) mod contract;
 mod journal_step;
 mod journal_w34_step;
 mod object;

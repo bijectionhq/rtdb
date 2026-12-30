@@ -22,7 +22,7 @@ use rtdb_domain::witness_key::WitnessKey;
 use rtdb_domain::witness::{Put, Stored, WitnessRegisters};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::acts;
+use super::{acts, errors};
 
 const KEY: &str = "key";
 const VERSION: &str = "version";
@@ -49,13 +49,13 @@ impl WitnessRegisters for DynamoWitnessRegisters {
             .consistent_read(true)
             .send()
             .await
-            .map_err(|error| Anomaly::from_code(crate::errors::WITNESS, format!("Witness read failed: {error}")))?;
+            .map_err(|error| Anomaly::from_code(errors::WITNESS, format!("Witness read failed: {error}")))?;
         output.item().map(|item| decode_item(key.as_str(), item)).transpose()
     }
 
     async fn put(&self, key: &WitnessKey, expected: Option<NonZeroU64>, value: &[u8]) -> Result<Put> {
         let next = step::next(expected.map(NonZeroU64::get)).and_then(NonZeroU64::new)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::WITNESS_ANSWER, "Witness version exhausted"))?;
+            .ok_or_else(|| Anomaly::from_code(errors::WITNESS_ANSWER, "Witness version exhausted"))?;
         let request = acts::put_item(&self.client)
             .table_name(&self.table)
             .item(KEY, AttributeValue::S(key.as_str().to_owned()))
@@ -78,7 +78,7 @@ impl WitnessRegisters for DynamoWitnessRegisters {
             Err(error) if matches!(error.as_service_error(), Some(PutItemError::ConditionalCheckFailedException(_))) => {
                 Ok(Put::Refused)
             }
-            Err(error) => Err(Anomaly::from_code(crate::errors::WITNESS, format!("Witness write outcome unknown: {error}"))
+            Err(error) => Err(Anomaly::from_code(errors::WITNESS, format!("Witness write outcome unknown: {error}"))
                 .with_prior_use_unknown()),
         }
     }
@@ -94,7 +94,7 @@ fn item_version(field: Option<&AttributeValue>) -> Option<NonZeroU64> {
 
 /// Decode one item the witness wrote: its own key, a positive decimal version and a binary value.
 fn decode_item(key: &str, item: &HashMap<String, AttributeValue>) -> Result<Stored> {
-    let answer = |message: &'static str| Anomaly::from_code(crate::errors::WITNESS_ANSWER, message);
+    let answer = |message: &'static str| Anomaly::from_code(errors::WITNESS_ANSWER, message);
     let stored_key = item.get(KEY).and_then(|stored| stored.as_s().ok()).map(String::as_str);
     if !step::shape(item.len(), stored_key == Some(key)) {
         return Err(answer("A witness item has another key or unknown attributes"));

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell-bridge/src/writer_ports.rs"
+        "rust/crates/cell/src/cell_bridge/writer_ports.rs"
       ],
       "require": {
         "the writer reads the requested cell's terminal revocations through the supplied ControlRecords and propagates errors": "(?s)impl WriterPorts \\{\\s*pub fn new\\(records: ControlRecords\\) -> Self \\{\\s*Self\\(records\\)\\s*\\}\\s*\\}.*?impl PrincipalRevocationReader for WriterPorts \\{\\s*async fn read_principal_revocations\\(&self, cell: &Cell\\) -> Result<Arc<PrincipalRevocations>> \\{\\s*self\\.0\\.terminal_principal_revocations\\(cell\\)\\.await\\s*\\}"

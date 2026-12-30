@@ -3,7 +3,7 @@
 use std::num::NonZeroU64;
 
 use aws_sdk_dynamodb::Client;
-use rtdb_aws_dr::witness_registers::DynamoWitnessRegisters;
+use crate::aws_dr::witness_registers::DynamoWitnessRegisters;
 use rtdb_value::error::Result;
 
 /// What the table does with the first write it receives. It answers every other request as DynamoDB does.

@@ -99,7 +99,7 @@
         "rust/crates/reclaim-ledger/src/**/*.rs",
         "rust/crates/store/src/**/*.rs",
         "rust/crates/unit-store/src/**/*.rs",
-        "rust/crates/record-payload/src/**/*.rs",
+        "rust/crates/writer/src/record_payload/**/*.rs",
         "rust/crates/token-issuer/src/**/*.rs"
       ],
       "exclude": [

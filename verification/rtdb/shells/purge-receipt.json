@@ -103,7 +103,6 @@
         "rust/crates/cell/src/maintenance/**/*.rs",
         "rust/crates/cell/src/dues/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
-        "rust/crates/restore-plan/src/**/*.rs",
         "rust/crates/fold-persisted/src/obligations/**/*.rs",
         "rust/crates/history/src/attachment/**/*.rs"
       ],

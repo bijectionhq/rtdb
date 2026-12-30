@@ -7,8 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::order_step::at_head": "rust/crates/restore-plan/src/order_step.rs",
-    "proof::order_step::ordered": "rust/crates/restore-plan/src/order_step.rs",
+    "proof::order_step::at_head": "rust/crates/writer/src/restore_plan/order_step.rs",
+    "proof::order_step::ordered": "rust/crates/writer/src/restore_plan/order_step.rs",
     "proof::interval::UndoneSpan::valid": "rust/crates/storage-encoding/src/restore_interval.rs",
     "proof::interval::UndoneSpan::contains": "rust/crates/storage-encoding/src/restore_interval.rs",
     "proof::interval::UndoneSpan::advance": "rust/crates/storage-encoding/src/restore_interval.rs",
@@ -37,16 +37,16 @@
     "code_and_contract_keep_the_first_version": {
       "defect": "A rewind to zero keeps version one when it lies strictly below the head.",
       "mutate": [
-        {"file": "rust/crates/restore-plan/src/order_step.rs", "find": "} else if rooted {\n        RestoreOrder::Rewind(cut)", "replace": "} else if rooted {\n        RestoreOrder::Rewind(if cut == 0 && head > 1 { 1 } else { cut })"},
-        {"file": "rust/crates/restore-plan/src/order_step.rs", "find": "(false, true) => RestoreOrder::Rewind(cut),", "replace": "(false, true) => RestoreOrder::Rewind(if cut == 0 && head > 1 { 1 } else { cut }),"}
+        {"file": "rust/crates/writer/src/restore_plan/order_step.rs", "find": "} else if rooted {\n        RestoreOrder::Rewind(cut)", "replace": "} else if rooted {\n        RestoreOrder::Rewind(if cut == 0 && head > 1 { 1 } else { cut })"},
+        {"file": "rust/crates/writer/src/restore_plan/order_step.rs", "find": "(false, true) => RestoreOrder::Rewind(cut),", "replace": "(false, true) => RestoreOrder::Rewind(if cut == 0 && head > 1 { 1 } else { cut }),"}
       ],
       "expect": [{"file": "verification/verus/restore_order/laws.rs", "function": "a_rewind_skips_exactly_the_ordered_interval", "category": "assertion failed"}]
     },
     "code_and_contract_rewind_without_a_root": {
       "defect": "Both the order and its specification issue a rewind below an unrooted head.",
       "mutate": [
-        {"file": "rust/crates/restore-plan/src/order_step.rs", "find": "} else {\n        RestoreOrder::Unrooted", "replace": "} else {\n        RestoreOrder::Rewind(cut)"},
-        {"file": "rust/crates/restore-plan/src/order_step.rs", "find": "(false, false) => RestoreOrder::Unrooted,", "replace": "(false, false) => RestoreOrder::Rewind(cut),"}
+        {"file": "rust/crates/writer/src/restore_plan/order_step.rs", "find": "} else {\n        RestoreOrder::Unrooted", "replace": "} else {\n        RestoreOrder::Rewind(cut)"},
+        {"file": "rust/crates/writer/src/restore_plan/order_step.rs", "find": "(false, false) => RestoreOrder::Unrooted,", "replace": "(false, false) => RestoreOrder::Rewind(cut),"}
       ],
       "expect": [{"file": "verification/verus/restore_order/laws.rs", "function": "an_order_without_a_marker_reaches_the_head", "category": "assertion failed"}]
     },
@@ -69,14 +69,14 @@
       "defect": "A restore below a head without a root answers that nothing had to be done.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/order_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/order_step.rs",
           "find": "(false, false) => RestoreOrder::Unrooted,",
           "replace": "(false, false) => RestoreOrder::Nothing,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/order_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/order_step.rs",
           "function": "ordered",
           "category": "postcondition not satisfied"
         }
@@ -86,14 +86,14 @@
       "defect": "A restore to the version before the head is taken for one to the head.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/order_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/order_step.rs",
           "find": "-> bool { cut >= head }",
           "replace": "-> bool { cut >= head || head - cut == 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/order_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/order_step.rs",
           "function": "at_head",
           "category": "postcondition not satisfied"
         }
@@ -103,14 +103,14 @@
       "defect": "The marker goes back to the head and not to the ordered cut.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/order_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/order_step.rs",
           "find": "(false, true) => RestoreOrder::Rewind(cut),",
           "replace": "(false, true) => RestoreOrder::Rewind(head),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/restore-plan/src/order_step.rs",
+          "file": "rust/crates/writer/src/restore_plan/order_step.rs",
           "function": "ordered",
           "category": "postcondition not satisfied"
         }

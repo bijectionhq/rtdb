@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell-bridge/src/writer_ports.rs"
+        "rust/crates/cell/src/cell_bridge/writer_ports.rs"
       ],
       "require": {
         "the writer reads the restore time fence of the requested database and propagates lookup errors": "impl RestoreTimeFenceReader for WriterPorts \\{\\s*async fn read\\(&self, cell: &Cell, db: Db\\) -> Result<Option<i64>> \\{\\s*self\\.0\\.read_restore_time_fence\\(cell, db\\)\\.await\\s*\\}"

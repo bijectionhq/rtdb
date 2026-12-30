@@ -11,7 +11,7 @@
   ],
   "caller_sources": [
     "rust/crates/format/src/trie/memory.rs",
-    "rust/crates/flush-cut/src/lib.rs"
+    "rust/crates/writer/src/flush_cut/mod.rs"
   ],
   "required_functions": {
     "proof::insert_step::insert_rows": "rust/crates/format/src/trie/insert_step.rs",

@@ -1,6 +1,6 @@
 //! Read-only evidence of a cell's durable head, usable without an attached database.
 
-use rtdb_cell_bridge::standing_admission::StandingAdmission;
+use crate::cell_bridge::standing_admission::StandingAdmission;
 use rtdb_cell_registers::{
     pool_logs::{PoolLogs, ScopedLog},
     records::{

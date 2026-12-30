@@ -15,7 +15,7 @@
   },
   {
     "name": "a_cut_at_the_head_goes_back",
-    "file": "rust/crates/restore-plan/src/order_step.rs",
+    "file": "rust/crates/writer/src/restore_plan/order_step.rs",
     "find": "    if cut >= head {\n        RestoreOrder::Nothing",
     "replace": "    if cut > head {\n        RestoreOrder::Nothing",
     "theorem": "link_order"

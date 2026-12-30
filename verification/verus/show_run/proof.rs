@@ -6,7 +6,7 @@ extern crate self as rtdb_run_plan;
 pub mod contract;
 pub use contract::{Next, Plan};
 
-#[path = "../../../rust/crates/restore-plan/src/show_run.rs"]
+#[path = "../../../rust/crates/writer/src/restore_plan/show_run.rs"]
 pub mod show_run;
 
 mod laws;

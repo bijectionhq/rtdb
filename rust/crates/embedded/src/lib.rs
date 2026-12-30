@@ -3,6 +3,8 @@
 //! [`EmbeddedDatabase::open`] opens one database for the owner of its directory and key.
 //! [`EmbeddedDatabase::open_local`] takes the authority, clocks and limits of its host.
 //! Both return the same [`rtdb_client_api::Database`] that a hosted caller uses.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![recursion_limit = "256"]
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]

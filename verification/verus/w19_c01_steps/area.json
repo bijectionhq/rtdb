@@ -4,7 +4,7 @@
     "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs",
     "rust/crates/fold-persisted/src/erasure.rs",
     "rust/crates/fold-persisted/src/erasure/read_op.rs",
-    "rust/crates/flush-cut/src/lib.rs",
+    "rust/crates/writer/src/flush_cut/mod.rs",
     "rust/crates/dr-export/src/image_export.rs"
   ],
   "flags": [
@@ -31,18 +31,18 @@
     "proof::event_step::needs_columns": "rust/crates/fold-persisted/src/erasure/event_step.rs",
     "proof::event_step::seen_of": "rust/crates/fold-persisted/src/erasure/event_step.rs",
     "proof::event_step::opens_delete": "rust/crates/fold-persisted/src/erasure/event_step.rs",
-    "proof::cut_step::at_cut": "rust/crates/flush-cut/src/cut_step.rs",
-    "proof::cut_step::source": "rust/crates/flush-cut/src/cut_step.rs",
-    "proof::cut_step::leaf_budget": "rust/crates/flush-cut/src/cut_step.rs",
+    "proof::cut_step::at_cut": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::source": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::leaf_budget": "rust/crates/writer/src/flush_cut/cut_step.rs",
     "proof::laws::an_exact_cut_has_one_position_and_no_local_file": "verification/verus/w19_c01_steps/laws.rs",
     "proof::laws::a_nonempty_leaf_reserves_before_weighing": "verification/verus/w19_c01_steps/laws.rs",
-    "proof::cut_step::cut_bytes": "rust/crates/flush-cut/src/cut_step.rs",
-    "proof::cut_step::is_due": "rust/crates/flush-cut/src/cut_step.rs",
-    "proof::cut_step::precedes": "rust/crates/flush-cut/src/cut_step.rs",
-    "proof::cut_step::with_label": "rust/crates/flush-cut/src/cut_step.rs",
-    "proof::cut_step::weighing_bytes": "rust/crates/flush-cut/src/cut_step.rs",
-    "proof::cut_step::is_full": "rust/crates/flush-cut/src/cut_step.rs",
-    "proof::cut_step::both_bytes": "rust/crates/flush-cut/src/cut_step.rs",
+    "proof::cut_step::cut_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::is_due": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::precedes": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::with_label": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::weighing_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::is_full": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::both_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
     "proof::export_step::accept_frame": "rust/crates/dr-export/src/image_export/export_step.rs",
     "proof::export_step::expected_position": "rust/crates/dr-export/src/image_export/export_step.rs",
     "proof::export_step::scan_from": "rust/crates/dr-export/src/image_export/export_step.rs",
@@ -175,18 +175,18 @@
     },
     "frozen_history_has_no_position": {
       "defect": "A frozen batch without a version can produce a publication.",
-      "mutate": [{"file": "rust/crates/flush-cut/src/cut_step.rs", "find": "Some(at) => at == through, None => false", "replace": "Some(at) => at == through, None => true"}],
-      "expect": [{"file": "rust/crates/flush-cut/src/cut_step.rs", "function": "at_cut", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/writer/src/flush_cut/cut_step.rs", "find": "Some(at) => at == through, None => false", "replace": "Some(at) => at == through, None => true"}],
+      "expect": [{"file": "rust/crates/writer/src/flush_cut/cut_step.rs", "function": "at_cut", "category": "postcondition not satisfied"}]
     },
     "a_reserved_table_becomes_a_file": {
       "defect": "The reserved stream-local table is published beside the synthesized batch times.",
-      "mutate": [{"file": "rust/crates/flush-cut/src/cut_step.rs", "find": "else if local { Source::Reserved }", "replace": "else if local { Source::Keyed(table) }"}],
-      "expect": [{"file": "rust/crates/flush-cut/src/cut_step.rs", "function": "source", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/writer/src/flush_cut/cut_step.rs", "find": "else if local { Source::Reserved }", "replace": "else if local { Source::Keyed(table) }"}],
+      "expect": [{"file": "rust/crates/writer/src/flush_cut/cut_step.rs", "function": "source", "category": "postcondition not satisfied"}]
     },
     "a_singleton_leaf_loses_its_only_row": {
       "defect": "A nonempty leaf is represented by an empty page.",
-      "mutate": [{"file": "rust/crates/flush-cut/src/cut_step.rs", "find": "if rows == 0 { None } else { Some(weighing_bytes(rows)) }", "replace": "if rows <= 1 { None } else { Some(weighing_bytes(rows)) }"}],
-      "expect": [{"file": "rust/crates/flush-cut/src/cut_step.rs", "function": "leaf_budget", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/writer/src/flush_cut/cut_step.rs", "find": "if rows == 0 { None } else { Some(weighing_bytes(rows)) }", "replace": "if rows <= 1 { None } else { Some(weighing_bytes(rows)) }"}],
+      "expect": [{"file": "rust/crates/writer/src/flush_cut/cut_step.rs", "function": "leaf_budget", "category": "postcondition not satisfied"}]
     },
     "export_starts_only_at_the_witness": {
       "defect": "A multi-record suffix is skipped up to the tenure witness.",
@@ -549,14 +549,14 @@
       "defect": "Cuts an index without a row under the least budget.",
       "mutate": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "find": "if unpublished < 2 { 1 } else { unpublished / 2 }",
           "replace": "unpublished / 2"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "function": "cut_bytes",
           "category": "postcondition not satisfied"
         }
@@ -566,14 +566,14 @@
       "defect": "Never cuts a small index, however old it is.",
       "mutate": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "find": "    live >= bytes || aged\n",
           "replace": "    live >= bytes\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "function": "is_due",
           "category": "postcondition not satisfied"
         }
@@ -583,14 +583,14 @@
       "defect": "Refuses a cut at the position that the files reach.",
       "mutate": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "find": "Some(at) => holds_rows && at > through,",
           "replace": "Some(at) => holds_rows && at >= through,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "function": "precedes",
           "category": "postcondition not satisfied"
         }
@@ -600,14 +600,14 @@
       "defect": "Leaves the value of a label out of the reservation.",
       "mutate": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "find": "Some(total + label + value)",
           "replace": "Some(total + label)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "function": "with_label",
           "category": "postcondition not satisfied"
         }
@@ -617,14 +617,14 @@
       "defect": "Leaves out the fixed part of the reservation.",
       "mutate": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "find": "else { rows * 64 + 1024 }",
           "replace": "else { rows * 64 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "function": "weighing_bytes",
           "category": "postcondition not satisfied"
         }
@@ -634,14 +634,14 @@
       "defect": "Prepares one file more than it may.",
       "mutate": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "find": "    pending >= most\n",
           "replace": "    pending > most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "function": "is_full",
           "category": "postcondition not satisfied"
         }
@@ -651,14 +651,14 @@
       "defect": "Leaves the page directory out of the reservation.",
       "mutate": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "find": "Some(metadata + directory)",
           "replace": "Some(metadata)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
           "function": "both_bytes",
           "category": "postcondition not satisfied"
         }

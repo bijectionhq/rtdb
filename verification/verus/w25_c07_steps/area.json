@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the trie path of a range, the region and posture of a domain key, the clock of a signed total, the population of a pool and the attachment of a database.",
   "caller_sources": [
     "rust/crates/format-keys/src/log_record/scope.rs",
-    "rust/crates/aws-dr/src/key_bucket.rs",
+    "rust/crates/deploy/src/aws_dr/key_bucket.rs",
     "rust/crates/query/src/sections/total_basis.rs",
     "rust/crates/cell-membership/src/membership/population.rs",
     "rust/crates/database/src/attached/driver.rs"
@@ -20,12 +20,12 @@
     "proof::scope_step::digit_at": "rust/crates/format-keys/src/log_record/scope_step.rs",
     "proof::scope_step::shared_levels": "rust/crates/format-keys/src/log_record/scope_step.rs",
     "proof::scope_step::shared_path": "rust/crates/format-keys/src/log_record/scope_step.rs",
-    "proof::key_bucket_step::part_start": "rust/crates/aws-dr/src/key_bucket_step.rs",
-    "proof::key_bucket_step::part_end": "rust/crates/aws-dr/src/key_bucket_step.rs",
-    "proof::key_bucket_step::region_span": "rust/crates/aws-dr/src/key_bucket_step.rs",
-    "proof::key_bucket_step::spans_regions": "rust/crates/aws-dr/src/key_bucket_step.rs",
-    "proof::key_bucket_step::serves": "rust/crates/aws-dr/src/key_bucket_step.rs",
-    "proof::key_bucket_step::is_symmetric": "rust/crates/aws-dr/src/key_bucket_step.rs",
+    "proof::key_bucket_step::part_start": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+    "proof::key_bucket_step::part_end": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+    "proof::key_bucket_step::region_span": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+    "proof::key_bucket_step::spans_regions": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+    "proof::key_bucket_step::serves": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
+    "proof::key_bucket_step::is_symmetric": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
     "proof::total_basis_step::is_measured": "rust/crates/query/src/sections/total_basis_step.rs",
     "proof::total_basis_step::clock_of": "rust/crates/query/src/sections/total_basis_step.rs",
     "proof::total_basis_step::is_open": "rust/crates/query/src/sections/total_basis_step.rs",
@@ -179,14 +179,14 @@
       "defect": "Takes the first part of an ARN for each other one.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
           "find": "    Some(at)\n",
           "replace": "    Some(0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
           "function": "part_start",
           "category": "postcondition not satisfied"
         }
@@ -196,14 +196,14 @@
       "defect": "Leaves every part of an ARN that another one follows empty.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
           "find": "if bytes[at] == 58 {\n            return at;",
           "replace": "if bytes[at] == 58 {\n            return start;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
           "function": "part_end",
           "category": "postcondition not satisfied"
         }
@@ -213,14 +213,14 @@
       "defect": "Counts the account and the key to the region.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
           "find": "Some((start, part_end(arn, start)))",
           "replace": "Some((start, arn.len()))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
           "function": "region_span",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "Takes a key of which KMS says nothing for one of many regions.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
           "find": "fn spans_regions(told: Option<bool>) -> bool {\n    match told {\n        Some(told) => told,\n        None => false,",
           "replace": "fn spans_regions(told: Option<bool>) -> bool {\n    match told {\n        Some(told) => told,\n        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
           "function": "spans_regions",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "Trusts a key that is switched off.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
           "find": "    switched_on && state_enabled\n",
           "replace": "    switched_on || state_enabled\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
           "function": "serves",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "Takes an asymmetric key for a symmetric one.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
           "find": "    encrypts && default_spec\n",
           "replace": "    encrypts || default_spec\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
           "function": "is_symmetric",
           "category": "postcondition not satisfied"
         }

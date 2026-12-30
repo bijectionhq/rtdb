@@ -4,7 +4,7 @@
     "rust/crates/cell/src/lifecycle/acts/on_writer.rs",
     "rust/crates/value/src/error/after_apply.rs",
     "rust/crates/gc/src/loss.rs",
-    "rust/crates/aws-dr/src/witness_registers.rs"
+    "rust/crates/deploy/src/aws_dr/witness_registers.rs"
   ],
   "flags": [
     "--edition",
@@ -22,14 +22,14 @@
     "proof::after_apply_step::separate": "rust/crates/value/src/error/after_apply_step.rs",
     "proof::after_apply_step::report": "rust/crates/value/src/error/after_apply_step.rs",
     "proof::after_apply_step::to_mark": "rust/crates/value/src/error/after_apply_step.rs",
-    "proof::witness_registers_step::initial": "rust/crates/aws-dr/src/witness_registers_step.rs",
-    "proof::witness_registers_step::increment": "rust/crates/aws-dr/src/witness_registers_step.rs",
-    "proof::witness_registers_step::next": "rust/crates/aws-dr/src/witness_registers_step.rs",
-    "proof::witness_registers_step::shape": "rust/crates/aws-dr/src/witness_registers_step.rs",
-    "proof::witness_registers_step::digit": "rust/crates/aws-dr/src/witness_registers_step.rs",
-    "proof::witness_registers_step::leading": "rust/crates/aws-dr/src/witness_registers_step.rs",
-    "proof::witness_registers_step::version_syntax": "rust/crates/aws-dr/src/witness_registers_step.rs",
-    "proof::witness_registers_step::binary": "rust/crates/aws-dr/src/witness_registers_step.rs",
+    "proof::witness_registers_step::initial": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+    "proof::witness_registers_step::increment": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+    "proof::witness_registers_step::next": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+    "proof::witness_registers_step::shape": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+    "proof::witness_registers_step::digit": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+    "proof::witness_registers_step::leading": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+    "proof::witness_registers_step::version_syntax": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+    "proof::witness_registers_step::binary": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
     "proof::laws::only_a_failure_behind_the_write_needs_marking": "verification/verus/w27_c14_steps/laws.rs",
     "proof::laws::a_register_never_reuses_a_version": "verification/verus/w27_c14_steps/laws.rs",
     "proof::laws::the_last_version_cannot_wrap": "verification/verus/w27_c14_steps/laws.rs"
@@ -190,14 +190,14 @@
       "defect": "Starts a newly created register at two.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "find": "    Some(1)\n}\n",
           "replace": "    Some(2)\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "function": "initial",
           "category": "postcondition not satisfied"
         }
@@ -207,14 +207,14 @@
       "defect": "Reuses the expected version.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "find": "    version + 1\n}\n",
           "replace": "    version\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "function": "increment",
           "category": "postcondition not satisfied"
         }
@@ -224,14 +224,14 @@
       "defect": "Allows an exhausted register to be rewritten.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "find": "    match expected {\n        None => initial(),\n        Some(version) => {\n            if version == u64::MAX { None } else { Some(increment(version)) }\n        }\n    }\n}\n",
           "replace": "    match expected {\n        None => initial(),\n        Some(version) => {\n            if version == u64::MAX { Some(version) } else { Some(increment(version)) }\n        }\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "function": "next",
           "category": "postcondition not satisfied"
         }
@@ -241,14 +241,14 @@
       "defect": "Accepts extra attributes on a matching key.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "find": "    attributes == 3 && same_key\n}\n",
           "replace": "    attributes == 3 || same_key\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "function": "shape",
           "category": "postcondition not satisfied"
         }
@@ -258,14 +258,14 @@
       "defect": "Excludes nine from the decimal alphabet.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "find": "    byte >= 48 && byte <= 57\n}\n",
           "replace": "    byte >= 48 && byte < 57\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "function": "digit",
           "category": "postcondition not satisfied"
         }
@@ -275,14 +275,14 @@
       "defect": "Accepts a leading zero.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "find": "    match first {\n        Some(byte) => digit(byte) && byte != 48,\n        None => false,\n    }\n}\n",
           "replace": "    match first {\n        Some(byte) => digit(byte) && byte >= 48,\n        None => false,\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "function": "leading",
           "category": "postcondition not satisfied"
         }
@@ -292,14 +292,14 @@
       "defect": "Accepts malformed digits following a valid first byte.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "find": "    leading(first) && digits\n}\n",
           "replace": "    leading(first) || digits\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "function": "version_syntax",
           "category": "postcondition not satisfied"
         }
@@ -309,14 +309,14 @@
       "defect": "Refuses a valid binary payload.",
       "mutate": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "find": "    match field {\n        Some(value) => Ok(value),\n        None => Err(()),\n    }\n}\n",
           "replace": "    match field {\n        Some(value) => Err(()),\n        None => Err(()),\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
           "function": "binary",
           "category": "postcondition not satisfied"
         }

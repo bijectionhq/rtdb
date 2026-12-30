@@ -1,7 +1,7 @@
 {
   "summary": "Whether a call that names a writer epoch may run. scope_verdict refuses a retired epoch, then one that is not in force, then everything but an erasure under a suspension; admits is that last test for a call that names no epoch. Link area scope_verdict proves the first equal to Lean RTDB.Writer.Suspension.scopeDecision at the epoch in force and the second to RTDB.Writer.SuspensionKind.admits. WriterAdmission::allows_commit is that test for a record at its append, and SeatGrant::narrow allows no more than the grant it narrows. A refusal keeps the suspended scope and its optional fence even when a new seat supplies a different epoch.",
   "caller_sources": [
-    "rust/crates/cell-bridge/src/standing_admission.rs",
+    "rust/crates/cell/src/cell_bridge/standing_admission.rs",
     "rust/crates/tx-contract/src/writer_admission.rs",
     "rust/crates/writer/src/pipeline/grant.rs",
     "rust/crates/writer/src/pipeline/admission.rs",
@@ -13,7 +13,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::standing_step::admission": "rust/crates/cell-bridge/src/standing_admission/step.rs",
+    "proof::standing_step::admission": "rust/crates/cell/src/cell_bridge/standing_admission/step.rs",
     "proof::laws::standing_reader_verdict": "verification/verus/scope_verdict/laws.rs",
     "proof::scope_step::pool_allowed": "rust/crates/tx-contract/src/writer_admission/scope_step.rs",
     "proof::scope_step::seat_live": "rust/crates/tx-contract/src/writer_admission/scope_step.rs",
@@ -41,13 +41,13 @@
   "controls": {
     "closing_standing_resets_retirement": {
       "defect": "Forget the retired epochs when closing a standing.",
-      "mutate": [{"file": "rust/crates/cell-bridge/src/standing_admission/step.rs", "find": "fence: Some(fence), retired_through },", "replace": "fence: Some(fence), retired_through: 0 },"}],
-      "expect": [{"file": "rust/crates/cell-bridge/src/standing_admission/step.rs", "function": "admission", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/cell/src/cell_bridge/standing_admission/step.rs", "find": "fence: Some(fence), retired_through },", "replace": "fence: Some(fence), retired_through: 0 },"}],
+      "expect": [{"file": "rust/crates/cell/src/cell_bridge/standing_admission/step.rs", "function": "admission", "category": "postcondition not satisfied"}]
     },
     "serving_standing_resets_retirement": {
       "defect": "Forget the retired epochs when the standing has no closing cut.",
-      "mutate": [{"file": "rust/crates/cell-bridge/src/standing_admission/step.rs", "find": "None => WriterAdmission::Serving { retired_through },", "replace": "None => WriterAdmission::Serving { retired_through: 0 },"}],
-      "expect": [{"file": "rust/crates/cell-bridge/src/standing_admission/step.rs", "function": "admission", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/cell/src/cell_bridge/standing_admission/step.rs", "find": "None => WriterAdmission::Serving { retired_through },", "replace": "None => WriterAdmission::Serving { retired_through: 0 },"}],
+      "expect": [{"file": "rust/crates/cell/src/cell_bridge/standing_admission/step.rs", "function": "admission", "category": "postcondition not satisfied"}]
     },
     "zero_retires_an_epoch": {
       "defect": "Treat the initial retirement frontier as a completed retirement.",
@@ -156,14 +156,14 @@
       "defect": "An admission for a closing standing discards the original suspension fence.",
       "mutate": [
         {
-          "file": "rust/crates/cell-bridge/src/standing_admission/step.rs",
+          "file": "rust/crates/cell/src/cell_bridge/standing_admission/step.rs",
           "find": "        Some((scope, fence)) => WriterAdmission::Suspended { scope, fence: Some(fence), retired_through },\n        None => WriterAdmission::Serving { retired_through },\n    }\n",
           "replace": "        Some((scope, _)) => WriterAdmission::Suspended { scope, fence: None, retired_through },\n        None => WriterAdmission::Serving { retired_through },\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-bridge/src/standing_admission/step.rs",
+          "file": "rust/crates/cell/src/cell_bridge/standing_admission/step.rs",
           "function": "admission",
           "category": "postcondition not satisfied"
         }

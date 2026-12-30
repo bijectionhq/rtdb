@@ -25,7 +25,7 @@
     "rust/crates/tx/src/replay.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/tx/src/transact/state.rs",
-    "rust/crates/flush-cut/src/lib.rs",
+    "rust/crates/writer/src/flush_cut/mod.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/writer/src/pipeline/flush/cut_root.rs",
     "rust/crates/writer/src/pipeline/fork/projection.rs",

@@ -12,7 +12,7 @@ mod register_step;
 mod clock_step;
 #[path = "../../../rust/crates/clock/src/held_step.rs"]
 mod held_step;
-#[path = "../../../rust/crates/restore-plan/src/port_step.rs"]
+#[path = "../../../rust/crates/writer/src/restore_plan/port_step.rs"]
 mod port_step;
 #[path = "../../../rust/crates/erasure/src/passes/erasure/walks/walk_step.rs"]
 mod walk_step;

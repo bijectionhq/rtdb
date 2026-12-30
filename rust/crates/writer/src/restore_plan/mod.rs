@@ -3,10 +3,6 @@
 //! Each `*_run` module is a plan ([`rtdb_run_plan`]): it asks for one act, takes the answer and says what comes next. The
 //! writer that holds the seat carries the acts out, and it alone reaches the log, the registers and the store. Each `*_step`
 //! module is one decision over facts that the writer read.
-#![allow(unexpected_cfgs)]
-#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
-#![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod admit_step;

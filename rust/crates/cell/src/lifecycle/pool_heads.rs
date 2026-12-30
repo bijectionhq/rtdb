@@ -8,7 +8,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_heads_step;
 
-use rtdb_cell_bridge::standing_admission::StandingAdmission;
+use crate::cell_bridge::standing_admission::StandingAdmission;
 use rtdb_cell_registers::{
     pool_logs::ScopedLog,
     records::{ControlRecords, DatabaseEnd, DropOrder, EndingOrder, MoveAuthority, MoveGuard, MovePhase, PendingMove, QuarantineEvidenceRecord, SuspensionOrder, TerminalSealEvidenceRecord},
