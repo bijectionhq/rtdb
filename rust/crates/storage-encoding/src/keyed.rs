@@ -863,7 +863,28 @@ mod tests {
                             rank, found, prior, penultimate, oracle::copy_prefix_hit(lower_rows.next_back()),
                         ));
                         assert!(oracle::prefix_split_tail(next, maximum, oracle::copy_prefix_hit(upper_rows.next_back())));
-                        assert!(oracle::prefix_after_max(size, rank, upper_rows.count()));
+                        assert!(oracle::prefix_after_max(size, rank, upper_rows.clone().count()));
+                        for (rest, mut front) in [
+                            (oracle::prefix_lower_rest(size, rank), lower_rows),
+                            (oracle::prefix_upper_rest(size, rank), upper_rows),
+                        ] {
+                            let count = front.clone().count();
+                            assert!(oracle::prefix_rest_span(size, rest, count, front.size_hint()));
+                            let tags = |tag| front.clone().filter(|(k, _)| oracle::prefix_selection(**k, tag)).count();
+                            assert!(oracle::prefix_rest_counts(split, rest, tags(0), tags(1)));
+                            let mut back = front.clone();
+                            let first = oracle::copy_prefix_hit(front.clone().next());
+                            let last = oracle::copy_prefix_hit(back.clone().next_back());
+                            assert!(oracle::prefix_rest_edges(left, right, rest, first, last));
+                            assert!(oracle::prefix_endpoints(count, first, last));
+                            assert!(oracle::prefix_rest_front(
+                                count, first, last, (oracle::copy_prefix_hit(front.next()), oracle::copy_prefix_hit(front.next_back())),
+                            ));
+                            assert!(oracle::prefix_rest_back(
+                                count, first, last, (oracle::copy_prefix_hit(back.next_back()), oracle::copy_prefix_hit(back.next())),
+                            ));
+                            assert!(oracle::prefix_rest_middle(count, front.count(), back.count()));
+                        }
                         let (valid, resume) = oracle::prefix_advance(size, rank, found, remaining);
                         assert!(valid);
                         let Some(key) = resume else { break };
@@ -880,6 +901,13 @@ mod tests {
         type Key = (u32, u32);
         let keys = oracle::prefix_keys();
         let hit = Some(((1, 0), 7));
+        assert_eq!(oracle::prefix_lower_rest(4, 4), (0, 2));
+        assert_eq!(oracle::prefix_upper_rest(4, 3), (4, 4));
+        assert!(!oracle::prefix_rest_counts(2, (1, 3), 2, 0));
+        assert!(!oracle::prefix_rest_span(4, (1, 3), 2, (0, Some(1))));
+        assert!(!oracle::prefix_rest_front(1, hit, hit, (hit, hit)));
+        assert!(!oracle::prefix_rest_back(1, hit, hit, (hit, hit)));
+        assert!(!oracle::prefix_rest_middle(3, 1, 0));
         assert!(!oracle::prefix_partition(hit, None, hit));
         assert!(!oracle::prefix_partition(None, hit, None));
         assert!(!oracle::prefix_step((1, 0), hit, hit, hit));

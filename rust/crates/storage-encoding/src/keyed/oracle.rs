@@ -12444,3 +12444,104 @@ pub(super) fn instant_scan_step(
     instant_scan_pair(*low, first, time, pair, backward, through)
         && instant_reverse_step(low, first, time, after, through, position)
 }
+
+// Half-open ranks in the joined pages after removing two lower maxima and one upper maximum.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires rank <= size,
+    ensures out.0 == 0,
+        out.1 == (if rank == size { if size > 2 { size - 2 } else { 0int } }
+            else if rank > 0 { rank - 1 } else { 0int }),
+))]
+pub(super) fn prefix_lower_rest(size: usize, rank: usize) -> (usize, usize) {
+    (0, suffix_length(prefix_inclusive_count(size, rank), 2))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires rank <= size,
+    ensures out.0 == (if rank < size { rank + 1 } else { size as int }),
+        out.1 == (if rank + 1 < size { size - 1 } else { size as int }),
+))]
+pub(super) fn prefix_upper_rest(size: usize, rank: usize) -> (usize, usize) {
+    let start = prefix_inclusive_count(size, rank);
+    sparse_bounds(start, size, true)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rest.0 < rest.1 { prefix_joined_hit(left, right, rest.0 as int) } else { None }),
+))]
+fn prefix_rest_first(left: SlotHits, right: SlotHits, rest: (usize, usize)) -> PrefixHit {
+    if rest.0 < rest.1 { prefix_ranked(left, right, rest.0) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rest.0 < rest.1 { prefix_joined_hit(left, right, rest.1 - 1) } else { None }),
+))]
+fn prefix_rest_last(left: SlotHits, right: SlotHits, rest: (usize, usize)) -> PrefixHit {
+    if rest.0 < rest.1 { prefix_ranked(left, right, rest.1 - 1) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rest.1 <= size && rest.0 + count == rest.1
+        && hint.0 <= count && (hint.1 is Some ==> count <= hint.1->Some_0)),
+))]
+pub(super) fn prefix_rest_span(size: usize, rest: (usize, usize), count: usize, hint: (usize, Option<usize>)) -> bool {
+    sparse_span(rest.0, rest.1, size, count) && sparse_hint(count, hint)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rest.0 < rest.1 {
+        first == prefix_joined_hit(left, right, rest.0 as int) && last == prefix_joined_hit(left, right, rest.1 - 1)
+    } else { first is None && last is None }),
+))]
+pub(super) fn prefix_rest_edges(
+    left: SlotHits, right: SlotHits, rest: (usize, usize), first: PrefixHit, last: PrefixHit,
+) -> bool {
+    first == prefix_rest_first(left, right, rest) && last == prefix_rest_last(left, right, rest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rest.0 >= rest.1 || rest.0 >= split { 0int }
+        else if rest.1 <= split { rest.1 - rest.0 } else { split - rest.0 }),
+))]
+fn prefix_rest_left(split: usize, rest: (usize, usize)) -> usize {
+    let end = if rest.1 < split { rest.1 } else { split };
+    suffix_length(end, rest.0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rest.1 <= rest.0 || rest.1 <= split { 0int }
+        else if rest.0 >= split { rest.1 - rest.0 } else { rest.1 - split }),
+))]
+fn prefix_rest_right(split: usize, rest: (usize, usize)) -> usize {
+    let start = if rest.0 > split { rest.0 } else { split };
+    suffix_length(rest.1, start)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rest.0 + lower + upper == rest.1
+        && lower == (if rest.0 >= split { 0int } else if rest.1 <= split { rest.1 - rest.0 } else { split - rest.0 })),
+))]
+pub(super) fn prefix_rest_counts(split: usize, rest: (usize, usize), lower: usize, upper: usize) -> bool {
+    rest.0 <= rest.1 && lower == prefix_rest_left(split, rest) && upper == prefix_rest_right(split, rest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (draws.0 == first && draws.1 == (if count > 1 { last } else { None })),
+))]
+pub(super) fn prefix_rest_front(count: usize, first: PrefixHit, last: PrefixHit, draws: (PrefixHit, PrefixHit)) -> bool {
+    draws == (first, if count >= 2 { last } else { None })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (draws.0 == last && draws.1 == (if count > 1 { first } else { None })),
+))]
+pub(super) fn prefix_rest_back(count: usize, first: PrefixHit, last: PrefixHit, draws: (PrefixHit, PrefixHit)) -> bool {
+    draws == (last, if count >= 2 { first } else { None })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (front == back && front == (if count > 2 { count - 2 } else { 0int })),
+))]
+pub(super) fn prefix_rest_middle(count: usize, front: usize, back: usize) -> bool {
+    front == suffix_length(count, 2) && back == front
+}

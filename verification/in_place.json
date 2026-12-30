@@ -161930,6 +161930,18 @@
         "rtdb_storage_encoding::keyed::oracle::probe_partition": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_lower_hint": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_upper_hint": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_lower_rest": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_upper_rest": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_rest_first": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_rest_last": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_rest_span": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_rest_edges": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_rest_left": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_rest_right": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_rest_counts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_rest_front": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_rest_back": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_rest_middle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_after_max": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::borrowed_tag_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::borrowed_tag_column": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -171504,6 +171516,90 @@
           "find": "sparse_hint(size - prefix_inclusive_count(size, rank), hint)",
           "replace": "sparse_hint(size - rank, hint)",
           "defect": "Include the pivot in the exclusive upper scan."
+        },
+        "keyed_oracle_prefix_lower_rest_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_lower_rest",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(0, suffix_length(prefix_inclusive_count(size, rank), 2))",
+          "replace": "(0, suffix_length(prefix_inclusive_count(size, rank), 1))",
+          "defect": "Keep the penultimate lower row after two back draws."
+        },
+        "keyed_oracle_prefix_upper_rest_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_upper_rest",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "sparse_bounds(start, size, true)",
+          "replace": "sparse_bounds(start, size, false)",
+          "defect": "Drop the upper minimum instead of the maximum."
+        },
+        "keyed_oracle_prefix_rest_first_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_first",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if rest.0 < rest.1 { prefix_ranked(left, right, rest.0) }",
+          "replace": "if rest.0 <= rest.1 { prefix_ranked(left, right, rest.0) }",
+          "defect": "Read a first row from an empty interval."
+        },
+        "keyed_oracle_prefix_rest_last_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_last",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_ranked(left, right, rest.1 - 1)",
+          "replace": "prefix_ranked(left, right, rest.1)",
+          "defect": "Read the exclusive end as the last row."
+        },
+        "keyed_oracle_prefix_rest_span_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_span",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "sparse_span(rest.0, rest.1, size, count) && sparse_hint(count, hint)",
+          "replace": "sparse_span(rest.0, rest.1, size, count) && sparse_hint(size, hint)",
+          "defect": "Check the hint against the entire scan."
+        },
+        "keyed_oracle_prefix_rest_edges_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_edges",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "last == prefix_rest_last(left, right, rest)",
+          "replace": "last == prefix_rest_first(left, right, rest)",
+          "defect": "Accept the first row as the last across multiple ranks."
+        },
+        "keyed_oracle_prefix_rest_left_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_left",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "suffix_length(end, rest.0)",
+          "replace": "suffix_length(end, 0)",
+          "defect": "Include discarded ranks below the left interval."
+        },
+        "keyed_oracle_prefix_rest_right_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_right",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "suffix_length(rest.1, start)",
+          "replace": "suffix_length(start, rest.1)",
+          "defect": "Reverse the right interval when counting surviving ranks."
+        },
+        "keyed_oracle_prefix_rest_counts_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_counts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "upper == prefix_rest_right(split, rest)",
+          "replace": "upper == prefix_rest_left(split, rest)",
+          "defect": "Use the left count for both tags."
+        },
+        "keyed_oracle_prefix_rest_front_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_front",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "draws == (first, if count >= 2 { last } else { None })",
+          "replace": "draws == (first, if count >= 1 { last } else { None })",
+          "defect": "Return the singleton again on a back draw."
+        },
+        "keyed_oracle_prefix_rest_back_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_back",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "draws == (last, if count >= 2 { first } else { None })",
+          "replace": "draws == (last, if count >= 1 { first } else { None })",
+          "defect": "Return the singleton again on a front draw."
+        },
+        "keyed_oracle_prefix_rest_middle_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_middle",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "front == suffix_length(count, 2) && back == front",
+          "replace": "front == suffix_length(count, 1) && back == front",
+          "defect": "Charge only one of the two opposite draws."
         },
         "keyed_oracle_prefix_after_max_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_after_max",
