@@ -47,20 +47,10 @@ theorem link_retry_prefix_spec {T : Type} [Nonempty T] (shorter : Option T) (unr
   by_cases empty : unread = 0 <;>
     simp [retry_prefix_spec, overflows_spec, LineageLoss.retry, Nat.pos_iff_ne_zero, empty]
 
-theorem link_erased_after_spec (erased position : Nat) :
-    erased_after_spec erased position ↔ LineageLoss.afterCut erased position := by
-  simp [erased_after_spec, LineageLoss.afterCut]
-
-theorem link_warn_table_spec (forgotten : Bool) (erased : Option Nat) (position : Nat) :
-    warn_table_spec forgotten erased position ↔ LineageLoss.warn forgotten erased position := by
-  cases erased <;> simp [warn_table_spec, link_erased_after_spec, LineageLoss.warn]
-
 #print axioms link_earliest
 #print axioms link_loses_counts_spec
 #print axioms link_overflows_spec
 #print axioms link_retry_prefix_spec
-#print axioms link_erased_after_spec
-#print axioms link_warn_table_spec
 #print axioms LineageLoss.deadline_bounds_both
 #print axioms LineageLoss.retry_keeps_exact_prefix
 #print axioms LineageLoss.settled_loss

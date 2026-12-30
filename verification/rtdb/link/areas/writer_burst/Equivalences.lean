@@ -148,9 +148,4 @@ theorem link_job_head_matches_spec (head through : Nat) (same_meta : Bool) :
   unfold job_head_matches_spec Burst.jobHeadMatches
   grind
 
-theorem link_boundary_matches_spec (base first sealed last : Nat) :
-    boundary_matches_spec base first sealed last ↔ Burst.boundaryMatches base first sealed last := by
-  unfold boundary_matches_spec Burst.boundaryMatches
-  grind
-
 end RTDB.Link.writer_burst

@@ -25,7 +25,11 @@
     "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
     "find": "kind is FamilyErase || kind is RowsOwed",
     "replace": "kind is FamilyErase",
-    "theorem": "link_unnamed"
+    "theorem": "link_unnamed",
+    "also_fails": [
+      "link_erasing",
+      "link_passes_a_suspension"
+    ]
   },
   {
     "name": "a_group_count_stages_no_row",
@@ -67,7 +71,10 @@
     "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
     "find": "kind is Erase || kind is EraseIid || kind is EraseVersions || unnamed(kind)",
     "replace": "kind is Erase || kind is EraseIid || unnamed(kind)",
-    "theorem": "link_erasing"
+    "theorem": "link_erasing",
+    "also_fails": [
+      "link_passes_a_suspension"
+    ]
   },
   {
     "name": "a_census_recount_passes_suspension",

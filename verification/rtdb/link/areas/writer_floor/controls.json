@@ -4,7 +4,10 @@
     "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "find": "Some(floor) => floor < at,",
     "replace": "Some(floor) => floor <= at,",
-    "theorem": "link_needs_record_spec"
+    "theorem": "link_needs_record_spec",
+    "also_fails": [
+      "link_unfinished_spec"
+    ]
   },
   {
     "name": "an_older_head_overrides_a_local_raise",

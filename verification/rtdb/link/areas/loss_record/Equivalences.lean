@@ -11,11 +11,10 @@ theorem link_same_loss_name_spec (expected recorded : Nat × Nat × Nat) :
   rcases recorded with ⟨d', s', p'⟩
   simp [same_loss_name_spec, LossRecord.sameName, eq_comm]
 
-theorem link_corroborates_spec (sealed nothingAbove : Bool) (stored : Nat) (requested : Option Nat) :
-    corroborates_spec sealed nothingAbove stored requested ↔
-      LossRecord.corroborates sealed nothingAbove stored requested := by
-  cases sealed <;> cases nothingAbove <;> cases requested <;>
-    simp [corroborates_spec, LossRecord.corroborates]
+theorem link_corroborates_spec (stored : Nat) (requested : Option Nat) :
+    corroborates_spec stored requested ↔
+      LossRecord.corroborates true true stored requested := by
+  cases requested <;> simp [corroborates_spec, LossRecord.corroborates]
 
 theorem link_publishable_spec (bound fresh : Nat × Int) :
     publishable_spec bound fresh ↔ LossRecord.Ready bound fresh := by

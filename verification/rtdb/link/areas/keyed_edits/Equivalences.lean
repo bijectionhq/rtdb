@@ -42,7 +42,8 @@ theorem link_retain_other (existing removed : Nat) :
 
 theorem link_candidate (row : Nat × Nat) (lower upper : Option Nat) (oddOnly : Bool) :
     candidate row lower upper oddOnly ↔ KeyedEdits.eligible row lower upper oddOnly := by
-  simp [candidate, link_in_range, link_passes_filter, KeyedEdits.eligible]
+  cases lower <;> cases upper <;> cases oddOnly <;>
+    simp [candidate, eligible, KeyedEdits.eligible, KeyedEdits.inRange, KeyedEdits.accepts, and_assoc]
 
 theorem link_insert_if_absent (held : Option Nat) (next : Nat) :
     insert_if_absent held next = KeyedEdits.insertProposal held next := by
@@ -70,7 +71,7 @@ theorem link_agrees_membership (prior removing changed current : Bool) :
     agrees_membership prior removing changed current ↔
       KeyedEdits.transition prior removing changed current := by
   cases prior <;> cases removing <;> cases changed <;> cases current <;>
-    simp [agrees_membership, membership_changes, KeyedEdits.transition, KeyedEdits.changes]
+    simp [agrees_membership, KeyedEdits.transition, KeyedEdits.changes]
 
 theorem link_repeated_member (duplicate present empty : Bool) :
     repeated_member duplicate present empty ↔ KeyedEdits.repeated duplicate present empty := by

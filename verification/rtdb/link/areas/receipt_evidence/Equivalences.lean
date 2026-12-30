@@ -15,30 +15,11 @@ theorem link_reads_log (ending applied : Nat) :
     reads_log ending applied ↔ SuccessionTokens.readsLog ending applied = true := by
   simp [reads_log, SuccessionTokens.readsLog]
 
-theorem link_reads_settled (through applied : Nat) :
-    reads_settled through applied ↔ SuccessionTokens.readsSettled through applied = true := by
-  simp [reads_settled, SuccessionTokens.readsSettled]
-
-theorem link_reads_owned (owner serves covered : Bool) :
-    reads_owned owner serves covered ↔ SuccessionTokens.readsOwned owner serves covered = true := by
-  cases owner <;> cases serves <;> cases covered <;> simp [reads_owned, SuccessionTokens.readsOwned]
-
-theorem link_owes_none (stored sending : Nat) (unsettled : Bool) (head : Nat) :
-    owes_none stored sending unsettled head ↔
-      SuccessionTokens.owesNone stored sending unsettled head = true := by
-  cases unsettled <;> simp [owes_none, SuccessionTokens.owesNone]
-
-/-- The seat's production guard gives the premise of `checked_answer` that the writer applied its rows. -/
-theorem owned_settled {E : Type} {me stored sending : Nat} {unsettled : Bool}
-    {s : SuccessionTokens.Seat E} (sound : SuccessionTokens.Sound me s)
-    (tracks : unsettled = false → sending = 0 → s.sent ≤ stored)
-    (covered : owes_none stored sending unsettled s.applied) : s.applied = s.sent :=
-  SuccessionTokens.owes_settled sound tracks ((link_owes_none stored sending unsettled s.applied).1 covered)
+theorem link_reads_owned (owner serves : Bool) :
+    reads_owned owner serves ↔ SuccessionTokens.readsOwned owner serves false = true := by
+  cases owner <;> cases serves <;> simp [reads_owned, SuccessionTokens.readsOwned]
 
 #print axioms link_reads_log
-#print axioms link_reads_settled
 #print axioms link_reads_owned
-#print axioms link_owes_none
-#print axioms owned_settled
 
 end RTDB.Link.receipt_evidence

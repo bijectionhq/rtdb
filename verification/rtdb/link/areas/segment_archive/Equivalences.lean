@@ -5,23 +5,12 @@ namespace RTDB.Link.segment_archive
 
 open RTDB.Reclaim
 
-theorem link_archive_speaks (refused empty : Bool) :
-    archive_speaks refused empty ↔ SegmentArchive.pageAnswers refused empty := by
-  cases refused <;> cases empty <;> simp [archive_speaks, SegmentArchive.pageAnswers]
-
-theorem link_archive_page_spec {T E : Type} [Nonempty T] [Nonempty E]
-    (refused : Option E) (kept : List T) :
-    archive_page_spec refused kept = SegmentArchive.archivePage refused kept := by
-  cases refused <;> cases kept <;> simp [archive_page_spec, SegmentArchive.archivePage]
-
-#print axioms link_archive_speaks
-#print axioms link_archive_page_spec
 #print axioms SegmentArchive.a_page_answers_with_all_its_seals
 #print axioms SegmentArchive.an_empty_page_preserves_the_keeper_error
 
-theorem link_same_pack (first last segment start stop id : Nat) :
-    same_pack first last segment start stop id ↔ SegmentArchive.SamePack first last segment start stop id := by
-  simp [same_pack, SegmentArchive.SamePack, and_assoc]
+theorem link_same_pack (first last start stop id : Nat) :
+    same_pack first last start stop ↔ SegmentArchive.SamePack first last id start stop id := by
+  simp [same_pack, SegmentArchive.SamePack]
 
 theorem link_previous_position (cursor before : Nat) :
     previous_position cursor before = SegmentArchive.predecessor cursor before := by

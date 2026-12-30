@@ -18,12 +18,12 @@ theorem link_fenced_until_spec (standing : Option Int) (p : RTDB.Core.PinSettlem
 An absent witness cannot end it. -/
 theorem link_ends_later (lo : Option Int) (expiry : Int) :
     ends_later lo expiry ↔ RTDB.Core.PinSettlement.Closed.holds lo (some expiry) = true := by
-  cases lo <;> simp [ends_later, RTDB.Core.PinSettlement.Closed.holds, Datum.Lease.liveAt_iff]
+  cases lo <;> simp [ends_later, RTDB.Core.PinSettlement.Closed.holds, RTDB.Log.Contract.liveAt_iff]
 
 /-- The placement and its request fence end at the same boundary as a closed pin. -/
 theorem link_still_live_spec (lo : Option Int) (deadline : Int) :
     still_live_spec lo deadline ↔ RTDB.Core.PinSettlement.Closed.holds lo (some deadline) = true := by
-  cases lo <;> simp [still_live_spec, RTDB.Core.PinSettlement.Closed.holds, Datum.Lease.liveAt_iff]
+  cases lo <;> simp [still_live_spec, RTDB.Core.PinSettlement.Closed.holds, RTDB.Log.Contract.liveAt_iff]
 
 theorem link_replay_enrollment_spec (held : Option Nat) (asked : Nat) (generation : Option Nat) (started early : Bool) :
     replay_enrollment_spec held asked generation started early = replayGrant held asked generation started early := by
@@ -93,8 +93,21 @@ theorem linked_installation (limit : Class → Nat) (keys : Class → List Nat)
           else reserve (members (.cls x) lo ms) (keys x)) (Datum.Budget.slotOf c) = true) ∧
     ms.foldl (linkedStep (.cls c) lo r false) 0 ≤ 2 * limit c := by
   constructor
-  · rw [linked_fold, link_count_admits_one_spec,
-      installed_scan limit (fun x => members (.cls x) lo ms) keys checked]
+  · rw [linked_fold, link_count_admits_one_spec, Datum.Budget.slots_admit_one]
+    show scan (.cls c) lo r placement ms < limit c ↔
+      (allClasses.all fun x => decide ((if x = c then scan (.cls c) lo r placement ms
+        else reserve (members (.cls x) lo ms) (keys x)) + Datum.Budget.slotOf c x ≤ limit x)) = true
+    rw [List.all_eq_true]
+    constructor
+    · intro ok x _
+      by_cases eq : x = c
+      · subst eq; simp [Datum.Budget.slotOf]; omega
+      · simp [Datum.Budget.slotOf, eq, checked x]
+    · intro ok
+      have hc : c ∈ allClasses := by cases c <;> simp [allClasses]
+      have h := of_decide_eq_true (ok c hc)
+      simp [Datum.Budget.slotOf] at h
+      omega
   · rw [linked_fold, operator_counts]
     exact Nat.le_trans (live_bound _ _ unique complete) (Nat.mul_le_mul_left 2 (checked c))
 

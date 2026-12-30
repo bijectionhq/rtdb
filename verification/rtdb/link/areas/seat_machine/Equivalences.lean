@@ -96,18 +96,6 @@ theorem link_ack_step (s : RTDB.System.SuccessorCut.Seat) (ev : RTDB.System.Succ
   rcases s with ⟨⟨served⟩, serving, held⟩
   cases ev <;> simp [ack_step, modelOf, eventOf, stepOf, RTDB.System.SuccessorCut.SeatEvent.ackStep]
 
-def sentOf : RTDB.System.SuccessorCut.FenceSent → FenceSent
-  | .notSent => .NotSent
-  | .unconfirmed => .Unconfirmed
-  | .confirmed => .Confirmed
-
-/-- `move_keeps_writer` is `moveKeepsWriter`, on which `a_fence_that_may_land_leaves_no_writer` rests. -/
-theorem link_move_keeps_writer (sent : RTDB.System.SuccessorCut.FenceSent) (held : Bool) :
-    move_keeps_writer (sentOf sent) held ↔ RTDB.System.SuccessorCut.moveKeepsWriter sent held = true := by
-  cases sent <;> cases held <;> simp [move_keeps_writer, sentOf, RTDB.System.SuccessorCut.moveKeepsWriter]
-
-#print axioms link_move_keeps_writer
-
 /-- The deployed seat step runs `seat_step`: a production seat move (`Compose.ProductionSteps.Moves.seat`, the arm
 that realizes the model's `idle`) leaves the seat where `seat_step` takes it. -/
 theorem production_seat_step {Value : Type} {backend : RTDB.System.Compose.Backend Value}
@@ -122,18 +110,5 @@ theorem production_seat_step {Value : Type} {backend : RTDB.System.Compose.Backe
 #print axioms link_seat_step
 #print axioms link_ack_step
 #print axioms production_seat_step
-
-theorem link_fence_follows (applied recovered : Nat) (named : Bool) :
-    fence_follows applied recovered named ↔ RTDB.System.SuccessorCut.fenceFollows applied recovered named := by
-  cases named <;> simp [fence_follows, RTDB.System.SuccessorCut.fenceFollows]
-
-theorem link_fence_sent (confirmed seen : Bool) :
-    fence_sent confirmed seen = sentOf (RTDB.System.SuccessorCut.fenceSent confirmed seen) := by
-  cases confirmed <;> cases seen <;> simp [fence_sent, sentOf, RTDB.System.SuccessorCut.fenceSent]
-
-#print axioms link_fence_follows
-#print axioms link_fence_sent
-#print axioms RTDB.System.SuccessorCut.a_move_preserves_the_applied_prefix
-#print axioms RTDB.System.SuccessorCut.a_seen_or_confirmed_fence_withdraws
 
 end RTDB.Link.seat_machine

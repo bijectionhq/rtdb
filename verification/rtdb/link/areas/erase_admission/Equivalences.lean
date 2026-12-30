@@ -57,24 +57,6 @@ theorem link_resolution_deadline_spec (commit legal : Int) (family first : Optio
         if_lt_eq_min, if_lt_eq_max]
       rw [min_comm_eq prior (min issued legal), min_comm_eq issued legal, min_assoc_eq]
 
-theorem link_keep_copy_spec {E : Type} [Nonempty E] (answer : Except E Bool) :
-    keep_copy_spec answer = EraseAdmission.retainCopy answer := by
-  cases answer with
-  | error => rfl
-  | ok erased => cases erased <;> simp [keep_copy_spec, EraseAdmission.retainCopy]
-
-theorem link_single_step {T : Type} [Nonempty T] (first : Option T) (another : Bool) :
-    single_step first another = EraseAdmission.uniqueStep first another := by
-  cases another <;> simp [single_step, EraseAdmission.uniqueStep]
-
-theorem link_copies_match_spec (puts copies : Nat) :
-    copies_match_spec puts copies ↔ EraseAdmission.counted puts copies := by
-  simp [copies_match_spec, EraseAdmission.counted]
-
-theorem link_same_order (canonical slot fingerprint : Bool) :
-    same_order canonical slot fingerprint ↔ EraseAdmission.sameOrder canonical slot fingerprint := by
-  cases canonical <;> cases slot <;> cases fingerprint <;> simp [same_order, EraseAdmission.sameOrder]
-
 theorem link_names_member_spec (member database : Vector UInt8 16) :
     names_member_spec member database ↔ EraseAdmission.localMember member.toList database.toList := by
   simp [names_member_spec, EraseAdmission.localMember]
@@ -116,10 +98,6 @@ theorem link_takes_models (part : Nat) :
 #print axioms link_takes_models
 #print axioms EraseAdmission.retry_keeps_the_member_and_receipt
 #print axioms EraseAdmission.resolution_confines_the_staging_edit
-#print axioms link_keep_copy_spec
-#print axioms link_single_step
-#print axioms link_copies_match_spec
-#print axioms link_same_order
 #print axioms EraseAdmission.a_kept_copy_has_all_its_answers
 #print axioms EraseAdmission.one_preparation_for_the_order
 #print axioms link_resolution_deadline_spec

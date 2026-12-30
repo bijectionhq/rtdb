@@ -140,8 +140,12 @@ private theorem routeOf_if (p : Prop) [Decidable p] (x y : CertificatePage.Route
 theorem link_owner_route_spec (resumed after position complete : Nat) (barePage : Bool) :
     owner_route_spec resumed after position complete barePage =
       routeOf (CertificatePage.ownerRoute resumed after position complete barePage) := by
-  cases barePage <;>
-    simp [owner_route_spec, CertificatePage.ownerRoute, or_assoc, routeOf_if, routeOf]
+  unfold owner_route_spec CertificatePage.ownerRoute
+  have h : ((((¬ (barePage = true)) ∨ resumed ≠ after) ∨ position < after) ∨ position > complete) ↔
+      (barePage = false ∨ resumed ≠ after ∨ position < after ∨ complete < position) := by
+    cases barePage <;> simp [gt_iff_lt, or_assoc]
+  rw [routeOf_if, routeOf_if]
+  simp only [h, routeOf]
 
 theorem link_scan_item {T : Type} [Nonempty T] (count : Nat) (item : Option T) :
     scan_item count item = CertificatePage.scanItem count item := by

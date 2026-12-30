@@ -4,7 +4,10 @@
     "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "find": "match marks.served { Some(high) => high < epoch, None => true }",
     "replace": "match marks.served { Some(high) => high <= epoch, None => true }",
-    "theorem": "link_admits"
+    "theorem": "link_admits",
+    "also_fails": [
+      "link_seat_step"
+    ]
   },
   {
     "name": "occupancy_forgets_the_epoch",

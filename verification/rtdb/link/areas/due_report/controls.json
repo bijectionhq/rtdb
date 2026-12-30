@@ -32,7 +32,10 @@
     "file": "rust/crates/history/src/attachment/due/first_step.rs",
     "find": "            None => false,\n            Some(other) => at <= other,",
     "replace": "            None => true,\n            Some(other) => at <= other,",
-    "theorem": "link_first"
+    "theorem": "link_first",
+    "also_fails": [
+      "link_no_later"
+    ]
   },
   {
     "name": "an_elapsed_due_covers_a_new_expiry",
@@ -53,7 +56,10 @@
     "file": "rust/crates/history/src/attachment/due/first_step.rs",
     "find": "Some(other) => at <= other,",
     "replace": "Some(other) => at < other,",
-    "theorem": "link_no_later"
+    "theorem": "link_no_later",
+    "also_fails": [
+      "link_first"
+    ]
   },
   {
     "name": "a_changed_hedge_is_ignored",

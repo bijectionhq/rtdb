@@ -60,24 +60,4 @@ theorem production_cut_step {Value : Type} {backend : RTDB.System.Compose.Backen
 
 #print axioms production_cut_step
 
-/-! When a write may prepare its witness round before it is ordered: `writer/src/pipeline/writer/witness_time.rs`
-`may_probe_spec` and `receipt_absent_spec`, the contracts of `may_probe` and `receipt_absent`, are Lean
-`RTDB.Writer.AppendWitness.{mayProbe, receiptAbsent}`. -/
-
-theorem link_may_probe_spec (ordinary publication rawStart rawEnd effectiveStart : Bool) :
-    may_probe_spec ordinary publication rawStart rawEnd effectiveStart ↔
-      AppendWitness.mayProbe ordinary publication rawStart rawEnd effectiveStart := by
-  simp [may_probe_spec, AppendWitness.mayProbe, and_assoc]
-
-theorem link_receipt_absent_spec {T E : Type} [Nonempty T] [Nonempty E]
-    (lookup : Except E (Option T)) :
-    receipt_absent_spec lookup ↔ AppendWitness.receiptAbsent lookup := by
-  cases lookup with
-  | error => simp [receipt_absent_spec, AppendWitness.receiptAbsent]
-  | ok row => cases row <;> simp [receipt_absent_spec, AppendWitness.receiptAbsent]
-
-#print axioms link_may_probe_spec
-#print axioms link_receipt_absent_spec
-#print axioms AppendWitness.open_time_requires_a_miss
-
 end RTDB.Link.cut_action

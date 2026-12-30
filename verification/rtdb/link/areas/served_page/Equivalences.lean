@@ -131,7 +131,7 @@ theorem link_admits_vector_counts (examined beyond : Nat) (ceiling : Bool) :
 
 theorem link_distance_hit (fresh repeated ordered : Bool) :
     distance_hit fresh repeated ordered ↔ PageLaws.distanceHit fresh repeated ordered := by
-  cases repeated <;> simp [distance_hit, PageLaws.distanceHit, and_assoc]
+  cases repeated <;> simp [distance_hit, PageLaws.distanceHit]
 
 #print axioms link_distance_hit
 #print axioms PageLaws.a_distance_tie_cannot_repeat

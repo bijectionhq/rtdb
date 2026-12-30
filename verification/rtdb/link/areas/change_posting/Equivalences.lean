@@ -52,7 +52,7 @@ theorem a_place_range_selects_exactly_its_rows {place other id : Bytes} :
 
 theorem link_change_of (stored : Bytes) (position : Nat) (posted : Bytes) :
     change_of stored position posted ↔ ChangeOf stored position posted := by
-  simp only [change_of, ChangeOf, link_row_key_spec, link_changes_key_spec, and_assoc]
+  simp only [change_of, ChangeOf, link_row_key_spec, link_changes_key_spec]
 
 /-- The two branches of `seek::entry_row` at a change posting.
 There is enough input for the stamp, and every valid split recovers the posted storage key. -/
@@ -100,8 +100,9 @@ theorem link_every_row_posted (rows : List (Option Bytes)) (puts : List (Option 
     | none => simp [posts_row, put] at posts
     | some entry =>
       simp only [posts_row, put] at posts
-      refine ⟨n, entry.1, by omega, ?_, (link_change_of _ _ _).mp posts.2⟩
-      rw [found_at puts within, put, ← posts.1]
+      have h : entry.2 = stored ∧ change_of stored position entry.1 := posts
+      refine ⟨n, entry.1, by omega, ?_, (link_change_of _ _ _).mp h.2⟩
+      rw [found_at puts within, put, ← h.1]
   · intro all i range
     obtain ⟨n, rfl⟩ := Int.eq_ofNat_of_zero_le (by omega : 0 ≤ i)
     have within : n < rows.length := by omega
@@ -113,7 +114,7 @@ theorem link_every_row_posted (rows : List (Option Bytes)) (puts : List (Option 
       obtain ⟨inside, _⟩ := List.getElem?_eq_some_iff.mp found
       refine ⟨(j : Int), by omega, ?_⟩
       simp only [posts_row, index_is found]
-      exact ⟨trivial, (link_change_of _ _ _).mpr change⟩
+      exact And.intro trivial ((link_change_of _ _ _).mpr change)
 
 /-- **What `StoredHistory` asks of a batch**, from the type invariant of `RowBatch` (`all_posted`, which
 `RowBatch::into_steps` hands on). -/

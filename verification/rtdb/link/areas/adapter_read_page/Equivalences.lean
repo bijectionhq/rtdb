@@ -26,8 +26,26 @@ private theorem timeResult_if (p : Prop) [Decidable p] (x y : Except AdapterPage
 theorem link_witnessed_time_spec (head : Bool) (tables : Nat) (complete : Bool) (lo hi : Option Int) :
     witnessed_time_spec head tables complete lo hi =
       timeResult (AdapterPage.openingTime head tables complete lo hi) := by
-  cases lo <;> cases hi <;>
-    simp [witnessed_time_spec, AdapterPage.openingTime, and_assoc, timeResult_if, timeResult]
+  have h : (((head = true) ∧ (tables = 0)) ∧ (complete = true)) ↔
+      (head = true ∧ tables = 0 ∧ complete = true) := and_assoc
+  cases lo with
+  | none =>
+    cases hi with
+    | none => rfl
+    | some upper =>
+      unfold witnessed_time_spec AdapterPage.openingTime
+      rw [timeResult_if, timeResult_if]
+      simp only [h, timeResult, reduceCtorEq, and_false, ↓reduceIte]
+  | some lower =>
+    cases hi with
+    | none =>
+      unfold witnessed_time_spec AdapterPage.openingTime
+      rw [timeResult_if, timeResult_if]
+      simp only [h, timeResult, reduceCtorEq, false_and, ↓reduceIte]
+    | some upper =>
+      unfold witnessed_time_spec AdapterPage.openingTime
+      rw [timeResult_if, timeResult_if, timeResult_if]
+      simp only [h, timeResult, reduceCtorEq, false_and, ↓reduceIte]
 
 theorem link_based (speculative : Bool) (head : Option Nat) (evidence : Bool) (position : Nat) :
     based speculative head evidence position ↔ AdapterPage.based speculative head evidence position := by

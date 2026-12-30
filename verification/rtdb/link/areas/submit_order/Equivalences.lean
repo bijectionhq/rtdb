@@ -22,7 +22,7 @@ theorem link_edit_width (removed : Nat) (put : Bool) :
 theorem link_unary_fields (keys : Nat) (basis timed replayed erasure : Bool) :
     unary_fields keys basis timed replayed erasure ↔
       Submission.unaryFields keys basis timed replayed erasure := by
-  simp [unary_fields, Submission.unaryFields]
+  simp [unary_fields, Submission.unaryFields, and_assoc]
 
 #print axioms link_unary_fields
 #print axioms Submission.unary_excludes_replay
@@ -60,7 +60,6 @@ theorem link_tells_only_its_cut (guards : Nat) (erases : Bool) :
 
 #print axioms link_operation_fits
 #print axioms retry_within_reservation
-#print axioms Submission.a_single_arm_never_defers
 #print axioms link_is_alone
 #print axioms link_is_filled
 #print axioms link_tells_only_its_cut

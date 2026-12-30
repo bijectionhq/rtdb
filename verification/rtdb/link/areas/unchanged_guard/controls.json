@@ -11,14 +11,20 @@
     "file": "rust/crates/query/src/judge/row_history.rs",
     "find": "Kind::Blank => false,\n        Kind::Erase => true,",
     "replace": "Kind::Blank => true,\n        Kind::Erase => true,",
-    "theorem": "link_gone"
+    "theorem": "link_gone",
+    "also_fails": [
+      "link_past_of"
+    ]
   },
   {
     "name": "evidence_at_the_cut_is_late",
     "file": "rust/crates/query/src/judge/evidence.rs",
     "find": "at matches Some(position) ==> position <= through",
     "replace": "at matches Some(position) ==> position < through",
-    "theorem": "link_is_of_window_spec"
+    "theorem": "link_is_of_window_spec",
+    "also_fails": [
+      "link_tells_of_an_erase_spec"
+    ]
   },
   {
     "name": "every_row_must_be_picked",

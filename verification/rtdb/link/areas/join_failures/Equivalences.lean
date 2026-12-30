@@ -34,6 +34,7 @@ theorem link_retry_key_rows (fallible localError : Bool) :
 theorem link_single_residual (comparisons keys : Nat) :
     single_residual comparisons keys ↔ Failures.singleResidual comparisons keys = true := by
   simp [single_residual, Failures.singleResidual]
+  omega
 
 theorem link_need_beside_keys_residual (left right : Bool) (comparisons keys : Nat) :
     need_beside_keys_residual left right comparisons keys ↔

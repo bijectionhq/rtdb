@@ -4,7 +4,10 @@
     "file": "rust/crates/cell-registers/src/records/damaged/step.rs",
     "find": "else if unsupported { Some(Undecoded::OtherFormat) } else { None }",
     "replace": "else { Some(Undecoded::OtherFormat) }",
-    "theorem": "link_decode_failure"
+    "theorem": "link_decode_failure",
+    "also_fails": [
+      "link_row_failure"
+    ]
   },
   {
     "name": "a_bad_key_aborts_the_whole_sweep",

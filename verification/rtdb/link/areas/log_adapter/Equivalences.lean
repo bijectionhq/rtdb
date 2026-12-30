@@ -76,11 +76,11 @@ theorem link_packet_confirmed (last through : Nat) (database : Bool) :
 
 theorem link_packet_slot (start last position : Nat) (result : Option Nat) :
     packet_slot start last position result ↔ Adapter.packetOffset start last position result := by
-  cases result <;> simp only [packet_slot, Adapter.packetOffset] <;> split <;> simp <;> omega
+  cases result <;> simp only [packet_slot, Adapter.packetOffset] <;> (try split) <;> simp <;> omega
 
 theorem link_wire_size (bytes : Nat) (result : Option Nat) :
     wire_size bytes result ↔ Adapter.packetSize bytes result := by
-  cases result <;> simp only [wire_size, Adapter.packetSize] <;> split <;> simp <;> omega
+  cases result <;> simp only [wire_size, Adapter.packetSize] <;> (try split) <;> simp <;> omega
 
 theorem link_payload_held (bytes remaining : Nat) :
     payload_held bytes remaining ↔ Adapter.payloadFits bytes remaining := by

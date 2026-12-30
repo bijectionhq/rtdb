@@ -23,106 +23,106 @@
   {
     "name": "lookup_returns_key",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "    if entry.0 == key { Some(entry.1) } else { None }\n}",
-    "replace": "    if entry.0 == key { Some(entry.0) } else { None }\n}",
+    "find": "    ensures out == (if entry.0 == key { Some(entry.1) } else { None }),",
+    "replace": "    ensures out == (if entry.0 == key { Some(entry.0) } else { None }),",
     "theorem": "link_lookup"
   },
   {
     "name": "swaps_key_and_payload",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "    match value { Some(v) => Some((key, v)), None => None }\n}",
-    "replace": "    match value { Some(v) => Some((v, key)), None => None }\n}",
+    "find": "    ensures out == (match value { Some(v) => Some((key, v)), None => None }),",
+    "replace": "    ensures out == (match value { Some(v) => Some((v, key)), None => None }),",
     "theorem": "link_replacement"
   },
   {
     "name": "drops_inclusive_end",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "let within = match through { Some(hi) => key <= hi, None => true };",
-    "replace": "let within = match through { Some(hi) => key < hi, None => true };",
+    "find": "        && (match through { Some(hi) => key <= hi, None => true })),",
+    "replace": "        && (match through { Some(hi) => key < hi, None => true })),",
     "theorem": "link_in_range"
   },
   {
     "name": "filter_accepts_even",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "    !odd_only || value % 2 == 1\n}",
-    "replace": "    !odd_only || value % 2 == 0\n}",
+    "find": "    ensures out == (!odd_only || value % 2 == 1),",
+    "replace": "    ensures out == (!odd_only || value % 2 == 0),",
     "theorem": "link_passes_filter"
   },
   {
     "name": "keeps_only_removed_key",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "    existing != removed\n}",
-    "replace": "    existing == removed\n}",
+    "find": "    ensures out == (existing != removed),",
+    "replace": "    ensures out == (existing == removed),",
     "theorem": "link_retain_other"
   },
   {
     "name": "filter_bypasses_cuts",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "in_range(entry.0, after, through) && passes_filter(entry.1, odd)",
-    "replace": "in_range(entry.0, after, through) || passes_filter(entry.1, odd)",
+    "find": "            && (!odd || entry.1 % 2 == 1)",
+    "replace": "            || (!odd || entry.1 % 2 == 1)",
     "theorem": "link_candidate"
   },
   {
     "name": "overwrites_occupied_key",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "match held { None => Some(step), Some(_) => None }",
-    "replace": "match held { None => Some(step), Some(_) => Some(step) }",
+    "find": "    ensures out == (if held is None { Some(step) } else { None }),",
+    "replace": "    ensures out == (if held is None { Some(step) } else { Some(step) }),",
     "theorem": "link_insert_if_absent"
   },
   {
     "name": "duplicate_counts_as_insert",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "if removing { present } else { !present }",
-    "replace": "if removing { present } else { present }",
+    "find": "    ensures out == (present != !removing),",
+    "replace": "    ensures out == (present == !removing),",
     "theorem": "link_membership_changes"
   },
   {
     "name": "writes_other_keys",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "    if probe == edited { written } else { previous }\n}",
-    "replace": "    if probe == edited { previous } else { written }\n}",
+    "find": "    ensures out == (if probe == edited { written } else { previous }),",
+    "replace": "    ensures out == (if probe == edited { previous } else { written }),",
     "theorem": "link_value_after"
   },
   {
     "name": "retains_deleted_member",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "    if probe == edited { !removing } else { previous }\n}",
-    "replace": "    if probe == edited { removing } else { previous }\n}",
+    "find": "    ensures out == ((probe == edited && !removing) || (probe != edited && previous)),",
+    "replace": "    ensures out == ((probe == edited && removing) || (probe != edited && previous)),",
     "theorem": "link_member_after"
   },
   {
     "name": "ignores_displaced_value",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "    displaced == prior && current == Some(value)\n}",
-    "replace": "    current == Some(value)\n}",
+    "find": "    ensures out == (displaced == prior && current == Some(value)),",
+    "replace": "    ensures out == (current == Some(value)),",
     "theorem": "link_agrees_replace"
   },
   {
     "name": "accepts_wrong_change_bit",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "changed == membership_changes(prior, removing) && current != removing",
-    "replace": "changed == membership_changes(prior, removing) || current != removing",
+    "find": "    ensures out == (current == !removing && changed == (prior != current)),",
+    "replace": "    ensures out == (current == !removing || changed == (prior != current)),",
     "theorem": "link_agrees_membership"
   },
   {
     "name": "duplicate_empties_group",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "    repeated && present && !empty\n}",
-    "replace": "    repeated && present && empty\n}",
+    "find": "    ensures out == (repeated && present && !empty),",
+    "replace": "    ensures out == (repeated && present && empty),",
     "theorem": "link_repeated_member"
   },
   {
     "name": "last_removal_keeps_group",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "    removed && !present && empty\n}",
-    "replace": "    removed && !present && !empty\n}",
+    "find": "    ensures out == (removed && !present && empty),",
+    "replace": "    ensures out == (removed && !present && !empty),",
     "theorem": "link_last_member_removed"
   },
   {
     "name": "first_insert_size_zero",
     "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "find": "    was_empty && !displaced && size == 1 && !empty\n}",
-    "replace": "    was_empty && !displaced && size == 0 && !empty\n}",
+    "find": "    ensures out == (was_empty && !displaced && size == 1 && !empty),",
+    "replace": "    ensures out == (was_empty && !displaced && size == 0 && !empty),",
     "theorem": "link_group_insert"
   }
 ]

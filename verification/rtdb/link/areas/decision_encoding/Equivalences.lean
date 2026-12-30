@@ -45,11 +45,32 @@ private theorem clip_byte (n : Nat) :
     omega
   rw [eq]
 
+private theorem bigEndian_eq (width n : Nat) :
+    lift (bigEndian width n) = (List.range width).reverse.map (fun i => UInt8.ofNat (n / 256 ^ i % 256)) := by
+  induction width generalizing n with
+  | zero => rfl
+  | succ k ih =>
+    rw [bigEndian, lift, List.map_cons, ← lift, ih]
+    rw [List.range_succ, List.reverse_append, List.reverse_singleton, List.singleton_append, List.map_cons]
+    congr 1
+    apply List.map_congr_left
+    intro i hi
+    rw [List.mem_reverse, List.mem_range] at hi
+    have dvd : 256 ^ i * 256 ∣ 256 ^ k := by
+      have : i + 1 ≤ k := hi
+      rw [← Nat.pow_succ]
+      exact Nat.pow_dvd_pow 256 this
+    have eq : n % 256 ^ k / 256 ^ i % 256 = n / 256 ^ i % 256 := by
+      calc n % 256 ^ k / 256 ^ i % 256
+          = n % 256 ^ k % (256 ^ i * 256) / 256 ^ i := (Nat.mod_mul_right_div_self (n % 256 ^ k) (256 ^ i) 256).symm
+        _ = n % (256 ^ i * 256) / 256 ^ i := by rw [Nat.mod_mod_of_dvd n dvd]
+        _ = n / 256 ^ i % 256 := Nat.mod_mul_right_div_self n (256 ^ i) 256
+    rw [eq]
+
 theorem link_count_layout (n : Nat) : count_layout n = lift (bigEndian 8 n) := by
-  simp only [count_layout, clip_byte, lift, bigEndian, List.map_cons, List.map_nil, byte]
-  repeat' first
-    | rfl
-    | refine List.cons_eq_cons.mpr ⟨congrArg UInt8.ofNat (by omega), ?_⟩
+  have rev8 : (List.range 8).reverse = [7, 6, 5, 4, 3, 2, 1, 0] := rfl
+  rw [bigEndian_eq, rev8]
+  simp only [count_layout, clip_byte, List.map_cons, List.map_nil, Nat.pow_zero, Nat.pow_one, Nat.div_one]
 
 theorem link_framed_layout (bytes : List Byte) : framed_layout (lift bytes) = lift (framed.enc bytes) := by
   simp only [framed_layout, link_count_layout, framed, lift, List.length_map, List.map_append]

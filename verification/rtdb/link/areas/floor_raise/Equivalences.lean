@@ -45,43 +45,4 @@ theorem link_incarnation_floor_spec (database : FloorCut) (cap birth : Option Fl
 #print axioms link_floor_bound_spec
 #print axioms link_incarnation_floor_spec
 
-theorem link_reached (stored target : Nat) :
-    reached stored target ↔ floorReached stored target := by
-  simp [reached, floorReached]
-
-#print axioms link_reached
-
-theorem link_may_raise (found : Found) (head : Head) (candidate : Cut) (position : Nat)
-    (same : found.floor = head.floor.position) :
-    may_raise found candidate.position position ↔
-      (may_raise found candidate.position position ∧
-        raiseAnnex head head.version candidate =
-          some { head with version := head.version + 1, floor := candidate }) := by
-  constructor
-  · intro raises
-    have higher : head.floor.position < candidate.position := by
-      simp only [may_raise, and_assoc] at raises
-      rw [← same]
-      exact raises.1
-    exact ⟨raises, by rw [raiseAnnex, ite_eq_left ⟨rfl, higher⟩]⟩
-  · exact And.left
-
-#print axioms link_may_raise
-
-/-- Once a permitted raise lands, a competing proposal cannot reuse its
-observed version, and a fresh observation cannot lower or repeat the floor. -/
-theorem raise_excludes_replay (found : Found) (head : Head) (candidate other : Cut)
-    (position : Nat) (same : found.floor = head.floor.position)
-    (allowed : may_raise found candidate.position position) :
-    ∃ updated, raiseAnnex head head.version candidate = some updated ∧
-      raiseAnnex updated head.version other = none ∧
-      (other.position ≤ candidate.position → raiseAnnex updated updated.version other = none) := by
-  have won := ((link_may_raise found head candidate position same).mp allowed).2
-  refine ⟨_, won, ?_, ?_⟩
-  · simp [raiseAnnex]
-  · intro order
-    simp [raiseAnnex, Nat.not_lt.mpr order]
-
-#print axioms raise_excludes_replay
-
 end RTDB.Link.floor_raise

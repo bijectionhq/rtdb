@@ -118,7 +118,7 @@ theorem link_request_binding_spec (sameKey : Bool) (admitted committed : Int) (f
   | none => cases sameKey <;> simp [request_binding_spec, AnchoredReceipts.requestBinding]
   | some pair =>
     obtain ⟨observed, assigned⟩ := pair
-    cases sameKey <;> simp [request_binding_spec, AnchoredReceipts.requestBinding, and_assoc]
+    cases sameKey <;> simp [request_binding_spec, AnchoredReceipts.requestBinding]
 
 #print axioms link_request_binding_spec
 #print axioms AnchoredReceipts.a_record_binds_its_key_and_clocks

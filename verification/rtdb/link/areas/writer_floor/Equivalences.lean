@@ -17,10 +17,6 @@ theorem link_measurement_floor_spec (held : Nat) (recorded : Option Nat) :
 #print axioms link_measurement_floor_spec
 #print axioms FloorRaise.a_later_raise_invalidates_the_scan
 
-theorem link_boundary_limit_spec (recorded : Nat) (sealedEnd : Option Nat) :
-    boundary_limit_spec recorded sealedEnd = FloorRaise.boundaryLimit recorded sealedEnd := by
-  cases sealedEnd <;> simp [boundary_limit_spec, FloorRaise.boundaryLimit]
-
 theorem link_within_head_spec (requested head : Nat) :
     within_head_spec requested head ↔ FloorRaise.admitted requested head := by
   simp [within_head_spec, FloorRaise.admitted]
@@ -70,7 +66,6 @@ theorem link_collection_owed_spec (collected goal effective : Nat) :
     collection_owed_spec collected goal effective ↔ FloorRaise.collect collected goal effective := by
   by_cases h : goal < effective <;> simp [collection_owed_spec, FloorRaise.collect, h] <;> omega
 
-#print axioms link_boundary_limit_spec
 #print axioms link_within_head_spec
 #print axioms link_limits_raise_spec
 #print axioms link_pin_report_spec

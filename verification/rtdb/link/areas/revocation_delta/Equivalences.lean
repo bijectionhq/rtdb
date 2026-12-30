@@ -59,9 +59,11 @@ theorem empty_delta_iff_covered {Key Row : Type} [DecidableEq Row]
   · intro empty k row seen
     have step := link_news held view k row seen
     have ok := compatible k row seen
-    by_contra changed
-    apply ok
-    simpa [empty k, changed] using step
+    by_cases changed : held k = some row
+    · exact changed
+    · exfalso
+      apply ok
+      simpa [empty k, changed] using step
   · intro covered k
     cases seen : view k with
     | none => cases prior : held k <;> simp [addition, prior, seen]

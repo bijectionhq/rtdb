@@ -513,7 +513,7 @@ theorem link_attach_overlay (pages : Nat) :
 
 theorem link_archive_barrier (recovered same_step expired stable audited cleared : Bool) :
     archive_barrier recovered same_step expired stable audited cleared ↔ Review.ArchiveBarrier recovered same_step expired stable audited cleared := by
-  simp [archive_barrier, Review.ArchiveBarrier]
+  simp [archive_barrier, Review.ArchiveBarrier, and_assoc]
 
 #print axioms link_archive_barrier
 
@@ -531,7 +531,7 @@ theorem link_pass_contended (blocked moved : Bool) :
 
 theorem link_patch_lost (missing lost unavailable : Bool) :
     patch_lost missing lost unavailable ↔ Review.PatchLost missing lost unavailable := by
-  simp [patch_lost, Review.PatchLost]
+  simp [patch_lost, Review.PatchLost, or_assoc]
 
 #print axioms link_patch_lost
 

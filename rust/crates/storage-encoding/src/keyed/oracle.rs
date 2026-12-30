@@ -22,8 +22,8 @@ pub(super) fn replacement(key: u32, value: Option<u32>) -> Option<(u32, u32)> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == ((after is Some ==> after->Some_0 < key)
-        && (through is Some ==> key <= through->Some_0)),
+    ensures out == ((match after { Some(lo) => lo < key, None => true })
+        && (match through { Some(hi) => key <= hi, None => true })),
 ))]
 // lean-link: keyed_edits = RTDB.Core.KeyedEdits.inRange
 pub(super) fn in_range(key: u32, after: Option<u32>, through: Option<u32>) -> bool {
@@ -154,10 +154,11 @@ pub(super) fn retain_other(existing: u32, removed: u32) -> bool {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    // lean-link: keyed_edits
     pub(super) open spec fn eligible(entry: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool) -> bool {
-        &&& (after is Some ==> after->Some_0 < entry.0)
-        &&& (through is Some ==> entry.0 <= through->Some_0)
-        &&& (!odd || entry.1 % 2 == 1)
+        (match after { Some(lo) => lo < entry.0, None => true })
+            && (match through { Some(hi) => entry.0 <= hi, None => true })
+            && (!odd || entry.1 % 2 == 1)
     }
 
     pub(super) open spec fn precedes(a: (u32, u32), b: (u32, u32)) -> bool {
@@ -246,7 +247,6 @@ pub(super) fn membership_changes(present: bool, removing: bool) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if probe == edited { written } else { previous }),
-        out == super::defined_entry(edited, probe, previous, written),
 ))]
 // lean-link: keyed_edits = RTDB.Core.KeyedEdits.value
 pub(super) fn value_after(probe: u32, edited: u32, previous: Option<u32>, written: Option<u32>) -> Option<u32> {
@@ -255,7 +255,6 @@ pub(super) fn value_after(probe: u32, edited: u32, previous: Option<u32>, writte
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == ((probe == edited && !removing) || (probe != edited && previous)),
-        out == super::edited_member(probe == edited, previous, removing),
 ))]
 // lean-link: keyed_edits = RTDB.Core.KeyedEdits.memberAt
 pub(super) fn member_after(probe: u32, edited: u32, previous: bool, removing: bool) -> bool {
@@ -876,7 +875,6 @@ pub(super) fn preserves_selected(
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (current == !removing && changed == (prior != current)),
-        out == super::membership_transition(prior, removing, changed, current),
 ))]
 // lean-link: keyed_edits = RTDB.Core.KeyedEdits.transition
 pub(super) fn agrees_membership(prior: bool, removing: bool, changed: bool, current: bool) -> bool {

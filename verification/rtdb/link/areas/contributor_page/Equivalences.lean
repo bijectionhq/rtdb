@@ -60,7 +60,7 @@ theorem link_cursor_address (place id : Nat) :
 
 theorem link_selected_commit (matched shadowed past : Bool) :
     selected_commit matched shadowed past ↔ RTDB.Read.Contributors.Cursor.selectedCommit matched shadowed past := by
-  cases shadowed <;> simp [selected_commit, RTDB.Read.Contributors.Cursor.selectedCommit, and_assoc]
+  cases shadowed <;> simp [selected_commit, RTDB.Read.Contributors.Cursor.selectedCommit]
 
 #print axioms link_settled_lookahead
 #print axioms link_needs_continuation
