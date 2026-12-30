@@ -99776,11 +99776,17 @@
         "rtdb_lang::decimal_bytes::total_is_below": "rust/crates/lang/src/decimal_bytes.rs",
         "rtdb_lang::decimal_bytes::worth_product": "rust/crates/lang/src/decimal_bytes.rs",
         "rtdb_lang::decimal_bytes::worths_rise": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::four_limbs": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::bytes_of_value": "rust/crates/lang/src/decimal_bytes.rs",
         "rtdb_lang::decimal_bytes::byte": "rust/crates/lang/src/decimal_bytes.rs",
         "rtdb_lang::decimal_bytes::bytes_of": "rust/crates/lang/src/decimal_bytes.rs",
         "rtdb_lang::decimal_bytes::digit": "rust/crates/lang/src/decimal_bytes.rs",
         "rtdb_lang::decimal_bytes::limb": "rust/crates/lang/src/decimal_bytes.rs",
         "rtdb_lang::decimal_bytes::limbs_of": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_digits::count_next": "rust/crates/lang/src/decimal_digits.rs",
+        "rtdb_lang::decimal_digits::digits_rise": "rust/crates/lang/src/decimal_digits.rs",
+        "rtdb_lang::decimal_digits::one_more_digit": "rust/crates/lang/src/decimal_digits.rs",
+        "rtdb_lang::decimal_digits::a_sign_keeps_the_nearest": "rust/crates/lang/src/decimal_digits.rs",
         "rtdb_lang::decimal_digits::coefficient_of": "rust/crates/lang/src/decimal_digits.rs",
         "rtdb_lang::decimal_digits::digits": "rust/crates/lang/src/decimal_digits.rs",
         "rtdb_lang::decimal_digits::rounded": "rust/crates/lang/src/decimal_digits.rs",
@@ -101864,6 +101870,48 @@
           "find": "ensures spelled(limbs) == total(digits, w) - if digits(w - 1) >= 128 { worth(w) } else { 0 },",
           "replace": "ensures spelled(limbs) == total(digits, w) + if digits(w - 1) >= 128 { worth(w) } else { 0 },",
           "defect": "Add the sign correction when narrowing a negative number."
+        },
+        "decimal_fourth_limb_ignored": {
+          "function": "rtdb_lang::decimal_bytes::four_limbs",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "ensures total(digits, 32) == low(limbs, 4), worth(32) == place(4),",
+          "replace": "ensures total(digits, 32) == low(limbs, 4), worth(32) == place(4), total(digits, 32) == low(limbs, 3),",
+          "defect": "Drop the high limb when decoding 32 bytes."
+        },
+        "decimal_output_negated": {
+          "function": "rtdb_lang::decimal_bytes::bytes_of_value",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "8 * bytes.len() == bit_width && written_by(bytes) == spelled(limbs),",
+          "replace": "8 * bytes.len() == bit_width && written_by(bytes) == spelled(limbs), written_by(bytes) == -spelled(limbs),",
+          "defect": "Reverse the sign of the coefficient encoded by the output bytes."
+        },
+        "decimal_point_counts_as_digit": {
+          "function": "rtdb_lang::decimal_digits::count_next",
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "find": "ensures count(text, i + 1) == if is_digit(text[i as int]) { count(text, i) + 1 } else { count(text, i) },",
+          "replace": "ensures count(text, i + 1) == if is_digit(text[i as int]) { count(text, i) + 1 } else { count(text, i) }, count(text, i + 1) == count(text, i) + 1,",
+          "defect": "Count a decimal point as a digit."
+        },
+        "decimal_digit_prefix_excludes_zero": {
+          "function": "rtdb_lang::decimal_digits::digits_rise",
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "find": "0 <= number(text, a),",
+          "replace": "0 < number(text, a),",
+          "defect": "Exclude zero as the value of an empty decimal prefix."
+        },
+        "decimal_rest_excludes_zero": {
+          "function": "rtdb_lang::decimal_digits::one_more_digit",
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "find": "0 <= rest * 10 + digit < tens(places + 1),",
+          "replace": "0 < rest * 10 + digit < tens(places + 1),",
+          "defect": "Exclude zero after appending a zero to a zero remainder."
+        },
+        "decimal_rounding_reverses_sign": {
+          "function": "rtdb_lang::decimal_digits::a_sign_keeps_the_nearest",
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "find": "ensures nearest(signed(negative, number), unit, signed(negative, out)),",
+          "replace": "ensures nearest(signed(negative, number), unit, signed(negative, out)), nearest(signed(negative, number), unit, signed(!negative, out)),",
+          "defect": "Apply the opposite sign after rounding the magnitude."
         },
         "the_bytes_are_read_from_the_front": {
           "function": "rtdb_lang::decimal_bytes::byte",
@@ -138043,6 +138091,11 @@
         "rtdb_scalar::whole_part::times": "rust/crates/scalar/src/whole_part.rs",
         "rtdb_scalar::whole_part::truncated_whole": "rust/crates/scalar/src/whole_part.rs",
         "rtdb_scalar::whole_part::whole_part": "rust/crates/scalar/src/whole_part.rs",
+        "rtdb_scalar::wide::above_is_no_less_than_zero": "rust/crates/scalar/src/wide.rs",
+        "rtdb_scalar::wide::split": "rust/crates/scalar/src/wide.rs",
+        "rtdb_scalar::wide::zeros_above": "rust/crates/scalar/src/wide.rs",
+        "rtdb_scalar::wide::places_rise": "rust/crates/scalar/src/wide.rs",
+        "rtdb_scalar::wide::one_more_limb": "rust/crates/scalar/src/wide.rs",
         "rtdb_scalar::wide::at_least": "rust/crates/scalar/src/wide.rs",
         "rtdb_scalar::wide::difference": "rust/crates/scalar/src/wide.rs",
         "rtdb_scalar::wide::divides": "rust/crates/scalar/src/wide.rs",
@@ -138672,6 +138725,41 @@
           "file": "rust/crates/scalar/src/key_bounds.rs",
           "find": "Some(high) => matches!(compare(key, high), Ordering::Less),",
           "replace": "Some(high) => !matches!(compare(key, high), Ordering::Greater),"
+        },
+        "wide_high_part_positive": {
+          "function": "rtdb_scalar::wide::above_is_no_less_than_zero",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "ensures above(limbs, n) >= 0,",
+          "replace": "ensures above(limbs, n) > 0,",
+          "defect": "Require a positive high part even after the last limb."
+        },
+        "wide_split_discards_low_limbs": {
+          "function": "rtdb_scalar::wide::split",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "ensures low(limbs, 10) == low(limbs, n) + place(n) * above(limbs, n),",
+          "replace": "ensures low(limbs, 10) == low(limbs, n) + place(n) * above(limbs, n), low(limbs, 10) == place(n) * above(limbs, n),",
+          "defect": "Reconstruct the number from the high part alone."
+        },
+        "wide_zero_extension_clears_prefix": {
+          "function": "rtdb_scalar::wide::zeros_above",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "ensures low(limbs, n) == low(limbs, from),",
+          "replace": "ensures low(limbs, n) == low(limbs, from), low(limbs, n) == 0,",
+          "defect": "Clear the low limbs when extending with zero limbs."
+        },
+        "wide_adjacent_places_skip_base": {
+          "function": "rtdb_scalar::wide::places_rise",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "ensures 1 <= place(a) <= place(b), a < b ==> place(a) * base() <= place(b),",
+          "replace": "ensures 1 <= place(a) <= place(b), a < b ==> place(a) * base() < place(b),",
+          "defect": "Require adjacent limb weights to differ by more than a factor of the radix."
+        },
+        "wide_carry_counted_twice": {
+          "function": "rtdb_scalar::wide::one_more_limb",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "ensures digit * unit + next * (unit * base()) == a * unit + b * unit + held * unit,",
+          "replace": "ensures digit * unit + next * (unit * base()) == a * unit + b * unit + held * unit, digit * unit + next * (unit * base()) == a * unit + b * unit + 2 * held * unit,",
+          "defect": "Add the incoming carry twice at the current limb weight."
         },
         "a_lost_carry_of_a_sum": {
           "function": "rtdb_scalar::wide::sum",

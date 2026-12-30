@@ -8,6 +8,41 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::decimal_bytes::small_worths": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::worth_product": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::worths_rise": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::a_limb_is_eight_digits": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::one_total": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::total_is_below": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::the_top_digit": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::the_rest": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::a_sign_fills": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::eight_more": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::a_limb_has_its_digits": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::a_width_in_bytes": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::a_cut_loses_nothing": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_row::the_top_bit_tells_the_half": "rust/crates/scalar/src/decimal_row.rs",
+    "proof::decimal_row::halves_are_short": "rust/crates/scalar/src/decimal_row.rs",
+    "proof::decimal_row::a_sign_goes_out": "rust/crates/scalar/src/decimal_row.rs",
+    "proof::decimal_row::up_is_positive": "rust/crates/scalar/src/decimal_row.rs",
+    "proof::decimal_row::signs_meet": "rust/crates/scalar/src/decimal_row.rs",
+    "proof::decimal_row::above_of": "rust/crates/scalar/src/decimal_row.rs",
+    "proof::decimal_row::a_nearest_quotient": "rust/crates/scalar/src/decimal_row.rs",
+    "proof::decimal_row::a_rest": "rust/crates/scalar/src/decimal_row.rs",
+    "proof::decimal_row::a_whole_number": "rust/crates/scalar/src/decimal_row.rs",
+    "proof::decimal_row::a_short_number_is_held": "rust/crates/scalar/src/decimal_row.rs",
+    "proof::decimal_row::a_long_power": "rust/crates/scalar/src/decimal_row.rs",
+    "proof::decimal_bytes::four_limbs": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::bytes_of_value": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_digits::count_next": "rust/crates/lang/src/decimal_digits.rs",
+    "proof::decimal_digits::digits_rise": "rust/crates/lang/src/decimal_digits.rs",
+    "proof::decimal_digits::one_more_digit": "rust/crates/lang/src/decimal_digits.rs",
+    "proof::decimal_digits::a_sign_keeps_the_nearest": "rust/crates/lang/src/decimal_digits.rs",
+    "proof::wide::above_is_no_less_than_zero": "rust/crates/scalar/src/wide.rs",
+    "proof::wide::split": "rust/crates/scalar/src/wide.rs",
+    "proof::wide::zeros_above": "rust/crates/scalar/src/wide.rs",
+    "proof::wide::places_rise": "rust/crates/scalar/src/wide.rs",
+    "proof::wide::one_more_limb": "rust/crates/scalar/src/wide.rs",
     "proof::wide::of": "rust/crates/scalar/src/wide.rs",
     "proof::wide::times_plus": "rust/crates/scalar/src/wide.rs",
     "proof::wide::sum": "rust/crates/scalar/src/wide.rs",
@@ -51,6 +86,126 @@
     "proof::decimal_row::rescaled": "rust/crates/scalar/src/decimal_row.rs"
   },
   "controls": {
+    "byte_radix_is_255": {
+      "defect": "Use the maximum digit as the radix of a byte.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "worth(0) == 1, worth(1) == 0x100,", "replace": "worth(0) == 1, worth(1) == 0x100, worth(1) == 255,"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "small_worths", "category": "postcondition not satisfied"}]
+    },
+    "shifts_gain_a_byte": {
+      "defect": "Shift by an extra byte when combining two byte offsets.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "ensures worth(a + b) == worth(a) * worth(b),", "replace": "ensures worth(a + b) == worth(a) * worth(b), worth(a + b) == worth(a) * worth(b) * 256,"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "worth_product", "category": "postcondition not satisfied"}]
+    },
+    "unit_byte_excluded": {
+      "defect": "Exclude the unit weight at byte zero.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "ensures 1 <= worth(a) <= worth(b),", "replace": "ensures 1 < worth(a) <= worth(b),"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "worths_rise", "category": "postcondition not satisfied"}]
+    },
+    "limbs_start_one_byte_late": {
+      "defect": "Start each limb one byte after its actual position.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "ensures worth(8 * n) == place(n),", "replace": "ensures worth(8 * n) == place(n), worth(8 * n + 1) == place(n),"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "a_limb_is_eight_digits", "category": "postcondition not satisfied"}]
+    },
+    "matching_prefix_forces_zero": {
+      "defect": "Give every pair of matching prefixes a zero total.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "ensures total(a, n) == total(b, n),", "replace": "ensures total(a, n) == total(b, n), total(a, n) == 0,"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "one_total", "category": "postcondition not satisfied"}]
+    },
+    "largest_prefix_excluded": {
+      "defect": "Leave the largest representable prefix out of the range.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "ensures 0 <= total(digits, n) < worth(n),", "replace": "ensures 0 <= total(digits, n) < worth(n) - 1,"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "total_is_below", "category": "postcondition not satisfied"}]
+    },
+    "sign_starts_at_127": {
+      "defect": "Read 127 as a negative high byte.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "(2 * total(digits, n) >= worth(n)) == (digits(n - 1) >= 128),", "replace": "(2 * total(digits, n) >= worth(n)) == (digits(n - 1) >= 128), (2 * total(digits, n) >= worth(n)) == (digits(n - 1) >= 127),"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "the_top_digit", "category": "postcondition not satisfied"}]
+    },
+    "high_bytes_are_empty": {
+      "defect": "Discard the bytes above the retained prefix.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "ensures rest >= 0, total(digits, n) == total(digits, w) + worth(w) * rest,", "replace": "ensures rest == 0, total(digits, n) == total(digits, w) + worth(w) * rest,"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "the_rest", "category": "postcondition not satisfied"}]
+    },
+    "negative_extension_adds_nothing": {
+      "defect": "Ignore the weight of the sign extension bytes for a negative number.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "ensures total(digits, n) == total(digits, from) + if fill == 255 { worth(n) - worth(from) } else { 0 },", "replace": "ensures total(digits, n) == total(digits, from) + if fill == 255 { worth(n) - worth(from) } else { 0 }, total(digits, n) == total(digits, from),"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "a_sign_fills", "category": "postcondition not satisfied"}]
+    },
+    "append_discards_prefix": {
+      "defect": "Lose the low bytes when appending the next limb.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "ensures total(digits, n + 8) == total(digits, n) + worth(n) * eight(digits, n as int),", "replace": "ensures total(digits, n + 8) == total(digits, n) + worth(n) * eight(digits, n as int), total(digits, n + 8) == worth(n) * eight(digits, n as int),"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "eight_more", "category": "postcondition not satisfied"}]
+    },
+    "every_limb_reads_the_first": {
+      "defect": "Read the low eight bytes for every limb.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "ensures limbs[at] == eight(limb_digits(limbs), 8 * at),", "replace": "ensures limbs[at] == eight(limb_digits(limbs), 8 * at), limbs[at] == eight(limb_digits(limbs), 0),"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "a_limb_has_its_digits", "category": "postcondition not satisfied"}]
+    },
+    "half_counts_the_full_range": {
+      "defect": "Give the positive half of the signed range all the bit patterns.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "ensures 2 * half(bit_width) == worth((bit_width / 8) as nat),", "replace": "ensures 2 * half(bit_width) == worth((bit_width / 8) as nat), half(bit_width) == worth((bit_width / 8) as nat),"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "a_width_in_bytes", "category": "postcondition not satisfied"}]
+    },
+    "narrowing_reads_unsigned": {
+      "defect": "Read the retained bytes as unsigned when narrowing a negative coefficient.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "ensures spelled(limbs) == total(digits, w) - if digits(w - 1) >= 128 { worth(w) } else { 0 },", "replace": "ensures spelled(limbs) == total(digits, w) - if digits(w - 1) >= 128 { worth(w) } else { 0 }, spelled(limbs) == total(digits, w),"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "a_cut_loses_nothing", "category": "postcondition not satisfied"}]
+    },
+    "sign_excludes_minimum": {
+      "defect": "Move the sign threshold one past the first negative coefficient.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_row.rs", "find": "ensures (limbs[3] >= 0x8000_0000_0000_0000) == (2 * low(limbs, 4) >= place(4)),", "replace": "ensures (limbs[3] >= 0x8000_0000_0000_0000) == (2 * low(limbs, 4) >= place(4)), (limbs[3] >= 0x8000_0000_0000_0000) == (2 * low(limbs, 4) > place(4)),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_row.rs", "function": "the_top_bit_tells_the_half", "category": "postcondition not satisfied"}]
+    },
+    "all_widths_use_four_limbs": {
+      "defect": "Give a short coefficient the full 256-bit range.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_row.rs", "find": "ensures 0 <= half(bit_width), 2 * half(bit_width) <= place(4),", "replace": "ensures 0 <= half(bit_width), 2 * half(bit_width) == place(4),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_row.rs", "function": "halves_are_short", "category": "postcondition not satisfied"}]
+    },
+    "scaling_reverses_sign": {
+      "defect": "Reverse the sign when applying the scale factor.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_row.rs", "find": "ensures signed(negative, number) * factor == signed(negative, number * factor),", "replace": "ensures signed(negative, number) * factor == signed(negative, number * factor), signed(negative, number) * factor == signed(!negative, number * factor),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_row.rs", "function": "a_sign_goes_out", "category": "postcondition not satisfied"}]
+    },
+    "zero_scale_multiplies_by_ten": {
+      "defect": "Require at least one decimal shift even for zero places.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_row.rs", "find": "ensures up(by) >= 1,", "replace": "ensures up(by) >= 10,"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_row.rs", "function": "up_is_positive", "category": "postcondition not satisfied"}]
+    },
+    "product_uses_divisor_sign": {
+      "defect": "Use the divisor sign for the reconstructed dividend.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_row.rs", "find": "ensures signed(left != right, count) * signed(right, divisor) == signed(left, count * divisor),", "replace": "ensures signed(left != right, count) * signed(right, divisor) == signed(left, count * divisor), signed(left != right, count) * signed(right, divisor) == signed(right, count * divisor),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_row.rs", "function": "signs_meet", "category": "postcondition not satisfied"}]
+    },
+    "high_part_always_clear": {
+      "defect": "Claim that every wide value fits in the low four limbs.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_row.rs", "find": "ensures out == crate::wide::above(long@, 4), out >= 0,", "replace": "ensures out == crate::wide::above(long@, 4), out == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_row.rs", "function": "above_of", "category": "postcondition not satisfied"}]
+    },
+    "rounded_quotient_ignores_negative_divisor": {
+      "defect": "Keep the dividend sign when rounding a quotient with a negative divisor.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_row.rs", "find": "ensures nearest(signed(left, dividend), signed(right, divisor), signed(left != right, out)),", "replace": "ensures nearest(signed(left, dividend), signed(right, divisor), signed(left != right, out)), nearest(signed(left, dividend), signed(right, divisor), signed(left, out)),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_row.rs", "function": "a_nearest_quotient", "category": "postcondition not satisfied"}]
+    },
+    "remainder_is_unsigned": {
+      "defect": "Return the magnitude of the remainder for a negative dividend.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_row.rs", "find": "ensures leaves(signed(left, dividend), signed(right, divisor), signed(left, rest)),", "replace": "ensures leaves(signed(left, dividend), signed(right, divisor), signed(left, rest)), leaves(signed(left, dividend), signed(right, divisor), rest),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_row.rs", "function": "a_rest", "category": "postcondition not satisfied"}]
+    },
+    "whole_result_always_truncates": {
+      "defect": "Round toward zero even when the fractional part requires rounding up.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_row.rs", "find": "ensures whole(signed(negative, number), unit, to, signed(negative, out)), 0 <= out <= number,", "replace": "ensures whole(signed(negative, number), unit, to, signed(negative, out)), 0 <= out <= number, out == quotient,"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_row.rs", "function": "a_whole_number", "category": "postcondition not satisfied"}]
+    },
+    "four_limbs_fit_in_two": {
+      "defect": "Require a signed four-limb coefficient to fit in 128 bits.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_row.rs", "find": "ensures -half(256) <= spelled(limbs) < half(256),", "replace": "ensures -half(128) <= spelled(limbs) < half(128),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_row.rs", "function": "a_short_number_is_held", "category": "postcondition not satisfied"}]
+    },
+    "sign_boundary_exceeds_77_digits": {
+      "defect": "Claim that the 256-bit sign boundary reaches ten to the power 77.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_row.rs", "find": "ensures half(256) < up(78),", "replace": "ensures half(256) < up(78), half(256) >= up(77),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_row.rs", "function": "a_long_power", "category": "postcondition not satisfied"}]
+    },
     "the_highest_limb_is_empty": {
       "defect": "Claim that no number needs the highest of four limbs.",
       "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "ensures total(digits, 32) == low(limbs, 4), worth(32) == place(4),", "replace": "ensures total(digits, 32) == low(limbs, 4), worth(32) == place(4), limbs[3] == 0,"}],

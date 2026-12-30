@@ -14342,3 +14342,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The control counts of these areas in `TRACE.md` were set from their registers by script, not by its renderer. The count of `w11_ttqel_steps` was 9 behind and is corrected.
   Left open among the required functions of `rust/` that no control challenges: `order` of the erase ledger, `row_order_is_lawful`, `ordered_slots`, `nothing_runs_at_first`, and the `default` of `Effects` and of `Writer`.
   - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `due_report`, `each_entry`, `error_codes`, `event_page_rules`, `flat_key`, `left_entries`, `packed_bits`, `page_reach`, `physical_admission`, `record_field`, `record_operation`, `revocation_fold`, `root_cover`, `router_rules`, `row_runs`, `shown_fragments`, `signed_header`, `sketch_bytes`, `stamp_page`, `temporal`, `token_place`, `told`, `traffic_lanes`, `value_identity`, `witness_recheck`, `write_touch`, `zone_compiled`.
+- [ ] Confirm the 35 decimal proof bindings added on 2026-12-30.
+  Run the bindings gate and the controls for `decimal_row`, including the 24 new controls for byte encoding and signed arithmetic.
+  Verify `rust/crates/lang` and `rust/crates/scalar` in place and confirm that the six new language controls and five wide arithmetic controls fail their named postconditions.
+  Only `git diff --check` ran locally.
