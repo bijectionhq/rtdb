@@ -20,9 +20,9 @@ use rtdb_index::{
     },
 };
 use rtdb_schema::model::{F64, Row, Value};
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-use vstd::prelude::{verus_spec, verus_verify};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cover_range;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod spatial_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -149,17 +149,9 @@ pub fn shape_cell_in(geometry: &Geometry, full: &[LeafRange]) -> Option<u64> {
     cover_cell_in(&shape_cover(geometry), full)
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
-    ensures out.first == bounds.0, out.last == bounds.1,
-))]
-fn cover_leaf_range(bounds: (u64, u64)) -> LeafRange {
-    LeafRange { first: bounds.0, last: bounds.1 }
-}
-
 /// The first of a read's leaves where the cells of a cover meet them.
 pub fn cover_cell_in(cover: &[cells::CellId], full: &[LeafRange]) -> Option<u64> {
-    let cover: Vec<LeafRange> = cover.iter().map(|cell| cover_leaf_range(cell.range())).collect();
+    let cover: Vec<LeafRange> = cover.iter().map(|cell| cover_range::cover_leaf_range(cell.range())).collect();
     LeafRange::first_meeting(&cover, full)
 }
 
