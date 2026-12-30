@@ -26,7 +26,7 @@ pub struct LeftInLedger {
 }
 
 /// What masks keep of a table's rows that they left in the ledger.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct LeftOut {
     /// The latest `t_e` among the entries.

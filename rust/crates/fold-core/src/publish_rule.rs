@@ -18,8 +18,7 @@ use crate::publish_step::{
 use vstd::prelude::*;
 
 /// What a table's catalog holds beside its files.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Copy, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Table {
     pub flushed: Version,
@@ -29,8 +28,7 @@ pub struct Table {
 }
 
 /// Where a record stands, the cut it was planned at, and the erase whose mask its files carry.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Copy, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Plan {
     pub at: Version,
@@ -39,8 +37,7 @@ pub struct Plan {
 }
 
 /// When a file was admitted, as this catalog's own versions count it, and when a publication took it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Copy, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Lifetime {
     pub admitted: Version,
@@ -48,8 +45,7 @@ pub struct Lifetime {
 }
 
 /// A file that a record names, with what the catalog knows of it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Copy, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Named<T> {
     pub name: T,
@@ -62,8 +58,7 @@ pub struct Named<T> {
 }
 
 /// What else a publication of files asks for.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Copy, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Claim<T> {
     /// The versions `(lower, upper]` of the live rows that a flush writes.
@@ -79,8 +74,7 @@ pub struct Claim<T> {
 }
 
 /// A live file that a publication extends by derived files.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Copy, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Extended<T> {
     pub name: T,
@@ -92,8 +86,7 @@ pub struct Extended<T> {
 
 /// The answer to a publication. Each but `Applied` leaves the catalog as it is, and each that names a file names one that
 /// is at fault.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Verdict<T> {
     Applied,

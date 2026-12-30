@@ -3,6 +3,18 @@
 extern crate self as rtdb_value;
 
 extern crate self as rtdb_storage_encoding;
+extern crate self as rtdb_scalar;
+
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
+#[path = "../../../rust/crates/scalar/src/text_order.rs"]
+pub mod text_order;
+#[path = "../../../rust/crates/scalar/src/lawful_keys.rs"]
+pub mod lawful_keys;
+#[path = "../../../rust/crates/storage-encoding/src/identity_order.rs"]
+pub mod identity_order;
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;

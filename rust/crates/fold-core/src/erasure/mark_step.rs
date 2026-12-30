@@ -13,8 +13,8 @@ use rtdb_value::timestamp::Timestamp;
 
 /// Where an erase sits in its database's event order, `(system time, version, ordinal)` compared lexicographically (`mark_compare.rs`): it covers
 /// every version at or below it, so a put later in the same system time re-inserts its entity.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct EraseMark {
     pub time: Timestamp,

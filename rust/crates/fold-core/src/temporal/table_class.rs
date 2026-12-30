@@ -44,7 +44,7 @@ pub fn table_class(table: &TableRef) -> TableClass {
 
 /// A table whose rows placement routes to their place's owner. A stream-local table is never one, so no placed path
 /// can be handed `rtdb$batches`.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PlacedTable(TableRef);
 
