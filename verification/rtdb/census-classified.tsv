@@ -35019,6 +35019,36 @@ rust/crates/unit-store/src/memory.rs	units_and_retirement	shell	opens a new memo
 rust/crates/unit-store/src/memory.rs	units_of	shell	opens the leaf under the given keyrings
 rust/crates/unit-store/src/memory.rs	writer	shell	opens a publisher on a fresh memory leaf or borrows the writer already held by MemoryUnits
 rust/crates/unit-store/src/memory.rs	writer_for	shell	gives new units and the database to publisher_for
+rust/crates/unit-store/src/nvme_cache.rs	candidate	shell	looks up the exact address first and asks can_slice before borrowing a whole object
+rust/crates/unit-store/src/nvme_cache.rs	checksum_mismatches	shell	loads the relaxed mismatch counter
+rust/crates/unit-store/src/nvme_cache.rs	default	shell	initializes the FIFO ticket and its two empty maps
+rust/crates/unit-store/src/nvme_cache.rs	dropped	shell	loads the relaxed queue drop counter
+rust/crates/unit-store/src/nvme_cache.rs	errors	shell	loads the relaxed media error counter
+rust/crates/unit-store/src/nvme_cache.rs	evict_main	shell	applies atomic second_chance and requeues the resident or releases its extent
+rust/crates/unit-store/src/nvme_cache.rs	extent	shell	converts the disk offset and maps extent_end overflow to invalid input
+rust/crates/unit-store/src/nvme_cache.rs	forget	shell	invalidates queued fills and removes the contiguous keys of the scoped object under the index lock
+rust/crates/unit-store/src/nvme_cache.rs	get	shell	looks in the small and main queues or forwards a scoped lookup and counts hits and misses
+rust/crates/unit-store/src/nvme_cache.rs	hits	shell	loads the relaxed hit counter
+rust/crates/unit-store/src/nvme_cache.rs	holds	shell	inspects simulated disk bytes under lock for a nonempty test pattern
+rust/crates/unit-store/src/nvme_cache.rs	identity	shell	feeds length-prefixed scope and object bytes and optional range endpoints into the ghost identity hash
+rust/crates/unit-store/src/nvme_cache.rs	keep	shell	honors bypass and submits accepted fills to the bounded queue or serialized simulator
+rust/crates/unit-store/src/nvme_cache.rs	lookup	shell	reads the indexed candidate, applies valid_read and retires a failed resident only if still current
+rust/crates/unit-store/src/nvme_cache.rs	make_room	shell	evicts while pressure reports the main queue full
+rust/crates/unit-store/src/nvme_cache.rs	misses	shell	loads the relaxed miss counter
+rust/crates/unit-store/src/nvme_cache.rs	open	shell	opens and unlinks the backing file and starts its bounded populate worker on Unix, reports unsupported elsewhere
+rust/crates/unit-store/src/nvme_cache.rs	pop	shell	removes the oldest ticket and returns its mapped value
+rust/crates/unit-store/src/nvme_cache.rs	populate	shell	applies needs_write before reserving space and publish after the unlocked write, routing ghost hits to main
+rust/crates/unit-store/src/nvme_cache.rs	push	shell	records a FIFO ticket and removes any replaced ticket, accounting for resident bytes in the queue
+rust/crates/unit-store/src/nvme_cache.rs	read	shell	reads the exact file extent on the blocking pool or copies the simulated extent with the injected media fault
+rust/crates/unit-store/src/nvme_cache.rs	release	shell	returns the block extent to the free indexes and coalesces adjacent spans
+rust/crates/unit-store/src/nvme_cache.rs	remove	shell	unlinks paired FIFO or free extent indexes and releases storage for removed residents
+rust/crates/unit-store/src/nvme_cache.rs	remove_if_current	shell	removes a failed read only while the same resident pointer remains indexed
+rust/crates/unit-store/src/nvme_cache.rs	reserve	shell	uses placement for best fit and drives pressure, promote and second_chance through the two resident queues
+rust/crates/unit-store/src/nvme_cache.rs	ring	shell	initializes the free extent and wraps the port, locked index and counters in a shared ring
+rust/crates/unit-store/src/nvme_cache.rs	serve	shell	updates frequency through hit and copies the slice selected by slice_range
+rust/crates/unit-store/src/nvme_cache.rs	simulated	shell	binds the shared ring to a serialized deterministic writer
+rust/crates/unit-store/src/nvme_cache.rs	take	shell	removes a named or oldest entry and debits its resident bytes
+rust/crates/unit-store/src/nvme_cache.rs	write	shell	writes at the file offset or copies into the simulated extent unless the disk reports no space
 rust/crates/unit-store/src/page_view.rs	base	shell	the unit that a source names, or that its view is of
 rust/crates/unit-store/src/page_view.rs	key	shell	numbered and the verified overlay::write decide; encodes the key
 rust/crates/unit-store/src/page_view.rs	new	shell	is_empty_overlay and parse decide; words the refusal

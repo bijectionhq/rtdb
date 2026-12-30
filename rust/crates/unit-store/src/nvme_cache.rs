@@ -15,8 +15,74 @@ use crate::nvme_cache_step::{hit, placement, pressure, promote, second_chance, s
 
 // Keep tiny header reads from growing the RAM index in proportion to device size.
 const MAX_ENTRIES: usize = 262_144;
-const MAX_FILL_BYTES: usize = 4 << 20;
-const MAX_SLICE_SOURCE: usize = 256 << 10;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decision {
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+
+    const MAX_FILL_BYTES: usize = 4 << 20;
+    const MAX_SLICE_SOURCE: usize = 256 << 10;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (0 < len && len <= MAX_FILL_BYTES && len as int <= capacity as int
+            && match range {
+                None => true,
+                Some((start, end)) => start as int + len as int == end as int,
+            }),
+    ))]
+    pub(super) fn accepts_fill(len: usize, capacity: u64, range: Option<(u64, u64)>) -> bool {
+        if len == 0 || len > MAX_FILL_BYTES || len as u64 > capacity { return false; }
+        match range {
+            None => true,
+            Some((start, end)) => start <= end && end - start == len as u64,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (queued == current && !duplicate),
+    ))]
+    pub(super) fn needs_write(queued: u64, current: u64, duplicate: bool) -> bool {
+        queued == current && !duplicate
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (!failed && queued == current),
+    ))]
+    pub(super) fn publish(failed: bool, queued: u64, current: u64) -> bool {
+        !failed && queued == current
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (end as int <= len as int && len <= MAX_SLICE_SOURCE),
+    ))]
+    pub(super) fn can_slice(end: u64, len: usize) -> bool {
+        end <= len as u64 && len <= MAX_SLICE_SOURCE
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (actual == expected && digest_matches == Some(true)),
+    ))]
+    pub(super) fn valid_read(actual: usize, expected: usize, digest_matches: Option<bool>) -> bool {
+        actual == expected && matches!(digest_matches, Some(true))
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (if whole { requested } else { None }),
+    ))]
+    pub(super) fn slice_range(whole: bool, requested: Option<(u64, u64)>) -> Option<(u64, u64)> {
+        if whole { requested } else { None }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is None <==> start as int + len as int > usize::MAX as int,
+            out matches Some(end) ==> end as int == start as int + len as int,
+    ))]
+    pub(super) fn extent_end(start: usize, len: usize) -> Option<usize> {
+        start.checked_add(len)
+    }
+}
+
 const QUEUE_DEPTH: usize = 16;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -82,6 +148,16 @@ struct Resident {
     block: Block,
     identity: [u8; 32],
     frequency: AtomicU8,
+}
+
+impl Resident {
+    fn serve(&self, bytes: Bytes, requested: Option<(u64, u64)>) -> Option<Bytes> {
+        let _ = self.frequency.fetch_update(Relaxed, Relaxed, |freq| Some(hit(freq)));
+        if let Some((start, end)) = decision::slice_range(self.block.address.range.is_none(), requested) {
+            return Some(Bytes::copy_from_slice(bytes.get(start as usize..end as usize)?));
+        }
+        Some(bytes)
+    }
 }
 
 impl Address {
@@ -211,6 +287,21 @@ struct Index {
 }
 
 impl Index {
+    fn candidate(&self, address: &Address) -> Option<Arc<Resident>> {
+        self.get(address).or_else(|| {
+            let (_, end) = address.range?;
+            let whole = self.get(&Address { range: None, ..address.clone() })?;
+            decision::can_slice(end, whole.block.length).then_some(whole)
+        }).cloned()
+    }
+
+    fn remove_if_current(&mut self, entry: &Arc<Resident>) {
+        let address = &entry.block.address;
+        if self.get(address).is_some_and(|current| Arc::ptr_eq(current, entry)) {
+            self.remove(address);
+        }
+    }
+
     fn get(&self, key: &Address) -> Option<&Arc<Resident>> {
         self.small.fifo.items.get(key).or_else(|| self.main.fifo.items.get(key)).map(|(_, entry)| entry)
     }
@@ -295,8 +386,8 @@ impl Ring {
         let digest = sha256(&ciphertext);
         let identity = address.identity();
         let mut index = self.index.lock();
-        if generation != index.generation { return; }
-        if index.get(&address).is_some_and(|old| old.block.digest == digest) { return; }
+        let duplicate = index.get(&address).is_some_and(|old| old.block.digest == digest);
+        if !decision::needs_write(generation, index.generation, duplicate) { return; }
         index.remove(&address);
         let from_ghost = index.ghost.items.contains_key(&identity);
         let Some(offset) = index.reserve(length as u64, self.capacity, from_ghost) else {
@@ -308,7 +399,7 @@ impl Ring {
         let failed = self.port.write(&block, &ciphertext).is_err();
         let mut index = self.index.lock();
         if failed { self.counters.errors.fetch_add(1, Relaxed); }
-        if failed || generation != index.generation {
+        if !decision::publish(failed, generation, index.generation) {
             index.release(&block);
             return;
         }
@@ -369,30 +460,18 @@ impl NvmeCache {
     pub fn counters(&self) -> &Counters { &self.ring.counters }
 
     async fn lookup(&self, address: Address) -> Option<Bytes> {
-        let entry = {
-            let index = self.ring.index.lock();
-            index.get(&address).or_else(|| {
-                let (_, end) = address.range?;
-                let whole = index.get(&Address { range: None, ..address.clone() })?;
-                (end <= whole.block.length as u64 && whole.block.length <= MAX_SLICE_SOURCE).then_some(whole)
-            }).cloned()
-        }?;
+        let entry = self.ring.index.lock().candidate(&address)?;
         let block = &entry.block;
         match self.ring.port.read(block).await {
-            Ok(bytes) if bytes.len() == block.length && sha256(&bytes) == block.digest => {
-                let _ = entry.frequency.fetch_update(Relaxed, Relaxed, |freq| Some(hit(freq)));
-                if block.address.range.is_none() && let Some((start, end)) = address.range {
-                    return Some(Bytes::copy_from_slice(bytes.get(start as usize..end as usize)?));
-                }
-                return Some(bytes);
+            Ok(bytes) if decision::valid_read(
+                bytes.len(), block.length, (bytes.len() == block.length).then(|| sha256(&bytes) == block.digest),
+            ) => {
+                return entry.serve(bytes, address.range);
             }
             Ok(_) => { self.counters().mismatches.fetch_add(1, Relaxed); }
             Err(_) => { self.counters().errors.fetch_add(1, Relaxed); }
         }
-        let mut index = self.ring.index.lock();
-        if index.get(&block.address).is_some_and(|current| Arc::ptr_eq(current, &entry)) {
-            index.remove(&block.address);
-        }
+        self.ring.index.lock().remove_if_current(&entry);
         None
     }
 }
@@ -419,10 +498,10 @@ impl Scoped {
     pub(crate) fn keep(&self, object: &ObjectKey, range: Option<Range<u64>>, ciphertext: &Bytes, hint: CacheHint) {
         if hint == CacheHint::Bypass { return; }
         // Bound both the number and size of outstanding writes.
-        if ciphertext.is_empty() || ciphertext.len() > MAX_FILL_BYTES || ciphertext.len() as u64 > self.cache.ring.capacity { return; }
-        if range.as_ref().is_some_and(|r| r.end.checked_sub(r.start) != Some(ciphertext.len() as u64)) { return; }
+        let address = self.address(object, range);
+        if !decision::accepts_fill(ciphertext.len(), self.cache.ring.capacity, address.range) { return; }
         let fill = Fill {
-            address: self.address(object, range), ciphertext: ciphertext.clone(),
+            address, ciphertext: ciphertext.clone(),
             generation: self.cache.ring.index.lock().generation,
         };
         match &self.cache.writer {
@@ -498,7 +577,7 @@ impl MemoryDisk {
 
     fn extent(block: &Block) -> io::Result<Range<usize>> {
         let start = usize::try_from(block.offset).map_err(|_| io::ErrorKind::InvalidInput)?;
-        Ok(start..start.checked_add(block.length).ok_or(io::ErrorKind::InvalidInput)?)
+        Ok(start..decision::extent_end(start, block.length).ok_or(io::ErrorKind::InvalidInput)?)
     }
 }
 
