@@ -12,8 +12,8 @@
   ],
   "required_functions": {
     "proof::access::AttachmentAccess::default": "rust/crates/history/src/attachment/access.rs",
-    "proof::carried::TenantSelectors::contains_audience": "verification/verus/attachment_access/proof.rs",
-    "proof::carried::TenantSelectors::admits": "verification/verus/attachment_access/proof.rs",
+    "proof::carried::DatabaseAudience::contains_audience": "verification/verus/attachment_access/proof.rs",
+    "proof::carried::DatabaseAudience::admits": "verification/verus/attachment_access/proof.rs",
     "proof::access::AttachmentAccess::from_birth": "rust/crates/history/src/attachment/access.rs",
     "proof::access::AttachmentAccess::audience": "rust/crates/history/src/attachment/access.rs",
     "proof::access::AttachmentAccess::is_hidden": "rust/crates/history/src/attachment/access.rs",

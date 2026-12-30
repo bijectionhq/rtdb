@@ -10,22 +10,22 @@ mod carried {
 
     verus! {
     pub struct CellName(pub u64);
-    pub struct ExplicitCeilings(pub Vec<u8>);
-    pub struct TenantSelectors(pub u64);
+    pub struct KeyGrants(pub Vec<u8>);
+    pub struct DatabaseAudience(pub u64);
     pub struct TenantMember<'a>(pub &'a u64);
 
     pub enum Audience<'a> {
         Closed,
         Open,
-        Restricted { identities: &'a TenantSelectors, ceilings: &'a ExplicitCeilings },
+        Restricted { identities: &'a DatabaseAudience, ceilings: &'a KeyGrants },
     }
 
-    impl TenantSelectors {
-        pub open spec fn holds_all(self, audience: TenantSelectors) -> bool { audience.0 <= self.0 }
+    impl DatabaseAudience {
+        pub open spec fn holds_all(self, audience: DatabaseAudience) -> bool { audience.0 <= self.0 }
         pub open spec fn holds(self, realm: CellName, member: TenantMember<'_>) -> bool {
             realm.0 <= self.0 && *member.0 <= self.0
         }
-        pub fn contains_audience(&self, audience: &TenantSelectors) -> (out: bool) ensures out == self.holds_all(*audience) {
+        pub fn contains_audience(&self, audience: &DatabaseAudience) -> (out: bool) ensures out == self.holds_all(*audience) {
             audience.0 <= self.0
         }
         pub fn admits(&self, realm: &CellName, member: TenantMember<'_>) -> (out: bool) ensures out == self.holds(*realm, member) {
@@ -37,7 +37,7 @@ mod carried {
 #[path = "../../../rust/crates/domain/src/audience_step.rs"]
 pub mod audience_step;
 pub mod names { pub use crate::carried::CellName; }
-pub mod tenant { pub use crate::carried::{ExplicitCeilings, TenantMember, TenantSelectors}; }
+pub mod tenant { pub use crate::carried::{KeyGrants, TenantMember, DatabaseAudience}; }
 pub mod lineage { pub use crate::carried::Audience; }
 
 #[path = "../../../rust/crates/history/src/attachment/tenant_access.rs"]

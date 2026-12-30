@@ -3,9 +3,9 @@ verification/verus/adapter_submit_judge/proof.rs	model::F64	model	crate	The real
 verification/verus/answer_delivery/proof.rs	carried::DatabaseTarget	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/answer_delivery/proof.rs	carried::ScopeFilter	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/attachment_access/proof.rs	carried::CellName	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
-verification/verus/attachment_access/proof.rs	carried::ExplicitCeilings	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/attachment_access/proof.rs	carried::DatabaseAudience	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/attachment_access/proof.rs	carried::KeyGrants	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/attachment_access/proof.rs	carried::TenantMember	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
-verification/verus/attachment_access/proof.rs	carried::TenantSelectors	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/conformance_checks/proof.rs	Applied	carrier	crate	The complete applied payload passes unchanged to receipt comparison.
 verification/verus/conformance_checks/proof.rs	Change	carrier	crate	The key, prior images, action and optional match count remain distinct. Each row image is an opaque token.
 verification/verus/conformance_checks/proof.rs	ChangeEvent	carrier	crate	Each event retains its tag. Only a row supplies a change and the replacement metadata is opaque.
