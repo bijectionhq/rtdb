@@ -48330,11 +48330,11 @@
       "_legacy_schema": 0
     },
     "rust/crates/grpc-transport": {
-      "revision": "fadd36bef627368f6ef11992b889aa8395989a2c",
+      "revision": "af5da8f7cb21abd996619f0bab7b40e2fb3487eb",
       "verus": "0.2026.11.20.9da409b",
-      "source": "5faa4eae23ab77051d7b89305bf24f31321bf2429a421d4759300411c36613e6",
-      "interface": "20069716b61bd580f73706ff2e05ae31a9235c24ea076304af3e2df4457722d6",
-      "proof_interface": "d84a457bf5a07513215548d1e6631f9dbfe74574552b787497babc36f644948c",
+      "source": "e66e615cb2d048437859cf4ad1cadd3cad0755d984f94779413900e886d45329",
+      "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+      "proof_interface": "fc60635ea279c0f311e8900295bbb7b9580cfb1a5af1701cf5b035bb18e0ec8a",
       "modules": {
         "client::stream_step": {
           "body": "1e0a3f5ba5df819317551d3197e02de75fc680c7917507ee89a88c57e8078a19",
@@ -48454,7 +48454,190 @@
           "60": "rtdb_grpc_transport::router::path_step::service_bounds"
         }
       },
-      "controls": {},
+      "controls": {
+        "w20_c13_request_body_with_frame": {
+          "digest": "762416db76d0c9c0ce7cea803e08ceda689176f7232fa05ea8ced6f05f371119",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "a_whole_quantum_is_no_progress": {
+          "digest": "c6f6529b6b693c14a36ae1d28a44747fc6fa469749500f3c254a20ff3557bd8c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "grpc_client_skips_handoff": {
+          "digest": "903ddbe31a7f6a4e9b7495f83a41ee92c027325f8e3aaa0c2cd808db1ec373ce",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/client/stream_step.rs",
+          "body": "c2d4aad575d4676903ba945ac9004401f204c70a72521f262d63d11a0f26b038"
+        },
+        "w22_c07_router_fresh_registration": {
+          "digest": "6d89ed66b0097f8031c3bcdccc438c7b5e000af08adaded935fdb5925e873807",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
+          "body": "f3c72a57a4081ff3a4129c048cbda2b5742d865ad6324551c9eaa9bb3aca47c6"
+        },
+        "w20_c13_request_body_message_complete": {
+          "digest": "fdd41d4a69db95499ed316f68218dc0a185b217e07bf1845fba47a83cf595f25",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_large_budget": {
+          "digest": "707c94b0ca6318ab9bc14369bf80521ae16713fb39c407fa000270c1d6ead003",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "grpc_frame_forgets_completion": {
+          "digest": "36c1d3a5931f2f4ca5ad167274877b2acf029aa88acc9a9f9e1b43bbaebe0604",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "grpc_payload_includes_compression": {
+          "digest": "cbecf097f4fd8a609e1324937c04c31a723f09c0be7b9641bfb03bbc328936ae",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_body_left": {
+          "digest": "371dea33591f62dac9c3d9e499cef4cf24350d3f5efc1a992587f9f446089535",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_small_budget": {
+          "digest": "6f5163777adb50b42df13f6f9a62b7561ae98f63f18d1e30990539bee3d39e77",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "a_taken_stream_stays": {
+          "digest": "3014ab6b5aecc2bbb8d24e956c08bb6469a32d87e7aebbeb55e3ae715c954d42",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/client/stream_step.rs",
+          "body": "c2d4aad575d4676903ba945ac9004401f204c70a72521f262d63d11a0f26b038"
+        },
+        "w20_c13_request_body_empty_starts_call": {
+          "digest": "d4dc91396bd747fa8fe1f53f377445d4419007c9dd605c035ed6c5eed5037cc1",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "grpc_prefix_loses_new_bytes": {
+          "digest": "cf2693db69c9775dac4b55a6f870305bbba28b5982c5357e0b6ad795d700ca12",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_large_message": {
+          "digest": "c32ca79290555b996f11bba2f0b0e057680b40ae599c595f06ea92ea5c71dd59",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "grpc_after_fragment": {
+          "digest": "2b3b9b461569db6b17f9d6aaf495eea3afff4e054836a0372083b8cba3c98be4",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w22_c07_router_service_bounds": {
+          "digest": "b27e8434e4da11b69f55f89b21ef2d5061ea0fa6dec9fd8c53a307a56417c5eb",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
+          "body": "f3c72a57a4081ff3a4129c048cbda2b5742d865ad6324551c9eaa9bb3aca47c6"
+        },
+        "w20_c13_request_body_frame_take": {
+          "digest": "b931deaede171716e91b11c0e178016cb801ec71407b73c8e351c5c413427b9e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_reset_timer": {
+          "digest": "bae052a034c778ea9efe6fd56ea504f2450f6dce47ca0b69b35cafb1c41da18b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_prefix_ready": {
+          "digest": "c2447e51a94d394058cd2513cab23a420e2e8509ce139771f59d1e4c6758985d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "only_a_closed_stream_is_kept": {
+          "digest": "0b925dabd7ac6b96ff540bf87f93b491f27e225bf96c5ce5ccbdf45d65ec02d1",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/client/stream_step.rs",
+          "body": "c2d4aad575d4676903ba945ac9004401f204c70a72521f262d63d11a0f26b038"
+        },
+        "grpc_fragment": {
+          "digest": "9081452007f4cf0ab344a74b4ffa8d4b13779a38dbbe37af37676f97ba659b9a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "grpc_framing_starts_mid_prefix": {
+          "digest": "c9df9931135b5d1c369f21e6e9d508c60151f6dc56141ed2cb1c955dc1a2f396",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w22_c07_router_service_end": {
+          "digest": "3e507e746d0d494db9d5a3cc68e2fec448adfd482a7a048f17679c38777b6ff9",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
+          "body": "f3c72a57a4081ff3a4129c048cbda2b5742d865ad6324551c9eaa9bb3aca47c6"
+        },
+        "grpc_charge_for": {
+          "digest": "265116aa4f39167ebc64832d125750ca25207614cf6f20c0ae6d5bb35e2e4ce2",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "grpc_client_ignores_close": {
+          "digest": "fb9efeeb571dc1b8685a5307ae3cebaad52b1fcd624b9cb11219c61c68aa8d12",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/client/stream_step.rs",
+          "body": "c2d4aad575d4676903ba945ac9004401f204c70a72521f262d63d11a0f26b038"
+        },
+        "w20_c13_request_body_needs_timer": {
+          "digest": "f01d8aab05f152585fec1f55557e9d62f712c5902ae6c27e066e8431e3fa4b95",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0797178bd6a9a90ffefab7d565b973b117d41d07f8f6475086da4b889800b81c",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        }
+      },
       "used_deps": {
         "rust/crates/budget": [
           "AbsorbCheck",
