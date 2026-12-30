@@ -63,7 +63,7 @@ impl<P> Draws<P> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires
             old(self).well(),
-            forall|fresh: &[usize]| fresh@.len() > 0 && old(self).undrawn_of(rows@, fresh@) ==> #[trigger] draw.requires((fresh,)),
+            forall|fresh: &[usize]| fresh@.len() > 0 && old(self).undrawn_of(rows@, fresh@) ==> #[trigger] call_requires(draw, (fresh,)),
         ensures
             final(self).well(),
             final(self).keeps(*old(self)),
