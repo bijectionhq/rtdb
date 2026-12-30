@@ -780,8 +780,8 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "        Kind::Interrupted(InterruptedKind::DeadlineExceeded) => 4,\n        Kind::Interrupted(InterruptedKind::CompletionUnknown) => 2,\n        Kind::Fault(_) => 13,\n    }\n}\n\n/// Converts a non-negative duration",
-          "replace": "        Kind::Interrupted(InterruptedKind::DeadlineExceeded) => 1,\n        Kind::Interrupted(InterruptedKind::CompletionUnknown) => 2,\n        Kind::Fault(_) => 13,\n    }\n}\n\n/// Converts a non-negative duration"
+          "find": "        Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::NO_BIRTH_POOL)) => 14,\n        Kind::Busy(_) => 8,\n        Kind::Unavailable(_)\n        | Kind::Route(\n            RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat,\n        ) => 14,\n        Kind::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::Equivocated) => 1,\n        Kind::Interrupted(InterruptedKind::DeadlineExceeded) => 4,",
+          "replace": "        Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::NO_BIRTH_POOL)) => 14,\n        Kind::Busy(_) => 8,\n        Kind::Unavailable(_)\n        | Kind::Route(\n            RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat,\n        ) => 14,\n        Kind::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::Equivocated) => 1,\n        Kind::Interrupted(InterruptedKind::DeadlineExceeded) => 1,"
         }
       ],
       "expect": [

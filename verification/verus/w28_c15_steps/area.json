@@ -64,8 +64,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/change_positions/prefix_step.rs",
-          "find": "start % (places * 16) == 0 && places * 16 <= end - start\n}\n\n",
-          "replace": "start % (places * 16) == 0\n}\n\n"
+          "find": "pub(super) fn widens(start: u64, end: u64, places: u64, suffix_bits: u32) -> bool {\n    suffix_bits < 32 && start % (places * 16) == 0 && places * 16 <= end - start",
+          "replace": "pub(super) fn widens(start: u64, end: u64, places: u64, suffix_bits: u32) -> bool {\n    suffix_bits < 32 && start % (places * 16) == 0"
         }
       ],
       "expect": [

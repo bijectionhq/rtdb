@@ -1356,8 +1356,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
-          "find": "    } else {\n        None\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures !out <==> (documents",
-          "replace": "    } else {\n        Some(true)\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures !out <==> (documents"
+          "find": "pub(super) fn streamed(stream: usize, repeated: usize) -> Option<bool> {\n    if stream == 0 {\n        Some(false)\n    } else if repeated == 0 {\n        Some(true)\n    } else {\n        None\n    }\n}",
+          "replace": "pub(super) fn streamed(stream: usize, repeated: usize) -> Option<bool> {\n    if stream == 0 {\n        Some(false)\n    } else if repeated == 0 {\n        Some(true)\n    } else {\n        Some(true)\n    }\n}"
         }
       ],
       "expect": [
@@ -1679,8 +1679,8 @@
       "mutate": [
         {
           "file": "rust/crates/read/src/query/answer_admission.rs",
-          "find": "        VectorRouteKind::Router => !recall_is_one,\n    }\n}\n\nuse rtdb_schema",
-          "replace": "        VectorRouteKind::Router => true,\n    }\n}\n\nuse rtdb_schema"
+          "find": "pub const fn admits_vector_route(\n    route: VectorRouteKind,\n    served_exact: bool,\n    recall_is_one: bool,\n    observed: bool,\n    follows_approximate: bool,\n) -> bool {\n    match route {\n        VectorRouteKind::Unknown => !observed && !follows_approximate,\n        VectorRouteKind::Flat => served_exact && !follows_approximate,\n        VectorRouteKind::Fallback => served_exact && !recall_is_one && !follows_approximate,\n        VectorRouteKind::Router => !recall_is_one,",
+          "replace": "pub const fn admits_vector_route(\n    route: VectorRouteKind,\n    served_exact: bool,\n    recall_is_one: bool,\n    observed: bool,\n    follows_approximate: bool,\n) -> bool {\n    match route {\n        VectorRouteKind::Unknown => !observed && !follows_approximate,\n        VectorRouteKind::Flat => served_exact && !follows_approximate,\n        VectorRouteKind::Fallback => served_exact && !recall_is_one && !follows_approximate,\n        VectorRouteKind::Router => true,"
         }
       ],
       "expect": [

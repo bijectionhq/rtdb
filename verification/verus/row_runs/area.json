@@ -336,8 +336,8 @@
       "mutate": [
         {
           "file": "verification/verus/row_runs/laws.rs",
-          "find": "    out\n}\n\n}\n",
-          "replace": "    (old.0, row)\n}\n\n}\n"
+          "find": "        one_run_holds_a_row(runs, out.0 as int, at, row as int);\n    }\n    out",
+          "replace": "        one_run_holds_a_row(runs, out.0 as int, at, row as int);\n    }\n    (old.0, row)"
         }
       ],
       "expect": [

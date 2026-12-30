@@ -115,7 +115,7 @@
     },
     "discard_directional_result": {
       "defect": "The directional comparison reports a tie after comparing the key components.",
-      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "        out\n    }\n}\n\nimpl PartialEq", "replace": "        Ordering::Equal\n    }\n}\n\nimpl PartialEq"}],
+      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "            held_values_compare_alike(raw, left@, right@, shorter(left@.len() as int, right@.len() as int));\n        }\n        out", "replace": "            held_values_compare_alike(raw, left@, right@, shorter(left@.len() as int, right@.len() as int));\n        }\n        Ordering::Equal"}],
       "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "compare_under", "category": "postcondition not satisfied"}]
     },
     "vector_loses_its_components": {

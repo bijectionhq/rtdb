@@ -150,8 +150,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/meters/awaited_births_step.rs",
-          "find": "        Gauge::OldestAge => oldest,\n    }\n}\n\n",
-          "replace": "        Gauge::OldestAge => births,\n    }\n}\n\n"
+          "find": "pub(crate) fn name_of<T>(gauge: Gauge, births: T, oldest: T) -> T {\n    match gauge {\n        Gauge::Births => births,\n        Gauge::OldestAge => oldest,",
+          "replace": "pub(crate) fn name_of<T>(gauge: Gauge, births: T, oldest: T) -> T {\n    match gauge {\n        Gauge::Births => births,\n        Gauge::OldestAge => births,"
         }
       ],
       "expect": [

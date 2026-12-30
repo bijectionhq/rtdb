@@ -3480,8 +3480,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/folded_fields.rs",
-          "find": "ordered_group, admitted_micros, admitted_version, rows, sums, live_erase, absorbed_shard,\n        absorbed_place,\n    }\n}\n\n#[",
-          "replace": "ordered_group, admitted_micros, admitted_version: generation, rows, sums, live_erase, absorbed_shard,\n        absorbed_place,\n    }\n}\n\n#["
+          "find": "    CarryFields {\n        schema, table, projection, generation, ordered_group, admitted_micros, admitted_version, rows, sums, live_erase, absorbed_shard,\n        absorbed_place,",
+          "replace": "    CarryFields {\n        schema, table, projection, generation, ordered_group, admitted_micros, admitted_version: generation, rows, sums, live_erase, absorbed_shard,\n        absorbed_place,"
         }
       ],
       "expect": [

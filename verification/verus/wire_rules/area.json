@@ -499,8 +499,8 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/fields_rule.rs",
-          "find": "        11 => if map { WireFieldKind::Map } else { WireFieldKind::Message },\n        9 => WireFieldKind::String,\n        12 => WireFieldKind::Bytes,\n        1 | 6 | 16 => WireFieldKind::Fixed64,\n        2 | 7 | 15 => WireFieldKind::Fixed32,\n        3 | 4 | 18 => WireFieldKind::Varint64,\n        5 | 13 | 14 | 17 => WireFieldKind::Varint32,\n        8 => WireFieldKind::Bool,\n        _ => WireFieldKind::Group,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == listed_spec",
-          "replace": "        11 => WireFieldKind::Message,\n        9 => WireFieldKind::String,\n        12 => WireFieldKind::Bytes,\n        1 | 6 | 16 => WireFieldKind::Fixed64,\n        2 | 7 | 15 => WireFieldKind::Fixed32,\n        3 | 4 | 18 => WireFieldKind::Varint64,\n        5 | 13 | 14 | 17 => WireFieldKind::Varint32,\n        8 => WireFieldKind::Bool,\n        _ => WireFieldKind::Group,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == listed_spec"
+          "find": "pub fn field_kind_of(proto_type: i32, map: bool) -> WireFieldKind {\n    match proto_type {\n        11 => if map { WireFieldKind::Map } else { WireFieldKind::Message },",
+          "replace": "pub fn field_kind_of(proto_type: i32, map: bool) -> WireFieldKind {\n    match proto_type {\n        11 => WireFieldKind::Message,"
         }
       ],
       "expect": [

@@ -71,8 +71,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/operator_type.rs",
-          "find": "        Span::Micro => TimeUnit::Microsecond,\n        Span::Nano => TimeUnit::Nanosecond,\n    }\n}\n\npub open",
-          "replace": "        Span::Micro => unit,\n        Span::Nano => TimeUnit::Nanosecond,\n    }\n}\n\npub open"
+          "find": "pub open spec fn held(span: Span, unit: TimeUnit) -> TimeUnit {\n    match span {\n        Span::Months => unit,\n        Span::Days => TimeUnit::Millisecond,\n        Span::Micro => TimeUnit::Microsecond,",
+          "replace": "pub open spec fn held(span: Span, unit: TimeUnit) -> TimeUnit {\n    match span {\n        Span::Months => unit,\n        Span::Days => TimeUnit::Millisecond,\n        Span::Micro => unit,"
         }
       ],
       "expect": [

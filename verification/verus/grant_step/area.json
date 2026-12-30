@@ -66,8 +66,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/grant_step.rs",
-          "find": "        Stood::Suspended(retired) => if erasure { Granted::ErasureOnly(retired) } else { Granted::Suspended },\n    }\n}\n\n} // verus!",
-          "replace": "        Stood::Suspended(retired) => if erasure { Granted::ErasureOnly(retired) } else { Granted::Serving(retired) },\n    }\n}\n\n} // verus!"
+          "find": "        Stood::Suspending(retired) => Granted::ErasureOnly(retired),\n        Stood::Suspended(retired) => if erasure { Granted::ErasureOnly(retired) } else { Granted::Suspended },",
+          "replace": "        Stood::Suspending(retired) => Granted::ErasureOnly(retired),\n        Stood::Suspended(retired) => if erasure { Granted::ErasureOnly(retired) } else { Granted::Serving(retired) },"
         }
       ],
       "expect": [

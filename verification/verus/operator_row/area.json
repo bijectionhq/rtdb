@@ -557,8 +557,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/operator_row.rs",
-          "find": "        None => Err(Fault::Overflow),\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n    out matches Ok(product) ==> product == part * factor,\n    out matches Err(why) ==> why is Overflow && !fits(part * factor, Width::W32)",
-          "replace": "        None => Ok(0),\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n    out matches Ok(product) ==> product == part * factor,\n    out matches Err(why) ==> why is Overflow && !fits(part * factor, Width::W32)"
+          "find": "fn long_times(part: i64, factor: i128) -> Result<i64, Fault> {\n    match (part as i128).checked_mul(factor) {\n        Some(product) => match long(product) {\n            Some(product) => Ok(product),\n            None => Err(Fault::Overflow),\n        },\n        None => Err(Fault::Overflow),\n    }",
+          "replace": "fn long_times(part: i64, factor: i128) -> Result<i64, Fault> {\n    match (part as i128).checked_mul(factor) {\n        Some(product) => match long(product) {\n            Some(product) => Ok(product),\n            None => Err(Fault::Overflow),\n        },\n        None => Ok(0),\n    }"
         }
       ],
       "expect": [

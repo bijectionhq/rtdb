@@ -52,8 +52,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/coercion.rs",
-          "find": "        Width::W64 => 0x7fff_ffff_ffff_ffff,\n    }\n}\n\npub open spec fn fits(value: int, width: Width) -> bool { -most(width) - 1 <= value <= most(width) }",
-          "replace": "        Width::W64 => 0x7fff_ffff_ffff_ffff,\n    }\n}\n\npub open spec fn fits(value: int, width: Width) -> bool { -most(width) - 1 <= value <= most(width) && (width is W64 ==> value < 0) }"
+          "find": "pub open spec fn fits(value: int, width: Width) -> bool { -most(width) - 1 <= value <= most(width) }",
+          "replace": "pub open spec fn fits(value: int, width: Width) -> bool { -most(width) - 1 <= value <= most(width) && (width is W64 ==> value < 0) }"
         }
       ],
       "expect": [

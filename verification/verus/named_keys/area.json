@@ -467,8 +467,8 @@
       "mutate": [
         {
           "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
-          "find": "{ self.0 == other.0 }\n}\n\nimpl Eq",
-          "replace": "{ true }\n}\n\nimpl Eq"
+          "find": "fn eq(&self, other: &Self) -> bool { self.0 == other.0 }",
+          "replace": "fn eq(&self, other: &Self) -> bool { true }"
         }
       ],
       "expect": [
@@ -535,8 +535,8 @@
       "mutate": [
         {
           "file": "rust/crates/scalar/src/timestamp_order.rs",
-          "find": "{ self.0 == other.0 }\n}\n\nimpl Eq",
-          "replace": "{ true }\n}\n\nimpl Eq"
+          "find": "fn eq(&self, other: &Self) -> bool { self.0 == other.0 }",
+          "replace": "fn eq(&self, other: &Self) -> bool { true }"
         }
       ],
       "expect": [

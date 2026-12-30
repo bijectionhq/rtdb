@@ -114,8 +114,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx-derive/src/family/words.rs",
-          "find": "        ColumnKind::Expires(_) => Column::Expires,\n        ColumnKind::Field(name) => Column::Field(name),\n    }\n}\n\n#[",
-          "replace": "        ColumnKind::Expires(_) => Column::ValidTo,\n        ColumnKind::Field(name) => Column::Field(name),\n    }\n}\n\n#["
+          "find": "pub(super) fn column_said(kind: ColumnKind) -> Column {\n    match kind {\n        ColumnKind::Id(_) => Column::Id,\n        ColumnKind::Units(_) => Column::Units,\n        ColumnKind::ValidFrom(_) => Column::ValidFrom,\n        ColumnKind::ValidTo(_) => Column::ValidTo,\n        ColumnKind::Expires(_) => Column::Expires,",
+          "replace": "pub(super) fn column_said(kind: ColumnKind) -> Column {\n    match kind {\n        ColumnKind::Id(_) => Column::Id,\n        ColumnKind::Units(_) => Column::Units,\n        ColumnKind::ValidFrom(_) => Column::ValidFrom,\n        ColumnKind::ValidTo(_) => Column::ValidTo,\n        ColumnKind::Expires(_) => Column::ValidTo,"
         }
       ],
       "expect": [
@@ -318,8 +318,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx-derive/src/family/words.rs",
-          "find": "        InstantKind::At(at) => Instant::At(at),\n        InstantKind::CommitTimePlusMicros(plus_micros) => Instant::CommitTime { plus_micros },\n    }\n}\n\n#[",
-          "replace": "        InstantKind::At(at) => Instant::At(at),\n        InstantKind::CommitTimePlusMicros(plus_micros) => Instant::At(plus_micros),\n    }\n}\n\n#["
+          "find": "pub(super) fn instant_said(kind: InstantKind) -> Instant {\n    match kind {\n        InstantKind::At(at) => Instant::At(at),\n        InstantKind::CommitTimePlusMicros(plus_micros) => Instant::CommitTime { plus_micros },",
+          "replace": "pub(super) fn instant_said(kind: InstantKind) -> Instant {\n    match kind {\n        InstantKind::At(at) => Instant::At(at),\n        InstantKind::CommitTimePlusMicros(plus_micros) => Instant::At(plus_micros),"
         }
       ],
       "expect": [

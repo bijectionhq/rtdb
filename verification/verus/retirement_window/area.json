@@ -65,8 +65,8 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/retirement/window.rs",
-          "find": "&& lower > inflight\n}\n\n#",
-          "replace": "&& lower >= inflight\n}\n\n#"
+          "find": "    age > witness && age >= lease && lower > inflight",
+          "replace": "    age > witness && age >= lease && lower >= inflight"
         }
       ],
       "expect": [

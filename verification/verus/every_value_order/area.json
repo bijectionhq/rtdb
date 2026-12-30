@@ -183,8 +183,8 @@
       "mutate": [
         {
           "file": "rust/crates/read/src/filter/tuple_expr/value_order.rs",
-          "find": "        Value::Point { .. } => 9,\n        Value::List(_) => 10,\n        Value::Struct(_) => 11,\n        Value::Geometry(_) => 12,\n    }\n}\n\n#[cfg_attr",
-          "replace": "        Value::Point { .. } => 10,\n        Value::List(_) => 9,\n        Value::Struct(_) => 11,\n        Value::Geometry(_) => 12,\n    }\n}\n\n#[cfg_attr"
+          "find": "fn rank(value: &Value) -> i64 {\n    match value {\n        Value::Null => 0,\n        Value::Bool(_) => 1,\n        Value::Int64(_) | Value::Decimal { .. } => 2,\n        Value::Float64(_) => 3,\n        Value::Utf8(_) => 4,\n        Value::Binary(_) => 5,\n        Value::Timestamp(_) => 6,\n        Value::Id(_) => 7,\n        Value::Vector(_) => 8,\n        Value::Point { .. } => 9,\n        Value::List(_) => 10,",
+          "replace": "fn rank(value: &Value) -> i64 {\n    match value {\n        Value::Null => 0,\n        Value::Bool(_) => 1,\n        Value::Int64(_) | Value::Decimal { .. } => 2,\n        Value::Float64(_) => 3,\n        Value::Utf8(_) => 4,\n        Value::Binary(_) => 5,\n        Value::Timestamp(_) => 6,\n        Value::Id(_) => 7,\n        Value::Vector(_) => 8,\n        Value::Point { .. } => 10,\n        Value::List(_) => 9,"
         }
       ],
       "expect": [

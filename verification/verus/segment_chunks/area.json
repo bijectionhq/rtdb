@@ -243,8 +243,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
-          "find": "        Merge::Without => a & !b,\n        Merge::Both => a & b,\n    }\n}\n\n",
-          "replace": "        Merge::Without => a & b,\n        Merge::Both => a & b,\n    }\n}\n\n"
+          "find": "    match side {\n        Merge::Either => a | b,\n        Merge::Without => a & !b,",
+          "replace": "    match side {\n        Merge::Either => a | b,\n        Merge::Without => a & b,"
         }
       ],
       "expect": [
