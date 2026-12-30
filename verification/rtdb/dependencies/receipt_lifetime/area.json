@@ -322,6 +322,136 @@
     "proof::witnessed::lapsed": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
+    "forget_folded_time": {
+      "defect": "Discard a present time when persisting the head witness.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/witness.rs", "find": "match self.0 {\n            None => None,\n            Some(t) => Some(t.0),", "replace": "match self.0 {\n            None => None,\n            Some(_) => None,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/witness.rs", "function": "persisted", "category": "postcondition not satisfied"}]
+    },
+    "freeze_first_witness": {
+      "defect": "Keep the first sample even when a later sample raises the bound.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/witness.rs", "find": "if let Some(prior) = self.0 {\n            if prior.0 >= lo.0 { return; }\n        }", "replace": "if self.0.is_some() { return; }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/witness.rs", "function": "witness", "category": "postcondition not satisfied"}]
+    },
+    "reopen_at_epoch": {
+      "defect": "Invent a Unix epoch witness when the head recorded none.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/witness.rs", "find": "HeadWitness(match value {\n        None => None,", "replace": "HeadWitness(match value {\n        None => Some(Timestamp(0)),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/witness.rs", "function": "reopened", "category": "postcondition not satisfied"}]
+    },
+    "tombstone_still_holds": {
+      "defect": "Keep the drop hold after a tombstone unless the lineage is also destroyed.",
+      "mutate": [{"file": "rust/crates/reclaim/src/kernel_step.rs", "find": "if tombstone_present || lineage_destroyed {", "replace": "if lineage_destroyed {"}],
+      "expect": [{"file": "rust/crates/reclaim/src/kernel_step.rs", "function": "retention_hold_step", "category": "postcondition not satisfied"}]
+    },
+    "reverse_expiry_order": {
+      "defect": "Expire the key when the witness precedes its deadline.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "(Some(h), Some(w)) => w.0 >= h.0,", "replace": "(Some(h), Some(w)) => w.0 <= h.0,"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "expired", "category": "postcondition not satisfied"}]
+    },
+    "bound_perpetual_key": {
+      "defect": "Give a perpetual key a finite deadline.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "Self::Perpetual(_) => None,", "replace": "Self::Perpetual(_) => Some(Timestamp(0)),"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "horizon", "category": "postcondition not satisfied"}]
+    },
+    "settle_at_observation": {
+      "defect": "Report the observing floor in place of the expired key's original deadline.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "if expired(horizon, witnessed) { horizon } else { None }", "replace": "if expired(horizon, witnessed) { witnessed } else { None }"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "expired_horizon", "category": "postcondition not satisfied"}]
+    },
+    "restore_loses_recording_position": {
+      "defect": "Reset an undone body's position when redacting it.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "find": "if undone { return Self::Redacted { position, system_time }; }", "replace": "if undone { return Self::Redacted { position: 0, system_time }; }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "function": "after_restore", "category": "postcondition not satisfied"}]
+    },
+    "adapter_checks_only_time": {
+      "defect": "Accept an adapter body from a different event at the same time.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "find": "!adapter || (body.0 == event.0 && body.1.0 == event.1.0)", "replace": "!adapter || body.1.0 == event.1.0"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "function": "origin_matches", "category": "postcondition not satisfied"}]
+    },
+    "read_redaction_as_vacancy": {
+      "defect": "Turn a physically redacted receipt into an empty slot.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "find": "Some(ReceiptVersion::Redacted { position, system_time }) => Ok(Some(Retained::Redacted { position, system_time })),", "replace": "Some(ReceiptVersion::Redacted { .. }) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "function": "from_read", "category": "postcondition not satisfied"}]
+    },
+    "publish_over_redaction": {
+      "defect": "Permit a new publication on a key whose recorded answer was redacted.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "find": "Some(Retained::Redacted { position, .. }) => ReceiptState::Redacted { position },", "replace": "Some(Retained::Redacted { .. }) => ReceiptState::Absent,"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "function": "publication", "category": "postcondition not satisfied"}]
+    },
+    "select_erase_as_receipt": {
+      "defect": "Return the erase event itself as the visible receipt.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs", "find": "if row.erase { return None; }", "replace": "if row.erase { return Some(&events[i]); }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs", "function": "select", "category": "postcondition not satisfied"}]
+    },
+    "redaction_loses_recording_time": {
+      "defect": "Reset the recording time of a redacted receipt at selection.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs", "find": "Operation::Redacted => Some(ReceiptVersion::Redacted { position, system_time }),", "replace": "Operation::Redacted => Some(ReceiptVersion::Redacted { position, system_time: Timestamp(0) }),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs", "function": "selected_receipt", "category": "postcondition not satisfied"}]
+    },
+    "missing_commitment_matches": {
+      "defect": "Treat an absent commitment as a match for any request.",
+      "mutate": [{"file": "rust/crates/query/src/judge/judge_step.rs", "find": "retained == Some(requested)", "replace": "retained.is_none() || retained == Some(requested)"}],
+      "expect": [{"file": "rust/crates/query/src/judge/judge_step.rs", "function": "same_commitment", "category": "postcondition not satisfied"}]
+    },
+    "conflict_permits_retry": {
+      "defect": "Allow a mismatched request to proceed on an occupied key.",
+      "mutate": [{"file": "rust/crates/query/src/judge/judge_step.rs", "find": "if same_commitment(retained, requested) {\n                ReceiptStep::Replay(recorded)\n            } else {\n                ReceiptStep::KeyConflict", "replace": "if same_commitment(retained, requested) {\n                ReceiptStep::Replay(recorded)\n            } else {\n                ReceiptStep::Proceed"}],
+      "expect": [{"file": "rust/crates/query/src/judge/judge_step.rs", "function": "decide_receipt", "category": "postcondition not satisfied"}]
+    },
+    "redaction_erases_history": {
+      "defect": "Treat redaction of one body as a whole-history erase.",
+      "mutate": [{"file": "rust/crates/format/src/event/operation.rs", "find": "matches!(self, Self::Erase)", "replace": "matches!(self, Self::Erase | Self::Redacted)"}],
+      "expect": [{"file": "rust/crates/format/src/event/operation.rs", "function": "erases_history", "category": "postcondition not satisfied"}]
+    },
+    "undo_the_marker": {
+      "defect": "Include the surviving marker in the undone interval.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "self.cap < position && position < self.marker", "replace": "self.cap < position && position <= self.marker"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "contains", "category": "postcondition not satisfied"}]
+    },
+    "leave_cursor_inside_undo": {
+      "defect": "Leave the cursor at an undone position instead of advancing it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "if self.contains(position) { self.marker } else { position }", "replace": "position"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "advance", "category": "postcondition not satisfied"}]
+    },
+    "reject_empty_prefix": {
+      "defect": "Refuse a valid restore when no older intervals survive.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "        Some(keep)\n", "replace": "        if keep == 0 { None } else { Some(keep) }\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "retained_prefix", "category": "postcondition not satisfied"}]
+    },
+    "mark_starts_at_marker": {
+      "defect": "Collapse a feed mark's undone span by using the marker as its cap.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "UndoneSpan { cap: self.position, marker: self.at }\n    }", "replace": "UndoneSpan { cap: self.at, marker: self.at }\n    }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "span", "category": "postcondition not satisfied"}]
+    },
+    "expose_untimed_cap": {
+      "defect": "Expose the lower timestamp sentinel as a recorded time.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "if self.position > 0 && self.cap.0 != i64::MIN", "replace": "if self.position > 0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "cap_time_micros", "category": "postcondition not satisfied"}]
+    },
+    "link_starts_at_marker": {
+      "defect": "Use the link's marker version as the lower endpoint of the undone span.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "UndoneSpan { cap: self.cap.0, marker: self.marker.0 }\n    }", "replace": "UndoneSpan { cap: self.marker.0, marker: self.marker.0 }\n    }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "span", "category": "postcondition not satisfied"}]
+    },
+    "resume_at_marker": {
+      "defect": "Resume a feed at the restore marker instead of the cap.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "RestoreMark { position: self.cap.0, cap, at: self.marker.0 }", "replace": "RestoreMark { position: self.marker.0, cap, at: self.marker.0 }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "mark", "category": "postcondition not satisfied"}]
+    },
+    "accept_empty_restore": {
+      "defect": "Admit a restore whose cap equals its marker.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "if self.cap.0 >= self.marker.0 { return None; }", "replace": "if self.cap.0 > self.marker.0 { return None; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "checked_time", "category": "postcondition not satisfied"}]
+    },
+    "skip_named_predecessor": {
+      "defect": "Accept a different named predecessor when the clock increases.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "at == p.marker.0 && start.0 < time.0", "replace": "start.0 < time.0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "exclude_shared_tip": {
+      "defect": "Reject an inherited origin exactly at the authenticated common tip.",
+      "mutate": [{"file": "rust/crates/domain/src/cut_selection.rs", "find": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => position <= cap,", "replace": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => position < cap,"}],
+      "expect": [{"file": "rust/crates/domain/src/cut_selection.rs", "function": "on_history", "category": "postcondition not satisfied"}]
+    },
     "evidence_ends_before_receipt": {
       "defect": "A pack has already expired while its receipt can still answer a retry.",
       "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "assert(receipt is None ==> !(evidence is Ended));", "replace": "assert(receipt is None ==> evidence is Ended);"}],
