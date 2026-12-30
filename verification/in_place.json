@@ -28282,6 +28282,13 @@
           "find": "Act::Head => Observation::Head,",
           "replace": "Act::Head => Observation::Time,",
           "defect": "Reads the time where the act asks for the head."
+        },
+        "a_spent_room_still_reads": {
+          "function": "rtdb_cell::seal_history::restore_walk::RestoreWalk::next",
+          "file": "rust/crates/cell/src/seal_history/restore_walk.rs",
+          "find": "} else if self.room == 0 {",
+          "replace": "} else if self.room != 0 {",
+          "defect": "A walk with room left asks for more, and one without room reads on."
         }
       },
       "left_out": {
@@ -47812,6 +47819,34 @@
           "find": "requires a.wire() == b.wire(),\n    ensures a == b,",
           "replace": "requires a.wire() == b.wire(),\n    ensures a != b,",
           "defect": "Reads two clock policies from one wire form."
+        },
+        "a_fence_at_the_ceiling_leaves_a_margin": {
+          "function": "rtdb_domain::relay::relay_witness::RelayWitness::credential_margin_us",
+          "file": "rust/crates/domain/src/relay_witness.rs",
+          "find": "if hi < fence_us {",
+          "replace": "if hi <= fence_us {",
+          "defect": "A credential whose fence equals the latest possible time still reports a margin."
+        },
+        "a_passed_deadline_leaves_no_time_but_says_some": {
+          "function": "rtdb_domain::relay::relay_witness::RelayWitness::left_us",
+          "file": "rust/crates/domain/src/relay_witness.rs",
+          "find": "                None => None,\n            },\n            _ => None,",
+          "replace": "                None => None,\n            },\n            _ => Some(0),",
+          "defect": "A deadline that may have passed is told as zero time left, not as none."
+        },
+        "a_meet_keeps_the_later_ceiling": {
+          "function": "rtdb_domain::relay::relay_witness::RelayWitness::meet",
+          "file": "rust/crates/domain/src/relay_witness.rs",
+          "find": "if self.ceiling_us <= later.ceiling_us {",
+          "replace": "if self.ceiling_us >= later.ceiling_us {",
+          "defect": "The meet of two witnesses keeps the looser ceiling."
+        },
+        "a_spent_release_reports_zero_margin": {
+          "function": "rtdb_domain::relay::relay_witness::RelayWitness::release_margin_us",
+          "file": "rust/crates/domain/src/relay_witness.rs",
+          "find": "{ answer } else { peer }),\n            _ => None,",
+          "replace": "{ answer } else { peer }),\n            _ => Some(0),",
+          "defect": "A release that no fence or deadline allows reports a zero margin."
         }
       },
       "areas_only": [
@@ -73625,6 +73660,34 @@
           "find": "==> a.0 == b.0 && a.1 == b.1,",
           "replace": "==> a == b,",
           "defect": "Says that messages of two equal fields agree in a third one that they do not carry."
+        },
+        "a_boundary_cut_is_refused": {
+          "function": "rtdb_fold_persisted::sections::catalog::cut::FlushCut::read_payload",
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "find": "if tip[0] != END { return None; }",
+          "replace": "if tip[0] == END { return None; }",
+          "defect": "A complete cut that states its end is not read."
+        },
+        "a_cut_without_a_version_is_refused": {
+          "function": "rtdb_fold_persisted::sections::catalog::cut_wire::read_version",
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "find": "if input.is_empty() || input[0] != THROUGH { return Some((None, input)); }",
+          "replace": "if input.is_empty() || input[0] != THROUGH { return None; }",
+          "defect": "An input that states no version is refused, not read as unversioned."
+        },
+        "a_complete_head_is_refused": {
+          "function": "rtdb_fold_persisted::sections::catalog::head_wire::decode",
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "find": "if !tail.is_empty() { return None; }",
+          "replace": "if tail.is_empty() { return None; }",
+          "defect": "A head whose fields fill the input is refused."
+        },
+        "an_absent_field_refuses_the_head": {
+          "function": "rtdb_fold_persisted::sections::catalog::head_wire::take_optional",
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "find": "{ return Some((None, input)); }",
+          "replace": "{ return None; }",
+          "defect": "A head without an optional field cannot be read."
         }
       }
     },
@@ -86562,6 +86625,97 @@
           "find": "ensures time == other, offset == moved, rest == tail,",
           "replace": "ensures time == other, offset != moved, rest == tail,",
           "defect": "Reads two offsets from one place."
+        },
+        "restored_fields_of_a_later_version_are_the_same": {
+          "function": "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::same",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "marker_version.0 == other.marker_version.0",
+          "replace": "marker_version.0 >= other.marker_version.0",
+          "defect": "Restored fields that differ in the marker version compare as equal."
+        },
+        "only_invalid_restored_fields_are_written": {
+          "function": "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::write",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "if !self.valid() { return None; }\n        let mut bytes",
+          "replace": "if self.valid() { return None; }\n        let mut bytes",
+          "defect": "Admitted restored fields have no image."
+        },
+        "a_shown_commit_is_told_as_signed_only": {
+          "function": "rtdb_frame_evidence::writer_evidence::commit::attests",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+          "find": "Some(if shown { Standing::Committed } else { Standing::SignedOnly })",
+          "replace": "Some(if shown { Standing::SignedOnly } else { Standing::Committed })",
+          "defect": "A signed batch that nobody showed is attested as committed."
+        },
+        "another_batch_is_told_as_unshown": {
+          "function": "rtdb_frame_evidence::writer_evidence::commit::settle",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+          "find": "if !same { return Err(Unsettled::Other); }",
+          "replace": "if !same { return Err(Unsettled::Unshown); }",
+          "defect": "A signature over another batch is told as a commit that was not shown."
+        },
+        "an_image_without_its_root_is_covered": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::BatchEnd::covers_image",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "let Some(r) = root else { return self.last.0 < base.0; };",
+          "replace": "let Some(r) = root else { return self.last.0 <= base.0; };",
+          "defect": "An image that holds one record is covered without a root."
+        },
+        "a_checkpoint_needs_a_commit": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::opens_checkpoint",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "            None => true,\n            Some(c) => c.commit.0 >= through.0",
+          "replace": "            None => false,\n            Some(c) => c.commit.0 >= through.0",
+          "defect": "A seal cannot open its checkpoint before a commit is known."
+        },
+        "a_replay_to_the_limit_is_refused": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::admits_replay",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "through.0 > limit.0 { return false; }",
+          "replace": "through.0 >= limit.0 { return false; }",
+          "defect": "A replay that ends at the limit of its image is refused."
+        },
+        "a_floor_is_kept_by_position_or_cut": {
+          "function": "rtdb_frame_evidence::retained_step::Anchor::keeps_floor",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "(at.0 == self.floor.0 && same_cut)",
+          "replace": "(at.0 == self.floor.0 || same_cut)",
+          "defect": "A version at the floor with another cut keeps the floor, and so does an older one with the same cut."
+        },
+        "an_incarnation_expires_at_its_own_cut": {
+          "function": "rtdb_frame_evidence::retained_step::Incarnation::expired",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "self.targets == 0 && cap < self.own",
+          "replace": "self.targets == 0 && cap <= self.own",
+          "defect": "An incarnation retired at its own cut counts as expired."
+        },
+        "a_segment_of_the_same_database_is_foreign": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::admit_segment",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "    if !same {\n        return Err(foreign);",
+          "replace": "    if same {\n        return Err(foreign);",
+          "defect": "A segment that names the asked cell and database is refused as foreign."
+        },
+        "a_cut_without_a_time_is_the_same_batch": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::at_cut",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "(Some(stated), Some(signed)) => stated == signed,\n        _ => false,",
+          "replace": "(Some(stated), Some(signed)) => stated == signed,\n        _ => true,",
+          "defect": "A reply that states no time matches any signed batch."
+        },
+        "a_frame_of_another_cut_is_opened": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::open_at_cut",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "if !at_cut(asked, stated, &signed) {",
+          "replace": "if at_cut(asked, stated, &signed) {",
+          "defect": "A frame signed for another cut is opened, and the right one is refused."
+        },
+        "a_misplaced_seal_is_accepted": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::sealed_at",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "!placed || !shaped { return false; }",
+          "replace": "!placed || !shaped { return true; }",
+          "defect": "A seal of another segment or position is accepted unverified."
         }
       },
       "left_out": {
@@ -138953,6 +139107,146 @@
           "find": "{ *digest != NO_ROOT }",
           "replace": "{ *digest == NO_ROOT }",
           "defect": "Takes the digest that stands for no image as the only one that names a root."
+        },
+        "a_sealed_root_is_a_birth": {
+          "function": "rtdb_reclaim_ledger::collection::register::RegisteredEntry::is_birth",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ImageConstraint::Seal { .. } => false,",
+          "replace": "ImageConstraint::Seal { .. } => true,",
+          "defect": "A root that a seal evidences is taken for the birth of its database."
+        },
+        "a_sealed_entry_needs_only_one_bound": {
+          "function": "rtdb_reclaim_ledger::collection::register::RegisteredEntry::valid_entry",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "self.root.0 < u64::MAX && names_root(&object)",
+          "replace": "self.root.0 < u64::MAX || names_root(&object)",
+          "defect": "A sealed entry without a named object is valid."
+        },
+        "a_retired_object_is_told_as_a_conflict": {
+          "function": "rtdb_reclaim_ledger::recovery::ship_step::readback",
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "Stands::Retired => Err(ReadbackFailure::Erased),\n        Stands::Other => Err(ReadbackFailure::Conflict),\n    }\n}",
+          "replace": "Stands::Retired => Err(ReadbackFailure::Conflict),\n        Stands::Other => Err(ReadbackFailure::Conflict),\n    }\n}",
+          "defect": "The readback of an erased object reports a conflict."
+        },
+        "an_admission_names_a_smaller_database": {
+          "function": "rtdb_reclaim_ledger::collection::edit::ParkAdmission::names",
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "self.database == database && self.belongs_to(epoch)",
+          "replace": "self.database >= database && self.belongs_to(epoch)",
+          "defect": "A park admission of one database names another."
+        },
+        "a_writer_edit_hides_its_staging": {
+          "function": "rtdb_reclaim_ledger::collection::edit::RootEdit::staging",
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "Self::Writer { staging, .. } => *staging,",
+          "replace": "Self::Writer { .. } => None,",
+          "defect": "A writer edit does not tell which root it stages."
+        },
+        "a_foreign_admission_is_told_as_storage": {
+          "function": "rtdb_reclaim_ledger::collection::parked::identity::ParkedObject::registration",
+          "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
+          "find": "return Err(ParkRefusal::Admission);",
+          "replace": "return Err(ParkRefusal::Storage);",
+          "defect": "A registration refused for its admission blames the stored object."
+        },
+        "a_resent_edit_is_exhausted": {
+          "function": "rtdb_reclaim_ledger::collection::readback::resume",
+          "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+          "find": "Some((TaggedSettlement::Resend, _)) => Resume::InFlight,",
+          "replace": "Some((TaggedSettlement::Resend, _)) => Resume::Exhausted,",
+          "defect": "An edit that may still land is told as exhausted."
+        },
+        "a_foreign_register_settles_as_landed": {
+          "function": "rtdb_reclaim_ledger::collection::readback::settle",
+          "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+          "find": "Some(held) => same_bytes(held, proposal), None => false",
+          "replace": "Some(held) => !same_bytes(held, proposal), None => false",
+          "defect": "A register that holds other bytes settles the proposal as landed."
+        },
+        "a_covered_root_may_stand_at_the_top": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::from_installed",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "root.0 == u64::MAX || !names_root(&installed.digest())",
+          "replace": "!names_root(&installed.digest())",
+          "defect": "A root at the last position is covered, though no cut can follow it."
+        },
+        "an_imported_birth_may_stand_at_one": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::valid",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "Coverage::ImportedBirth => self.root.0 == 0,\n            Coverage::Seal { object } => self.root.0 < u64::MAX && names_root(&object),",
+          "replace": "Coverage::ImportedBirth => self.root.0 <= 1,\n            Coverage::Seal { object } => self.root.0 < u64::MAX && names_root(&object),",
+          "defect": "An imported birth is valid at position one."
+        },
+        "a_root_without_a_winner_stands": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::overtaken",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "let Some(held) = winner else { return true; };",
+          "replace": "let Some(held) = winner else { return false; };",
+          "defect": "A covered root with no winner is not told as overtaken."
+        },
+        "a_repeated_log_entry_needs_a_seal": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::apply",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "matches!(old.evidence, Coverage::Seal { .. }) || old.root.1 == entry.root.1",
+          "replace": "matches!(old.evidence, Coverage::Seal { .. }) && old.root.1 == entry.root.1",
+          "defect": "A repeated log entry is refused unless a seal holds the same root."
+        },
+        "a_missing_root_belongs_at_the_front": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::find",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "    Err(end)\n}",
+          "replace": "    Err(0)\n}",
+          "defect": "The place of an absent root is always the front of the history."
+        },
+        "a_floor_of_two_trims_nothing": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::trim",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "if floor <= 1 || entries.is_empty() { return; }",
+          "replace": "if floor <= 2 || entries.is_empty() { return; }",
+          "defect": "A floor of two keeps the entry at zero that a later one replaces."
+        },
+        "a_consumed_position_has_no_answer": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::boundary",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "if winner.is_some() { return winner; }",
+          "replace": "if winner.is_some() { return None; }",
+          "defect": "The boundary at a consumed position does not tell which root won."
+        },
+        "an_absent_cut_is_not_kept": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::keeps_newest",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "(None, _) => true,",
+          "replace": "(None, _) => false,",
+          "defect": "A holder without a cut is told that its newest cut was dropped."
+        },
+        "equal_positions_are_ordered": {
+          "function": "rtdb_reclaim_ledger::collection::validation::before",
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "find": "let y = words(b);\n    x.0 < y.0 ||",
+          "replace": "let y = words(b);\n    x.0 <= y.0 ||",
+          "defect": "Two roots at one position precede each other."
+        },
+        "a_recorded_publication_is_refused": {
+          "function": "rtdb_reclaim_ledger::root_history::publication::record",
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "    entries.push(entry);\n    true\n",
+          "replace": "    entries.push(entry);\n    false\n",
+          "defect": "A fresh publication is recorded and told as refused."
+        },
+        "an_empty_history_refers_to_anything": {
+          "function": "rtdb_reclaim_ledger::root_history::publication::refers_to",
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "if entries.is_empty() { return false; }",
+          "replace": "if entries.is_empty() { return true; }",
+          "defect": "A history without publications claims that its tip is the wanted one."
+        },
+        "a_later_publication_is_resumed": {
+          "function": "rtdb_reclaim_ledger::root_history::publication::resume",
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "!record(&mut history, p) { return None; }",
+          "replace": "!record(&mut history, p) { return Some(history); }",
+          "defect": "A stored publication after the position resumes as a history."
         }
       },
       "areas_only": [
@@ -149848,6 +150142,13 @@
           "find": "ArrowFieldKind::FixedSizeList => {\n            (is_plain_float_list && width_positive) ||",
           "replace": "ArrowFieldKind::FixedSizeList => {\n            is_plain_float_list ||",
           "defect": "Binds a fixed-size list of width zero."
+        },
+        "an_async_transaction_commits_in_sync": {
+          "function": "rtdb_session::session::state::transaction_step::resolved_mode",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(CommitMode::Async) => Some(true),",
+          "replace": "Some(CommitMode::Async) => Some(false),",
+          "defect": "A transaction that asks for an asynchronous commit gets a synchronous one."
         }
       }
     },
@@ -151588,6 +151889,20 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "Some(p) if p <= MAX_SINGLE_PRECISION => Ok(FloatWidth::Single),",
           "replace": "Some(p) if p < MAX_SINGLE_PRECISION => Ok(FloatWidth::Single),"
+        },
+        "sleep_takes_two_arguments": {
+          "function": "rtdb_sql::expression::arity_refusal_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "ArityCheck::Sleep => ScalarArity::Unary,",
+          "replace": "ArityCheck::Sleep => ScalarArity::Binary,",
+          "defect": "The sleep call is refused with its one argument."
+        },
+        "a_period_scan_is_told_as_read_only": {
+          "function": "rtdb_sql::query_bind_step::scan_time_step",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "if temporal { return Err(ExternalTime::NoHistory); }",
+          "replace": "if temporal { return Err(ExternalTime::ReadOnly); }",
+          "defect": "A temporal scan of an external table is refused for the wrong reason."
         }
       },
       "in_part": [
@@ -177744,6 +178059,13 @@
           "file": "rust/crates/text/src/score/counts.rs",
           "find": "bool { self.min == 0 }",
           "replace": "bool { self.min < 0 }"
+        },
+        "a_declaration_inverts_its_history_flag": {
+          "function": "rtdb_text::spec::declaration",
+          "file": "rust/crates/text/src/spec.rs",
+          "find": "Ok(fields) => return Ok(fields),",
+          "replace": "Ok(fields) => return Ok((!fields.0, fields.1)),",
+          "defect": "A search index that keeps history is read as one that does not."
         }
       }
     },

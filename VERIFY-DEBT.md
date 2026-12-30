@@ -14537,3 +14537,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover 14 crates: `adapter-api`, `domain`, `fold-persisted`, `frame-evidence`, `history`, `index-section`, `local-log`, `log`, `plan`, `reclaim-ledger`, `session`, `tx-derive`, `value` and `wire`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 14 crates.
+- **test(bindings): 46 planted errors, one in each of 46 contracted functions (2026-12-30, by reading).** Each function had exactly one control over `verification/in_place.json` and the area registers, and the new edit breaks a decision that this control leaves alone, or breaks it in another way.
+  A text search found no contracted function with a body that is required and lacks a control.
+  They cover 8 crates: `cell`, `domain`, `fold-persisted`, `frame-evidence`, `reclaim-ledger`, `session`, `sql` and `text`.
+  A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 8 crates.
