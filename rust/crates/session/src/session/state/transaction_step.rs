@@ -1171,3 +1171,114 @@ pub(super) fn recorded_error<E, T, F: FnOnce(E, T) -> E>(error: E, recorded: Opt
 pub(super) fn returning_permission<K, E>(schema: bool, key: Option<K>, missing: E, retry: E) -> Result<(), E> {
     returning_access(schema, key.is_some(), missing, retry)
 }
+
+/// Only the last buffered entry can absorb an incoming operation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires last matches Some(entry) ==> call_requires(merge, (entry, operation)),
+    ensures match last {
+        None => out == Ok(Some(operation)),
+        Some(entry) => call_ensures(merge, (entry, operation), out),
+    },
+))]
+pub(super) fn append_operation<B, T, E, F: FnOnce(B, T) -> Result<Option<T>, E>>(
+    last: Option<B>, operation: T, merge: F,
+) -> Result<Option<T>, E> {
+    match last {
+        None => Ok(Some(operation)),
+        Some(entry) => merge(entry, operation),
+    }
+}
+
+/// A missing floor has no token. A present floor keeps the encoder's refusal or token.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires floor matches Some(held) ==> call_requires(encode, (held,)),
+    ensures match floor {
+        None => out == Ok(None),
+        Some(held) => call_ensures(encode, (held,), out),
+    },
+))]
+pub(super) fn encoded_floor<T, U, E, F: FnOnce(T) -> Result<Option<U>, E>>(
+    floor: Option<T>, encode: F,
+) -> Result<Option<U>, E> {
+    match floor {
+        Some(held) => encode(held),
+        None => Ok(None),
+    }
+}
+
+/// Pruning and restoring both release an empty floor and propagate any reservation failure.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !empty ==> call_requires(charge, (floor,)),
+    ensures
+        empty ==> out == Ok(None),
+        !empty ==> match out {
+            Ok(Some(held)) => call_ensures(charge, (floor,), Ok::<U, E>(held)),
+            Ok(None) => false,
+            Err(reason) => call_ensures(charge, (floor,), Err::<U, E>(reason)),
+        },
+))]
+pub(super) fn charge_floor<T, U, E, F: FnOnce(T) -> Result<U, E>>(
+    empty: bool, floor: T, charge: F,
+) -> Result<Option<U>, E> {
+    match super::session_state_step::retained_floor(empty, floor) {
+        None => Ok(None),
+        Some(kept) => match charge(kept) {
+            Ok(held) => Ok(Some(held)),
+            Err(reason) => Err(reason),
+        },
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Parameter<T> {
+    Zone(T),
+    Setting(Option<T>),
+}
+
+/// Only RESET TIME ZONE needs the original zone before dispatch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires timezone && value is None ==> call_requires(initial, ()),
+    ensures
+        !timezone ==> out == Parameter::Setting(value),
+        timezone ==> match value {
+            Some(zone) => out == Parameter::Zone(zone),
+            None => out matches Parameter::Zone(zone) && call_ensures(initial, (), zone),
+        },
+))]
+pub(super) fn parameter_target<T, F: FnOnce() -> T>(timezone: bool, value: Option<T>, initial: F) -> Parameter<T> {
+    if timezone {
+        Parameter::Zone(requested_zone(value, initial))
+    } else {
+        Parameter::Setting(value)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match judgement {
+        Some(Err(_)) => out == Some(FailedBy::Snapshot),
+        Some(Ok(())) | None => out is None,
+    },
+))]
+pub(super) fn snapshot_failure<E>(judgement: Option<Result<(), E>>) -> Option<FailedBy> {
+    if super::session_state_step::snapshot_refused(judgement) { Some(FailedBy::Snapshot) } else { None }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Submission<W> {
+    Commit(W),
+    Schedule,
+}
+
+/// A staged transaction must commit through its own open writer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match open {
+        Some(writer) => out == Submission::Commit(writer),
+        None => out is Schedule,
+    },
+))]
+pub(super) fn submission_route<W>(open: Option<W>) -> Submission<W> {
+    match open {
+        Some(writer) => Submission::Commit(writer),
+        None => Submission::Schedule,
+    }
+}

@@ -399,3 +399,38 @@ pub(super) fn authorized_replay<T: Copy, E, F: FnOnce(T) -> Result<(), E>>(
     };
     replay_check(replay)
 }
+
+/// A capability refusal cannot fall through to configured grants.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        capability matches Some(permit) ==> call_requires(check, (permit,)),
+        capability is None ==> call_requires(configured, ()),
+    ensures match capability {
+        Some(permit) => call_ensures(check, (permit,), out),
+        None => call_ensures(configured, (), out),
+    },
+))]
+pub(super) fn request_source<C, E, F, G>(capability: Option<C>, check: F, configured: G) -> Result<(), Option<E>>
+where
+    F: FnOnce(C) -> Result<(), Option<E>>,
+    G: FnOnce() -> Result<(), Option<E>>,
+{
+    match capability {
+        Some(permit) => check(permit),
+        None => configured(),
+    }
+}
+
+/// A successful read alone cannot release a page after authority was lost.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match delivery {
+        Ok(()) => out == Ok(answer),
+        Err(refusal) => out == Err(refusal),
+    },
+))]
+pub(super) fn release_delivery<T, E>(answer: T, delivery: Result<(), E>) -> Result<T, E> {
+    match delivery {
+        Ok(()) => Ok(answer),
+        Err(denied) => Err(denied),
+    }
+}

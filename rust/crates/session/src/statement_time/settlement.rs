@@ -194,3 +194,17 @@ pub(super) fn statement_error<E, F: FnOnce() -> E>(error: E, unknown: bool, canc
     let elapsed = super::timeout::report_timeout(unknown, cancelled);
     retold_error(error, elapsed, timeout)
 }
+
+/// Give the shell the work to cancel only when the step has no result yet.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match completed {
+        Some(done) => out == Ok(StepEnd::Finished(done)),
+        None => out == Err(work),
+    },
+))]
+pub(super) fn race_outcome<T, W>(completed: Option<T>, work: W) -> Result<StepEnd<T>, W> {
+    match race_end(completed) {
+        Some(finished) => Ok(finished),
+        None => Err(work),
+    }
+}

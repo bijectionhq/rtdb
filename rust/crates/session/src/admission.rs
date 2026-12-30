@@ -166,14 +166,14 @@ pub fn catalog_not_admitted() -> Anomaly {
 /// Checks the part of a named request's authority that does not depend on an attachment.
 pub(crate) fn authorize_database_request(principal: &Principal, name: &str, needed: impl Into<RightSet>, now: Timestamp) -> Result<()> {
     let needed = needed.into();
-    let result = if let Some(capability) = principal.role_session() {
-        // A birth-gated right is decided at the exact birth ([`authorize_principal`]).
-        admission_step::request_answer(
+    // A birth-gated right is decided at the exact birth ([`authorize_principal`]).
+    let result = admission_step::request_source(
+        principal.role_session(),
+        |capability| admission_step::request_answer(
             capability.check(WallTime::from_micros(now.0)), needed.is_subset_of(capability.held_rights()),
-        )
-    } else {
-        admission_step::configured_answer(principal.authorize_scoped(name, needed))
-    };
+        ),
+        || admission_step::configured_answer(principal.authorize_scoped(name, needed)),
+    );
     let read_only = matches!(&result, Err(Some(reason)) if reason.code == rtdb_trust::principal::errors::READ_ONLY_GRANT);
     admission_step::request_result(result, read_only, catalog_not_admitted)
 }
@@ -262,8 +262,8 @@ impl Admitted<'_> {
         self.check_still_attached()?;
         let answer = ports.database.serving().feed()
             .changes_with_delivery(change, context, self.reader_scope(), cancellation).await?;
-        self.check_delivery_after_read(ports.node.monotonic().now()).await?;
-        Ok(answer)
+        let delivery = self.check_delivery_after_read(ports.node.monotonic().now()).await;
+        admission_step::release_delivery(answer, delivery)
     }
 
     async fn check_delivery_after_read(&self, snapshot: bijection_effects::Tick) -> Result<()> {

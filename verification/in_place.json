@@ -152594,6 +152594,15 @@
         "rust/crates/session/src/txn.rs"
       ],
       "required": {
+        "rtdb_session::session::state::transaction_step::append_operation": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::encoded_floor": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::charge_floor": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::parameter_target": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::snapshot_failure": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::submission_route": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::admission::admission_step::request_source": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::admission::admission_step::release_delivery": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::statement_time::settlement::race_outcome": "rust/crates/session/src/statement_time/settlement.rs",
         "rtdb_session::session::state::transaction_step::require_submission": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::require_execution": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::autocommit_result": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -153134,6 +153143,69 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_append_operation_defect": {
+          "function": "rtdb_session::session::state::transaction_step::append_operation",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "None => Ok(Some(operation)),",
+          "replace": "None => Ok(None),",
+          "defect": "Lose the first operation of an empty buffer."
+        },
+        "session_encoded_floor_defect": {
+          "function": "rtdb_session::session::state::transaction_step::encoded_floor",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(held) => encode(held),",
+          "replace": "Some(held) => { let _ = encode(held); Ok(None) },",
+          "defect": "Suppress the token or refusal returned for a held floor."
+        },
+        "session_charge_floor_defect": {
+          "function": "rtdb_session::session::state::transaction_step::charge_floor",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Ok(held) => Ok(Some(held)),",
+          "replace": "Ok(_held) => Ok(None),",
+          "defect": "Discard a successfully charged nonempty floor."
+        },
+        "session_parameter_target_defect": {
+          "function": "rtdb_session::session::state::transaction_step::parameter_target",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Parameter::Zone(requested_zone(value, initial))",
+          "replace": "Parameter::Setting(Some(requested_zone(value, initial)))",
+          "defect": "Send time zone changes through ordinary parameter handling."
+        },
+        "session_snapshot_failure_defect": {
+          "function": "rtdb_session::session::state::transaction_step::snapshot_failure",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "snapshot_refused(judgement) { Some(FailedBy::Snapshot) }",
+          "replace": "snapshot_refused(judgement) { Some(FailedBy::Statement) }",
+          "defect": "Report an invalidated snapshot as an already reported statement failure."
+        },
+        "session_submission_route_defect": {
+          "function": "rtdb_session::session::state::transaction_step::submission_route",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(writer) => Submission::Commit(writer),",
+          "replace": "Some(_writer) => Submission::Schedule,",
+          "defect": "Schedule a fresh submission instead of committing the staged writer."
+        },
+        "session_request_source_defect": {
+          "function": "rtdb_session::admission::admission_step::request_source",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Some(permit) => check(permit),",
+          "replace": "Some(permit) => { let _ = check(permit); Ok(()) },",
+          "defect": "Allow a named request despite a capability refusal."
+        },
+        "session_release_delivery_defect": {
+          "function": "rtdb_session::admission::admission_step::release_delivery",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Err(denied) => Err(denied),",
+          "replace": "Err(_denied) => Ok(answer),",
+          "defect": "Release the change page after delivery authority was lost."
+        },
+        "session_race_outcome_defect": {
+          "function": "rtdb_session::statement_time::settlement::race_outcome",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "Some(finished) => Ok(finished),",
+          "replace": "Some(_finished) => Err(work),",
+          "defect": "Cancel work even though the step completed first."
+        },
         "session_require_submission_defect": {
           "function": "rtdb_session::session::state::transaction_step::require_submission",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",

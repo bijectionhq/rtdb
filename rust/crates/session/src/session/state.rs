@@ -111,10 +111,9 @@ impl<O: ScheduledWrite> DmlBuffer<O> {
         let payload = operation.operation().retained_bytes(allocation_overflow)?;
         let bytes = session_state_step::buffered_bytes(payload, std::mem::size_of::<BufferedOperation<O>>()).ok_or_else(allocation_overflow)?;
         let reservation = memory.reserve(bytes)?;
-        let operation = match self.operations.last_mut() {
-            Some(entry) => entry.operation.append_sql(operation)?,
-            None => Some(operation),
-        };
+        let operation = transaction_step::append_operation(self.operations.last_mut(), operation, |entry, next| {
+            entry.operation.append_sql(next)
+        })?;
         if let Some((operation, reservation)) = transaction_step::buffer_entry(operation, reservation) {
             self.operations.push(BufferedOperation { operation, _reservation: reservation });
         }
@@ -422,7 +421,7 @@ impl SessionState {
     }
     pub fn effective_await_token(&self) -> Result<Option<String>> {
         self.service.require_progress_authority()?;
-        self.effective_read_floor().map_or(Ok(None), |floor| self.service.encode_await_token(floor))
+        transaction_step::encoded_floor(self.effective_read_floor(), |floor| self.service.encode_await_token(floor))
     }
     /// The floor that another session of the same client starts from.
     pub async fn handed_read_floor(&mut self) -> Result<Option<ReadFloor>> {
@@ -451,8 +450,9 @@ impl SessionState {
         if !names_undone(refusal, floor) { return read; }
         let mut kept = held.value.clone();
         kept.forget(&floor.database_id());
-        self.read_floor = session_state_step::retained_floor(kept.is_empty(), kept)
-            .map(|floor| HeldReadFloor::charge(floor, self.service.memory())).transpose()?;
+        self.read_floor = transaction_step::charge_floor(kept.is_empty(), kept, |floor| {
+            HeldReadFloor::charge(floor, self.service.memory())
+        })?;
         read
     }
     /// What the writer decided of the last transaction that this session sent. None if its outcome is not known.
@@ -514,10 +514,12 @@ impl SessionState {
     /// `SET name = value`, or `RESET name` with `None` ([`SessionSettings::set`]). A transaction may refuse the time zone
     /// ([`Self::set_timezone`]).
     pub fn set_parameter(&mut self, name: &str, value: Option<String>) -> Result<()> {
-        if name.eq_ignore_ascii_case("timezone") {
-            let timezone = transaction_step::requested_zone(value, || self.initial.settings.timezone().to_owned());
-            return self.set_timezone(timezone);
-        }
+        let value = match transaction_step::parameter_target(name.eq_ignore_ascii_case("timezone"), value, || {
+            self.initial.settings.timezone().to_owned()
+        }) {
+            transaction_step::Parameter::Zone(zone) => return self.set_timezone(zone),
+            transaction_step::Parameter::Setting(value) => value,
+        };
         let value = session_state_step::parameter_override(value.map(|value| {
             let own = self.names_own_user(name, &value);
             (value, own)
@@ -620,8 +622,9 @@ impl SessionState {
         let timezone = settings.timezone().to_owned();
         let settings = settings.with_database(self.settings().database()).with_timezone(&timezone)?;
         if let Some(current) = &self.read_floor { read_floor.merge(&current.value); }
-        let read_floor = session_state_step::retained_floor(read_floor.is_empty(), read_floor)
-            .map(|floor| HeldReadFloor::charge(floor, self.service.memory())).transpose()?;
+        let read_floor = transaction_step::charge_floor(read_floor.is_empty(), read_floor, |floor| {
+            HeldReadFloor::charge(floor, self.service.memory())
+        })?;
         let preparations = prepared.into_iter().map(|(name, image)| {
             let preparation = SqlPreparation::charge(&name, image, None, self.service.memory())?;
             Ok((name, preparation))
@@ -810,7 +813,7 @@ impl SessionState {
             Some(held) => Some(held.judge(&self.cancellation).await),
             None => None,
         };
-        if session_state_step::snapshot_refused(judgement) { self.txn.fail(FailedBy::Snapshot); }
+        if let Some(cause) = transaction_step::snapshot_failure(judgement) { self.txn.fail(cause); }
     }
     pub fn rollback_tx(&mut self) -> Result<()> { self.ensure_open()?; self.abandon(); Ok(()) }
     pub fn rollback(&mut self) -> Result<()> {
@@ -1231,9 +1234,9 @@ impl SessionState {
         Ok(self.finish_submission(submitted, mode, observer, next_floor)?)
     }
     async fn send_submission(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey) -> std::result::Result<SubmittedTx, WriteEnd> {
-        match open {
-            Some(open) => self.service.commit_transaction(database, open, operations, options, commit, &self.work).await,
-            None => self.service.submit_scheduled(database, operations, options, commit, &self.work).await,
+        match transaction_step::submission_route(open) {
+            transaction_step::Submission::Commit(open) => self.service.commit_transaction(database, open, operations, options, commit, &self.work).await,
+            transaction_step::Submission::Schedule => self.service.submit_scheduled(database, operations, options, commit, &self.work).await,
         }
     }
     /// The transaction and the read floor that the session keeps once its writer has decided a commit. A submission that
