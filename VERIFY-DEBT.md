@@ -212,8 +212,9 @@ No proofs or negative controls ran.
 - [ ] `lake build` in `verification/rtdb`, with `RTDB.Trust.ReceiptScope`, and the `lean-authz-receipt-scope-*` cases in `verification/cases/lean-AuthzReceiptScope.json`.
   Needs a machine: the cases run through `verification/run.py`, with its artifacts. The queue builds the module.
   Already passed on these inputs: `lean/RTDB`, `lean/RTDB.Trust.ReceiptScope`.
-- [x] `python3 -B verification/rtdb/check_verus_bindings.py` exited 0 at `aedfc09245c` (2026-12-30) across 1,580 areas, 38,477 required function entries and 45,691 controls.
-  All 46,220 mutation patterns matched exactly once in their staged files.
+- [x] `squarepoint audit --only bindings` reported clean at `9658be6ce0c` and `python3 -B verification/rtdb/check_verus_bindings.py` exited 0 at `12bdd4126bc` (2026-12-30).
+  The audit covered 1,580 areas, 38,530 required function entries and 46,087 controls.
+  All 46,617 mutation patterns matched exactly once in their staged files.
   The checker read the pinned Datum revision `9fa0c996b8c6` from the local Cargo Git cache.
   In `w39_c01_steps`, all six production mounts resolved and the 38 controls named all 37 required functions as expected failures.
 - [ ] Run `RTDB_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py <area>` for each area in `verification/verus/`.
@@ -901,57 +902,57 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 ## Incoming
 
 - [ ] **test(bindings) Challenge 27 unplanted arms and operands in 11 thinly controlled areas (2026-12-30, unverified).**
-  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `term_walk`, `erase_fences`, `pass_state`, `w43_a20_steps`, `w33_c02_steps`, `w37_c01_steps`, `record_field`, `w43_a17_steps`, `w38_c02_steps`, `search_member` and `due_leave` centrally.
+  Run `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `term_walk`, `erase_fences`, `pass_state`, `w43_a20_steps`, `w33_c02_steps`, `w37_c01_steps`, `record_field`, `w43_a17_steps`, `w38_c02_steps`, `search_member` and `due_leave` centrally.
   Each control changes one function body and expects a postcondition failure in that function alone.
   The controls on `reaches` edit `algebra/join.rs`, which other areas also mount.
 
 - [ ] **test(bindings) Challenge ten decisions in seven thinly controlled areas (2026-12-30, unverified).**
-  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `kept_page`, `label_projection`, `live_iid_contents`, `quiet_values`, `session_told`, `w28_c12_steps` and `w36_c02_steps` centrally.
+  Run `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `kept_page`, `label_projection`, `live_iid_contents`, `quiet_values`, `session_told`, `w28_c12_steps` and `w36_c02_steps` centrally.
   Eight new controls change production bodies, one swaps the calls of a harness law and one strengthens a law to a false claim.
   Confirm that each control fails only the function it names.
 
 - [ ] **test(bindings) Bind authority disposal to recorded-cut evidence (2026-12-30, unverified).**
-  Run the bindings gate and full controls for `w42_a06_steps` centrally.
+  Run full controls for `w42_a06_steps` centrally.
   Confirm solver evidence for `witness_step::disposes` and the 11 new postcondition failures covering disposal, scan selection, visibility and replay.
 
 - [ ] **test(bindings) Bind writer cursor checks and witnessed expiry (2026-12-30, unverified).**
-  Run the bindings gate and full controls for `w33_c03_steps` and `log_retirement_row` centrally.
+  Run full controls for `w33_c03_steps` and `log_retirement_row` centrally.
   Confirm the two new required functions, six cursor postcondition failures and four expiry assertion failures.
   The caller supplies pin coverage, retention bounds, the optional deadline and the clock reading.
 
 - [ ] **test(bindings) Bind writer cursors to feed scans and full-page admission (2026-12-30, unverified).**
-  Run the bindings gate and full controls for `feed_delivery` centrally.
+  Run full controls for `feed_delivery` centrally.
   Three laws cover the saturated scan start, draining a split commit through an inclusive cut, and admitting repeated fragments at the delivery limit.
   One new control changes `WriterChangeCursor::first_version` at the final commit and nine change how the harness uses the mounted functions.
 
 - [ ] **test(bindings) Challenge founder settlement and lost-hold decisions in control_settlement and lose_run (2026-12-30, unverified).**
-  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `control_settlement` and `lose_run` centrally.
+  Run `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `control_settlement` and `lose_run` centrally.
   Eight new controls target production postconditions and six target the model and laws of the harnesses.
   Confirm that `a_late_writer_clears_the_slot` fails all three laws of `lose_run` and that each other new control fails only the function it names.
 
 - [ ] **test(bindings) Require version translation for fork roots and regional succession (2026-12-30, unverified).**
-  Run `python3 -B verification/rtdb/check_verus_bindings.py`, `python3 -B verification/rtdb/run_area.py fork_catalog --full-controls` and `python3 -B verification/rtdb/run_area.py regional_succession --full-controls` centrally.
+  Run `python3 -B verification/rtdb/run_area.py fork_catalog --full-controls` and `python3 -B verification/rtdb/run_area.py regional_succession --full-controls` centrally.
   The laws check the coordinates supplied to the mounted helpers.
   The callers still establish the root and certificate identities.
 
 - [ ] **test(bindings) Bind restore admission to reader intervals and reopen stored feed marks (2026-12-30, unverified).**
-  Run the bindings gate and full controls for `restore_cut` and `restored_at` centrally.
+  Run full controls for `restore_cut` and `restored_at` centrally.
   Three laws and 25 new controls cover both commit clocks, interval endpoints, cursor advancement and the feed mark round trip.
   The caller supplies the folded head, the last restore time and the scope facts.
 
 - [ ] **test(bindings) Bind recovery bucket keys and retention to their allocation (2026-12-30, unverified).**
-  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py recovery_bucket --full-controls` centrally.
+  Run `python3 -B verification/rtdb/run_area.py recovery_bucket --full-controls` centrally.
   Three laws and 25 controls cover key ownership, schedule admission and clock boundaries.
   The harness models the sorted regional pair and does not verify the caller's string sorting.
 
 - [ ] **test(bindings) Bind trim retries and receipts to the retirement frontier (2026-12-30, unverified).**
-  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/run_area.py log_retirement_row` centrally.
+  Run `python3 verification/rtdb/run_area.py log_retirement_row` centrally.
   Four new laws and ten controls exercise the mounted decisions together.
   The harness models the caller's maximum of the current confirmation and the receipt position.
   It does not verify the asynchronous edit loop or backend I/O.
 
 - [ ] **test(bindings) Require child reuse, operator labels and runtime schema selection in node_walk (2026-12-30, unverified).**
-  Run the bindings gate and full controls for `node_walk` centrally.
+  Run full controls for `node_walk` centrally.
   Four additional required functions and 32 controls cover rewrite order, physical lowering, key layouts and schema selection.
 
 - [ ] **test(bindings) Require staged edit admission in w14_c01_steps (2026-12-30, unverified).**
@@ -1035,7 +1036,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 -B verification/rtdb/run_area.py <area> --full-controls` for the six areas.
 
-- [ ] **test(bindings): require ordered window hits and candidate coverage in one_table (2026-12-30)** Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py one_table --full-controls` centrally.
+- [ ] **test(bindings): require ordered window hits and candidate coverage in one_table (2026-12-30)**
+  Run `python3 -B verification/rtdb/run_area.py one_table --full-controls` centrally.
   Confirm both required window proofs and the expected failures of the eleven new controls.
   The range provider still supplies ordered enumeration and the caller supplies the predicate contract.
 
