@@ -40,14 +40,13 @@ pub fn plan_receipt_to_wire(receipt: &PlanReceipt) -> proto::PlanReceipt {
 }
 
 pub fn plan_receipt_from_wire(wire: &proto::PlanReceipt) -> Result<PlanReceipt, Status> {
-    if !work_step::alternatives_fit(wire.rejected.len(), MAX_REJECTED_ALTERNATIVES) {
-        return Err(invalid("plan receipt exceeds bounded rejected alternatives"));
-    }
+    let alternatives = work_step::alternatives_step(&wire.rejected, MAX_REJECTED_ALTERNATIVES)
+        .ok_or_else(|| invalid("plan receipt exceeds bounded rejected alternatives"))?;
     let domain = plan_domain_from_wire(wire.domain)?;
     let chosen = physical_strategy_from_wire(wire.chosen)?;
     let basis = selection_basis_from_wire(wire.basis)?;
-    let mut rejected = Vec::with_capacity(wire.rejected.len());
-    for candidate in &wire.rejected {
+    let mut rejected = Vec::with_capacity(alternatives.len());
+    for candidate in alternatives {
         rejected.push(RejectedCandidate::new(
             physical_strategy_from_wire(candidate.strategy)?,
             rejection_reason_from_wire(candidate.reason)?,
@@ -404,7 +403,9 @@ mod tests {
         for (limit, expected) in [(0, 0), (1, 1), (3, 3), (usize::MAX, 3)] {
             let reported = work_step::reported(&alternatives, limit);
             assert_eq!(reported, &alternatives[..expected]);
-            assert!(work_step::alternatives_fit(reported.len(), limit));
+            assert_eq!(work_step::alternatives_step(reported, limit), Some(reported));
+            let original = work_step::alternatives_step(&alternatives, limit);
+            assert_eq!(original, (expected == alternatives.len()).then_some(alternatives.as_slice()));
         }
     }
 

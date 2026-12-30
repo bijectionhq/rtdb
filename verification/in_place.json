@@ -101,6 +101,7 @@
         "rtdb_adapter_api::evidence::floors::floors_step::statement_items": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::floors::floors_step::time_part": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::floors::floors_step::version_row": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
+        "rtdb_adapter_api::evidence::limit::Bound::ordinary_step": "rust/crates/adapter-api/src/evidence/limit.rs",
         "rtdb_adapter_api::evidence::lineage::lineage_w41_step::claim_of": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
         "rtdb_adapter_api::evidence::lineage::lineage_w41_step::is_restore": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
         "rtdb_adapter_api::evidence::observation::Asked::judge": "rust/crates/adapter-api/src/evidence/observation.rs",
@@ -444,6 +445,7 @@
         "rtdb_adapter_api::typed::work::work_step::optional_tag_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::requirement_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::access_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::alternatives_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::completed_receipt_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::completion": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -1778,6 +1780,20 @@
           "find": "transition && replacement && naming\n}",
           "replace": "transition && (replacement || naming)\n}",
           "defect": "Accept an event whose naming contradicts it when its replacement claim stands."
+        },
+        "ordinary_bound_drops_ceiling": {
+          "function": "rtdb_adapter_api::evidence::limit::Bound::ordinary_step",
+          "file": "rust/crates/adapter-api/src/evidence/limit.rs",
+          "find": "Bound::Ordinary { kind, limit } => Some((kind, limit)),",
+          "replace": "Bound::Ordinary { kind, limit: _ } => Some((kind, None)),",
+          "defect": "Discard a stated byte ceiling while retaining its limit kind."
+        },
+        "query_work_truncates_input": {
+          "function": "rtdb_adapter_api::typed::work::work_step::alternatives_step",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "if alternatives_fit(items.len(), limit) { Some(items) } else { None }",
+          "replace": "Some(reported(items, limit))",
+          "defect": "Decode just the prefix of an oversized plan receipt."
         },
         "query_work_alternatives_overflow": {
           "function": "rtdb_adapter_api::typed::work::work_step::alternatives_fit",

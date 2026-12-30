@@ -947,7 +947,7 @@ rust/crates/adapter-api/src/typed/work.rs	physical_strategy_from_wire	shell	Maps
 rust/crates/adapter-api/src/typed/work.rs	physical_strategy_to_wire	shell	maps each physical strategy variant to its matching protobuf variant
 rust/crates/adapter-api/src/typed/work.rs	plan_domain_from_wire	shell	Maps protobuf domains and hands required-tag admission to work_step::required.
 rust/crates/adapter-api/src/typed/work.rs	plan_domain_to_wire	shell	maps each plan domain variant to its matching protobuf variant
-rust/crates/adapter-api/src/typed/work.rs	plan_receipt_from_wire	shell	Decodes the bounded alternatives after alternatives_fit and returns only a well-formed typed receipt.
+rust/crates/adapter-api/src/typed/work.rs	plan_receipt_from_wire	shell	Allocates and decodes only the slice admitted by alternatives_step and returns only a well-formed typed receipt.
 rust/crates/adapter-api/src/typed/work.rs	plan_receipt_to_wire	shell	Encodes the chosen strategy and the prefix returned by work_step::reported.
 rust/crates/adapter-api/src/typed/work.rs	read_execution	shell	Decodes read_tags and only the fallback returned by fallback_tag_step for that access and executor.
 rust/crates/adapter-api/src/typed/work.rs	rejection_reason_from_wire	shell	Maps protobuf rejection reasons and hands required-tag admission to work_step::required.
@@ -7344,7 +7344,7 @@ rust/crates/client/src/arrow/refusal.rs	decode	shell	Checks status_detail_step a
 rust/crates/client/src/arrow/refusal.rs	encode_busy	shell	passes the diagnostic name and message to the shared anomaly codec
 rust/crates/client/src/arrow/refusal.rs	encode_row_page_unbounded	shell	Encodes the fixed ROW_PAGE_UNBOUNDED anomaly through the shared binary codec. The typed status and diagnose steps keep storage work separate from message size.
 rust/crates/client/src/arrow/refusal.rs	from	shell	Passes the original cut and work to admit_refusal_step before projecting the reason for diagnose_step.
-rust/crates/client/src/arrow/refusal.rs	limit_cause	shell	Projects ordinary and delivery bounds into read_limit, preserving malformed bounds as errors.
+rust/crates/client/src/arrow/refusal.rs	limit_cause	shell	Passes ordinary_step through read_limit with the original limit tag and preserves malformed evidence as an error.
 rust/crates/client/src/arrow/refusal.rs	selection_cause	shell	Passes the original scope to gone_step, projects other payloads and delegates bare tags to read_cause_step.
 rust/crates/client/src/capabilities.rs	has	shell	looks a name up in the set
 rust/crates/client/src/capabilities.rs	is_name	shell	refuses an empty name; capabilities_step::is_name_byte decides each byte

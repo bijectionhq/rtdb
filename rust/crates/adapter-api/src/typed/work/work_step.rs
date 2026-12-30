@@ -64,6 +64,15 @@ pub(super) fn alternatives_fit(count: usize, limit: usize) -> bool {
     count <= limit
 }
 
+/// A decoder must reject an oversized list before reserving space.
+/// Unlike the encoder it cannot truncate the evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if items@.len() <= limit { Some(items) } else { None },
+))]
+pub(super) fn alternatives_step<T>(items: &[T], limit: usize) -> Option<&[T]> {
+    if alternatives_fit(items.len(), limit) { Some(items) } else { None }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (fallback ==> exact),
 ))]

@@ -3,10 +3,31 @@ use rtdb_wire::admission_rule::{DeliveryLimit, LimitClass, cell_delivery, delive
 pub use rtdb_wire::admission_rule::{Delivery, Malformed};
 use crate::v1::tables::refusal::{LimitExceeded, LimitKind, feed_item_position::Position};
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, PartialEq)]
-pub enum Bound {
-    Ordinary { kind: LimitKind, limit: Option<u64> },
+pub enum Bound<K> {
+    Ordinary { kind: K, limit: Option<u64> },
     Delivery { item: Delivery, bytes: u64 },
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<K> Bound<K> {
+    /// A delivery ceiling belongs to a particular feed item and cannot bound a read page.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        match self {
+            Bound::Ordinary { kind, limit } => out == Some((kind, limit)),
+            Bound::Delivery { .. } => out is None,
+        },
+    ))]
+    pub fn ordinary_step(self) -> Option<(K, Option<u64>)> {
+        match self {
+            Bound::Ordinary { kind, limit } => Some((kind, limit)),
+            Bound::Delivery { .. } => None,
+        }
+    }
 }
 
 fn limit_class(kind: LimitKind) -> LimitClass {
@@ -18,7 +39,7 @@ fn limit_class(kind: LimitKind) -> LimitClass {
 }
 
 impl LimitExceeded {
-    pub fn admitted_bound(&self) -> Result<Bound, Malformed> {
+    pub fn admitted_bound(&self) -> Result<Bound<LimitKind>, Malformed> {
         let kind = LimitKind::try_from(self.kind).map_err(|_| Malformed::UnknownClass)?;
         let class = limit_class(kind);
         let (item, bytes) = match delivery_limit(class, self.feed_item.as_ref(), self.limit) {
@@ -46,6 +67,16 @@ impl LimitExceeded {
 mod tests {
     use super::*;
     use crate::v1::tables::refusal::{FeedItemPosition, feed_item_position::Cell};
+
+    #[test]
+    fn ordinary_bounds_preserve_absent_and_zero_limits_but_exclude_feed_bytes() {
+        for limit in [None, Some(0), Some(u64::MAX)] {
+            let bound = Bound::Ordinary { kind: LimitKind::PageBytes, limit };
+            assert_eq!(bound.ordinary_step(), Some((LimitKind::PageBytes, limit)));
+        }
+        let item = Delivery::Cell { database: [1; 16], head_version: 3, source_id: 7, source_sequence: 9 };
+        assert_eq!(Bound::<LimitKind>::Delivery { item, bytes: 42 }.ordinary_step(), None);
+    }
 
     #[test]
     fn row_delivery_preserves_refusal_order_and_event_identity() {

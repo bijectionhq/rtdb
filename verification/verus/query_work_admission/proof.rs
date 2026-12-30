@@ -57,8 +57,8 @@ fn completed_join_requires_accounting(
 fn rejection_window_preserves_admitted_evidence<T>(items: &[T], limit: usize) {
     let fits = work_step::alternatives_fit(items.len(), limit);
     let wire = work_step::reported(items, limit);
-    let accepted = work_step::alternatives_fit(wire.len(), limit);
-    assert(accepted);
+    let accepted = work_step::alternatives_step(wire, limit);
+    assert(accepted == Some(wire));
     assert((wire@ == items@) == fits);
 }
 }

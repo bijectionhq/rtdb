@@ -2430,7 +2430,8 @@ class ProtocolsShellTests(ShellCase):
         absent = "executor and fallback allow only the named unspecified tag to stand for absence"
         for law, original, mutant in (
             (bounds, "reported(&receipt.rejected, MAX_REJECTED_ALTERNATIVES)", "reported(&receipt.rejected, usize::MAX)"),
-            (bounds, "alternatives_fit(wire.rejected.len(),", "alternatives_fit(0,"),
+            (bounds, "alternatives_step(&wire.rejected,", "alternatives_step(&[],"),
+            (bounds, "for candidate in alternatives {", "for candidate in &wire.rejected {"),
             (bounds, "if !receipt.is_well_formed()", "if false"),
             (absent, 'work_step::optional_tag_step(decoded).map_err(|_| invalid("unknown query work executor"))', 'Ok(decoded.unwrap_or(None))'),
             (absent, 'work_step::optional_tag_step(decoded).map_err(|_| invalid("unknown query work exact fallback"))', 'Ok(decoded.unwrap_or(None))'),

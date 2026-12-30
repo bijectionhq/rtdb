@@ -1,6 +1,6 @@
 use rtdb_value::error::{Anomaly, BusyKind, Kind};
 use rtdb_wire::{error::v1::Error, error_codec::decode_error_bytes, fields};
-use rtdb_adapter_api::{v1::tables::{self as wire, Reason, refusal::{LimitKind}}, evidence::limit::Bound};
+use rtdb_adapter_api::v1::tables::{self as wire, Reason, refusal::LimitKind};
 use super::arrow_w39_step;
 
 pub use rtdb_wire::error_codec::ERROR_HEADER;
@@ -25,9 +25,8 @@ pub use refusal_step::{ReadError, ReadStatus};
 use refusal_step::Cause;
 
 fn limit_cause(error: wire::refusal::LimitExceeded) -> Cause {
-    refusal_step::read_limit(error.admitted_bound().map(|bound| match bound {
-        Bound::Ordinary { kind, limit } => Some((kind as i32, limit)),
-        Bound::Delivery { .. } => None,
+    refusal_step::read_limit(error.admitted_bound().map(|bound| {
+        bound.ordinary_step().map(|(kind, limit)| (kind as i32, limit))
     }))
 }
 

@@ -21,6 +21,7 @@
     "proof::work_step::optional_tag_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::required": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::reported": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::alternatives_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::rejection_window_preserves_admitted_evidence": "verification/verus/query_work_admission/proof.rs",
     "proof::work_step::joined_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -394,6 +395,15 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "query_work_decodes_truncated_evidence": {
+      "defect": "Admit an oversized receipt by keeping just its bounded prefix.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "find": "if alternatives_fit(items.len(), limit) { Some(items) } else { None }",
+        "replace": "Some(reported(items, limit))"
+      }],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "function": "alternatives_step", "category": "postcondition not satisfied"}]
     },
     "any_number_of_alternatives_fits": {
       "defect": "A list of alternatives fits whatever its limit is.",
