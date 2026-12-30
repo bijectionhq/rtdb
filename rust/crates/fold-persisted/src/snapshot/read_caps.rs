@@ -12,8 +12,7 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 /// The last position and the last system time that a read shows. None sets no limit.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ReadCaps {
     pub position: Option<Version>,

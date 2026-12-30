@@ -87,6 +87,10 @@ pub use segment::timer_precision;
 
 #[path = "../../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
+#[path = "../../../../rust/crates/scalar/src/lawful_keys.rs"]
+mod lawful_keys;
+#[path = "../../../../rust/crates/scalar/src/timestamp_order.rs"]
+mod timestamp_order;
 
 #[path = "../../../../rust/crates/domain/src/lapse/deadline.rs"]
 mod deadline;

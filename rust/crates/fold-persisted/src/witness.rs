@@ -9,8 +9,7 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 /// The already widened time bound used for expiry of receipts and pins.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HeadWitness(pub Option<Timestamp>);
 

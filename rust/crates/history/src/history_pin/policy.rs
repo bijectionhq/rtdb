@@ -185,8 +185,8 @@ pub(super) fn first_to_hold(places: &[(u64, Timestamp)]) -> Option<usize> {
 /// A folded pin: it holds history from `time` while the folded keeper-witnessed lower bound is below `expires`.
 /// `at` is the position of the record that first set it, which a repeat of the same pin answers with, and `after` the
 /// feed cursor a feed hold was taken from, which a repeat must name exactly.
-#[derive(Clone, Copy, Debug)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, Serialize, Deserialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct HistoryPinState {
     pub time: Timestamp,
@@ -253,8 +253,8 @@ impl SettlesOn {
 /// once the folded keeper-witnessed lower bound reaches it, no grant can order the request (`TimeWindowFilledAtGrant`,
 /// with the writer refusing an armed request whose window outlasts the fence), so the register settles it as a definite
 /// refusal ([`super::past_fence`], `spec/history.allium` `PinFenceSettlement`). An armed pin is a waiting record, never a lapse.
-#[derive(Clone, Copy, Debug, Hash)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, Serialize, Deserialize))]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct PinSettling {
     pub request: [u8; 32],

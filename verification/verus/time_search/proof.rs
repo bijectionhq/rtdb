@@ -14,6 +14,10 @@ pub mod coord { pub use crate::{database::Version, line::{Lsn, WriterEpoch}}; }
 
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
+#[path = "../../../rust/crates/scalar/src/lawful_keys.rs"]
+mod lawful_keys;
+#[path = "../../../rust/crates/scalar/src/timestamp_order.rs"]
+mod timestamp_order;
 
 #[path = "../../../rust/crates/storage-encoding/src/restore_interval.rs"]
 pub mod interval;

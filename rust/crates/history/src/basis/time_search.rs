@@ -26,8 +26,7 @@ pub(super) struct Candidates {
 }
 
 /// The search for the last version that `asked` has seen: the state that a read as of that instant shows.
-#[derive(Clone, Copy, Debug)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct LastSeen {
     pub(super) asked: Timestamp,
@@ -36,8 +35,7 @@ pub(super) struct LastSeen {
 }
 
 /// The search for the first version that reaches `asked`: the lowest one that a floor at that instant leaves readable.
-#[derive(Clone, Copy, Debug)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct FirstReached {
     pub(super) asked: Timestamp,

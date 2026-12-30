@@ -10,6 +10,10 @@ mod big_endian;
 
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
+#[path = "../../../rust/crates/scalar/src/lawful_keys.rs"]
+mod lawful_keys;
+#[path = "../../../rust/crates/scalar/src/timestamp_order.rs"]
+mod timestamp_order;
 
 #[path = "../../../rust/crates/session/src/txn/budget.rs"]
 mod budget;
