@@ -5,8 +5,8 @@
 use vstd::prelude::*;
 
 /// A closed unit that is looked for, and the legal deadline of its erase in microseconds.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Due {
     pub unit: [u8; 32],
     pub erase_by: i64,

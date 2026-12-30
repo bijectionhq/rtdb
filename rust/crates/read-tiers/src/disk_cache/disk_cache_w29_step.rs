@@ -9,8 +9,8 @@
 use vstd::prelude::*;
 
 /// The part of one block that a read asked for, and where the block ends, as positions in the object.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct BlockSpan {
     pub(super) start: u64,
     pub(super) end: u64,

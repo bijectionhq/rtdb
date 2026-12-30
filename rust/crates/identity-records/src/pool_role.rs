@@ -21,6 +21,7 @@ use vstd::prelude::*;
 /// sends no cell act. The processes of the two reserved pools are kinds of their own, so no check that admits a member
 /// admits one of them. The issuance function decides the role from the caller's platform identity, so a process never
 /// takes it from its own configuration.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]

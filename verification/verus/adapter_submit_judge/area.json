@@ -410,7 +410,10 @@
     "final_level_forgets_exposure": {
       "defect": "Compute the final level from the group balance alone.",
       "mutate": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "find": "            exposure + balance(history(ops, group), history(ops, group).len() as int) == level(ops, group, exposure, ops.len() as int),\n", "replace": "            exposure + balance(history(ops, group), history(ops, group).len() as int) == level(ops, group, exposure, ops.len() as int), balance(history(ops, group), history(ops, group).len() as int) == level(ops, group, exposure, ops.len() as int),\n"}],
-      "expect": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "function": "crossing_is_overrun", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/query/src/judge/bounds/debits.rs", "function": "crossing_is_overrun", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/query/src/judge/bounds/debits.rs", "function": "crossing_is_overrun", "category": "precondition not satisfied"}
+      ]
     },
     "a_word_never_ends_a_scope": {
       "defect": "Promise that bytes always follow a word.",
@@ -668,6 +671,11 @@
           "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "scope_key",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "scope_key",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -3616,7 +3624,10 @@
     "a_joined_run_adds_nothing": {
       "defect": "The later of two adjacent runs claims to change nothing.",
       "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/span.rs", "find": "net(left + right) == net(left) + net(right),", "replace": "net(left + right) == net(left),"}],
-      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/span.rs", "function": "joined", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/bounds/src/bound/timeline/span.rs", "function": "joined", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/bounds/src/bound/timeline/span.rs", "function": "then", "category": "assertion failed"}
+      ]
     },
     "no_prefix_reaches_the_highest": {
       "defect": "Every prefix claims to stay below the highest one.",

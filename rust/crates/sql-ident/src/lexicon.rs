@@ -12,8 +12,8 @@
 use vstd::prelude::*;
 
 /// Classification of an SQL keyword in the RTDB grammar.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeywordClass {
     /// Reserved SQL keyword (cannot be used as an unquoted column/table identifier without special context).
     Reserved,
@@ -26,8 +26,8 @@ pub enum KeywordClass {
 }
 
 /// Static RTDB SQL keyword vocabulary.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Keyword {
     pub canonical: &'static str,
     pub class: KeywordClass,

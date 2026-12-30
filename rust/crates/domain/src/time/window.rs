@@ -39,9 +39,9 @@ impl TrustedTime {
     pub fn timestamp(self) -> Timestamp { Timestamp(self.bound_us) }
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct TimeWindow {
     lower: TrustedTime,
     upper: Timestamp,

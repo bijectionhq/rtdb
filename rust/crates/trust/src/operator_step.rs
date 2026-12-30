@@ -8,8 +8,8 @@
 use vstd::prelude::*;
 
 /// Whether an operation can change durable state.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OperatorEffect {
     Read,
     Write,
@@ -35,8 +35,8 @@ pub(crate) enum Use {
 }
 
 /// The exact Cell, founder, database, route or extension target an operation names.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OperatorTarget {
     Accounts { account: Option<String> },
     Recovery { source: String },

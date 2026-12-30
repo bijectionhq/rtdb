@@ -163,7 +163,7 @@
         {
           "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "    Some(row)\n}",
-          "replace": "    Some(id.to_vec())\n}"
+          "replace": "    let mut v = Vec::new(); v.extend_from_slice(id); Some(v)\n}"
         }
       ],
       "expect": [
@@ -197,7 +197,7 @@
         {
           "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "{ ordered_component(place) }",
-          "replace": "{ place.to_vec() }"
+          "replace": "{ let mut v = Vec::new(); v.extend_from_slice(place); v }"
         }
       ],
       "expect": [
@@ -214,7 +214,7 @@
         {
           "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "    let end = after_row(key);",
-          "replace": "    let end = key.to_vec();"
+          "replace": "    let mut end = Vec::new(); end.extend_from_slice(key);"
         }
       ],
       "expect": [
@@ -316,7 +316,7 @@
         {
           "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "rtdb_storage_encoding::key_span::unit_entry(digest, key)",
-          "replace": "key.to_vec()"
+          "replace": "{ let mut v = Vec::new(); v.extend_from_slice(key); v }"
         }
       ],
       "expect": [
@@ -333,7 +333,7 @@
         {
           "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "rtdb_storage_encoding::key_span::entry_row(entry)",
-          "replace": "Some(entry.to_vec())"
+          "replace": "{ let mut v = Vec::new(); v.extend_from_slice(entry); Some(v) }"
         }
       ],
       "expect": [
@@ -514,7 +514,7 @@
         {
           "file": "rust/crates/typed-index/src/seek/reach.rs",
           "function": "prefix_entries",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },

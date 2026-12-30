@@ -24,8 +24,8 @@ pub enum PlacedBy {
 }
 
 /// The value that places a row.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: row_placing
 pub enum Locality<I> {
     Home,
@@ -48,8 +48,8 @@ pub enum Keyed {
 }
 
 /// Where a delete or an erase addresses its row.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: row_placing
 pub enum Addressed<I> {
     /// By its `_id`, from which its iid follows.

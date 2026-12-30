@@ -9,8 +9,8 @@
 use vstd::prelude::*;
 
 /// Key-range mode resolved by `Keys::of`.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeysRangeMode {
     Empty,
     FromStart,
@@ -18,8 +18,8 @@ pub enum KeysRangeMode {
 }
 
 /// Abstract classification of one side's front item in `diff`.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum DiffFrontKind {
     Empty,
     Page,
@@ -27,8 +27,8 @@ pub enum DiffFrontKind {
 }
 
 /// One step of the lock-step tree diff loop in `diff`.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum DiffAction {
     Done,
     EmitRemoved,

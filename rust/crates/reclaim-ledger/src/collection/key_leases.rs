@@ -7,6 +7,7 @@
 use vstd::prelude::*;
 
 /// Which erases a punctured or retired upload, image, or payload keyring can still affect until its `L_KEY` lease lapses.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields))]
@@ -23,6 +24,7 @@ pub enum LeaseScope {
 }
 
 /// One witnessed `L_KEY` lease deadline recorded when an upload, image, or staged-payload keyring is punctured or retired.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]

@@ -10,8 +10,8 @@
 use vstd::prelude::*;
 
 /// What a configured grant answers to a request.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Grant {
     /// It holds every right that the request needs.
     Whole,
@@ -22,8 +22,8 @@ pub enum Grant {
 }
 
 /// The path by which a write reaches its database.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: write_rights
 pub enum WritePath {
     /// Native Transact, which names its effects. One without effects only validates.
@@ -35,8 +35,8 @@ pub enum WritePath {
 }
 
 /// What a write does, as far as its rights depend on it.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: write_rights
 pub struct WriteUse {
     /// An effect of either branch erases.
@@ -55,6 +55,7 @@ impl WriteUse {
     pub fn unknown() -> Self { Self { erases: false, writes: true, reads: true } }
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Ord, PartialOrd, Hash)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
@@ -96,8 +97,8 @@ impl Right {
     ];
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RightSet(u16);
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

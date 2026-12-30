@@ -9,15 +9,15 @@ use rtdb_value::{time::Interval, timestamp::Timestamp};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ValidTime {
     Literal(Interval),
     Relative { from: ValidTimeBound, to: ValidTimeBound },
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ValidTimeBound {
     Instant(Timestamp),
     /// Microseconds after the commit time.
@@ -31,8 +31,8 @@ impl ValidTime {
 }
 
 /// The interval of a row write, or why it has none.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Written {
     Over(Timestamp, Timestamp),
     /// A bound is no timestamp.

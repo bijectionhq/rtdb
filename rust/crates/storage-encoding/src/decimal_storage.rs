@@ -30,6 +30,6 @@ pub fn decimal_storage_scale(scale: i32) -> i8 {
 }
 
 /// Logical decimal metadata; signed precision and scale do not constrain the physical coefficient until an ordinary write.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct DecimalParameters { pub precision: i32, pub scale: i32, pub bit_width: u16 }

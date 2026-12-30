@@ -8,6 +8,7 @@ use super::coefficient_step as step;
 pub use arrow_buffer::i256 as Coefficient;
 
 #[cfg(not(feature = "arrow"))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Coefficient([u8; 32]);
 

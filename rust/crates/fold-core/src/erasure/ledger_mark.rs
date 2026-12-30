@@ -18,6 +18,7 @@ type Line = ([u8; 16], Option<u64>);
 /// The newest entry of each erase ledger of a lineage chain, by issuer, ascending; `None` for a
 /// ledger with no entry. Absent never defaults: callers construct a mark explicitly from observed
 /// ledgers or [`Self::empty`] when a chain has no issuers.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]

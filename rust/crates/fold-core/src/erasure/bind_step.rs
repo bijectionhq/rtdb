@@ -24,8 +24,8 @@ use super::{
 use super::{join_step::{at, met, one_more_is_met, pairs_walk, sound, walks}, mark_step::takes, posting_step::decided_here};
 
 /// A ledger erase keeps its issuer and source coordinate until it is projected onto a receiving history.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct LedgerBoundary {
     pub issuer: [u8; 16],
     pub version: Version,
@@ -33,8 +33,8 @@ pub struct LedgerBoundary {
     pub target: LedgerTarget,
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LedgerTarget {
     Whole { ordinal: u64 },
     /// The exact versions the erase named, ascending.
@@ -43,15 +43,15 @@ pub enum LedgerTarget {
 
 /// The ledger entries that name one row, ascending, in one allocation that every copy of the masks shares: a chain holds
 /// one of these for each row it ever erased.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RowBoundaries(pub(super) Arc<[LedgerBoundary]>);
 
 /// One table's masks: its erased iids, each with the latest erase mark at or below which its versions read as absent,
 /// and its exactly erased versions, each with the admission time of the erase that named it.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, PartialEq, Eq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ErasedIids {
     pub erased: BTreeMap<Iid, EraseMark>,
     /// One flat map: a map for each iid would spend a whole node on a row of one version.

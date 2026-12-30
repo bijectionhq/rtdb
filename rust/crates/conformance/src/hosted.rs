@@ -4,6 +4,7 @@
 use vstd::prelude::*;
 
 /// Cases that require a hosted fixture alongside the portable vector corpus.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug)]
 // lean-link: hosted_case
 pub enum HostedCase {

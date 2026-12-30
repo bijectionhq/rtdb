@@ -9,8 +9,8 @@
 use vstd::prelude::*;
 
 /// What one part of a footprint holds of the place of the row.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Part {
     /// The rows of named places, and whether this place is one.
     Rows(bool),
@@ -21,8 +21,8 @@ pub enum Part {
 }
 
 /// What the selection of the answer says of the row.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Asked {
     /// The selection takes the row.
     pub selected: bool,

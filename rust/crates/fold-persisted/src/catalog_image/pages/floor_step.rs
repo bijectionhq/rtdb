@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use vstd::prelude::*;
 
 /// The history floor of a catalog, in microseconds. Only a rise and an image change it.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]

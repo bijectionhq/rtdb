@@ -7,8 +7,8 @@
 use vstd::prelude::*;
 
 /// Pure classification of how a queried term's document frequency is served across admitted partitions.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum RareMode {
     Published,
     Exact,
@@ -16,8 +16,8 @@ pub(crate) enum RareMode {
 }
 
 /// Pure decision for rewinding a place's epochs to a restore cap.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum RestoreCapAction {
     BeforeSince,
     AlreadyWithinCap,
@@ -25,8 +25,8 @@ pub(crate) enum RestoreCapAction {
 }
 
 /// Overlap between a sample radix-tree node's `[first, last]` span and a target inclusive range.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum NodeOverlap {
     Disjoint,
     Covered,

@@ -14,6 +14,7 @@ pub const MAX_COVERAGE_RANGES: usize = 16;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const NIL_ID: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
@@ -26,8 +27,8 @@ pub enum Coverage {
     Database { id: [u8; 16], birth_key: Vec<u8> },
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AccessTarget<'a> {
     /// A pool-wide act at the pool that serves it.
     Pool,

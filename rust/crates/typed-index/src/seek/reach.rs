@@ -102,7 +102,15 @@ proof fn place_begins(digest: Seq<u8>, at: Seq<u8>, place: Seq<u8>, id: Seq<u8>)
     }
     if extends(key, front) {
         let suffix = key.skip(front.len() as int);
-        assert(row_key_spec(place, id) =~= row_key_spec(at, suffix));
+        assert(row_key_spec(place, id) =~= row_key_spec(at, suffix)) by {
+            assert(row_key_spec(place, id).len() == row_key_spec(at, suffix).len());
+            assert forall|j: int| 0 <= j < row_key_spec(place, id).len() implies
+                row_key_spec(place, id)[j] == row_key_spec(at, suffix)[j] by {
+                if j < ordered_spec(at).len() {
+                    assert(key[digest.len() + j] == front[digest.len() + j]);
+                }
+            }
+        };
         rtdb_storage_encoding::row_key::one_row(place, id, at, suffix);
         assert(place =~= at);
     }

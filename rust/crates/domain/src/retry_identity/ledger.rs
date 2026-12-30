@@ -40,8 +40,8 @@ pub const MIN_BOUNDED_LEDGER_BYTES: usize = HORIZON_BYTES + MIN_NONCE_BYTES;
 pub const MAX_LEDGER_BYTES: usize = 64;
 
 /// The public boundary maps these distinctions to INVALID_RETRY_IDENTITY.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Invalid {
     Empty,
     TooLong,
@@ -88,22 +88,22 @@ impl Invalid {
 }
 
 /// A perpetual retry identity. The leading zero is separate from every payload byte.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PerpetualIdentity {
     bytes: Vec<u8>,
 }
 
 /// A bounded retry identity. Its horizon is the low 63 bits of its big-endian prefix.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct BoundedIdentity {
     bytes: Vec<u8>,
 }
 
 /// Sealed retry identity carrying its lifetime class explicitly.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RetryIdentity {
     Perpetual(PerpetualIdentity),
     Bounded(BoundedIdentity),
@@ -125,9 +125,9 @@ impl Clone for RetryIdentity {
 }
 
 /// Verdict for a fresh attempt, after proving the receipt slot is empty.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: key_admission
 pub enum RetryWindow {
     Open,
@@ -137,8 +137,8 @@ pub enum RetryWindow {
 
 /// What remains of the key on a stored receipt. Only redaction allows the
 /// horizon column to stand in for the original key.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ReceiptKey<'a> {
     Visible(&'a [u8]),
     Redacted,

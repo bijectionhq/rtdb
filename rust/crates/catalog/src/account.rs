@@ -72,8 +72,8 @@ pub struct Grants {
 
 /// The sources whose every row is accounted for, and the rows kept of them, all of one database. A source is an input
 /// file of a rewrite, or the versions a flush takes. Only [`Accounted::settle`] adds one.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Accounted<S> {
     database: DatabaseId,
     sources: Vec<S>,
@@ -82,8 +82,8 @@ pub struct Accounted<S> {
 }
 
 /// The outputs hold every row that was kept of every source. Only [`Accounted::written`] makes one.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Written<S> {
     database: DatabaseId,
     sources: Vec<S>,
@@ -93,8 +93,8 @@ pub struct Written<S> {
 
 /// The stored files record every row that was kept of `sources`. The publication that retires the sources, or ends the
 /// log's claim on them, takes them from here. Only [`Written::recorded`] makes one.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct KeptRows<S> {
     sources: Vec<S>,
     tallies: Vec<Tally>,

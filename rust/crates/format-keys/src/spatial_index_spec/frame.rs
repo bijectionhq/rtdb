@@ -21,8 +21,8 @@ pub(super) fn partition_column(bytes: usize, reserved: bool, fresh: bool) -> boo
 }
 
 /// Why bytes are no declaration.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Misread {
     Shape,
     Length,

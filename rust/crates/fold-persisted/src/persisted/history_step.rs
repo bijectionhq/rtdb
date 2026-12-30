@@ -12,8 +12,8 @@ use vstd::prelude::*;
 
 /// Where a fork cuts its parent's history: at its head, as of a system time, through a committed position,
 /// or at a bitemporal `(valid_time, system_time)` coordinate.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ForkFrom {
     Head,
     AsOf(Timestamp),

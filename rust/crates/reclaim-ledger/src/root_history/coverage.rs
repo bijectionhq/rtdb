@@ -13,6 +13,7 @@ use vstd::prelude::*;
 /// A registered root is its physical position and catalog digest.
 pub type RegisteredRoot = (u64, [u8; 32]);
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
@@ -26,6 +27,7 @@ pub(crate) enum Coverage {
 
 /// The same physical key carries different evidence in a replay fold
 /// and in a register. Only the former needs control positions.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
@@ -51,8 +53,8 @@ pub(crate) const NO_ROOT: [u8; 32] = [
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*digest != NO_ROOT)))]
 pub(crate) fn names_root(digest: &[u8; 32]) -> bool { *digest != NO_ROOT }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RootHistory {
     pub(crate) publications: Vec<super::publication::Publication>,
     // Strictly ordered by physical cut, independent of publication order.
@@ -61,6 +63,7 @@ pub struct RootHistory {
 
 /// Certified inside the root object. Its own publication is strictly later.
 /// Only the newest basis and still-required segment bases cross a clean.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]

@@ -2118,6 +2118,13 @@ fn standard_value(end: u32, key: u32) -> Option<u32> {
     let phase = map_phase(key);
     if end <= phase { return None; }
     let last = end - 1;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let step = last - (last - phase) % 24;
+        assert(step < end && end <= step + 24 && (step * 7) % 24 == key) by (nonlinear_arith)
+            requires key < 24, phase == (key * 7) % 24, end > phase, last == end - 1,
+                step == last - (last - phase) % 24;
+    }
     Some(last - (last - phase) % 24)
 }
 
@@ -2130,6 +2137,13 @@ fn last_set_edit(end: u32, item: u32) -> Option<u32> {
     let phase = set_phase(item);
     if end <= phase { return None; }
     let last = end - 1;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let step = last - (last - phase) % 11;
+        assert(step < end && end <= step + 11 && (step * 5) % 11 == item) by (nonlinear_arith)
+            requires item < 11, phase == (item * 9) % 11, end > phase, last == end - 1,
+                step == last - (last - phase) % 11;
+    }
     Some(last - (last - phase) % 11)
 }
 

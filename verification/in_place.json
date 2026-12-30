@@ -209176,7 +209176,7 @@
           "function": "rtdb_typed_index::seek::keys::places_key",
           "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "{ ordered_component(place) }",
-          "replace": "{ place.to_vec() }",
+          "replace": "{ let mut v = Vec::new(); v.extend_from_slice(place); v }",
           "defect": "Indexes the raw place without escaping zeros or adding its terminator."
         },
         "row_point_includes_no_row": {
@@ -209258,14 +209258,14 @@
           "function": "rtdb_typed_index::seek::keys::posted_key",
           "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "rtdb_storage_encoding::key_span::unit_entry(digest, key)",
-          "replace": "key.to_vec()",
+          "replace": "{ let mut v = Vec::new(); v.extend_from_slice(key); v }",
           "defect": "Stores the row key outside its unit prefix."
         },
         "unit_row_retains_digest": {
           "function": "rtdb_typed_index::seek::keys::unit_row",
           "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "rtdb_storage_encoding::key_span::entry_row(entry)",
-          "replace": "Some(entry.to_vec())",
+          "replace": "{ let mut v = Vec::new(); v.extend_from_slice(entry); Some(v) }",
           "defect": "Returns the entire posting as the row key."
         },
         "whole_range_stops_at_zero": {
@@ -209279,7 +209279,7 @@
           "function": "rtdb_typed_index::seek::keys::entry_row",
           "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "    Some(row)\n}",
-          "replace": "    Some(id.to_vec())\n}",
+          "replace": "    let mut v = Vec::new(); v.extend_from_slice(id); Some(v)\n}",
           "defect": "Returns the opaque id without its ordered place."
         },
         "entry_row_rejects_empty_id": {

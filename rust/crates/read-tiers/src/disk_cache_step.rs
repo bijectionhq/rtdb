@@ -21,8 +21,8 @@ pub const MAX_CACHE_RECORD_KEY_BYTES: usize = 4096;
 pub const CHECKSUM_BYTES: u64 = 4;
 
 /// Action chosen by one step of the second-chance FIFO region eviction loop.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EvictAction {
     Stop,
     RequeueActive,

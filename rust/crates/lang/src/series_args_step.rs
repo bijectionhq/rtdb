@@ -66,8 +66,8 @@ pub(crate) enum SeriesInput<'a> {
     Other,
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Member<'a> { Integer, Date, Timestamp(TimeUnit, Option<&'a str>), Mismatch }
 
 #[cfg(verus_keep_ghost)]

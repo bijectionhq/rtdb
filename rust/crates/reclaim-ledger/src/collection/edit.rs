@@ -68,8 +68,8 @@ pub(super) struct Edited {
 /// between the two calls. A writer of a later epoch can. So it licenses no edit: [`RootRegister::edited`] decides again on
 /// the register it changes, and answers a stale admission with [`Refused::Fenced`] or [`Refused::Regressed`]. A stale
 /// admission costs a sealed head that is not registered, never a covered root.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ParkAdmission {
     database: u128,
     epoch: u64,
@@ -81,8 +81,8 @@ pub struct ParkAdmission {
 /// Only a landed edit gives it, so a root object is put after its registration ([`super::CollectionRecords::stage_boundary`],
 /// [`super::CollectionRecords::register_writer_roots`]). A later edit can let the root go, so the put asks the register again
 /// once it has its claim.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct StagedRoot {
     pub(super) database: u128,
     pub(super) epoch: u64,

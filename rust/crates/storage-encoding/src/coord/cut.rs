@@ -12,6 +12,7 @@ use vstd::prelude::*;
 /// be numerically lower than the source's at the same history. So a cut has no `PartialOrd` or `Ord`, and a comparison
 /// of cuts from two databases does not compile; [`Cut::order`] answers `None` across databases (Bijection Phase 2E
 /// wave-4 #1).
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Hash)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename = "Basis"))]
@@ -63,6 +64,7 @@ impl Cut {
 }
 
 /// An applied transaction cut: the position a request reads or writes at, and its system time.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]

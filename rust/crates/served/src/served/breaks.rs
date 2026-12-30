@@ -8,8 +8,8 @@
 use vstd::prelude::*;
 
 /// An open or an append of the served log that began and has not succeeded.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Break<C> {
     /// The number advances with each new break until it reaches `u64::MAX`.
     pub number: u64,

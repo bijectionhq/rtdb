@@ -15,8 +15,8 @@ use vstd::prelude::*;
 pub(super) fn above_frontier(position: u64, frontier: u64) -> bool { position > frontier }
 
 /// How far the settlement of a tail has come, without its positions.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Phase {
     Empty,
     Open,

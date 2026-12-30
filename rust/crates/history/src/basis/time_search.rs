@@ -18,16 +18,16 @@ use super::time_span::{chained, stretch, unbroken, while_undone};
 use crate::basis::RestoreLink;
 
 /// The versions, both ends included, among which the one that a search looks for still lies.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Candidates {
     pub(super) first: u64,
     pub(super) last: u64,
 }
 
 /// The search for the last version that `asked` has seen: the state that a read as of that instant shows.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct LastSeen {
     pub(super) asked: Timestamp,
     /// `asked` has seen the first of them, and none after the last.
@@ -35,8 +35,8 @@ pub(super) struct LastSeen {
 }
 
 /// The search for the first version that reaches `asked`: the lowest one that a floor at that instant leaves readable.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct FirstReached {
     pub(super) asked: Timestamp,
     /// The answer of an earlier search. It changes which versions are asked for, never the answer.

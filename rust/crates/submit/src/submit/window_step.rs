@@ -69,6 +69,7 @@ pub open spec fn within_verdict(within: Option<WindowBounds>, assigned: i64) -> 
 }
 
 /// Which side of a history window an assigned history time fell outside.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
@@ -79,8 +80,8 @@ pub enum WindowSide {
 }
 
 /// Bounds of a non-empty half-open history window `[not_before, before)`.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: adapter_window
 pub enum WindowBounds {
     NotBefore(i64),
@@ -129,8 +130,8 @@ pub fn judge_window(window: WindowBounds, assigned: i64) -> Result<(), WindowSid
 }
 
 /// Result of evaluating an optional history window on an assigned history time.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: adapter_window
 pub enum WindowDecision {
     Admitted,

@@ -49,6 +49,7 @@ pub(super) fn child_tombstone_step(ready: bool, recorded: Option<u128>, parent: 
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case", deny_unknown_fields))]

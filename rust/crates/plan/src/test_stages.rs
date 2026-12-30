@@ -13,16 +13,16 @@
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 /// The non-empty tests of one stage, standing beside each other.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Stage<T> {
     pub first: T,
     pub rest: Vec<T>,
 }
 
 /// Non-empty stages standing one behind another.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Ordered<T> {
     pub first: Stage<T>,
     pub behind: Vec<Stage<T>>,

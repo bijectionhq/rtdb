@@ -9,8 +9,8 @@ use crate::system_time::{TimeRefusal, TimeReq, assign};
 use vstd::prelude::*;
 
 /// The inputs the sequencer used to assign a decision time.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct GrantedTime {
     pub predecessor: Option<Timestamp>,
     pub request: TimeReq,
@@ -32,16 +32,16 @@ impl GrantedTime {
 
 /// The time that a grant assigns at the head it was judged against. Only [`GrantedTime::at_head`] makes one, so no
 /// decision can take the time of a grant that its head has passed.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct AssignedTime {
     grant: GrantedTime,
     time: Timestamp,
 }
 
 /// Why a grant gives a decision no time.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Ungranted {
     /// The head already holds a decision later than the grant's predecessor.
     Uncovered,
@@ -49,8 +49,8 @@ pub enum Ungranted {
 }
 
 /// The coordinates that change together when rebinding a prepared submit.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct FrameOrder {
     pub(crate) predecessor_position: Version,
     pub(crate) predecessor_time: Option<Timestamp>,

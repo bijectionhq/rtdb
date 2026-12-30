@@ -157,7 +157,10 @@
     "dropped_row_increases_count": {
       "defect": "Count the next row as retained even when the merge drops it.",
       "mutate": [{"file": "verification/verus/compaction_step/merge_order.rs", "find": "kept_count(kept.push(goes)) == kept_count(kept) + if goes { 1int } else { 0 },", "replace": "kept_count(kept.push(goes)) == kept_count(kept) + 1,"}],
-      "expect": [{"file": "verification/verus/compaction_step/merge_order.rs", "function": "the_next_row_keeps_the_order", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/compaction_step/merge_order.rs", "function": "every_row_is_written_or_left_for_a_true_reason", "category": "invariant not satisfied at end of loop body"},
+        {"file": "verification/verus/compaction_step/merge_order.rs", "function": "the_next_row_keeps_the_order", "category": "postcondition not satisfied"}
+      ]
     },
     "merged_row_stays_undecided": {
       "defect": "Leave a row undecided after the merge reaches it.",
@@ -167,7 +170,10 @@
     "dealt_prefix_omits_current_row": {
       "defect": "Keep the old prefix length after assigning a retained row to its output.",
       "mutate": [{"file": "verification/verus/compaction_step/merge_order.rs", "find": "ensures holds_exactly_the_kept(after, fates.push(out), outputs, row + 1),", "replace": "ensures holds_exactly_the_kept(after, fates.push(out), outputs, row as int),"}],
-      "expect": [{"file": "verification/verus/compaction_step/merge_order.rs", "function": "one_more_row_is_dealt", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/compaction_step/merge_order.rs", "function": "one_more_row_is_dealt", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/compaction_step/merge_order.rs", "function": "the_outputs_hold_exactly_the_kept_rows", "category": "invariant not satisfied at end of loop body"}
+      ]
     },
     "last_event_cannot_close": {
       "defect": "Exclude the most recently visited event from the witnesses for a finite end.",
@@ -177,7 +183,10 @@
     "parts_discard_initial_cells": {
       "defect": "Discard the starting cells when collecting the visited parts.",
       "mutate": [{"file": "verification/verus/compaction_step/visit_cells.rs", "find": "ensures end@ == start@ + Seq::new(parts.len(), |k: int| plain(parts[k])),", "replace": "ensures end@ == Seq::new(parts.len(), |k: int| plain(parts[k])),"}],
-      "expect": [{"file": "verification/verus/compaction_step/visit_cells.rs", "function": "a_list_has_each_part", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/compaction_step/visit_cells.rs", "function": "a_list_has_each_part", "category": "assertion failed"},
+        {"file": "verification/verus/compaction_step/visit_cells.rs", "function": "a_list_has_each_part", "category": "postcondition not satisfied"}
+      ]
     },
     "keep_even_superseded_erases": {
       "defect": "Require retention of an erase even when a newer erase hides it.",

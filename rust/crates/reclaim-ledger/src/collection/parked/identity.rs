@@ -11,8 +11,8 @@ use crate::{collection::Coverage, root_history::coverage};
 use vstd::prelude::*;
 
 /// Only the storage operation can issue this evidence, after claiming and writing the object.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Debug)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ParkedObject {
     database: u128,
     epoch: u64,

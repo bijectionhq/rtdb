@@ -16,8 +16,8 @@ pub const MAX_PANES: usize = 8192;
 pub const MAX_FRAME_SAMPLES: usize = 8192;
 
 /// One range cut into consecutive half-open panes.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Cut {
     Even { from: i64, every: i64, count: usize },
     /// One more edge than panes, strictly ascending.
@@ -25,16 +25,16 @@ pub(crate) enum Cut {
 }
 
 /// Why a range is not cut.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum NoCut {
     Uneven,
     TooMany,
 }
 
 /// How a frame's samples follow its start, in microseconds.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Spacing {
     /// One sample every step, above zero.
     Step(i64),
@@ -43,8 +43,8 @@ pub enum Spacing {
 }
 
 /// Why a frame is not one.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Misplaced {
     Uneven,
     /// The last sample lies at or past `i64::MAX`. That is no instant: no half-open range of `i64` ends holds it.
@@ -52,6 +52,7 @@ pub(crate) enum Misplaced {
 }
 
 /// How an instant between samples is read.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
@@ -63,8 +64,8 @@ pub enum Method {
 
 /// How a reading was made. The samples it used are [`crate::series_resample::Reading::before`] and
 /// [`crate::series_resample::Reading::after`].
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Basis {
     /// The series holds a sample at the instant.
     Observed,
@@ -174,8 +175,8 @@ pub(crate) proof fn offsets_rise(at: i64, samples: usize, spacing: Spacing, low:
 /// The most instants one resampling answers.
 pub const MAX_RESAMPLE_INSTANTS: usize = 8192;
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum NoGrid {
     Invalid,
     Empty,
@@ -272,8 +273,8 @@ pub(crate) fn grid_times(first: i64, every: i64, count: usize) -> Vec<i64> {
 }
 
 /// A listed grid is checked before any sample is read.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Listed {
     TooMany,
     Unordered,

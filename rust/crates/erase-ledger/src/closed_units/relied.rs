@@ -23,8 +23,8 @@ use crate::retirement::{self, Retirement};
 use crate::retirement::gone_of;
 
 /// How many entries left the ledger of `issuer`, the first ones, as one reading found it. Only [`relied_on`] makes one.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Relied {
     issuer: DatabaseId,
     entries: u64,

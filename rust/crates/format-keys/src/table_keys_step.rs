@@ -12,8 +12,8 @@
 use vstd::prelude::*;
 
 /// Classification of a storage key's file extension for `DataFormat::from_key`.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FormatKind {
     Parquet,
     ArrowIpc,
@@ -103,8 +103,8 @@ pub fn artefact_pack_valid(
 }
 
 /// Prefix-based routing for `ArtefactOwner::from_str`.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OwnerParseKind {
     Pack,
     Group,

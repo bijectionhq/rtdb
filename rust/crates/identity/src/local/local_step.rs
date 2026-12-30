@@ -7,8 +7,8 @@
 use vstd::prelude::*;
 
 /// Whom a certificate names.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Holder {
     /// The authority itself, by its root.
     Authority,

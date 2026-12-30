@@ -6,8 +6,8 @@ use rtdb_storage_encoding::coord::Lsn;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PackRange {
     pub first: Lsn,
     pub last: Lsn,
@@ -31,8 +31,8 @@ impl PackRange {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Entry {
     pub(super) range: PackRange,
     pub(super) birth: bool,
@@ -53,8 +53,8 @@ pub(super) struct Entry {
 /// fn kept(range: PackRange) -> KeptRecords { KeptRecords { range } }
 /// ```
 #[must_use]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Debug)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct KeptRecords { range: PackRange }
 
 #[cfg(verus_keep_ghost)]

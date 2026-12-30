@@ -7,8 +7,8 @@
 use vstd::prelude::*;
 
 /// Which rewrite read the rows.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EvidenceRewrite {
     /// A merge reads every row, leaves out what an erase on record closes, and writes new evidence.
     Merge,

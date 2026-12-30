@@ -25,7 +25,7 @@ pub fn encode_row_key(prefix: &[u8], suffix: &[u8]) -> Vec<u8> {
     bytes
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PrimaryKey {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out@ == row_key_spec(self.prefix@, self.suffix@),

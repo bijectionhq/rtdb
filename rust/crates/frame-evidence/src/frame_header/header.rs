@@ -21,8 +21,8 @@ use super::{commitment::{named, recorded}, coordinates::has_own_number, decision
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ContinuingTime {
     Untimed,
     Committed(Timestamp),
@@ -48,6 +48,7 @@ pub enum FrameHeader {
 }
 
 /// An opaque header with the common v10 prefix checked.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct ExtensionBytes {

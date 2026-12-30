@@ -5,6 +5,7 @@ use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
@@ -44,7 +45,7 @@ pub fn same_tx_basis(left: Option<TransactionKey>, right: Option<TransactionKey>
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 impl TxId {
     /// Transaction ids have a signed representation. The largest positive
     /// id is addressable, and its successor has no transaction id.
@@ -57,7 +58,7 @@ impl TxId {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 impl TransactionKey {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == if version.0 <= i64::MAX {

@@ -140,6 +140,7 @@ fn special_name(special: f64) -> &'static str {
 }
 
 /// A linear measure's exact value before its surface narrows it.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Total {
     /// No net non-null contributors: the sum and average are null, never zero.

@@ -13,9 +13,9 @@ use super::deadline;
 ///
 /// No method exists to subtract `max_ahead_us` a second time, making double
 /// error margins unrepresentable by construction (Phase 8 Lane 05, C15-07).
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Hash)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, PartialOrd, Ord))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct WitnessedLower(pub(super) Timestamp);
 
 #[cfg(verus_keep_ghost)]
@@ -54,9 +54,9 @@ impl WitnessedLower {
 
 /// A keeper-witnessed upper bound on the start of the round that gave it, already widened once: what is judged at it
 /// began no later. Only a fresh one lets a holder act, because the bound says nothing about a later instant.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Hash)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, PartialOrd, Ord))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct WitnessedUpper(Timestamp);
 
 #[cfg(verus_keep_ghost)]

@@ -12,8 +12,8 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 /// The bounds of a page's times. None where its statistics record none, or where a bound is not finite.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PageTimes {
     pub min_system_from: Option<Timestamp>,
     pub max_system_from: Option<Timestamp>,

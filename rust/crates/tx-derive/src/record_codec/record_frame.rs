@@ -274,6 +274,7 @@ fn select_frame(plain: bool, rest: &[u8]) -> Option<Frame<'_>> {
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(5))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         forall |w: Witness| #[trigger] restore.requires((w,)),

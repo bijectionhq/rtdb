@@ -9,8 +9,8 @@
 use vstd::prelude::*;
 
 /// What happens to an append whose meaning depends on the generation that decided it.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: log_adapter
 pub(crate) enum Admission {
     /// The batch is not of this writer's log and epoch.

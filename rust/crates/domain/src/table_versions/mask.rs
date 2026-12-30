@@ -12,8 +12,8 @@ use std::collections::BTreeSet;
 use vstd::{prelude::*, std_specs::btree::*};
 
 /// The versions that a committed change advances, each by one.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct VersionMask {
     pub(super) catalog: bool,
     pub(super) erasure: bool,

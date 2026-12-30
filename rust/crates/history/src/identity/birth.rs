@@ -14,8 +14,8 @@ use super::{imported::{self, Imported}, statement::{AudienceDigest, BirthStateme
 use vstd::prelude::*;
 
 /// Where the first frame of a database stands on its version line, as the frame itself says it.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct LinePlace {
     /// Home's stream holds the frame.
     pub home: bool,

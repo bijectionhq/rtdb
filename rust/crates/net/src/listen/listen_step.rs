@@ -9,8 +9,8 @@
 use vstd::prelude::*;
 
 /// What becomes of a connection that was accepted.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: listener_wait
 pub enum Arrival {
     /// It takes a place.
@@ -168,8 +168,8 @@ pub(super) fn overdue(since: Option<u64>, now: u64, limit: u64) -> bool {
 }
 
 /// How the listener must handle its timer after recording progress.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Alarm {
     Cancel,
     Expire,

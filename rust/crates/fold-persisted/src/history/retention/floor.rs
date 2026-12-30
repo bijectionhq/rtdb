@@ -10,8 +10,8 @@ use vstd::prelude::*;
 
 /// A history floor raised by a `HistoryFloorRaised` record: the batch at `position`, whose system time is `time`.
 /// Exact cuts below `position` are refused even at `time`; history below `position` is collectable (spec/history.allium `RaiseFloor`).
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RaisedFloor {
     pub position: u64,
     pub time: Timestamp,

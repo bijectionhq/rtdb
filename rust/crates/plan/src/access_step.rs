@@ -7,6 +7,7 @@ use self::Restriction::{Places, Rows, Unbounded};
 use vstd::prelude::*;
 
 /// Routing demand declared by each entry in [`crate::SystemCatalog`] for [`crate::access::ScanKeys`].
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
@@ -187,8 +188,8 @@ pub(crate) fn disjunction_fits(rows: usize) -> bool {
 }
 
 /// The places and, when bounded, the row keys a scan may visit.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, Eq, PartialEq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Restriction<I, P> {
     Unbounded,
     Places(P),

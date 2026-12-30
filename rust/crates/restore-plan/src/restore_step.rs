@@ -17,8 +17,8 @@ pub open spec fn fenced_at(read: Option<Option<i64>>) -> i64 {
 }
 
 /// What is done with a restore that is prepared.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Hand {
     /// The record of an earlier writer is taken.
     Take,

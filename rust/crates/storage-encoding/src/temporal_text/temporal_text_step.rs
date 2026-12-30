@@ -66,6 +66,7 @@ pub(crate) fn normalized_fraction(nanos: u32) -> bool {
 }
 
 /// A parsed ISO 8601 duration in signed seconds with a normalized nanosecond fraction.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "(i64, u32)", into = "(i64, u32)"))]

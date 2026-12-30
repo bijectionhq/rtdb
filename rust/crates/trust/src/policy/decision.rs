@@ -14,6 +14,7 @@ pub(super) const ZERO_DIGEST: [u8; 32] = [
 pub(super) const ZERO_INCARNATION: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 /// The digest of the cell's effective configured access policy and the root-set version that recorded it.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
@@ -99,8 +100,8 @@ pub(super) fn installs_issuer(version: u64) -> bool {
 }
 
 /// Independent high-water marks within one authenticated policy stream.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PolicyVersions {
     pub cell: u64,
     pub signer: u64,

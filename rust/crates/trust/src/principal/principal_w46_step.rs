@@ -42,8 +42,8 @@ pub(super) fn table_read_rights(nonempty: bool, covered: bool) -> Option<RightSe
     if covered && nonempty { Some(RightSet::only(Right::Read)) } else { None }
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum DatabaseControl {
     Denied,
     Granted,

@@ -11,9 +11,9 @@ use rtdb_storage_encoding::coord::DatabaseId;
 /// The epoch is the version of the seal that began the tenure, so every other head CAS places afresh: a wake, a
 /// failover, a handoff, a move, a restore, an End or a declared loss, and equally this node winning back a database it
 /// released. Only the same writer's roll keeps the epoch, so an attachment reopened over a roll keeps its placement.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct AttachmentGeneration {
     pub database: DatabaseId,
     pub writer_epoch: u64,

@@ -45,8 +45,8 @@ pub(crate) const RETIRE_POOL: u16 = 0x40;
 pub const DOT: u8 = 0x2e;
 
 /// One verb an assigned role is checked for.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AccessVerb {
     /// Reads of a database's rows, heads and footprint.
     Read,
@@ -75,8 +75,8 @@ pub enum AccessVerb {
 }
 
 /// What the coverage of an assigned role's role reaches.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Reach {
     /// The whole cell.
     Cell,

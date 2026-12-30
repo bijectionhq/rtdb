@@ -35,8 +35,8 @@ pub const GROUP: u8 = b'g';
 pub type Date = (u32, u32, u32);
 
 /// What the name of a trie or of a group says.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Place {
     pub level: u64,
     pub date: Option<Date>,
@@ -47,13 +47,13 @@ pub struct Place {
 }
 
 /// What an artefact is derived from.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Owner { Trie(Place), Group(Place), Pack(Vec<Place>) }
 
 /// What the name of an artefact says. The kind and the encoding are the bytes of the name between two places in it.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Artefact {
     pub owner: Owner,
     pub kind: (usize, usize),

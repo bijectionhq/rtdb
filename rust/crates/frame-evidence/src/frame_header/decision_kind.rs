@@ -9,8 +9,8 @@ use vstd::prelude::*;
 
 /// A submit makes a version. A register makes one where a hold takes a position, and otherwise leaves the version, as the
 /// other five always do.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, CanonicalCodec, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum DecisionKind {
     #[codec(tag = 1)]
     Submit,

@@ -305,8 +305,8 @@ pub fn may_retire(closed: bool, drained: bool, released: bool) -> bool {
     released && (closed || drained)
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Progress {
     Reconcile,
     Retire,

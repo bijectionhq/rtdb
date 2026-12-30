@@ -33,8 +33,8 @@ use rtdb_storage_encoding::logical::units;
 use vstd::prelude::*;
 
 /// A value that an operator of a row computed.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Computed {
     Integer { width: Width, value: i64 },
     Duration { value: i64, unit: TimeUnit },
@@ -55,8 +55,8 @@ pub enum Elsewhere {
     BetweenDates,
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Outcome {
     Done(Computed),
     Elsewhere { by: Elsewhere, gives: Kind },

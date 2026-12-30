@@ -11,7 +11,8 @@ use crate::production::{
 };
 use crate::window_step::{WindowBounds, WindowDecision, WindowSide, judge_within, valid_between};
 use crate::{timestamp::Timestamp, window::{HistoryWindow, lower, micros}};
-use crate::instants::{held_versions_meet, moved, overlaps, shown, through};
+use crate::instants::{held_versions_meet, moved, through};
+use crate::valid_time::{overlaps, shown};
 use std::collections::BTreeMap;
 use vstd::{prelude::*, std_specs::{btree::btree_map_wf, cmp::PartialEqSpec}};
 

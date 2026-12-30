@@ -10,6 +10,7 @@ use crate::{interval_step, timestamp::Timestamp};
 use vstd::prelude::*;
 
 /// A half-open interval in microseconds; equal bounds denote an empty range.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "IntervalParts", into = "IntervalParts"))]
@@ -22,6 +23,7 @@ pub struct Interval { pub(super) lower: Timestamp, pub(super) upper: Timestamp }
 pub(super) struct IntervalParts { pub(super) lower: Timestamp, pub(super) upper: Timestamp }
 
 /// The valid and system time that a read asks for, or that one version of a row covers.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]

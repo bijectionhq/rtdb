@@ -38,8 +38,8 @@ pub fn bits_for(entries: usize) -> u32 {
 }
 
 /// Why bytes are no filter.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Misread {
     /// The bit count is not whole.
     Count,

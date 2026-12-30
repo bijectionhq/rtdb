@@ -8,8 +8,8 @@
 use vstd::prelude::*;
 
 /// Presence classification of an environment variable read at issuer startup.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EnvPresence {
     Present,
     Missing,
@@ -17,8 +17,8 @@ pub enum EnvPresence {
 }
 
 /// Decision for the optional `RTDB_ISSUER_CLIENT_DOMAIN` environment variable.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ClientDomainChoice {
     UseValue,
     Absent,
