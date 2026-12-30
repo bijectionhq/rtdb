@@ -88,11 +88,11 @@ impl<T> Opening<T> {
 
 /// `stored` as the root its log opens from, where `begins` says that it begins a log of its own at the first position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires stored matches Some(root) ==> begins.requires((&root,)),
+    requires stored matches Some(root) ==> call_requires(begins, (&root,)),
     ensures match out {
-        Ok(opened) => stored == Some(opened.stored()) && begins.ensures((&opened.stored(),), true),
+        Ok(opened) => stored == Some(opened.stored()) && call_ensures(begins, (&opened.stored(),), true),
         Err(Unopened::Missing) => stored is None,
-        Err(Unopened::Foreign) => stored matches Some(root) && begins.ensures((&root,), false),
+        Err(Unopened::Foreign) => stored matches Some(root) && call_ensures(begins, (&root,), false),
     },
 ))]
 pub(super) fn opening<T, F: FnOnce(&T) -> bool>(stored: Option<T>, begins: F) -> Result<Opening<T>, Unopened> {

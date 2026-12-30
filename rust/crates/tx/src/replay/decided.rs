@@ -49,11 +49,11 @@ impl<T, D, B> Decided<T, D, B> {
 
     /// The decision with the body `encode` makes of that same decision.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires encode.requires((&decision,)),
+        requires call_requires(encode, (&decision,)),
         ensures match out {
             Ok(decided) => decided.decision() == decision && decided.body() is Some && decided.deferred() is None
-                && encode.ensures((&decision,), Ok(decided.body().unwrap())),
-            Err(error) => encode.ensures((&decision,), Err(error)),
+                && call_ensures(encode, (&decision,), Ok(decided.body().unwrap())),
+            Err(error) => call_ensures(encode, (&decision,), Err(error)),
         },
     ))]
     pub(super) fn encoded<E, Encode: FnOnce(&T) -> Result<B, E>>(decision: T, encode: Encode) -> Result<Self, E> {
@@ -80,11 +80,11 @@ impl<T, D, B> Decided<T, D, B> {
 
     /// Encodes a deferred body from the held decision. A body already encoded stays as it is.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.deferred() matches Some(parts) ==> encode.requires((&self.decision(), &parts)),
+        requires self.deferred() matches Some(parts) ==> call_requires(encode, (&self.decision(), &parts)),
         ensures match out {
             Ok(next) => next.decision() == self.decision() && next.deferred() is None && match self.deferred() {
                 Some(parts) => next.body() is Some
-                    && encode.ensures((&self.decision(), &parts), Ok(next.body().unwrap())),
+                    && call_ensures(encode, (&self.decision(), &parts), Ok(next.body().unwrap())),
                 None => next.body() == self.body(),
             },
             Err(_) => self.deferred() is Some,
@@ -103,12 +103,12 @@ impl<T, D, B> Decided<T, D, B> {
 
     /// Gives out the body once, with what `state` says of the decision it records.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires state.requires((&self.decision(),)),
+        requires call_requires(state, (&self.decision(),)),
         ensures
             out.1.decision() == self.decision(),
             out.1.body() is None,
             match out.0 {
-                Some((stated, body)) => self.body() == Some(body) && state.ensures((&self.decision(),), stated),
+                Some((stated, body)) => self.body() == Some(body) && call_ensures(state, (&self.decision(),), stated),
                 None => self.body() is None && out.1 == self,
             },
     ))]

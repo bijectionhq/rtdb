@@ -40,8 +40,8 @@ verus! {
 
     /// `later` answers for `held` and `next` a fact whose lower bound is the later of the two.
     pub open spec fn joins<F, Later: FnOnce(F, F) -> F>(later: Later, held: F, next: F, at: LowerBound<F>) -> bool {
-        &&& later.requires((held, next))
-        &&& forall|out: F| #[trigger] later.ensures((held, next), out) ==> at(out) == raised(Some(at(held)), at(next))
+        &&& call_requires(later, (held, next))
+        &&& forall|out: F| #[trigger] call_ensures(later, (held, next), out) ==> at(out) == raised(Some(at(held)), at(next))
     }
 
     /// `at` gives `fact` the lower bound `low` and `later` joins any held fact with `fact` under `at`.
@@ -56,7 +56,7 @@ verus! {
 /// Folds `fact`, whose lower bound is `low`, into `newest`, and answers the bound of a head that held `bound` before.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        *old(newest) matches Some(held) ==> later.requires((held, fact)),
+        *old(newest) matches Some(held) ==> call_requires(later, (held, fact)),
     ensures
         out.0 == raised(bound_of(bound), low as int),
         forall|at: LowerBound<F>| #[trigger] bounds(later, *old(newest), fact, low, at) ==> {

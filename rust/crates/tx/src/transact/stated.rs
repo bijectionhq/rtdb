@@ -15,13 +15,13 @@ pub(super) struct Uncommitted;
 /// `commit` at the record's own binding, key and outcome. `Ok(None)` exactly where the record carries no binding.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        binding matches Some(binding) ==> (outcome matches Some(outcome) ==> commit.requires((binding, key, &outcome))),
+        binding matches Some(binding) ==> (outcome matches Some(outcome) ==> call_requires(commit, (binding, key, &outcome))),
     ensures match out {
         Ok(None) => binding is None,
         Ok(Some(digest)) => binding is Some && outcome is Some
-            && commit.ensures((binding.unwrap(), key, &outcome.unwrap()), Some(digest)),
+            && call_ensures(commit, (binding.unwrap(), key, &outcome.unwrap()), Some(digest)),
         Err(_) => binding is Some && (outcome is None
-            || commit.ensures((binding.unwrap(), key, &outcome.unwrap()), None)),
+            || call_ensures(commit, (binding.unwrap(), key, &outcome.unwrap()), None)),
     },
 ))]
 pub(super) fn stated<B, K, O, D, Commit: FnOnce(&B, &K, &O) -> Option<D>>(

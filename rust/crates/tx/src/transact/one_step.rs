@@ -83,13 +83,13 @@ impl<Records, Rows, Meta, Event, Notice> GroupChange<Records, Rows, Meta, Event,
     /// These records and then the one that `change` is of. `None` where `follows` refuses the order, or where one of them does
     /// not stand in a group with others.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires follows.requires((self.records, change.records)),
+        requires call_requires(follows, (self.records, change.records)),
         ensures
-            out matches Some(both) ==> follows.ensures((self.records, change.records), Some(both.records)),
+            out matches Some(both) ==> call_ensures(follows, (self.records, change.records), Some(both.records)),
             out matches Some(both) ==> forall|changes: Seq<RecordChange<Records, Rows, Meta, Event, Notice>>|
                 #[trigger] self.holds(changes) ==> both.holds(changes.push(change)),
             out is None ==> !change.is_plain() || self.events@.len() > 0 || self.owed is Some
-                || follows.ensures((self.records, change.records), None),
+                || call_ensures(follows, (self.records, change.records), None),
     ))]
     pub(super) fn then(
         self, change: RecordChange<Records, Rows, Meta, Event, Notice>, follows: impl FnOnce(Records, Records) -> Option<Records>,

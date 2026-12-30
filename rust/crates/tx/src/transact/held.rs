@@ -100,10 +100,10 @@ impl<H> Held<H> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires
             forall|head: &H| #[trigger] cut.requires((head,)),
-            keep.requires((next, &self.image())),
+            call_requires(keep, (next, &self.image())),
         ensures
             forall|at: CutModel<H>| #[trigger] reads(cut, at) ==> (out is Some <==> at(next) == at(self.image())),
-            out matches Some(held) ==> keep.ensures((next, &self.image()), held.image()),
+            out matches Some(held) ==> call_ensures(keep, (next, &self.image()), held.image()),
     ))]
     pub(super) fn replaced<Cut: Fn(&H) -> TimedCut, Keep: FnOnce(H, &H) -> H>(
         &self, next: H, cut: Cut, keep: Keep,
@@ -116,14 +116,14 @@ impl<H> Held<H> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires
             forall|head: &H| #[trigger] cut.requires((head,)),
-            keep.requires((next, &self.image())),
+            call_requires(keep, (next, &self.image())),
         ensures
             forall|at: CutModel<H>| #[trigger] reads(cut, at) ==> {
                 &&& out is Some <==> records.span() == (at(self.image()), at(next))
                 &&& out matches Some(_) ==> at(self.image()).basis.version.0 < at(next).basis.version.0
                     && at(next).after(at(self.image()))
             },
-            out matches Some(held) ==> keep.ensures((next, &self.image()), held.image()),
+            out matches Some(held) ==> call_ensures(keep, (next, &self.image()), held.image()),
     ))]
     pub(super) fn appended<Cut: Fn(&H) -> TimedCut, Keep: FnOnce(H, &H) -> H>(
         &self, records: Records, next: H, cut: Cut, keep: Keep,
@@ -136,8 +136,8 @@ impl<H> Held<H> {
 
     /// This head as the successor of `previous`, whose bound `keep` folds.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires keep.requires((self.image(), &previous.image())),
-        ensures keep.ensures((self.image(), &previous.image()), out.image()),
+        requires call_requires(keep, (self.image(), &previous.image())),
+        ensures call_ensures(keep, (self.image(), &previous.image()), out.image()),
     ))]
     pub(super) fn succeeding<Keep: FnOnce(H, &H) -> H>(self, previous: &Self, keep: Keep) -> Self {
         Self { head: keep(self.head, &previous.head) }

@@ -6,11 +6,11 @@ use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 /// Keep the entire input until its sole consumer finishes. The consumer may borrow
 /// the record for validation and installation, but cannot substitute the returned group.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires apply.requires((&record,)),
+    requires call_requires(apply, (&record,)),
     ensures
         out matches Ok((published, state)) ==> published == record
-            && apply.ensures((&record,), Ok(state)),
-        out matches Err(error) ==> apply.ensures((&record,), Err(error)),
+            && call_ensures(apply, (&record,), Ok(state)),
+        out matches Err(error) ==> call_ensures(apply, (&record,), Err(error)),
 ))]
 pub(super) fn publish<Record, State, Error>(
     record: Record,
@@ -18,7 +18,7 @@ pub(super) fn publish<Record, State, Error>(
 ) -> Result<(Record, State), Error> {
     let result = apply(&record);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(apply.ensures((&record,), result)); };
+    proof! { assert(call_ensures(apply, (&record,), result)); };
     match result {
         Ok(state) => Ok((record, state)),
         Err(error) => Err(error),

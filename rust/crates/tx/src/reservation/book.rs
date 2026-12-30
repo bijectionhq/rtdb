@@ -470,8 +470,8 @@ impl Book {
         requires old(self).sound(),
         ensures
             final(self).sound(), final(self).succeeds() == old(self).succeeds(),
-            old(self).fenced() matches Some(held) && held.marker > fence.marker ==>
-                gone@.len() == 0 && final(self).issues_as(*old(self)) && final(self).held() == old(self).held(),
+            old(self).fenced() matches Some(held) ==> (held.marker > fence.marker ==>
+                gone@.len() == 0 && final(self).issues_as(*old(self)) && final(self).held() == old(self).held()),
             !(old(self).fenced() matches Some(held) && held.marker > fence.marker) ==> {
                 &&& final(self).fenced() matches Some(now) && now.marker == fence.marker && now.cap == fence.cap
                     && now.cap_time == fence.cap_time && now.through >= fence.through
