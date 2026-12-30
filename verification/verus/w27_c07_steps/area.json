@@ -13,6 +13,25 @@
     "silent"
   ],
   "required_functions": {
+    "proof::tree::the_first_difference_decides": "rust/crates/storage-encoding/src/tree.rs",
+    "proof::tree::an_exchange_reverses": "rust/crates/storage-encoding/src/tree.rs",
+    "proof::tree::a_value_ties_with_itself": "rust/crates/storage-encoding/src/tree.rs",
+    "proof::tree::the_order_is_transitive": "rust/crates/storage-encoding/src/tree.rs",
+    "proof::matching::a_matching_is_one_kind": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::members_that_tie": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::a_value_is_with_itself": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::together_is_mutual": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::sets_are_mutual": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::together_carries": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::sets_carry": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::all_hold": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::members_are_grouped": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::a_group_is_an_equivalence": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::a_class_names_its_members": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::rearranged": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::a_matching_keeps_the_classes": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::counted_once_more": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::one_more_is_taken": "rust/crates/storage-encoding/src/order/matching.rs",
     "proof::matching::a_group_is_reflexive": "rust/crates/storage-encoding/src/order/matching.rs",
     "proof::matching::a_group_is_symmetric": "rust/crates/storage-encoding/src/order/matching.rs",
     "proof::matching::a_group_is_transitive": "rust/crates/storage-encoding/src/order/matching.rs",
@@ -40,6 +59,101 @@
     "proof::laws::the_two_gauges_have_two_names": "verification/verus/w27_c07_steps/laws.rs"
   },
   "controls": {
+    "lists_of_two_lengths_tie": {
+      "defect": "Claim that two lists tie when one only goes on after the other.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/tree.rs", "find": "            else { int_order(a.len() as int, b.len() as int) },\n    decreases at - from,", "replace": "            else { Order::Equal },\n    decreases at - from,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/tree.rs", "function": "the_first_difference_decides", "category": "postcondition not satisfied"}]
+    },
+    "an_exchange_keeps_the_order": {
+      "defect": "Claim that the exchange of two values keeps their order.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/tree.rs", "find": "ensures order(rule, b, a) == reverse_order(order(rule, a, b)),", "replace": "ensures order(rule, b, a) == order(rule, a, b),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/tree.rs", "function": "an_exchange_reverses", "category": "postcondition not satisfied"}]
+    },
+    "only_a_leaf_ties_with_itself": {
+      "defect": "Claim that a value that ties with itself has no members.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/tree.rs", "find": "    ensures order(rule, a, a) == Order::Equal,", "replace": "    ensures order(rule, a, a) == Order::Equal, a.members.len() == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/tree.rs", "function": "a_value_ties_with_itself", "category": "postcondition not satisfied"}]
+    },
+    "the_ends_of_a_chain_tie": {
+      "defect": "Claim that the first and the last of three values in order tie.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/tree.rs", "find": "        order(rule, a, c) != Order::Greater,", "replace": "        order(rule, a, c) == Order::Equal,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/tree.rs", "function": "the_order_is_transitive", "category": "postcondition not satisfied"}]
+    },
+    "a_matching_denies_one_kind": {
+      "defect": "Claim that members match exactly where the values are of two kinds.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "ensures one_kind(ways, a, b) == (exists|", "replace": "ensures one_kind(ways, a, b) != (exists|"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "a_matching_is_one_kind", "category": "postcondition not satisfied"}]
+    },
+    "lists_tie_only_before_their_end": {
+      "defect": "Claim that two lists tie only before the end of the first.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "        a.len() == b.len(),\n        forall|i: int| at <= i < a.len()", "replace": "        a.len() == b.len(), at < a.len(),\n        forall|i: int| at <= i < a.len()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "members_that_tie", "category": "postcondition not satisfied"}]
+    },
+    "only_a_leaf_is_with_itself": {
+      "defect": "Claim that a value that is together with itself has no members.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "    ensures together(ways, a, a),", "replace": "    ensures together(ways, a, a), a.members.len() == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "a_value_is_with_itself", "category": "postcondition not satisfied"}]
+    },
+    "only_leaves_are_together_both_ways": {
+      "defect": "Claim that two values that are together both ways have no members.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "    ensures together(ways, b, a),", "replace": "    ensures together(ways, b, a), a.members.len() == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "together_is_mutual", "category": "postcondition not satisfied"}]
+    },
+    "only_empty_sets_match_both_ways": {
+      "defect": "Claim that two sets of one kind both ways are empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "    ensures one_kind(ways, b, a),", "replace": "    ensures one_kind(ways, b, a), a.members.len() == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "sets_are_mutual", "category": "postcondition not satisfied"}]
+    },
+    "only_leaves_are_together_through_a_third": {
+      "defect": "Claim that values that are together through a third have no members.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "    ensures together(ways, a, c),", "replace": "    ensures together(ways, a, c), a.members.len() == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "together_carries", "category": "postcondition not satisfied"}]
+    },
+    "only_empty_sets_match_through_a_third": {
+      "defect": "Claim that sets of one kind through a third are empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "    ensures one_kind(ways, a, c),", "replace": "    ensures one_kind(ways, a, c), a.members.len() == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "sets_carry", "category": "postcondition not satisfied"}]
+    },
+    "an_and_is_false_where_every_pair_holds": {
+      "defect": "Claim that AND is false exactly where every pair holds.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "ensures (truth_from(equals, a, b, at) == Some(true))", "replace": "ensures (truth_from(equals, a, b, at) == Some(false))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "all_hold", "category": "postcondition not satisfied"}]
+    },
+    "grouped_members_part_their_values": {
+      "defect": "Claim that two values are grouped exactly where their members are not.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "ensures grouped(equals, ways, a, b) == (a.members.len()", "replace": "ensures grouped(equals, ways, a, b) != (a.members.len()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "members_are_grouped", "category": "postcondition not satisfied"}]
+    },
+    "any_two_values_are_grouped": {
+      "defect": "Claim that a value is grouped with every other one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "        grouped(equals, ways, a, b) ==> grouped(equals, ways, b, a),", "replace": "        grouped(equals, ways, b, a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "a_group_is_an_equivalence", "category": "postcondition not satisfied"}]
+    },
+    "members_of_one_class_are_apart": {
+      "defect": "Claim that two members are together exactly where their classes differ.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "ensures together(ways, a, b) == (class(", "replace": "ensures together(ways, a, b) != (class("}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "a_class_names_its_members", "category": "postcondition not satisfied"}]
+    },
+    "a_rearranged_sequence_keeps_its_places": {
+      "defect": "Claim that a rearranged sequence has each element at its old place.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "ensures left.to_multiset() =~= right.to_multiset(),", "replace": "ensures left =~= right,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "rearranged", "category": "postcondition not satisfied"}]
+    },
+    "matched_members_stand_at_one_place": {
+      "defect": "Claim that matched members have their classes at the same places.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "ensures classes(ways, a).to_multiset() =~= classes(ways, b).to_multiset(),", "replace": "ensures classes(ways, a) =~= classes(ways, b),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "a_matching_keeps_the_classes", "category": "postcondition not satisfied"}]
+    },
+    "the_next_member_is_not_counted": {
+      "defect": "Claim that one more member leaves the count of the members as it was.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "=~= all.take(at).to_multiset().insert(all[at]),", "replace": "=~= all.take(at).to_multiset(),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "counted_once_more", "category": "postcondition not satisfied"}]
+    },
+    "a_taken_place_stays_free": {
+      "defect": "Claim that a place stays free after a member took it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "rest.remove(place), many),", "replace": "rest, many),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "function": "one_more_is_taken", "category": "postcondition not satisfied"}]
+    },
     "only_a_leaf_groups_with_itself": {
       "defect": "Claim that a value grouped with itself has no members.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/order/matching.rs", "find": "    ensures grouped(equals, ways, a, a),", "replace": "    ensures grouped(equals, ways, a, a), a.members.len() == 0,"}],

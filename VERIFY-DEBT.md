@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require 36 tree, matching and calendar laws and challenge each (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w27_c07_steps` and `temporal_fields`.
+  Confirm solver evidence for the 36 newly required proof functions and the named postcondition failures for all 36 new controls.
+  Least certain are the controls whose false claim also enters an induction hypothesis, such as `a_rearranged_sequence_keeps_its_places`.
+
 - [ ] **test(bindings): require the settings plan and challenge a new key set and a hexadecimal spelling (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `infra_engine_steps`, `named_keys` and `page_reach`.
   Confirm solver evidence for `settings_plan` and the named postcondition failures for all 10 new controls.
   Least certain is `a_spelling_has_a_digit_behind_its_end`, whose false bound also enters the induction hypothesis.

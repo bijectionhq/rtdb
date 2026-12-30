@@ -11,6 +11,23 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::yearly::new_years_rise": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_date_lies_in_its_year": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_day_has_its_year": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::the_year_is": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_month_lies_in_its_year": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_month_between": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_change_falls_near_its_month": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::rules_fall_in_order": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::yearly_changes_lie_apart": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_told_offset_is_within": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_listed_offset_is_within": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_past_year_leaves_its_last_offset": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_calm_zone_turns_only_at_a_change": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::changes_lie_apart": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_calm_zone_is_steady": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::the_last_by_is_listed": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::before_all_that_is_listed": "rust/crates/storage-encoding/src/zone/yearly.rs",
     "proof::civil_date::CivilDate::year": "rust/crates/storage-encoding/src/calendar/checked.rs",
     "proof::civil_date::CivilDate::month": "rust/crates/storage-encoding/src/calendar/checked.rs",
     "proof::civil_date::CivilDate::day": "rust/crates/storage-encoding/src/calendar/checked.rs",
@@ -87,6 +104,91 @@
     "proof::offsets::without_a_turn_one_offset": "rust/crates/storage-encoding/src/zone/offsets.rs"
   },
   "controls": {
+    "every_year_is_a_leap_year": {
+      "defect": "Claim that every year has at least 366 days.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures new_year(a) + 365 <= new_year(b),", "replace": "ensures new_year(a) + 366 <= new_year(b),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "new_years_rise", "category": "postcondition not satisfied"}]
+    },
+    "a_date_lies_in_the_next_year": {
+      "defect": "Claim that a date lies in the year after its own.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures holds(year, day_number(year, month, day)),", "replace": "ensures holds(year + 1, day_number(year, month, day)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_date_lies_in_its_year", "category": "postcondition not satisfied"}]
+    },
+    "a_day_lies_in_the_year_after": {
+      "defect": "Claim that a day lies in the year after the one that holds it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures holds(year_of(day), day),", "replace": "ensures holds(year_of(day) + 1, day),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_day_has_its_year", "category": "postcondition not satisfied"}]
+    },
+    "the_year_of_a_day_is_the_next": {
+      "defect": "Claim that the year of a day is the one after the year that holds it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures year_of(day) == year,", "replace": "ensures year_of(day) == year + 1,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "the_year_is", "category": "postcondition not satisfied"}]
+    },
+    "november_ends_a_day_early": {
+      "defect": "Claim that 62 days follow the first of November in its year.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "day_number(year, month, 1) + 61 <= new_year(year + 1),", "replace": "day_number(year, month, 1) + 62 <= new_year(year + 1),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_month_lies_in_its_year", "category": "postcondition not satisfied"}]
+    },
+    "february_has_a_leap_day_every_year": {
+      "defect": "Claim that 60 days lie between the first of February and of April in every year.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures day_number(year, month, 1) + 59 <= day_number(year, later, 1),", "replace": "ensures day_number(year, month, 1) + 60 <= day_number(year, later, 1),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_month_between", "category": "postcondition not satisfied"}]
+    },
+    "no_rule_names_the_31st": {
+      "defect": "Claim that a rule never names the last day of a month of 31 days.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "first <= named_day(rule, year) <= first + 30", "replace": "first <= named_day(rule, year) <= first + 29"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_change_falls_near_its_month", "category": "postcondition not satisfied"}]
+    },
+    "rules_fall_100_days_apart": {
+      "defect": "Claim that 100 days lie between two rules of one year.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures falls(yearly[a], year) + 259_200 <= falls(yearly[b], year),", "replace": "ensures falls(yearly[a], year) + 8_640_000 <= falls(yearly[b], year),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "rules_fall_in_order", "category": "postcondition not satisfied"}]
+    },
+    "yearly_changes_lie_100_days_apart": {
+      "defect": "Claim that 100 days lie between any two yearly changes.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures falls(yearly[a], one) + 259_200 <= falls(yearly[b], other),", "replace": "ensures falls(yearly[a], one) + 8_640_000 <= falls(yearly[b], other),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "yearly_changes_lie_apart", "category": "postcondition not satisfied"}]
+    },
+    "a_yearly_offset_is_never_west": {
+      "defect": "Claim that no yearly change leaves an offset west of UTC.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures -64_800 <= told(", "replace": "ensures 0 <= told("}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_told_offset_is_within", "category": "postcondition not satisfied"}]
+    },
+    "a_listed_offset_is_never_west": {
+      "defect": "Claim that no listed change leaves an offset west of UTC.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures -64_800 <= listed_at(", "replace": "ensures 0 <= listed_at("}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_listed_offset_is_within", "category": "postcondition not satisfied"}]
+    },
+    "the_last_change_of_a_year_is_undone": {
+      "defect": "Claim that a past year leaves the offset from before its last change.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures told(yearly, year, second, from) == yearly.last().after,", "replace": "ensures told(yearly, year, second, from) == yearly.last().before,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_past_year_leaves_its_last_offset", "category": "postcondition not satisfied"}]
+    },
+    "only_a_listed_change_turns_the_offset": {
+      "defect": "Claim that the offset never turns at a yearly change.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures changed_at(listed, yearly, second),", "replace": "ensures changed_at(listed, Seq::<Rule>::empty(), second),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_calm_zone_turns_only_at_a_change", "category": "postcondition not satisfied"}]
+    },
+    "changes_lie_four_days_apart": {
+      "defect": "Claim that four days lie between any two changes.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures one + 259_200 <= other,", "replace": "ensures one + 345_600 <= other,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "changes_lie_apart", "category": "postcondition not satisfied"}]
+    },
+    "a_steady_zone_lists_no_change": {
+      "defect": "Claim that a steady zone lists no change.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures steady(zone_of(initial, listed, yearly)),", "replace": "ensures steady(zone_of(initial, listed, yearly)), listed.len() == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_calm_zone_is_steady", "category": "postcondition not satisfied"}]
+    },
+    "a_listed_change_leaves_the_initial_offset": {
+      "defect": "Claim that the offset after a listed change is the initial one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures listed_at(initial, listed, second as int) == listed[at].1,", "replace": "ensures listed_at(initial, listed, second as int) == initial,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "the_last_by_is_listed", "category": "postcondition not satisfied"}]
+    },
+    "a_zone_starts_at_utc": {
+      "defect": "Claim that the offset before every listed change is UTC.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "ensures listed_at(initial, listed, second as int) == initial,", "replace": "ensures listed_at(initial, listed, second as int) == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "before_all_that_is_listed", "category": "postcondition not satisfied"}]
+    },
     "new_year_day_excluded": {
       "defect": "Exclude the first day of the search year from the forward search.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "    requires new_year(year) <= day,\n    ensures exists|y: int| #[trigger] holds(y, day),", "replace": "    requires new_year(year) <= day,\n    ensures day > new_year(year), exists|y: int| #[trigger] holds(y, day),"}],
