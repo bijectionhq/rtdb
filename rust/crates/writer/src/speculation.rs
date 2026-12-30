@@ -529,7 +529,9 @@ impl SpeculativeHead {
         epoch: rtdb_storage_encoding::coord::WriterEpoch, staging_room: u64,
     ) -> bool {
         let window = rtdb_tx::time_window::TimeWindow::of(request);
-        let has_bounds = window.not_before.is_some() || request.window.not_before.is_some() || request.window.before.is_some();
+        let has_bounds = speculation_step::adapter_bounds_step(
+            window.not_before.is_some(), request.window.not_before.is_some(), request.window.before.is_some(),
+        );
         let first_ok = speculation_step::parallel_window_and_context_ok(
             resolved.is_parallel_adapter_eligible(),
             request.adapter.is_some(),
@@ -578,7 +580,9 @@ impl SpeculativeHead {
         let index = self.footprints_since(resolved.mark, reads.cut())?;
         let namespace = write_ctx.authority.map(|scope| scope.receipt_namespace);
         let identity = TxKey { namespace, key: request.key.clone() };
-        if self.is_deciding(&identity) || wave_identities.contains(&identity) { return None; }
+        let identity = speculation_step::wave_identity_step(
+            self.is_deciding(&identity), wave_identities.contains(&identity), identity,
+        )?;
         let receipt_iid = Self::parallel_receipt_iid(resolved)?;
         match reads.receipts_match_only(request.anchor, namespace, request.key.as_bytes()) {
             true => {}
@@ -952,6 +956,24 @@ mod tests {
     use rtdb_storage_encoding::id::{EntityId, TableRef};
 
     use super::*;
+
+    #[test]
+    fn adapter_rebinding_rejects_each_lower_bound_and_an_explicit_upper_bound() {
+        for (effective, lower, upper) in [(true, false, false), (false, true, false), (false, false, true)] {
+            assert!(speculation_step::adapter_bounds_step(effective, lower, upper));
+            assert!(!speculation_step::rebind_window(true, effective, false, lower, upper));
+        }
+        assert!(!speculation_step::adapter_bounds_step(false, false, false));
+        assert!(speculation_step::rebind_window(true, false, false, false, false));
+    }
+
+    #[test]
+    fn a_wave_accepts_only_an_identity_absent_from_both_sets() {
+        assert_eq!(speculation_step::wave_identity_step(false, false, 17), Some(17));
+        assert_eq!(speculation_step::wave_identity_step(true, false, 17), None);
+        assert_eq!(speculation_step::wave_identity_step(false, true, 17), None);
+        assert_eq!(speculation_step::wave_identity_step(true, true, 17), None);
+    }
 
     fn speculative(store: &Arc<UnitStore>) -> SpeculativeHead {
         let head = HeadState::empty(

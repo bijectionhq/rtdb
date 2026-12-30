@@ -76,6 +76,23 @@ pub fn speculative_prefix_fits(prefix_len: usize, current_len: usize, lowbit: us
     prefix_len <= current_len && current_len - prefix_len < lowbit
 }
 
+/// Only an implicit upper bound supplied by the adapter can survive rebinding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (!effective_lower && !requested_lower && !requested_upper),
+))]
+pub(super) fn adapter_bounds_step(effective_lower: bool, requested_lower: bool, requested_upper: bool) -> bool {
+    effective_lower || requested_lower || requested_upper
+}
+
+/// A parallel candidate must own a fresh identity across both the pipeline and this wave.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (in_flight || in_wave),
+    out is Some ==> out == Some(identity),
+))]
+pub(super) fn wave_identity_step<T>(in_flight: bool, in_wave: bool, identity: T) -> Option<T> {
+    if in_flight || in_wave { None } else { Some(identity) }
+}
+
 /// First eligibility gate for `validate_preresolved_for_parallel` (eligibility, adapter, window, context, cut).
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
@@ -166,7 +183,7 @@ pub fn resolver_context_matches(
     out <==> !requested_lower && (if adapter { !effective_lower && !requested_upper } else { open_window }),
 ))]
 pub fn rebind_window(adapter: bool, effective_lower: bool, open_window: bool, requested_lower: bool, requested_upper: bool) -> bool {
-    if adapter { !(effective_lower || requested_lower || requested_upper) } else { open_window && !requested_lower }
+    if adapter { !adapter_bounds_step(effective_lower, requested_lower, requested_upper) } else { open_window && !requested_lower }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> context && at == mark && window))]

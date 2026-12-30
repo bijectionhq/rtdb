@@ -37310,7 +37310,7 @@ rust/crates/writer/src/speculation.rs	meta	shell	gives back what it holds; open 
 rust/crates/writer/src/speculation.rs	moved_over	shell	builds the value from its own arguments; open callees: predecessor_meta (this file)
 rust/crates/writer/src/speculation.rs	new	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	next_generation	shell	resets the conflict window and invalidates the speculative cache
-rust/crates/writer/src/speculation.rs	parallel_preresolved_eligible	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
+rust/crates/writer/src/speculation.rs	parallel_preresolved_eligible	shell	Supplies the effective and explicit bounds to adapter_bounds_step and checks placement only after the context gate accepts.
 rust/crates/writer/src/speculation.rs	parallel_receipt_iid	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	pending_error	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	predecessor_meta	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
@@ -37340,7 +37340,7 @@ rust/crates/writer/src/speculation.rs	unpublished	shell	Speculative head orchest
 rust/crates/writer/src/speculation.rs	unread_status	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	update_staged_meta	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	usable_repair	shell	keeps the prior reads where they cover the valid time of the request
-rust/crates/writer/src/speculation.rs	validate_preresolved_for_parallel	shell	asks for eligibility, the retained footprints, the receipts and both footprint indexes in turn, and refuses on the first that fails
+rust/crates/writer/src/speculation.rs	validate_preresolved_for_parallel	shell	Passes in-flight and wave membership to wave_identity_step before checking receipt and footprint conflicts.
 rust/crates/writer/src/speculation.rs	withdraw	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation/candidate.rs	encode	shell	awaits the encoder between parted and sealed, which keep the fence
 rust/crates/writer/src/speculation/candidate.rs	materialize	shell	encodes the deferred body between parted and rewritten, which keep the fence

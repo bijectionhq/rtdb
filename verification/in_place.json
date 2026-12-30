@@ -217373,6 +217373,8 @@
         "rtdb_writer::speculation::speculation_step::effective_max_in_flight": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::lineage_erasures_changed": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::parallel_placement_and_room_ok": "rust/crates/writer/src/speculation/speculation_step.rs",
+        "rtdb_writer::speculation::speculation_step::adapter_bounds_step": "rust/crates/writer/src/speculation/speculation_step.rs",
+        "rtdb_writer::speculation::speculation_step::wave_identity_step": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::parallel_window_and_context_ok": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::prefetch_census_moment": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::prefetch_frame_position": "rust/crates/writer/src/speculation/speculation_step.rs",
@@ -222778,11 +222780,32 @@
           "replace": "context && window",
           "defect": "Reuses reads from a different snapshot."
         },
+        "writer_adapter_ignores_effective_lower": {
+          "function": "rtdb_writer::speculation::speculation_step::adapter_bounds_step",
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "    effective_lower || requested_lower || requested_upper\n}",
+          "replace": "    requested_lower || requested_upper\n}",
+          "defect": "Rebind an adapter before its effective lower bound."
+        },
+        "writer_wave_repeats_identity": {
+          "function": "rtdb_writer::speculation::speculation_step::wave_identity_step",
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "if in_flight || in_wave { None } else { Some(identity) }",
+          "replace": "if in_flight { None } else { Some(identity) }",
+          "defect": "Accept a second candidate with the same identity in one wave."
+        },
+        "writer_wave_overlaps_pipeline": {
+          "function": "rtdb_writer::speculation::speculation_step::wave_identity_step",
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "if in_flight || in_wave { None } else { Some(identity) }",
+          "replace": "if in_wave { None } else { Some(identity) }",
+          "defect": "Accept an identity that still has a decision in flight."
+        },
         "writer_rebind_window": {
           "function": "rtdb_writer::speculation::speculation_step::rebind_window",
           "file": "rust/crates/writer/src/speculation/speculation_step.rs",
-          "find": "!(effective_lower || requested_lower || requested_upper)",
-          "replace": "!(effective_lower || requested_lower)",
+          "find": "!adapter_bounds_step(effective_lower, requested_lower, requested_upper)",
+          "replace": "!adapter_bounds_step(effective_lower, requested_lower, false)",
           "defect": "Allows an adapter with an explicit upper bound to rebind."
         },
         "writer_rebound_fits": {

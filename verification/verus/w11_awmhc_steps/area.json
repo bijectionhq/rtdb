@@ -116,6 +116,8 @@
     "proof::speculation_step::require_after_decided_valid": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::append_room_available": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs",
+    "proof::speculation_step::adapter_bounds_step": "rust/crates/writer/src/speculation/speculation_step.rs",
+    "proof::speculation_step::wave_identity_step": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::parallel_window_and_context_ok": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::parallel_placement_and_room_ok": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::read_head_uses_durable": "rust/crates/writer/src/speculation/speculation_step.rs",
@@ -2306,13 +2308,64 @@
         }
       ]
     },
+    "writer_adapter_ignores_effective_lower": {
+      "defect": "Rebind an adapter before its effective lower bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "    effective_lower || requested_lower || requested_upper\n}",
+          "replace": "    requested_lower || requested_upper\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "function": "adapter_bounds_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_wave_repeats_identity": {
+      "defect": "Accept a second candidate with the same identity in one wave.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "if in_flight || in_wave { None } else { Some(identity) }",
+          "replace": "if in_flight { None } else { Some(identity) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "function": "wave_identity_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_wave_overlaps_pipeline": {
+      "defect": "Accept an identity that still has a decision in flight.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "if in_flight || in_wave { None } else { Some(identity) }",
+          "replace": "if in_wave { None } else { Some(identity) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "function": "wave_identity_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "writer_rebind_window": {
       "defect": "Allows an adapter with an explicit upper bound to rebind.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/speculation/speculation_step.rs",
-          "find": "!(effective_lower || requested_lower || requested_upper)",
-          "replace": "!(effective_lower || requested_lower)"
+          "find": "!adapter_bounds_step(effective_lower, requested_lower, requested_upper)",
+          "replace": "!adapter_bounds_step(effective_lower, requested_lower, false)"
         }
       ],
       "expect": [
