@@ -456,73 +456,97 @@ codegen-units = 16
 strip = "none"
 overflow-checks = true
 
+# Cargo 1.100 resets strip when applying a package override, including to build scripts.
+# Keep it explicit in every DST override to avoid invoking rust-objcopy on macOS.
 [profile.dst.package."*"]
 opt-level = 2
 debug = 0
+strip = "none"
 
 # Optimize crypto, checksums and codecs during replay, including the keeper's WAL and checkpoint paths.
 [profile.dst.package.aes]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.aes-siv]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.aws-lc-rs]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.bincode]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.chacha20]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.crc32fast]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.curve25519-dalek]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.ed25519-dalek]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.flate2]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.logkeeper-contract]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.logkeeper-keeper]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.logkeeper-proto]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.lz4_flex]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.miniz_oxide]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.ring]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.rtdb-crypto]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.rtdb-storage-encoding]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.serde_json]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.sha2]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.zstd]
 opt-level = 3
+strip = "none"
 
 [profile.dst.package.zstd-sys]
 opt-level = 3
+strip = "none"
 
 [profile.dst-farm]
 inherits = "release"
