@@ -890,6 +890,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): challenge 39 unreached arms in the fold, site, journal and feed steps (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `embedded_fold`, `seat_ownership`, `w32_c03_steps`, `w32_c05_steps`, `w32_c10_steps`, `w37_c04_steps`, `w37_c07_steps`, `w37_c09_steps`, `w40_c03_steps` and `w47_a09_steps`.
+  Each of the 39 functions had a control already, since no required function lacks one. Each new control breaks an arm or condition of its function that is not broken in the same way elsewhere.
+  Confirm that each new control compiles and fails only the postcondition of the function that it names.
+  Least certain are `an_idle_page_is_shown`, which leaves a parameter unused, and `the_family_markers_change_places`, which rests on string literals.
+
 - [ ] **test(bindings): require three admission answers and challenge 27 decisions (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w14_c09_steps`, `w32_c01_steps` and `w37_c04_steps`.
   Confirm solver evidence for `lookup_access`, `catalog_result` and `page_capability`, and that each of the 27 new controls fails only the postcondition of the function that it names.
   The four controls of `catalog_result` and `page_capability` falsify the contract, because an edit of the code would also break the precondition of the refusal closure.

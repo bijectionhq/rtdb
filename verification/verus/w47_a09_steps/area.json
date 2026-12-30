@@ -53,6 +53,23 @@
         }
       ]
     },
+    "a_plain_fork_loses_its_cut": {
+      "defect": "Drop the system time that a fork was asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "find": "None => Self::Fork { at, as_of },",
+          "replace": "None => Self::Fork { at, as_of: None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "function": "fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w47-a09-lineage-fork-at": {
       "defect": "Treats declared loss as a fork at the initial position.",
       "mutate": [
@@ -94,6 +111,23 @@
           "file": "rust/crates/lineage/src/lib_w47_step.rs",
           "find": "Self::BitemporalFork { valid_time, .. } => Some(valid_time),",
           "replace": "Self::BitemporalFork { as_of, .. } => as_of,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "function": "valid_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_system_cut_reads_as_a_valid_time": {
+      "defect": "Give the system time of a plain fork as its valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "find": "Self::Fork { .. } | Self::DeclaredLoss => None,",
+          "replace": "Self::Fork { as_of, .. } => as_of,\n            Self::DeclaredLoss => None,"
         }
       ],
       "expect": [

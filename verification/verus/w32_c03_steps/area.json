@@ -109,6 +109,23 @@
         }
       ]
     },
+    "a_version_that_goes_back_moves_forward": {
+      "defect": "Admit a decision below the version that is held.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
+          "find": "if next < held {\n        Movement::Back",
+          "replace": "if next < held {\n        Movement::Forward"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
+          "function": "movement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w32_c03_decision_log_next_ordinal": {
       "defect": "Goes on with the count of the version before.",
       "mutate": [
@@ -116,6 +133,23 @@
           "file": "rust/crates/embedded/src/decision_log_step.rs",
           "find": "Movement::Forward => Some(0),",
           "replace": "Movement::Forward => Some(ordinal),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
+          "function": "next_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ordinal_is_counted_twice": {
+      "defect": "Give two decisions behind one version the same ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
+          "find": "Some(ordinal + 1) } else { None }",
+          "replace": "Some(ordinal) } else { None }"
         }
       ],
       "expect": [

@@ -182,6 +182,23 @@
         }
       ]
     },
+    "a_foreign_registration_is_late": {
+      "defect": "Take the registration of another interest for a late one of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "find": "if id != own {\n        return Registration::Foreign;",
+          "replace": "if id != own {\n        return Registration::Late;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "function": "registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w37_c09_feed_act": {
       "defect": "Ends a feed over a page that came before its registration.",
       "mutate": [
@@ -189,6 +206,23 @@
           "file": "rust/crates/client/src/feed/feed_step.rs",
           "find": "if !registered { Act::Wait }",
           "replace": "if !registered { Act::Fail }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "function": "act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lapsed_authority_ends_an_open_feed": {
+      "defect": "End an open feed whose authority only needs a new chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "find": "if !registered { Act::End(refusal) } else { Act::Break(Loss::Feed) }",
+          "replace": "Act::End(refusal)"
         }
       ],
       "expect": [
@@ -223,6 +257,23 @@
           "file": "rust/crates/client/src/feed/feed_step.rs",
           "find": "    if !whole {\n",
           "replace": "    if !whole && !advances {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_idle_page_is_shown": {
+      "defect": "Show a page that does not move the cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "find": "if advances { Shown::Page } else { Shown::Nothing }",
+          "replace": "Shown::Page"
         }
       ],
       "expect": [

@@ -757,6 +757,23 @@
         }
       ]
     },
+    "an_unnamed_seat_has_epoch_zero": {
+      "defect": "Give a seat that the head does not name the epoch zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/tenure.rs",
+          "find": "        None => None,\n    }\n}\n\n",
+          "replace": "        None => Some(0),\n    }\n}\n\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/tenure.rs",
+          "function": "epoch_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "serving_holds_inverts_epoch_epoch": {
       "defect": "`holds` compares `self.epoch == epoch` with `!=` in place of `==`.",
       "mutate": [

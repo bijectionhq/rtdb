@@ -156,6 +156,23 @@
         }
       ]
     },
+    "an_empty_store_is_whole_at_any_version": {
+      "defect": "Accept a store without a batch at a version above zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "match last { Some(at) => at == version, None => version == 0 }\n}",
+          "replace": "match last { Some(at) => at == version, None => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "complete_batches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_stamp_source": {
       "defect": "Refuses a read exactly at the head.",
       "mutate": [
@@ -163,6 +180,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "if at > head { None }",
           "replace": "if at >= head { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "stamp_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_reads_as_a_batch": {
+      "defect": "Look for a batch at position zero, where only the genesis is.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "else if at == 0 { Some(Stamp::Genesis) }",
+          "replace": "else if at == 0 { Some(Stamp::Batch) }"
         }
       ],
       "expect": [
@@ -190,6 +224,23 @@
         }
       ]
     },
+    "an_expired_foreign_submission_is_local": {
+      "defect": "Settle an expired submission of another database here.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if !local { SubmitRoute::Foreign }",
+          "replace": "if !local && !expired { SubmitRoute::Foreign }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "submit_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_witness_work": {
       "defect": "Persists a dependency for an inline-only read.",
       "mutate": [
@@ -197,6 +248,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "Witness::Inline => (false, true),",
           "replace": "Witness::Inline => (true, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "witness_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_witness_is_not_told": {
+      "defect": "Record a witness and leave it out of the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Witness::Recorded => (true, true),",
+          "replace": "Witness::Recorded => (true, false),"
         }
       ],
       "expect": [
@@ -258,6 +326,23 @@
         }
       ]
     },
+    "a_later_erase_is_dropped": {
+      "defect": "Keep the earlier erase, or none, where a later one arrives.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "        _ => Some(at),",
+          "replace": "        _ => latest,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "latest_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_outstanding_floor": {
       "defect": "Requests another image when a pin holds the floor at the checkpoint.",
       "mutate": [
@@ -265,6 +350,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "Some(at) if advances(at, checkpoint) => Some(at),",
           "replace": "Some(at) if at >= checkpoint => Some(at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "outstanding_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settled_floor_stays_outstanding": {
+      "defect": "Keep a floor outstanding that the checkpoint has reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "        _ => None,\n    }\n}\n",
+          "replace": "        _ => candidate,\n    }\n}\n"
         }
       ],
       "expect": [
@@ -360,6 +462,23 @@
         }
       ]
     },
+    "a_boundary_names_the_incoming_group": {
+      "defect": "End a page behind the group that has not been delivered.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(last) => GroupBoundary::Complete(last),",
+          "replace": "Some(_) => GroupBoundary::Complete(incoming),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "group_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_transition_allowed": {
       "defect": "Includes a transition for a commit resumed partway through.",
       "mutate": [
@@ -428,6 +547,23 @@
         }
       ]
     },
+    "a_scan_passes_the_head": {
+      "defect": "Scan up to a requested position above the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(stop) if stop < head => stop, _ => head",
+          "replace": "Some(stop) => stop, _ => head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "scan_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_receipt_index": {
       "defect": "Starts a fresh commit at ordinal two.",
       "mutate": [
@@ -452,6 +588,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "Barrier::Held(false) => Publication::Stop(Stop::Mismatch)",
           "replace": "Barrier::Held(false) => Publication::Install"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_barrier_stops_the_publication": {
+      "defect": "Stop a publication whose barrier holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Barrier::Held(true) => Publication::Install,",
+          "replace": "Barrier::Held(true) => Publication::Stop(Stop::Mismatch),"
         }
       ],
       "expect": [
@@ -503,6 +656,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "Some(old) => at > old",
           "replace": "Some(old) => at >= old"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "newer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_clock_is_not_newer": {
+      "defect": "Refuse the first clock of a database.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(old) => at > old, None => true }\n}",
+          "replace": "Some(old) => at > old, None => false }\n}"
         }
       ],
       "expect": [
@@ -588,6 +758,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "None => FloorCheck::Missing",
           "replace": "None => FloorCheck::Valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "check_member_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_member_floor_is_compared_backwards": {
+      "defect": "Take a target above the head of the member, and refuse one below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(at) if advances(target, at) => FloorCheck::Ahead,",
+          "replace": "Some(at) if advances(at, target) => FloorCheck::Ahead,"
         }
       ],
       "expect": [

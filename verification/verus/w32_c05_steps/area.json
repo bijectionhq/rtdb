@@ -275,6 +275,23 @@
         }
       ]
     },
+    "a_middle_fragment_reads_as_the_last": {
+      "defect": "End a record at a fragment in its middle.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "(false, false) => 2,",
+          "replace": "(false, false) => 3,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "record_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w32_c05_local_log_fragment": {
       "defect": "Completes a decision on its first continuation.",
       "mutate": [
@@ -282,6 +299,23 @@
           "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "(2, Some(buffer)) => Fragment::Middle(buffer),",
           "replace": "(2, Some(buffer)) => Fragment::Last(buffer),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "fragment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_orphan_reads_as_unknown": {
+      "defect": "Report a fragment without a beginning as one of an unknown kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "(2 | 3, None) => Fragment::Orphan,",
+          "replace": "(2 | 3, None) => Fragment::Unknown(None),"
         }
       ],
       "expect": [
@@ -343,6 +377,23 @@
         }
       ]
     },
+    "a_retry_is_a_conflict": {
+      "defect": "Refuse the retry of an append with the same digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "Some(true) => Append::Retry,",
+          "replace": "Some(true) => Append::Conflict,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "append_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w32_c05_local_log_successor": {
       "defect": "Wraps the final ordinal back to zero.",
       "mutate": [
@@ -367,6 +418,23 @@
           "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "} else if at < end {\n        Checkpoint::CarrySuffix",
           "replace": "} else if at < end {\n        Checkpoint::AtEnd"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "checkpoint_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_beyond_the_end_is_at_the_end": {
+      "defect": "Take a checkpoint above the end of the journal for one at its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "if at < through || at > end {",
+          "replace": "if at < through {"
         }
       ],
       "expect": [

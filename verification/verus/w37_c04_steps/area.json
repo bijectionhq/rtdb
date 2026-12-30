@@ -294,6 +294,23 @@
         }
       ]
     },
+    "no_budget_affords_no_pause": {
+      "defect": "Never wait for a caller that set no budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/retry/retry_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/retry/retry_step.rs",
+          "function": "affords",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w37_c04_envelope_log_standing": {
       "defect": "A frame that no commit reaches counts as recoverable.",
       "mutate": [

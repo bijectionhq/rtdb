@@ -73,6 +73,23 @@
         }
       ]
     },
+    "a_page_from_elsewhere_defines_the_table": {
+      "defect": "Define a table from a page that does not go on from the replica.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/replica/replica_step.rs",
+          "find": "return Turn::Elsewhere;",
+          "replace": "return Turn::Define;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/replica/replica_step.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w32_c10_replica_is_defined": {
       "defect": "Takes a missing table for one that is there.",
       "mutate": [

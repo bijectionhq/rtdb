@@ -250,6 +250,23 @@
         }
       ]
     },
+    "an_installation_registers_as_a_family": {
+      "defect": "Lay an installation out as a family.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "find": "Kind::Installation => Profile::Installation,",
+          "replace": "Kind::Installation => Profile::Family,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "function": "registered_profile",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w40-c03-site-exclusive": {
       "defect": "Lets installations and attachments release the cache lock while their sessions are live.",
       "mutate": [
@@ -267,6 +284,23 @@
         }
       ]
     },
+    "a_family_locks_exclusively": {
+      "defect": "Hold the cache lock of a family for the whole session.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "find": "Kind::Family => false,",
+          "replace": "Kind::Family => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "function": "exclusive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w40-c03-site-is-same": {
       "defect": "Takes the storage of a family for a standalone database.",
       "mutate": [
@@ -274,6 +308,23 @@
           "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "        (Profile::Family, Profile::Family) => true,\n",
           "replace": "        (Profile::Family, Profile::Family) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "function": "is_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_installation_passes_for_an_attachment": {
+      "defect": "Take an attachment for the installation that the marker names.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "find": "(Profile::Installation, Profile::Installation) => true,",
+          "replace": "(Profile::Installation, Profile::Attachment) => true,"
         }
       ],
       "expect": [
@@ -318,6 +369,23 @@
         }
       ]
     },
+    "contents_go_unseen": {
+      "defect": "Forget that a directory held contents.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "find": "contents: true }),\n        Sighting::Marker(mark) => match",
+          "replace": "contents: seen.contents }),\n        Sighting::Marker(mark) => match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "function": "observe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w40-c03-site-layout-of": {
       "defect": "Takes a store without a marker for a free path.",
       "mutate": [
@@ -325,6 +393,23 @@
           "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "if seen.standalone || seen.contents { Layout::Foreign } else { Layout::Vacant }",
           "replace": "if seen.standalone && seen.contents { Layout::Foreign } else { Layout::Vacant }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "function": "layout_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ready_marker_hides_a_conflict": {
+      "defect": "Open a directory whose entries are of another kind than its marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "find": "if fits(seen, profile) { Layout::Ready(profile) } else { Layout::Foreign }",
+          "replace": "Layout::Ready(profile)"
         }
       ],
       "expect": [
@@ -352,6 +437,23 @@
         }
       ]
     },
+    "contents_stand_for_a_standalone_lock": {
+      "defect": "Refuse a family for its own contents, and take one with the lock of a standalone database.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "find": "Profile::Family | Profile::Installation | Profile::Attachment => !seen.standalone,",
+          "replace": "Profile::Family | Profile::Installation | Profile::Attachment => !seen.contents,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w40-c03-site-claiming": {
       "defect": "Clears the unfinished creation of another kind.",
       "mutate": [
@@ -369,6 +471,23 @@
         }
       ]
     },
+    "a_vacant_directory_is_occupied": {
+      "defect": "Refuse to create a database in an empty directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "find": "Layout::Vacant => Claiming::Fresh,",
+          "replace": "Layout::Vacant => Claiming::Occupied,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "function": "claiming",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w40-c03-site-opening": {
       "defect": "Opens the storage of another kind.",
       "mutate": [
@@ -376,6 +495,23 @@
           "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "Opening::Serves } else { Opening::OtherKind },",
           "replace": "Opening::Serves } else { Opening::Serves },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_database_is_of_another_kind": {
+      "defect": "Report a database of another kind where none was published.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "find": "Layout::Creating(_) | Layout::Vacant | Layout::Foreign => Opening::Absent,",
+          "replace": "Layout::Creating(_) | Layout::Vacant | Layout::Foreign => Opening::OtherKind,"
         }
       ],
       "expect": [
@@ -624,6 +760,23 @@
         }
       ]
     },
+    "the_family_markers_change_places": {
+      "defect": "Mark a family ready while it is being created.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "find": "Profile::Family => (\"creating.family\", \"ready.family\"),",
+          "replace": "Profile::Family => (\"ready.family\", \"creating.family\"),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "function": "markers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w40_c03_local_log_marker_for": {
       "defect": "Treats a published site as an interrupted creation.",
       "mutate": [
@@ -641,6 +794,23 @@
         }
       ]
     },
+    "a_creation_reads_as_ready": {
+      "defect": "Take a creation that was cut short for a published database.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "find": "if name == creating { return Some(Mark::Creating(profile)); }",
+          "replace": "if name == creating { return Some(Mark::Ready(profile)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "function": "marker_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w40_c03_local_log_marker": {
       "defect": "Fails to recognize attachment markers by looking for family markers again.",
       "mutate": [
@@ -648,6 +818,23 @@
           "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "marker_for(Profile::Attachment, name)",
           "replace": "marker_for(Profile::Family, name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "function": "marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_installation_marker_is_unknown": {
+      "defect": "Do not recognize the markers of an installation.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "find": "    if let Some(mark) = marker_for(Profile::Installation, name) { return Some(mark); }\n",
+          "replace": ""
         }
       ],
       "expect": [
@@ -699,6 +886,23 @@
           "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "if name == LOCK { return Sighting::Standalone; }",
           "replace": "if name == LOCK { return Sighting::Shared; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "function": "file_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_image_lock_reads_as_a_standalone_lock": {
+      "defect": "Take the lock of the images for the lock of a standalone database.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
+          "find": "if name == IMAGE_LOCK { return Sighting::Contents; }",
+          "replace": "if name == IMAGE_LOCK { return Sighting::Standalone; }"
         }
       ],
       "expect": [

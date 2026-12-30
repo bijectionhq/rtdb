@@ -191,6 +191,23 @@
         }
       ]
     },
+    "a_doubted_key_is_not_forgotten": {
+      "defect": "Hold back that a key was decided and its answer forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/answers/answers_step.rs",
+          "find": "Said::Forgotten => true,\n        Said::Decided { of_key } => !doubted || of_key,",
+          "replace": "Said::Forgotten => !doubted,\n        Said::Decided { of_key } => !doubted || of_key,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/answers/answers_step.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w37_c07_answers_fate": {
       "defect": "Tells a submission that may have been applied as not applied.",
       "mutate": [
@@ -198,6 +215,23 @@
           "file": "rust/crates/client/src/answers/answers_step.rs",
           "find": "        Fate::Unknown\n    } else {",
           "replace": "        Fate::NotApplied\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/answers/answers_step.rs",
+          "function": "fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_forgotten_answer_is_unknown": {
+      "defect": "Report an unknown outcome for a key whose answer is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/answers/answers_step.rs",
+          "find": "if lost {\n        Fate::Forgotten",
+          "replace": "if lost {\n        Fate::Unknown"
         }
       ],
       "expect": [
