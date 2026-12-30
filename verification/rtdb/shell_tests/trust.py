@@ -217,8 +217,8 @@ class TrustShellTests(ShellCase):
             ("only the root account of a configuration without others is a superuser",
              "_ => AccessPolicy::for_account(None),", ("_ => AccessPolicy::superuser()?,",)),
             ("omitting authn leaves client authentication disabled",
-             "authentication::decode).transpose()?, AuthConfig::Disabled);",
-             ("authentication::decode).transpose()?, AuthConfig::InsecureLocalRoot);",)),
+             "setting_step::authentication_step(configured, AuthConfig::Disabled)",
+             ("setting_step::authentication_step(configured, AuthConfig::InsecureLocalRoot)",)),
             ("passwordless root requires explicit opt-in and excludes a password",
              'fields.boolean("insecureLocal")?.unwrap_or(false)',
              ('fields.boolean("insecureLocal")?.unwrap_or(true)',)),
@@ -330,8 +330,8 @@ class TrustShellTests(ShellCase):
              "&& bound.statement == named.statement",
              ("",)),
             ("a birth record that stands must carry the same grant and statement",
-             ".is_some_and(|bound| !same_birth(&bound.value, &named))",
-             (".is_none()",)),
+             "!same_birth(&bound.value, named)",
+             ("same_birth(&bound.value, named)",)),
             ("plain and genesis create record a creator grant before publishing the name",
              "birth_access: Some(access),",
              ("birth_access: None,",)),
@@ -411,8 +411,8 @@ class TrustShellTests(ShellCase):
             self.check_rejected_replacements("authz-deny-by-default", law, original, mutants, occurrences=occurrences)
         self.check_forbidden_replacements(
             "authz-deny-by-default", "the retired global attachment policy is absent from configuration",
-            'let auth = setting_step::authentication_step(fields.take("authn")',
-            ('let open = fields.boolean("openUnprovisionedAttachments")?; let auth = setting_step::authentication_step(fields.take("authn")',),
+            'let auth = configured_access_with_roles(fields.take("authn")',
+            ('let open = fields.boolean("openUnprovisionedAttachments")?; let auth = configured_access_with_roles(fields.take("authn")',),
         )
 
     def test_embedded_admission_mutants(self):
@@ -921,9 +921,8 @@ class TrustShellTests(ShellCase):
              '        grant.release(self.renewed().await?, &binding)?;',
              'let read = self.heads.floors_at(pool, *database, &database_id).await;'),
             ("retained floor mints after the observation",
-             'let retained = self.heads.retained_floor_at(pool, *database, &database_id).await;\n'
-             '        grant.release(self.renewed().await?, &binding)?;',
-             'let retained = self.heads.retained_floor_at(pool, *database, &database_id).await;'),
+             "grant.release(self.renewed().await?, &binding)?;\n        let mut retained = retained?;",
+             "let mut retained = retained?;"),
             ("feed floor admission mints after the observation",
              'grant.release(self.renewed().await?, &binding)?;\n        Ok(FloorsSealer',
              'Ok(FloorsSealer'),
@@ -1571,7 +1570,7 @@ class TrustShellTests(ShellCase):
              '#[serde(tag = "phase", rename_all = "snake_case", deny_unknown_fields)]',
              '#[serde(tag = "phase", rename_all = "snake_case")]'),
             ("an untagged enum accepts unknown fields",
-             "#[serde(untagged, deny_unknown_fields)]\npub(super) enum PreparedTerminal", "#[serde(untagged)]\npub(super) enum PreparedTerminal"),
+             "enum DefinedWire {", "enum DefinedWire { Named { basis: Basis },"),
             ("a geometry operation without parameters drops the ones that it is given",
              '    #[serde(deserialize_with = "crate::bare_variant::alone")]\n    Centroid => (', "    Centroid => ("),
         ):
