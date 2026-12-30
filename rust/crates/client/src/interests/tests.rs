@@ -431,7 +431,15 @@ async fn one_wake_names_every_selection_that_one_page_touches() {
     let touched = Touched { at: cut(5), selections: BTreeSet::from([0, 2]) };
     assert_eq!(subscription.wake().await, Ok(Wake::Touched(touched)));
     assert_eq!(subscription.covered_through(), Some(Version(5)));
+    let mut waiting = Box::pin(subscription.wake());
+    assert!(poll!(&mut waiting).is_pending());
+    setup.say(page(6, &[ids[1], ids[2]]));
+    drop(waiting);
+    let next = Touched { at: cut(6), selections: BTreeSet::from([1, 2]) };
+    assert_eq!(subscription.wake().now_or_never(), Some(Ok(Wake::Touched(next))));
+    assert_eq!(subscription.covered_through(), Some(Version(6)));
     assert!(subscription.wake().now_or_never().is_none());
+    assert!(setup.asked().is_empty());
 }
 
 #[tokio::test(start_paused = true)]

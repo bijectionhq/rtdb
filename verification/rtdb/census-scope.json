@@ -758,6 +758,7 @@
       "test": "rust/crates/client/src/interests/tests.rs::overlapping_selections_deliver_each_fragment_once_in_a_whole_commit"
     },
     "rust/crates/client/src/interests/subscription.rs::wait": {
+      "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/client/src/interests/tests.rs::one_wake_names_every_selection_that_one_page_touches"
     },
     "rust/crates/client/src/interests/subscription.rs::wake_within": {

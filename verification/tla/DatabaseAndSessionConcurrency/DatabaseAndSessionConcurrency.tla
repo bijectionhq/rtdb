@@ -73,6 +73,35 @@ InterestHandoff ==
        /\ both.answers = [i \in 1..2 |-> 1]
        /\ ~both.queued /\ ~both.ordered
 
+\* Subscription::wait takes the first page from select_all. Subscription::woken
+\* then polls each leg's buffered changes once, including the winning leg.
+\* State::page advances a touched leg through the current shared cut.
+TakeReady(batch, leg, cut) ==
+  IF leg \in batch.unread
+  THEN [batch EXCEPT !.unread = @ \ {leg}, !.touched = @ \cup {leg},
+                     !.through = IF cut > @ THEN cut ELSE @]
+  ELSE batch
+
+\* Another driver publishes a second page after zero, one or both ready checks.
+\* Only legs already checked can retain changes for the next wake.
+SubscriptionGather ==
+  \A page, later \in SUBSET (1..2), after \in 0..2 :
+    \A winner \in page :
+      LET start == [unread |-> page, touched |-> {}, through |-> 0]
+          first == TakeReady(start, winner, 1)
+          publish(b, n) == IF n = after THEN [b EXCEPT !.unread = @ \cup later] ELSE b
+          one == TakeReady(publish(first, 0), 1, IF after = 0 THEN 2 ELSE 1)
+          two == TakeReady(publish(one, 1), 2, IF after < 2 THEN 2 ELSE 1)
+          done == publish(two, 2)
+          passed == 1..after
+          pending == later \cap passed
+          next == [unread |-> done.unread, touched |-> {}, through |-> 0]
+          again == TakeReady(TakeReady(next, 1, 2), 2, 2)
+      IN /\ done.touched = page \cup (later \ passed)
+         /\ done.through = (IF ((page \ {winner}) \cup later) \subseteq passed THEN 1 ELSE 2)
+         /\ again.touched = pending
+         /\ again.unread = {}
+
 \* Subscription::wake_within stores the first touch and deadline on the subscription.
 \* A caller may drop the wait between polls. The next poll uses the stored deadline.
 \* Page numbers distinguish notices even when they touch the same selection.
