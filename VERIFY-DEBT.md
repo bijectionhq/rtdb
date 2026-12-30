@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require the read-only refusal of an admission (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w14_c09_steps`.
+  Confirm solver evidence for `read_only_refusal`, and that its two new controls compile and fail only its postcondition.
+  Least certain is `read_only_refusal_discloses_every_named_reason`, which leaves the closure parameter unused.
+
 - [ ] **test(bindings): challenge the last four required functions without a control and drop three repeated controls (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `ingress_route`, `writer_access`, `restore_spans`, `system_time`, `canonical_codec` and `idle_codec`.
   Confirm that the four new controls fail only the postcondition of `work` or `Serving::replayed`.
   Least certain are the two on `work`, a `dual_spec` function: its callers in the same area must not fail with it.
