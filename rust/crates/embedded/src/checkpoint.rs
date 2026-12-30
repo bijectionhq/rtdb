@@ -2,18 +2,19 @@
 //! A checkpoint must not preserve the transaction requests that supplied erased cells.
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use bincode::Options;
 use rtdb_arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_core::erasure::LineageErasures;
+use rtdb_fold_core::erasure::{EventMask, LineageErasures};
 use rtdb_fold_persisted::{
-    BaseHead, HeadExtension, snapshot::Snapshot, live::{FrozenLive, LiveTable, IndexBatch, StagedWrite, TableWrite}, persisted::rebuild_census,
+    BaseHead, HeadExtension, live::{FrozenLive, LiveTable, IndexBatch, StagedWrite, TableWrite, identical_types}, persisted::rebuild_census,
 };
 use rtdb_format::event::{EncodedEvent, PageEvent};
 use crate::decision_log::Tip;
 use rtdb_history::Entry;
 use rtdb_index::section::IndexDelta;
 use rtdb_storage_encoding::{
-    coord::{TimedCut, Version}, hash::Digest, id::{PlacementClass, TableRef}, logical::LogicalType, ordered::StructFields,
+    coord::{TimedCut, Version}, hash::Digest, id::{PlacementClass, TableRef}, logical::{ListKind, LogicalType}, ordered::StructFields,
     position::TransactionKey, row_key::split_key, schema::Schema, time::EventOp, value::Value,
 };
 use rtdb_tx::{transact::TransactState, typed::{Index, places_key}};
@@ -21,6 +22,164 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::{engine::{Engine, invalid}, erased::Erased, fold_step};
+
+/// A bound on the same bincode image that capture would produce. Only the installed
+/// head owns it. A candidate shares the unchanged table layouts until the barrier.
+#[derive(Clone)]
+pub(crate) struct ImageBound {
+    pub bytes: u64,
+    registers_without_addresses: u64,
+    streams: imbl::OrdMap<TableRef, StreamBound>,
+}
+
+#[derive(Clone)]
+struct StreamBound {
+    fields: Arc<BTreeSet<String>>,
+    reserve: u64,
+}
+
+// DefaultOptions uses at most a tag and eight bytes for any integer or length.
+const WORD: u64 = 9;
+
+impl ImageBound {
+    pub fn measured(db: &Engine, bytes: u64) -> Self {
+        Self {
+            bytes, streams: Default::default(),
+            registers_without_addresses: db.head().meta.checkpoint_bytes_without_addresses().unwrap_or(0),
+        }
+    }
+
+    pub fn measure(db: &Engine, tip: Tip) -> Result<Option<Self>> {
+        let mut streams = Default::default();
+        let snapshot = Image::capture_into(db, tip, &mut streams)?;
+        let Ok(bytes) = bincode::DefaultOptions::new().serialized_size(&snapshot) else {
+            return Ok(None);
+        };
+        Ok(Some(Self { streams, ..Self::measured(db, bytes) }))
+    }
+
+    /// The entry already contains the position and length-prefixed bodies.
+    /// Allow both tip counters, the map count and the length of an existing answer list to widen.
+    pub fn answers(mut self, body: u64) -> Option<Self> {
+        self.bytes = self.bytes.checked_add(body)?.checked_add(4 * WORD)?;
+        Some(self)
+    }
+
+    /// A witness changes only the tip and registers. A transaction can also append
+    /// one signed address record, one digest, one live batch and its table writes.
+    pub fn advance(mut self, db: &Engine, next: &Engine, write: Option<&StagedWrite>) -> Option<Self> {
+        let head = next.head();
+        if next.retained_floor() != db.retained_floor()
+            || head.meta.index().addresses_signed_from() != db.head().meta.index().addresses_signed_from()
+            || !db.erases.ptr_eq(&next.erases) || !db.erased.ptr_eq(&next.erased)
+            || !Arc::ptr_eq(db.head().snapshot().lineage_erasures(), head.snapshot().lineage_erasures())
+        {
+            return None;
+        }
+        let registers = head.meta.checkpoint_bytes_without_addresses().ok()?;
+        // The register vector length and both tip counters may widen.
+        self.bytes = self.bytes.checked_sub(self.registers_without_addresses)?.checked_add(registers)?.checked_add(3 * WORD)?;
+        self.registers_without_addresses = registers;
+        let Some(write) = write else { return Some(self) };
+        if next.redefined() || write.renews_tables() { return None; }
+        let at = next.cut().basis.version();
+        for record in head.meta.index().row_addresses(at..=at) {
+            // RowAddressHistory repeats RowAddresses::to_proto verbatim. Allow a
+            // protobuf key and length plus widening of the payload and section lengths.
+            self.bytes = self.bytes.checked_add(record.encode().ok()?.len() as u64)?.checked_add(5 + 3 * 10)?;
+        }
+        let batch = head.live().batches().get(&at.0)?;
+        let commit = next.commits.get(&at.0)?;
+        // Two map counts, followed by the new key/value pairs. An index delta
+        // belongs wholly to this batch. Never charge a section repair as a delta.
+        for (key, entries) in write.index() {
+            if entries.iter().any(|entry| entry.at != at.0) { return None; }
+            let live = db.head().live();
+            if live.head_sections(key).any(|s| !s.is_empty())
+                && live.section_coverage(key, db.cut().basis.position()).0 == 0
+            {
+                return None;
+            }
+        }
+        let added = (at.0, commit, at.0, batch.t, &batch.labels, write.index());
+        let size = bincode::DefaultOptions::new().serialized_size(&added).ok()?;
+        self.bytes = self.bytes.checked_add(2 * WORD)?.checked_add(size)?;
+        for (name, change) in write.tables() {
+            let before = db.head().live().tables().get(name)?;
+            let after = head.live().tables().get(name)?;
+            if !identical_types(before.column_types(), after.column_types())
+                || before.declared_columns() != after.declared_columns()
+                || db.head().snapshot().placement(name) != head.snapshot().placement(name)
+            {
+                return None;
+            }
+            if let Some(rows) = change.batch() {
+                let growth = self.streams.get_mut(name)?.append(next, name, after, rows)?;
+                self.bytes = self.bytes.checked_add(growth)?;
+            }
+        }
+        Some(self)
+    }
+}
+
+impl StreamBound {
+    /// IPC V5 writes one uncompressed batch with 64-byte buffer alignment.
+    /// Reserve a full validity bitmap even for all-valid arrays (the first null
+    /// can materialise it), and a whole alignment unit per data or validity
+    /// buffer. Pay this once after each exact measurement, including for children.
+    fn layout(rows: &IndexBatch) -> Option<Self> {
+        let fields = rows.arrow().schema().fields().iter().map(|field| field.name().clone()).collect();
+        let mut reserve = WORD; // bincode stream length
+        for column in rows.arrow().columns() {
+            let data = column.to_data();
+            let mut pending = vec![&data];
+            while let Some(node) = pending.pop() {
+                let buffers = (node.buffers().len() as u64).checked_add(1)?;
+                reserve = reserve.checked_add(buffers.checked_mul(64)?)?.checked_add(node.len().div_ceil(8) as u64)?;
+                pending.extend(node.child_data());
+            }
+        }
+        Some(Self { fields: Arc::new(fields), reserve })
+    }
+
+    /// Only additive layouts. Copy just the staged events under the table's
+    /// unified schema so absent cells and widened value slots cost their full width.
+    fn append(&mut self, db: &Engine, name: &TableRef, table: &LiveTable, rows: &IndexBatch) -> Option<u64> {
+        let types = table.column_types();
+        if types.is_empty() || !types.values().all(additive) { return None; }
+        let memory = db.state.memory();
+        let events = rows.view().page_events().ok()?;
+        let masks = db.head().snapshot().lineage_erasures();
+        for event in &events {
+            if !matches!(rtdb_fold_persisted::erasure::page_event_mask(masks, name, event, memory).ok()?, EventMask::Retain) {
+                return None;
+            }
+        }
+        let delta = IndexBatch::copy_page_events(&events, types, memory).ok()?;
+        // A new optional column or union leg would change the old rows' layout.
+        if delta.view().has_redacted_leg()
+            || delta.arrow().schema().fields().iter().any(|field| !self.fields.contains(field.name()))
+        {
+            return None;
+        }
+        // stored_bytes charges the document recursively, including validity,
+        // offsets and dense union tags, plus both variable evidence payloads
+        // and 160 bytes per event for all fixed and optional header columns.
+        delta.view().page_events().ok()?.iter().try_fold(std::mem::take(&mut self.reserve), |sum, event| {
+            sum.checked_add(event.stored_bytes().ok()? as u64)
+        })
+    }
+}
+
+fn additive(ty: &LogicalType) -> bool {
+    match ty {
+        LogicalType::Nothing | LogicalType::Null | LogicalType::Scalar(_) => true,
+        LogicalType::Maybe(value) => additive(value),
+        LogicalType::List { kind: ListKind::List | ListKind::Set, element } => additive(element),
+        LogicalType::Union(legs) => legs.iter().all(additive),
+        LogicalType::Struct(_) | LogicalType::List { .. } | LogicalType::RunEndEncoded { .. } => false,
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 struct Table {
@@ -53,6 +212,10 @@ pub(crate) struct Image {
 
 impl Image {
     pub fn capture(db: &Engine, tip: Tip) -> Result<Self> {
+        Self::capture_into(db, tip, &mut Default::default())
+    }
+
+    fn capture_into(db: &Engine, tip: Tip, streams: &mut imbl::OrdMap<TableRef, StreamBound>) -> Result<Self> {
         let head = db.head();
         if !fold_step::matches_cut(true, head.cut().basis.position(), tip.version.0) { return Err(invalid()); }
         let registers = BaseHead.checkpoint(&head.meta, &BaseHead.inventory()?)?.encode()?;
@@ -66,7 +229,7 @@ impl Image {
             let frozen = head.live().seal_merged()?.freeze(hi)?
                 .masking_erased(&settled, memory)?.keeping_keys(head.snapshot().lineage_erasures(), memory)?;
             let unnamed = Unnamed::of(&frozen, db.erased.range(..=floor).flat_map(|(_, erased)| erased.tables()), floor)?;
-            capture_frozen(&frozen, head.snapshot(), &unnamed, memory, &mut batches, &mut tables)?;
+            capture_frozen(&frozen, db, &unnamed, &mut batches, &mut tables, streams)?;
         }
         let commits = db.commits.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, &commit)| (at, commit)).collect();
         let answers = db.held.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, bodies)| (at, bodies.clone())).collect();
@@ -170,7 +333,10 @@ fn put_id(event: &PageEvent, table: &LiveTable) -> Result<Option<Vec<u8>>> {
 }
 
 impl Table {
-    fn capture(name: &TableRef, table: &LiveTable, unnamed: &Unnamed, placement: PlacementClass, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    fn capture(
+        name: &TableRef, table: &LiveTable, unnamed: &Unnamed, placement: PlacementClass, memory: &Arc<MemoryBudget>,
+        streams: &mut imbl::OrdMap<TableRef, StreamBound>,
+    ) -> Result<(Self, bool)> {
         // A table's physical batches can have different schemas. Unify their cells using the fold's own copier.
         let mut events = Vec::new();
         for batch in table.batches() {
@@ -178,10 +344,12 @@ impl Table {
                 if !unnamed.covers(table, name, &event)? { events.push(event); }
             }
         }
+        let omitted = events.len() != table.row_count() as usize;
         let stream = if !fold_step::checkpoint_stream(events.len()) {
             None
         } else {
             let rows = IndexBatch::copy_page_events(&events, table.column_types(), memory)?;
+            if let Some(bound) = StreamBound::layout(&rows) { streams.insert(name.clone(), bound); }
             let mut bytes = vec![];
             {
                 let mut writer = StreamWriter::try_new(&mut bytes, &rows.arrow().schema()).map_err(|_| invalid())?;
@@ -190,20 +358,30 @@ impl Table {
             }
             Some(bytes)
         };
-        Ok(Self {
+        Ok((Self {
             placement, types: table.column_types().clone(), declarations: table.declared_columns().clone(), stream,
-        })
+        }, omitted))
     }
 }
 
 fn capture_frozen(
-    frozen: &FrozenLive, snapshot: &Snapshot, unnamed: &Unnamed, memory: &Arc<MemoryBudget>, batches: &mut BTreeMap<u64, Batch>, tables: &mut BTreeMap<TableRef, Table>,
+    frozen: &FrozenLive, db: &Engine, unnamed: &Unnamed, batches: &mut BTreeMap<u64, Batch>,
+    tables: &mut BTreeMap<TableRef, Table>, streams: &mut imbl::OrdMap<TableRef, StreamBound>,
 ) -> Result<()> {
+    let snapshot = db.head().snapshot();
+    let memory = db.state.memory();
     for (&at, batch) in frozen.batches() {
         batches.insert(at, Batch { time: batch.t, labels: batch.labels.clone(), index: Default::default() });
     }
+    let mut omitted = false;
     for (name, table) in frozen.tables() {
-        tables.insert(name.clone(), Table::capture(name, table, unnamed, snapshot.placement(name).clone(), memory)?);
+        let (captured, skipped) = Table::capture(name, table, unnamed, snapshot.placement(name).clone(), memory, streams)?;
+        omitted |= skipped;
+        tables.insert(name.clone(), captured);
+        // A mask rewrite can change the put schema.
+        if !db.head().live().tables().get(name).is_some_and(|live| Arc::ptr_eq(live, table)) {
+            streams.remove(name);
+        }
         for (key, section) in frozen.sections(name) {
             for entry in section.entries() {
                 let batch = batches.get_mut(&entry.at).ok_or_else(invalid)?;
@@ -211,6 +389,8 @@ fn capture_frozen(
             }
         }
     }
+    // A surviving key can bring back old index events filtered by Unnamed in another table.
+    if omitted { streams.clear(); }
     Ok(())
 }
 

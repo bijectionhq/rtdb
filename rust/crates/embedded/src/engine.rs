@@ -111,7 +111,7 @@ pub(crate) struct Page {
 
 pub(crate) enum Decision {
     Answer(Evidence),
-    Append { next: Box<Engine>, bytes: Vec<u8>, evidence: Evidence },
+    Append { next: Box<Engine>, bytes: Vec<u8>, evidence: Evidence, prepared: Box<rtdb_tx::transact::PreparedAppend> },
 }
 
 impl Engine {
@@ -242,7 +242,7 @@ impl Engine {
                     let receipt = next.state.adopt_prepared(&prepared)?;
                     let evidence = receipt.adapter.ok_or_else(invalid)?;
                     next.record(&bytes, &evidence)?;
-                    return Ok(Decision::Append { next: Box::new(next), bytes, evidence });
+                    return Ok(Decision::Append { next: Box::new(next), bytes, evidence, prepared: Box::new(prepared) });
                 }
             }
         }

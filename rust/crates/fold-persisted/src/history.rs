@@ -1108,6 +1108,14 @@ impl Head<HostRegisters> {
         Ok(sections)
     }
 
+    /// Encoded length of the base checkpoint apart from the signed address history.
+    /// An embedded writer can account for that append-only section from the new commit alone.
+    pub fn checkpoint_bytes_without_addresses(&self) -> Result<u64> {
+        let mut head = self.clone();
+        head.index_mut().row_addresses = RowAddressHistory::default();
+        Ok(Entry::new(head.base_checkpoint_sections()?)?.encode()?.len() as u64)
+    }
+
     pub(crate) fn open_checkpoint(snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<Self> {
         Self::restore_with(snapshots, inventory, frontier, |_| false, |snapshots, index| {
             Ok((HostRegisters::open(snapshots, index)?, None))

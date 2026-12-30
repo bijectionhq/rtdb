@@ -455,6 +455,84 @@ fn a_page_and_the_position_behind_it_are_one_decision() {
 }
 
 #[test]
+fn ordinary_writes_bound_the_image_and_recovery_and_checkpoint_remeasure_it() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let mut database = Standalone::open_local(&path, config()).unwrap();
+    let sizes = |database: &Standalone| {
+        let local = &database.running().unwrap().local;
+        let image = crate::checkpoint::Image::capture(&local.snapshot().unwrap(), local.tip().unwrap()).unwrap();
+        (crate::local::encode(&image).unwrap().len() as u64, local.image_bound().unwrap())
+    };
+    let (birth, bound) = sizes(&database);
+    assert_eq!(birth, bound);
+    decide(&mut database, &request(1, vec![define(), put_of(1, "first", b"one")]));
+    let mut incremental = 0;
+    for tag in 2..12 {
+        let mut op = put_of(tag, &"x".repeat(251 * tag as usize), b"one");
+        if tag == 8 && let Mutation::Put { row, .. } = &mut op { row.columns.clear(); }
+        decide(&mut database, &request(tag, vec![op]));
+        let (actual, upper) = sizes(&database);
+        assert!(actual <= upper, "{tag}: {actual} > {upper}");
+        if actual < upper { incremental += 1; }
+    }
+    assert!(incremental >= 8);
+    drop(database);
+    let mut database = Standalone::open_local(&path, existing(config())).unwrap();
+    let (actual, upper) = sizes(&database);
+    assert_eq!(actual, upper);
+    decide(&mut database, &request(12, vec![put_of(12, "tail", b"one")]));
+    let (actual, upper) = sizes(&database);
+    assert!(actual < upper);
+    database.raise_floor(Version(5)).unwrap().unwrap();
+    database.checkpoint().unwrap();
+    let (actual, upper) = sizes(&database);
+    assert_eq!(actual, upper);
+    decide(&mut database, &request(13, vec![erase(b"one")]));
+    let (actual, upper) = sizes(&database);
+    assert!(actual <= upper);
+}
+
+#[test]
+fn a_conservative_overrun_measures_the_successor_and_rejects_only_above_the_limit() {
+    use crate::engine::{Decision, inline};
+    use rtdb_frame_evidence::frame_header::DecisionKind;
+
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let scope = DecisionScope::unrestricted();
+    let now = Timestamp(START);
+    let more = request(3, vec![put(3, "three")]);
+    let exact = {
+        let mut database = Standalone::open_local(&path, config()).unwrap();
+        let local = &mut database.resumed().unwrap().local;
+        for seed in [request(1, vec![define(), put(1, "one")]), request(2, vec![put(2, "two")])] {
+            local.submit_witnessed(&seed, PRINCIPAL, &scope, now).unwrap();
+        }
+        drop(database);
+        let database = Standalone::open_local(&path, existing(config())).unwrap();
+        let local = &database.running().unwrap().local;
+        let db = local.snapshot().unwrap();
+        let Decision::Append { next, .. } = inline(db.prepare(&more, PRINCIPAL, &scope, now)).unwrap() else { panic!("append") };
+        let tip = local.tip().unwrap().after(DecisionKind::Submit, next.cut().basis.version()).unwrap();
+        crate::local::encode(&crate::checkpoint::Image::capture(&next, tip).unwrap()).unwrap().len()
+    };
+    for limit in [exact - 1, exact] {
+        let mut database = Standalone::open_local(&path, existing(EmbeddedConfig { image_limit: limit, ..config() })).unwrap();
+        let local = &mut database.resumed().unwrap().local;
+        let before = (local.tip().unwrap(), local.image_bound());
+        let result = local.submit(&more, PRINCIPAL, &scope, now);
+        if limit == exact {
+            assert!(matches!(result.unwrap().outcome, Ok(Evidence::Applied { .. })));
+            assert_eq!(local.image_bound(), Some(exact as u64));
+        } else {
+            assert!(matches!(result, Err(SubmitError::TooLarge)));
+            assert_eq!((local.tip().unwrap(), local.image_bound()), before);
+        }
+    }
+}
+
+#[test]
 fn a_database_at_its_limit_refuses_to_grow_and_goes_on() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");

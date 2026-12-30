@@ -1777,7 +1777,7 @@ rust/crates/effects/src/system.rs	rust/crates/effects	kernel+test	6	0	0	0	0	0	0	
 rust/crates/effects/src/task.rs	rust/crates/effects	kernel+test	9	0	0	0	0	0	4	1	4	0	0	0	-
 rust/crates/embedded/src/capability.rs	rust/crates/embedded	kernel+test	2	0	0	1	0	0	0	0	1	0	0	0	-
 rust/crates/embedded/src/capability/capability_step.rs	rust/crates/embedded	kernel	4	2	0	0	0	0	0	0	0	2	2	0	w32_c01_steps
-rust/crates/embedded/src/checkpoint.rs	rust/crates/embedded	kernel+test	13	0	0	0	0	0	0	11	2	0	0	0	-
+rust/crates/embedded/src/checkpoint.rs	rust/crates/embedded	kernel+test	21	0	0	0	0	0	0	19	2	0	0	0	-
 rust/crates/embedded/src/conformance.rs	rust/crates/embedded	test	27	0	0	0	0	0	0	0	27	0	0	0	-
 rust/crates/embedded/src/database.rs	rust/crates/embedded	kernel+test	53	0	0	4	0	0	0	40	5	4	0	0	-
 rust/crates/embedded/src/database/database_w33_step.rs	rust/crates/embedded	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w33_c01_steps
@@ -1785,7 +1785,7 @@ rust/crates/embedded/src/database/database_w40_step.rs	rust/crates/embedded	kern
 rust/crates/embedded/src/database/database_w47_step.rs	rust/crates/embedded	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w47_a19_steps
 rust/crates/embedded/src/database/power_loss.rs	rust/crates/embedded	test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/embedded/src/database/test_data.rs	rust/crates/embedded	test	1	0	0	0	0	0	0	0	1	0	0	0	-
-rust/crates/embedded/src/database/tests.rs	rust/crates/embedded	test	41	0	0	0	0	0	0	0	41	0	0	0	-
+rust/crates/embedded/src/database/tests.rs	rust/crates/embedded	test	43	0	0	0	0	0	0	0	43	0	0	0	-
 rust/crates/embedded/src/decision_log.rs	rust/crates/embedded	kernel+test	16	0	0	6	0	0	0	4	3	3	0	0	-
 rust/crates/embedded/src/decision_log_step.rs	rust/crates/embedded	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w32_c03_steps
 rust/crates/embedded/src/declared.rs	rust/crates/embedded	kernel	4	0	0	0	0	0	0	4	0	0	0	0	-
@@ -1802,7 +1802,7 @@ rust/crates/embedded/src/journal/journal_step.rs	rust/crates/embedded	kernel	24	
 rust/crates/embedded/src/journal/journal_w34_step.rs	rust/crates/embedded	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w34_c07_steps
 rust/crates/embedded/src/journal/object.rs	rust/crates/embedded	kernel+test	16	0	0	1	0	0	0	9	6	0	0	0	-
 rust/crates/embedded/src/limits_step.rs	rust/crates/embedded	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w32_c01_steps
-rust/crates/embedded/src/local.rs	rust/crates/embedded	kernel+test	69	0	0	2	0	0	0	51	13	3	0	0	-
+rust/crates/embedded/src/local.rs	rust/crates/embedded	kernel+test	71	0	0	2	0	0	0	51	15	3	0	0	-
 rust/crates/embedded/src/log.rs	rust/crates/embedded	kernel+test	55	0	0	8	0	0	1	33	11	2	0	0	-
 rust/crates/embedded/src/log/log_step.rs	rust/crates/embedded	kernel	14	10	0	0	0	0	0	0	0	4	10	0	embedded_log
 rust/crates/embedded/src/maintenance.rs	rust/crates/embedded	kernel+test	9	0	0	0	0	0	0	5	2	2	0	0	-
@@ -2291,7 +2291,7 @@ rust/crates/fold-persisted/src/head_reads.rs	rust/crates/fold-persisted	kernel	2
 rust/crates/fold-persisted/src/head_reads/row_lookup.rs	rust/crates/fold-persisted	kernel	17	0	0	0	0	0	0	17	0	0	0	0	-
 rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs	rust/crates/fold-persisted	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w21_c03_steps
 rust/crates/fold-persisted/src/header_range.rs	rust/crates/fold-persisted	kernel	3	2	1	0	0	0	0	0	0	0	3	0	primary_walk
-rust/crates/fold-persisted/src/history.rs	rust/crates/fold-persisted	kernel+test	170	0	0	37	0	0	0	101	31	1	0	0	-
+rust/crates/fold-persisted/src/history.rs	rust/crates/fold-persisted	kernel+test	171	0	0	37	0	0	0	102	31	1	0	0	-
 rust/crates/fold-persisted/src/history/address_history.rs	rust/crates/fold-persisted	kernel+test	20	0	0	2	0	0	0	15	3	0	0	0	-
 rust/crates/fold-persisted/src/history/address_history/address_history_w42_step.rs	rust/crates/fold-persisted	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w42_a04_steps
 rust/crates/fold-persisted/src/history/address_history_step.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w21_c19_steps

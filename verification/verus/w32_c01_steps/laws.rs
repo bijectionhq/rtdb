@@ -13,10 +13,12 @@ proof fn only_a_missing_kind_can_still_arrive(capability: capability_step::Capab
 {
 }
 
-/// Removal-only work can use the full image ceiling but still needs to fit one append.
+/// A fitting upper bound can discharge the image check. A missing or
+/// over-limit bound leaves the exact successor size to decide admission.
 fn submission_fits(
-    body: u64, image: u64, append: u64, configured: usize, maximum: usize, count: usize, all_remove: bool,
+    body: u64, image: u64, upper: Option<u64>, append: u64, configured: usize, maximum: usize, count: usize, all_remove: bool,
 ) -> (out: bool)
+    requires upper matches Some(bound) ==> image <= bound,
     ensures out <==> (body <= append && if count > 0 && all_remove {
         body as int <= maximum as int && image as int <= maximum as int
     } else {
@@ -25,7 +27,11 @@ fn submission_fits(
 {
     let reducing = limits_step::removal_only(count, all_remove);
     let limit = limits_step::image_limit(reducing, configured, maximum) as u64;
-    limits_step::fits(body, append) && limits_step::fits(body, limit) && limits_step::fits(image, limit)
+    let bounded = match upper {
+        Some(bound) => limits_step::fits(bound, limit),
+        None => false,
+    };
+    limits_step::fits(body, append) && limits_step::fits(body, limit) && (bounded || limits_step::fits(image, limit))
 }
 
 }

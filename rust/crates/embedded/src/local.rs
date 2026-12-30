@@ -21,7 +21,7 @@ use rtdb_schema::model::TableName;
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::checkpoint::Image;
+use crate::checkpoint::{Image, ImageBound};
 use crate::limits_step;
 use crate::fold_step::{self, Barrier, Constraint, Publication, Stop};
 use crate::engine::{Decision as Prepared, Engine, MAX_IMAGE_LIMIT, Page, ReadOptions, basis_ahead, inline, invalid};
@@ -153,6 +153,8 @@ impl Entry {
 
 pub(crate) struct Local {
     db: Engine,
+    /// None means unbounded until the next exact measurement succeeds.
+    image: Option<ImageBound>,
     log: Box<dyn DecisionLog>,
     ports: rtdb_effects::Effects,
     limit: usize,
@@ -169,12 +171,14 @@ impl Local {
         let db = Engine::open(id, key.into(), ports, limit).map_err(io::Error::other)?;
         let tip = Tip::birth(db.cut().basis.version());
         let image = Image::capture(&db, tip).map_err(io::Error::other)?;
-        let log = store.create(id, key, tip, &encode(&image)?)?;
-        Ok(Self::new(db, ports.clone(), log, limit))
+        let bytes = encode(&image)?;
+        let log = store.create(id, key, tip, &bytes)?;
+        let bound = ImageBound::measured(&db, bytes.len() as u64);
+        Ok(Self::new(db, Some(bound), ports.clone(), log, limit))
     }
 
-    fn new(db: Engine, ports: rtdb_effects::Effects, log: Box<dyn DecisionLog>, limit: usize) -> Self {
-        Self { db, log, ports, limit, passed_expiries: BTreeSet::new(), declared: true, answering: Arc::default(), stopped: false }
+    fn new(db: Engine, image: Option<ImageBound>, ports: rtdb_effects::Effects, log: Box<dyn DecisionLog>, limit: usize) -> Self {
+        Self { db, image, log, ports, limit, passed_expiries: BTreeSet::new(), declared: true, answering: Arc::default(), stopped: false }
     }
 
     pub fn from_log(log: impl ReplayLog, id: [u8; 16], key: Digest, limit: usize, ports: &rtdb_effects::Effects) -> io::Result<Self> {
@@ -192,7 +196,10 @@ impl Local {
             Ok(())
         })?;
         if replayed.tip() != tip { return Err(corrupt()); }
-        Ok(Self::new(db, ports.clone(), replayed.activate()?, limit))
+        // The root predates the tail and installation can rebuild missing sections.
+        // Recovery itself has no admission limit, even when reopened with a smaller budget.
+        let bound = ImageBound::measure(&db, tip).ok().flatten();
+        Ok(Self::new(db, bound, ports.clone(), replayed.activate()?, limit))
     }
 
     pub fn stopped(&self) -> bool { self.stopped }
@@ -203,6 +210,8 @@ impl Local {
     pub fn witness(&self) -> io::Result<(Tip, rtdb_log::VerifiedAppend)> { self.log.witness() }
     #[cfg(test)]
     pub fn tip(&self) -> io::Result<Tip> { self.guard().map(|_| self.log.tip()) }
+    #[cfg(test)]
+    pub fn image_bound(&self) -> Option<u64> { self.image.as_ref().map(|bound| bound.bytes) }
 
     fn guard(&self) -> io::Result<AnswerGuard> {
         if self.stopped { return Err(io::ErrorKind::NotConnected.into()); }
@@ -244,10 +253,14 @@ impl Local {
             return Err(error);
         }
         self.db = next;
+        // Installation may have rebuilt indexes or changed the retained masks.
+        self.image = ImageBound::measure(&self.db, tip).ok().flatten();
         Ok(())
     }
 
-    fn publish(&mut self, entry: Entry, next: Engine, reducing: bool) -> Result<Tip, SubmitError> {
+    fn publish(
+        &mut self, entry: Entry, next: Engine, reducing: bool, prepared: Option<Box<rtdb_tx::transact::PreparedAppend>>,
+    ) -> Result<Tip, SubmitError> {
         let body = encode(&entry).map_err(SubmitError::Storage)?;
         if !limits_step::fits(body.len() as u64, self.log.append_limit() as u64) { return Err(SubmitError::TooLarge); }
         let decision = Decision::new(self.log.tip(), entry.kind(), next.cut().basis.version(), &body)
@@ -255,16 +268,26 @@ impl Local {
         let expected = decision.next();
         let limit = limits_step::image_limit(reducing, self.limit, MAX_IMAGE_LIMIT) as u64;
         if !limits_step::fits(body.len() as u64, limit) { return Err(SubmitError::TooLarge); }
-        Self::check_image(&next, expected, limit)?;
+        let bound = self.image.clone().and_then(|bound| match &entry {
+            Entry::Transaction(_) => bound.advance(&self.db, &next, Some(prepared.as_ref()?.write())),
+            Entry::Witness(_) => bound.advance(&self.db, &next, None),
+            Entry::Answers(..) => bound.answers(body.len() as u64),
+            Entry::Register(..) | Entry::Collection(_) => None,
+        });
+        drop(prepared);
+        let image = match bound {
+            Some(bound) if limits_step::fits(bound.bytes, limit) => bound,
+            _ => Self::check_image(&next, expected, limit)?,
+        };
         self.log.append(decision).map_err(SubmitError::Refused)?;
-        self.install_after_barrier(next, expected)
+        self.install_after_barrier(next, expected, image)
     }
 
-    fn check_image(next: &Engine, expected: Tip, limit: u64) -> Result<(), SubmitError> {
-        let snapshot = Image::capture(next, expected).map_err(|error| SubmitError::Storage(io::Error::other(error)))?;
-        let size = bincode::DefaultOptions::new().serialized_size(&snapshot).map_err(|_| SubmitError::TooLarge)?;
-        if !limits_step::fits(size, limit) { return Err(SubmitError::TooLarge); }
-        Ok(())
+    fn check_image(next: &Engine, expected: Tip, limit: u64) -> Result<ImageBound, SubmitError> {
+        let image = ImageBound::measure(next, expected).map_err(|error| SubmitError::Storage(io::Error::other(error)))?
+            .ok_or(SubmitError::TooLarge)?;
+        if !limits_step::fits(image.bytes, limit) { return Err(SubmitError::TooLarge); }
+        Ok(image)
     }
 
     fn barrier(&mut self, expected: Tip) -> Barrier<LogRefusal, Box<Claim>, DeclaredLoss> {
@@ -276,10 +299,11 @@ impl Local {
         }
     }
 
-    fn install_after_barrier(&mut self, next: Engine, expected: Tip) -> Result<Tip, SubmitError> {
+    fn install_after_barrier(&mut self, next: Engine, expected: Tip, image: ImageBound) -> Result<Tip, SubmitError> {
         match fold_step::publication(self.barrier(expected)) {
             Publication::Install => {
                 self.db = next;
+                self.image = Some(image);
                 Ok(expected)
             }
             Publication::Reject(reason) => {
@@ -301,7 +325,7 @@ impl Local {
     fn control(&mut self, entry: Entry) -> io::Result<Result<(), Anomaly>> {
         let mut next = self.db.clone();
         if let Err(error) = entry.apply(&mut next) { return Ok(Err(error)); }
-        self.publish(entry, next, true).map_err(io::Error::other)?;
+        self.publish(entry, next, true, None).map_err(io::Error::other)?;
         let _guard = self.guard()?;
         Ok(Ok(()))
     }
@@ -357,13 +381,13 @@ impl Local {
         let prepared = inline(self.db.prepare(request, principal, scope, now)).map_err(SubmitError::Rejected)?;
         let (outcome, held) = match prepared {
             Prepared::Answer(evidence) => (evidence, None),
-            Prepared::Append { next, bytes, evidence } => {
+            Prepared::Append { next, bytes, evidence, prepared } => {
                 let all_remove = request.ops.iter().all(|op| matches!(op,
                     Mutation::Delete { .. } | Mutation::Erase(_) | Mutation::SweepExpired(_) | Mutation::DropTable { .. }
                 ));
                 let reducing = limits_step::removal_only(request.ops.len(), all_remove);
                 let redefined = next.redefined();
-                let tip = self.publish(Entry::Transaction(bytes), *next, reducing)?;
+                let tip = self.publish(Entry::Transaction(bytes), *next, reducing, Some(prepared))?;
                 self.declared = fold_step::activation_due(self.declared, redefined);
                 (evidence, Some(tip))
             }
@@ -388,7 +412,7 @@ impl Local {
                 added.push(body);
             }
             if !added.is_empty() {
-                self.publish(Entry::Answers(at, added), next, false).map_err(io::Error::other)?;
+                self.publish(Entry::Answers(at, added), next, false, None).map_err(io::Error::other)?;
             }
         }
         let _guard = self.guard()?;
@@ -705,6 +729,24 @@ mod tests {
         assert!(matches!(publication(Outcome::Refused(3)), Publication::Reject(3)));
         assert!(matches!(publication(Outcome::Unknown(7)), Publication::Stop(Stop::Unknown(7))));
         assert!(matches!(publication(Outcome::DeclaredLoss(9)), Publication::Stop(Stop::DeclaredLoss(9))));
+    }
+
+    #[test]
+    fn answer_growth_covers_both_new_positions_and_widening_lengths() {
+        use super::{Engine, Entry, Image, ImageBound, Tip, encode};
+        use rtdb_storage_encoding::coord::Version;
+
+        let ports = rtdb_effects::system::effects();
+        let mut db = Engine::open([1; 16], [2; 32].into(), &ports, super::DEFAULT_IMAGE_LIMIT).unwrap();
+        let mut tip = Tip::birth(Version(0));
+        let mut bound = ImageBound::measure(&db, tip).unwrap().unwrap();
+        for bodies in [vec![vec![3; 250]; 250], vec![vec![4; 251]], vec![vec![5; 65_536]]] {
+            let entry = Entry::Answers(0, bodies.clone());
+            bound = bound.answers(encode(&entry).unwrap().len() as u64).unwrap();
+            db.held.entry(0).or_default().extend(bodies);
+            tip = tip.after(entry.kind(), Version(0)).unwrap();
+            assert!(encode(&Image::capture(&db, tip).unwrap()).unwrap().len() as u64 <= bound.bytes);
+        }
     }
 
     #[test]

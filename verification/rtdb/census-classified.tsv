@@ -10242,10 +10242,18 @@ rust/crates/effects/src/system.rs	monotonic	shell	opens the host timeline port
 rust/crates/effects/src/system.rs	thread_cpu	shell	reads CLOCK_THREAD_CPUTIME_ID and maps OS and conversion errors to THREAD_CPU
 rust/crates/effects/src/system.rs	wall	shell	opens the host wall clock port
 rust/crates/effects/src/task.rs	capture	shell	Executor wraps Tokio's current handle when available. TaskGroup propagates its absence or pairs the executor with an empty JoinSet.
+rust/crates/embedded/src/checkpoint.rs	additive	shell	Restricts incremental IPC accounting to scalar slots, nullable values, variable lists and sets and dense unions of those layouts.
+rust/crates/embedded/src/checkpoint.rs	advance	shell	Checks the unchanged floor, masks and layouts and charges changed register sections, commit and batch entries, signed deltas and staged rows with checked arithmetic.
+rust/crates/embedded/src/checkpoint.rs	answers	shell	Charges the encoded answer entry and the maximum widening of the tip, map and list counters.
+rust/crates/embedded/src/checkpoint.rs	append	shell	Checks masks and schema against the captured layout and charges staged events under the unified put types plus the outstanding bitmap and padding reserve.
 rust/crates/embedded/src/checkpoint.rs	capture	shell	Copies the image at the retained floor and encodes table events left by covers when checkpoint_stream selects a stream.
-rust/crates/embedded/src/checkpoint.rs	capture_frozen	shell	Copies frozen batch metadata and table sections into the batch named by each index entry.
+rust/crates/embedded/src/checkpoint.rs	capture_frozen	shell	Copies batch metadata and signed entries and excludes rewritten or filtered layouts from incremental accounting.
+rust/crates/embedded/src/checkpoint.rs	capture_into	shell	Collects the retained registers, masked tables, batches, commits, erases and answers together with their stream layouts.
 rust/crates/embedded/src/checkpoint.rs	covers	shell	Resolves the index, reads the target selected by index_target for an index_candidate and passes optional membership to omit_index_entry.
 rust/crates/embedded/src/checkpoint.rs	install	shell	Checks image_tip and matches_cut, reinstalls batches, census, erase masks and answers, then rebuilds declared sections.
+rust/crates/embedded/src/checkpoint.rs	layout	shell	Collects the field names and reserves a validity bitmap and buffer alignment for every node of the captured Arrow batch.
+rust/crates/embedded/src/checkpoint.rs	measure	shell	Measures the captured successor with the checkpoint bincode options and retains its stream layouts.
+rust/crates/embedded/src/checkpoint.rs	measured	shell	Records an exact image length with its replaceable register contribution, retaining the whole charge when that contribution is unavailable.
 rust/crates/embedded/src/checkpoint.rs	of	shell	Collects surviving put keys and their encoded places from frozen batches of each reached table.
 rust/crates/embedded/src/checkpoint.rs	put_id	shell	Decodes a binary identifier only for the column selected by put_column.
 rust/crates/embedded/src/checkpoint.rs	restore_held_answers	shell	Restores answer bodies in position order and holds each batch only after restoration succeeds.
@@ -10400,11 +10408,11 @@ rust/crates/embedded/src/local.rs	activate_indexes	shell	Consumes the pending sc
 rust/crates/embedded/src/local.rs	apply	shell	Dispatches each decoded record to the transaction, control, or answer fold and records restored holds.
 rust/crates/embedded/src/local.rs	barrier	shell	Projects log settlement and tip equality into the inputs to publication.
 rust/crates/embedded/src/local.rs	check_image	shell	Measures the captured image with bincode and applies fits to its size.
-rust/crates/embedded/src/local.rs	checkpoint	shell	Checks exclusive access, rebuilds the image and installs it after the log checkpoint.
+rust/crates/embedded/src/local.rs	checkpoint	shell	Checks exclusive access, installs only after log replacement and measures the rebuilt engine.
 rust/crates/embedded/src/local.rs	checkpoint_due	shell	Checks log compaction, unwritten erases and outstanding floor progress under the guard.
 rust/crates/embedded/src/local.rs	control	shell	Applies an entry to a clone, publishes it and takes the answer guard.
 rust/crates/embedded/src/local.rs	corrupt	shell	Constructs the journal invalid-data I/O error.
-rust/crates/embedded/src/local.rs	create	shell	Captures the initial engine image and opens its decision log at birth.
+rust/crates/embedded/src/local.rs	create	shell	Seeds the bound with the length of the initial image supplied to the log.
 rust/crates/embedded/src/local.rs	current_cut	shell	Reads the engine cut under the journal guard.
 rust/crates/embedded/src/local.rs	decide	shell	Publishes prepared records under removal_only limits and updates activation_due only after successful publication.
 rust/crates/embedded/src/local.rs	decode	shell	Decodes a bounded journal slice with trailing bytes refused by the codec.
@@ -10414,10 +10422,10 @@ rust/crates/embedded/src/local.rs	encode	shell	Serializes through bincode with t
 rust/crates/embedded/src/local.rs	expiries	shell	Pages through resident expiry indexes and joins their live keys to shown row ends for collect_expiries.
 rust/crates/embedded/src/local.rs	fit_sweep	shell	submits a batch until it fits; fold_step::fewer_rows says how much of it the next try has
 rust/crates/embedded/src/local.rs	fmt	shell	Formats each submission refusal, forwarding held replies to write_withheld and wrapped errors to their formatters.
-rust/crates/embedded/src/local.rs	from_log	shell	Installs the root, checks replay_follows, applies each record and compares the resulting log tips.
+rust/crates/embedded/src/local.rs	from_log	shell	Installs the root, checks replay_follows, applies each record and measures the engine at the validated replay tip.
 rust/crates/embedded/src/local.rs	guard	shell	Obtains a log guard and retains the local answer reference on a running writer.
 rust/crates/embedded/src/local.rs	guard_cut	shell	Pairs the local cut with its answer guard.
-rust/crates/embedded/src/local.rs	install_after_barrier	shell	Applies publication to install the fold, return a refusal or stop with the original evidence.
+rust/crates/embedded/src/local.rs	install_after_barrier	shell	Installs the fold and its size bound together only on a matching publication barrier.
 rust/crates/embedded/src/local.rs	kind	shell	Projects the entry tag into the corresponding journal kind.
 rust/crates/embedded/src/local.rs	last_erase	shell	Folds the positions of resident erase stamps with fold_step::latest_erase.
 rust/crates/embedded/src/local.rs	new	shell	Assembles the engine, exclusive log and answer reference.
@@ -10428,7 +10436,7 @@ rust/crates/embedded/src/local.rs	owed_floor	shell	Plans the pinned floor only f
 rust/crates/embedded/src/local.rs	pin_feed	shell	Routes history pin rejections and planned sections to the journal and reads the guarded pin stamp.
 rust/crates/embedded/src/local.rs	plan_floor	shell	Projects live pins and fork birth into floor_clamp, then stamps the version chosen by floor_target.
 rust/crates/embedded/src/local.rs	plan_pin	shell	Obtains the existing pin, checks ownership and renewal with history_pin and assembles the register section.
-rust/crates/embedded/src/local.rs	publish	shell	Encodes a decision, checks fits and image_limit, then appends and waits for the barrier.
+rust/crates/embedded/src/local.rs	publish	shell	Checks the body and applies fits to a conservative bound or the exact successor before append and barrier.
 rust/crates/embedded/src/local.rs	read_with_options	shell	Accumulates previously unheld answers from the read page and journals their bodies before guarded delivery.
 rust/crates/embedded/src/local.rs	reclaim	shell	Publishes the planned floor when advances permits it and returns the guarded result.
 rust/crates/embedded/src/local.rs	register	shell	Delegates sequence allocation to successor and applies the timed control to the transaction state.
@@ -13947,6 +13955,7 @@ rust/crates/fold-persisted/src/history.rs	changed_tables_after	shell	thin index-
 rust/crates/fold-persisted/src/history.rs	check_series_history	shell	opens the cut, retention and lineage snapshots and delegates value and history checks to the series manifest
 rust/crates/fold-persisted/src/history.rs	check_table_versions	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	checkpoint_admissions	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
+rust/crates/fold-persisted/src/history.rs	checkpoint_bytes_without_addresses	shell	Encodes base sections on a copy with the signed address history omitted so the caller can account for that section separately.
 rust/crates/fold-persisted/src/history.rs	cold_archive	shell	Looks up the requested table in the history cold archive index.
 rust/crates/fold-persisted/src/history.rs	declares_accelerators	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	decode	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
