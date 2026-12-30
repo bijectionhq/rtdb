@@ -8,10 +8,16 @@ class NativeDecisions(ShellCase):
         bound = "the session binds the supplied statement timeout to the key horizon before admission"
         gate = "cancellation precedes the zero-wait budget check for each send"
         plan = "the planned wait uses the full retry floor against the remaining duration"
+        started = "a submission budget ends at the statement timeout or the key horizon"
+        retried = "a planned retry remembers the newest hint and waits at least that long"
+        charged = "a completed wait charges at least its retry hint"
         sample = "each monotonic interval is consumed once and a completed wait charges its full request"
         for law, original, changed in (
-            (bound, "client_step::statement_budget_ns(statement_timeout.map(|duration| duration.as_nanos()))", "0"),
-            (bound, "budget::start(now, key.not_after(), timeout_ns)", "budget::start(now, Timestamp::MAX, 0)"),
+            (bound, "let timeout_ns = statement_timeout.map(|duration| duration.as_nanos());", "let timeout_ns = None;"),
+            (bound, "key_step::submission_budget(now, key.not_after(), timeout_ns)",
+             "key_step::submission_budget(now, Timestamp::MAX, timeout_ns)"),
+            (started, "client_step::statement_budget_ns(timeout)", "0"),
+            (started, "budget::start(now, horizon, client_step", "budget::start(now, Timestamp::MAX, client_step"),
             (bound, "self.budget.send_gate(now, cancelled)", "self.budget.send_gate(now, false)"),
             (bound, "budget::SendGate::Cancelled => Err(self.finish_cancelled())",
              "budget::SendGate::Cancelled => Err(self.finish_budget_lapsed())"),
@@ -21,15 +27,19 @@ class NativeDecisions(ShellCase):
             (gate, "self.allows(wall, 0)", "self.allows(wall, 1)"),
             (gate, "else { SendGate::Lapsed }", "else { SendGate::Send }"),
             (plan, "Duration::from_micros(self.budget.backoff())", "Duration::from_nanos(self.budget.backoff())"),
-            (plan, "self.budget.planned_delay(now, self.backoff(), hint)", "self.budget.planned_delay(now, self.backoff(), None)"),
-            (plan, "client_step::retry_wait(allowed, wait)", "client_step::retry_wait(true, wait)"),
+            (plan, "key_step::plan_retry(&mut self.budget, now, backoff, &mut self.last_retry_after, hint)",
+             "key_step::plan_retry(&mut self.budget, now, backoff, &mut self.last_retry_after, None)"),
+            (retried, "client_step::remember_hint(last, hint)", "hint"),
+            (retried, "limit.planned_delay(now, backoff, floor)", "limit.planned_delay(now, backoff, None)"),
+            (retried, "client_step::retry_wait(allowed, wait)", "client_step::retry_wait(true, wait)"),
             (sample, "checked_duration_since(prior.into_std()), Duration::MAX)",
              "checked_duration_since(prior.into_std()), Duration::ZERO)"),
             (sample, "self.machine.budget.charge(elapsed.as_nanos());", "self.machine.budget.charge(0);"),
             (sample, "self.machine.on_wait_completed(elapsed);", "self.machine.on_wait_completed(Duration::ZERO);"),
             (sample, "_ = cancellation.cancelled() => false,", "_ = cancellation.cancelled() => true,"),
             (sample, "client_step::wait_completed(slept).map_err(|()| self.machine.on_wait_cancelled())?;", "let _ = slept;"),
-            (sample, "self.budget.complete(elapsed.as_nanos(), floor_ns);", "self.budget.complete(elapsed.as_nanos(), 0);"),
+            (sample, "elapsed.as_nanos(), self.last_retry_after.map(|floor| floor.as_nanos())", "elapsed.as_nanos(), None"),
+            (charged, "client_step::wait_floor_ns(hint)", "0"),
         ):
             self.check_rejected_replacements("window-pending", law, original, (changed,))
 
@@ -37,14 +47,14 @@ class NativeDecisions(ShellCase):
         law = "an unanswered poll and an uncertain reply both arm before the next yield"
         for original, changed in (
             ("let prior = self.machine.standing.mark_uncertain();", "let prior = self.machine.standing;"),
-            ("self.machine.standing = prior.after(&outcome);", "self.machine.standing = prior;"),
+            ("undecided::answered_send(&mut self.machine.standing, prior, &outcome);", "self.machine.standing = prior;"),
             ("Outcome::of(start().await, Anomaly::fate_after_send)", "Outcome::of(start().await, |_| Fate::Refused)"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
         law = "occupied status and unsettled termination use the same standing"
         for original, changed in (
             ("self.standing.settle(error, Anomaly::with_prior_use_unknown)", "error"),
-            ("fn unasked(&mut self) -> Standing {\n        self.machine.standing.mark_uncertain()", "fn unasked(&mut self) -> Standing {\n        self.machine.standing"),
+            ("undecided::begin_lookup(&mut self.machine.standing)", "self.machine.standing"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
         law = "only a definite comparison attests a taken key, and a stopped turn sends nothing"

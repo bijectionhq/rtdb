@@ -4278,6 +4278,7 @@ Each keeps its meaning, and no law is deleted.
 | `global-expectation` · publication assembly carries one agreed incarnation | REBOUND to the contracted `agree_incarnation`. |
 | `window-pending` · the session binds the supplied statement timeout | REBOUND to the contracted `statement_budget_ns`. |
 | `window-pending` · each monotonic interval is consumed once | REBOUND to the contracted `wait_completed`. A cancelled wait returns before the elapsed time is sampled and charged. |
+| `window-pending` · the statement timeout, the planned wait and the charge of a completed wait | SPLIT at the contracted `submission_budget`, `plan_retry` and `charge_wait` of `session/src/txn/key_step.rs`. The caller laws hold what is passed to each step, and three new laws hold what each step does with it. |
 | `suspension` · the append guard checks the exact recorded effect kind | REBOUND to the public `kind` and `commits_beyond_erasure`. |
 | `temporal-adapters` · the default interval spans all representable times | MOVED to `value/src/time/interval.rs`. |
 
