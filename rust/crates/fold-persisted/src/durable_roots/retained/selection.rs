@@ -8,8 +8,8 @@ use rtdb_reclaim_ledger::collection::{PublishedRoot, RegisteredRoot};
 use vstd::prelude::*;
 
 /// The position is the registered root's, so the digest of the image alone names one object.
-#[derive(Clone, Copy)]
-#[cfg_attr(not(all(verus_keep_ghost, fold_area)), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub(super) enum Selection {
     Catalog,
     Object([u8; 32]),

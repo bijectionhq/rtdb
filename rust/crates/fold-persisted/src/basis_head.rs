@@ -9,16 +9,16 @@ use rtdb_value::timestamp::Timestamp;
 #[cfg(all(verus_keep_ghost, fold_area))]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(not(all(verus_keep_ghost, fold_area)), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BasisHead {
     Applied(Version),
     Recorded { version: Version, time: Option<Timestamp> },
 }
 
 /// What knows the time of a version at or above the newest batch of a head.
-#[derive(Clone, Copy)]
-#[cfg_attr(not(all(verus_keep_ghost, fold_area)), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: batch_clock
 pub(crate) enum TrailingTime {
     /// The newest restore at or below the version: it carries the time of its cut.
@@ -138,8 +138,8 @@ impl BasisHead {
 /// A head's applied basis beside the row cut of the metadata it reads. The basis never names a position below the row
 /// cut, so a capture accepted at the journal's position holds neither an applied position nor a row cut beyond it.
 /// The head replaces its metadata only through [`AppliedBasis::rebased`], which carries the basis onto the new row cut.
-#[derive(Clone, Copy)]
-#[cfg_attr(not(all(verus_keep_ghost, fold_area)), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AppliedBasis {
     row: Version,
     basis: BasisHead,

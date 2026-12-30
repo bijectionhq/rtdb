@@ -8,7 +8,8 @@ use vstd::prelude::*;
 
 /// The caps of the restores first and those of the births after them. A birth cap can have exactly the coordinates of a restore
 /// cap, so the count of the first tells them apart.
-#[cfg_attr(not(all(verus_keep_ghost, fold_area)), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Caps {
     all: Vec<ForkCap>,
     restores: usize,

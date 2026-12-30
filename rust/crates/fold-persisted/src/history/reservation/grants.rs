@@ -14,7 +14,8 @@ use vstd::prelude::*;
 
 /// A live turn's holder, lapse and canonical guard footprint.
 /// `Ended` and `Lapsed` events remove the turn from the live register.
-#[cfg_attr(not(all(verus_keep_ghost, fold_area)), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiveReservation<P = [u8; 32], F = Vec<u8>> {
     pub principal: P,
     pub lapse: i64,
@@ -24,8 +25,8 @@ pub struct LiveReservation<P = [u8; 32], F = Vec<u8>> {
 }
 
 /// A durable grant receipt, with its original charge of one reservation and `lease_micros` of lease time.
-#[derive(Clone, Copy)]
-#[cfg_attr(not(all(verus_keep_ghost, fold_area)), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReservationRedemption<P = [u8; 32]> {
     pub sequence: u64,
     pub lapse: i64,
