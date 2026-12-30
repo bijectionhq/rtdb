@@ -37940,7 +37940,6 @@ rust/crates/tx-derive/src/family/request/recorded.rs	of_message	shell	Decodes th
 rust/crates/tx-derive/src/family/request/recorded.rs	payload	shell	splits the prefixes off
 rust/crates/tx-derive/src/family/request/recorded.rs	refused	shell	records a refusal
 rust/crates/tx-derive/src/family/request/recorded.rs	retained_publication_intent	shell	forms the retained intent of a publication
-rust/crates/tx-derive/src/family/request/recorded.rs	sole	shell	recorded_step::keeps_whole decides
 rust/crates/tx-derive/src/family/request/recorded.rs	submission	shell	gives the typed body
 rust/crates/tx-derive/src/family/typed.rs	add_result	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx-derive/src/family/typed.rs	check_index_def_options	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
