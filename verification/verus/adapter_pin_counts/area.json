@@ -20,6 +20,46 @@
     "proof::laws::holding_round_trip": "verification/verus/adapter_pin_counts/laws.rs"
   },
   "controls": {
+    "adapter_pin_counts_write_no_pins": {
+      "defect": "A written holding states no pins.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "find": "(Some(count(pins)), Some(time), Some(expiry))", "replace": "(Some(0), Some(time), Some(expiry))"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "function": "write_holding", "category": "postcondition not satisfied"}]
+    },
+    "adapter_pin_counts_write_no_term": {
+      "defect": "A written holding expires at the time it was taken.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "find": "Some(time), Some(expiry))\n", "replace": "Some(time), Some(time))\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "function": "write_holding", "category": "postcondition not satisfied"}]
+    },
+    "adapter_pin_counts_absent_count_is_empty": {
+      "defect": "A holding without a count is refused as an empty one.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "find": "return Err(HoldingProblem::MissingCount);", "replace": "return Err(HoldingProblem::EmptyHolding);"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "function": "read_holding", "category": "postcondition not satisfied"}]
+    },
+    "adapter_pin_counts_empty_is_absent_count": {
+      "defect": "An empty holding is refused as one without a count.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "find": "return Err(HoldingProblem::EmptyHolding);", "replace": "return Err(HoldingProblem::MissingCount);"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "function": "read_holding", "category": "postcondition not satisfied"}]
+    },
+    "adapter_pin_counts_absent_time_is_expiry": {
+      "defect": "A holding without a time is refused for its expiry.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "find": "return Err(HoldingProblem::MissingTime);", "replace": "return Err(HoldingProblem::MissingExpiry);"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "function": "read_holding", "category": "postcondition not satisfied"}]
+    },
+    "adapter_pin_counts_read_swapped_times": {
+      "defect": "The time and the expiry of a holding are read in each other's place.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "find": "Ok((pins, time, expiry))", "replace": "Ok((pins, expiry, time))"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "function": "read_holding", "category": "postcondition not satisfied"}]
+    },
+    "adapter_pin_counts_read_unnamed": {
+      "defect": "A holding with no name is read when it states pins.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "find": "if !holding(length, pins) {", "replace": "if pins == 0 {"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "function": "read_holding", "category": "postcondition not satisfied"}]
+    },
+    "adapter_pin_counts_holding_without_pins": {
+      "defect": "A named holding with no pins clamps the floor.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "find": "named(length) && pins != 0", "replace": "named(length)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs", "function": "holding", "category": "postcondition not satisfied"}]
+    },
     "adapter_pin_counts_read_holding": {
       "defect": "Accepts a missing expiry as a stated zero.",
       "mutate": [{"file":"rust/crates/adapter-api/src/typed/retention/pin_step.rs","find":"return Err(HoldingProblem::MissingExpiry);","replace":"return Ok((pins, time, 0));"}],

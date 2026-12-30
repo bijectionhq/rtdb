@@ -22,6 +22,96 @@
     "proof::laws::a_book_has_one_image": "verification/verus/listed_turns/laws.rs"
   },
   "controls": {
+    "a_whole_digest_is_refused": {
+      "defect": "A digest of the right length is read as none.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "    Some(digest)\n}", "replace": "    None\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "digest", "category": "postcondition not satisfied"}]
+    },
+    "a_turn_carries_a_charge": {
+      "defect": "A listed turn claims a charge of zero before its receipt gives one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "footprint, lease_micros: None }", "replace": "footprint, lease_micros: Some(0) }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "a_turn_loses_its_principal": {
+      "defect": "A listed turn is held for the zero principal.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "LiveReservation { principal, lapse,", "replace": "LiveReservation { principal: [0u8; 32], lapse,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "a_turn_lapses_at_zero": {
+      "defect": "A listed turn takes the lapse zero.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "LiveReservation { principal, lapse, footprint,", "replace": "LiveReservation { principal, lapse: 0, footprint,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "a_turn_moves_to_zero": {
+      "defect": "A listed turn is held under the sequence zero.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "Ok((sequence, LiveReservation", "replace": "Ok((0, LiveReservation"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "a_footprint_at_the_budget_is_refused": {
+      "defect": "A footprint of just the byte budget is refused.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "if footprint.len() as u64 > most_bytes {", "replace": "if footprint.len() as u64 >= most_bytes {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "a_receipt_takes_its_predecessor_as_sequence": {
+      "defect": "A receipt names its predecessor as the turn it granted.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "ReservationRedemption { sequence, lapse,", "replace": "ReservationRedemption { sequence: predecessor, lapse,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "receipt", "category": "postcondition not satisfied"}]
+    },
+    "a_receipt_lapses_at_zero": {
+      "defect": "A receipt loses the lapse of its grant.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "ReservationRedemption { sequence, lapse, lease_micros,", "replace": "ReservationRedemption { sequence, lapse: 0, lease_micros,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "receipt", "category": "postcondition not satisfied"}]
+    },
+    "a_receipt_charges_no_lease": {
+      "defect": "A receipt loses the lease time that its grant was charged.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "ReservationRedemption { sequence, lapse, lease_micros, principal }", "replace": "ReservationRedemption { sequence, lapse, lease_micros: 0, principal }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "receipt", "category": "postcondition not satisfied"}]
+    },
+    "a_receipt_is_keyed_by_its_sequence": {
+      "defect": "A receipt is held under its own sequence and not its predecessor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "Ok(((predecessor, attempt),", "replace": "Ok(((sequence, attempt),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "receipt", "category": "postcondition not satisfied"}]
+    },
+    "a_receipt_loses_its_attempt": {
+      "defect": "A receipt is held under the zero attempt.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "Ok(((predecessor, attempt), Res", "replace": "Ok(((predecessor, [0u8; 32]), Res"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "receipt", "category": "postcondition not satisfied"}]
+    },
+    "a_fence_at_the_floor_is_not_read": {
+      "defect": "A fence that ends at the sequence floor is refused.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "if through > through_sequence {", "replace": "if through >= through_sequence {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "fence", "category": "postcondition not satisfied"}]
+    },
+    "a_fence_swaps_its_marker_and_cut": {
+      "defect": "The restore marker of a fence is read as its cut.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "Ok((through, marker, cap))", "replace": "Ok((through, cap, marker))"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "fence", "category": "postcondition not satisfied"}]
+    },
+    "a_fence_ends_at_the_floor": {
+      "defect": "A fence is raised to the sequence floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "Ok((through, marker, cap))\n", "replace": "Ok((through_sequence, marker, cap))\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "fence", "category": "postcondition not satisfied"}]
+    },
+    "an_image_at_the_budget_is_too_long": {
+      "defect": "An image of just the byte budget is refused as too long.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "if bytes.len() as u64 > most_bytes {", "replace": "if bytes.len() as u64 >= most_bytes {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "canonical", "category": "postcondition not satisfied"}]
+    },
+    "an_image_has_no_budget": {
+      "defect": "An image past the byte budget is taken.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "    if bytes.len() as u64 > most_bytes { return Err(Refused::TooLong); }\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "canonical", "category": "postcondition not satisfied"}]
+    },
+    "another_form_is_called_too_long": {
+      "defect": "An image in another form is refused as one past the budget.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "return Err(Refused::OtherForm);", "replace": "return Err(Refused::TooLong);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "canonical", "category": "postcondition not satisfied"}]
+    },
+    "a_list_hides_the_missing_field": {
+      "defect": "A refused list names no field that an entry lacks.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "Err(missing) => return Err(missing),", "replace": "Err(_) => return Err(\"an entry\"),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "function": "every", "category": "postcondition not satisfied"}]
+    },
     "a_fence_at_the_floor_is_refused": {
       "defect": "Refuse a fence that ends at the sequence floor.",
       "mutate": [{"file": "verification/verus/listed_turns/laws.rs", "find": "assert(through > through_sequence ==> read is Err);", "replace": "assert(through >= through_sequence ==> read is Err);"}],

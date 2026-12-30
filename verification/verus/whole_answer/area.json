@@ -26,6 +26,101 @@
     "proof::laws::a_commit_retains_the_new_slots_once": "verification/verus/whole_answer/laws.rs"
   },
   "controls": {
+    "a_nonnegative_count_is_refused": {
+      "defect": "A count is refused for every term.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "            Term::Nonnegative => true,", "replace": "            Term::Nonnegative => false,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "accepts", "category": "postcondition not satisfied"}]
+    },
+    "a_count_takes_any_term": {
+      "defect": "A count takes a term that no count gives.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "Term::Wide | Term::Null | Term::Negative | Term::Float | Term::Ordered | Term::Unordered => false,", "replace": "Term::Wide | Term::Null | Term::Negative | Term::Float | Term::Ordered | Term::Unordered => true,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "accepts", "category": "postcondition not satisfied"}]
+    },
+    "an_empty_sum_is_refused": {
+      "defect": "The sum of no value is refused.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "            Term::Null => true,", "replace": "            Term::Null => false,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "accepts", "category": "postcondition not satisfied"}]
+    },
+    "a_whole_sum_may_be_wide": {
+      "defect": "A finished sum takes the wide form of a fragment.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "            Term::Wide => fragment,", "replace": "            Term::Wide => true,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "accepts", "category": "postcondition not satisfied"}]
+    },
+    "a_sum_takes_text": {
+      "defect": "A sum takes a value that has only an order.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "            Term::Ordered | Term::Unordered => false,", "replace": "            Term::Ordered | Term::Unordered => true,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "accepts", "category": "postcondition not satisfied"}]
+    },
+    "an_extreme_takes_an_unordered_value": {
+      "defect": "An extremum takes a value that has no order.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "            Term::Wide | Term::Unordered => false,", "replace": "            Term::Wide | Term::Unordered => true,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "accepts", "category": "postcondition not satisfied"}]
+    },
+    "an_extreme_is_refused": {
+      "defect": "An extremum is refused for every term.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "Term::Null | Term::Nonnegative | Term::Negative | Term::Float | Term::Ordered => true,", "replace": "Term::Null | Term::Nonnegative | Term::Negative | Term::Float | Term::Ordered => false,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "accepts", "category": "postcondition not satisfied"}]
+    },
+    "a_page_count_saturates": {
+      "defect": "A count past its limit is told as the limit.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "    held.checked_add(incoming)\n}", "replace": "    Some(held.saturating_add(incoming))\n}"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "merge_count", "category": "postcondition not satisfied"}]
+    },
+    "a_group_count_saturates": {
+      "defect": "A group count past its limit is told as the limit.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "None => Err(CountRefusal::Overflow),", "replace": "None => Ok(i64::MAX),"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "merge_group_count", "category": "postcondition not satisfied"}]
+    },
+    "a_group_count_drops_the_page": {
+      "defect": "A group count leaves out the page that it merges.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "Some(total) => Ok(total),", "replace": "Some(_) => Ok(held),"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "merge_group_count", "category": "postcondition not satisfied"}]
+    },
+    "the_first_subtotal_is_dropped": {
+      "defect": "A sum with no value yet leaves out the subtotal of the page.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "(None, _) => Ok(right),", "replace": "(None, _) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "merge_sum", "category": "postcondition not satisfied"}]
+    },
+    "a_sum_past_its_width_is_empty": {
+      "defect": "A sum past its width is told as the sum of no value.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "None => Err(SumOverflow),", "replace": "None => Ok(None),"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "merge_sum", "category": "postcondition not satisfied"}]
+    },
+    "a_sum_drops_the_page": {
+      "defect": "A sum leaves out the page that it merges.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "Some(total) => Ok(Some(total)),", "replace": "Some(_) => Ok(left),"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "merge_sum", "category": "postcondition not satisfied"}]
+    },
+    "a_term_past_the_last_key_is_taken": {
+      "defect": "An order term one past the last key is taken.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "GroupTerm::Key(column) => column >= keys,", "replace": "GroupTerm::Key(column) => column > keys,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "first_invalid", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "a_term_past_the_last_measure_is_taken": {
+      "defect": "An order term one past the last measure is taken.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "GroupTerm::Measure(column) => column >= measures,", "replace": "GroupTerm::Measure(column) => column > measures,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "first_invalid", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "the_first_term_is_blamed": {
+      "defect": "A bad order term is told as the first one.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "if outside { return Some(at); }", "replace": "if outside { return Some(0); }"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "first_invalid", "category": "postcondition not satisfied"}]
+    },
+    "only_measures_have_a_width": {
+      "defect": "A page with another number of keys passes the width check.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "    keys == width.0 && measures == width.1\n}", "replace": "    measures == width.1\n}"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "matches_width", "category": "postcondition not satisfied"}]
+    },
+    "a_group_past_the_limit_is_free": {
+      "defect": "A group past the limit is taken without a charge.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "Some(distinct + 1) } else { None }", "replace": "Some(distinct + 1) } else { Some(distinct) }"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "next_distinct", "category": "postcondition not satisfied"}]
+    },
+    "a_commit_releases_the_new_slots": {
+      "defect": "A commit releases the slots that it still holds.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "    pending.saturating_add(replaced).saturating_sub(added)\n", "replace": "    pending.saturating_add(replaced)\n"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_limits.rs", "function": "released", "category": "postcondition not satisfied"}]
+    },
     "zero_count_rejected": {
       "defect": "A signed count must be strictly positive.",
       "mutate": [{"file": "verification/verus/whole_answer/laws.rs", "find": "count <==> value >= 0", "replace": "count <==> value > 0"}],

@@ -21,6 +21,66 @@
     "proof::laws::a_guard_passes_by_an_opened_answer_alone": "verification/verus/witness_line/laws.rs"
   },
   "controls": {
+    "an_expired_row_ends_at_the_first_position": {
+      "defect": "An answer whose row expired is told as ended at position zero.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "find": "at <= time => Some(through),", "replace": "at <= time => Some(0),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "function": "ended", "category": "postcondition not satisfied"}]
+    },
+    "a_change_is_told_at_the_judged_version": {
+      "defect": "An answer that a change ended is told as ended at the judged version.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "find": "(Some(at), _) => Some(at),", "replace": "(Some(_), _) => Some(through),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "function": "ended", "category": "postcondition not satisfied"}]
+    },
+    "a_lone_earlier_change_is_dropped": {
+      "defect": "A change that only the first part saw is lost.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "find": "(Some(one), None) => Some(one),", "replace": "(Some(_), None) => None,"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "function": "earliest", "category": "postcondition not satisfied"}]
+    },
+    "a_lone_later_change_is_dropped": {
+      "defect": "A change that only the second part saw is lost.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "find": "(None, other) => other,", "replace": "(None, _) => None,"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "function": "earliest", "category": "postcondition not satisfied"}]
+    },
+    "an_open_answer_judges_past_the_version": {
+      "defect": "A commit after the judged version is judged when a later change is known.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "find": "at < first && at <= through,", "replace": "at < first,"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "function": "is_judged", "category": "postcondition not satisfied"}]
+    },
+    "an_old_witness_is_called_invalid": {
+      "defect": "A witness that is too old loses its floor and is refused as invalid.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "find": "                None => Ok(None),\n            }\n        }\n        Some(WitnessCheck::TooOld { answer_floor }) => Err(WitnessError::TooOld { answer_floor: *answer_floor }),\n", "replace": "                None => Ok(None),\n            }\n        }\n        Some(WitnessCheck::TooOld { .. }) => Err(WitnessError::Invalid),\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "function": "witnessed", "category": "postcondition not satisfied"}]
+    },
+    "an_unopened_witness_holds": {
+      "defect": "A witness that no read opened is told as one that holds.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "find": "                None => Ok(None),\n            }\n        }\n        Some(WitnessCheck::TooOld { answer_floor }) => Err(WitnessError::TooOld { answer_floor: *answer_floor }),\n        Some(WitnessCheck::Invalid) | None => Err(WitnessError::Invalid),", "replace": "                None => Ok(None),\n            }\n        }\n        Some(WitnessCheck::TooOld { answer_floor }) => Err(WitnessError::TooOld { answer_floor: *answer_floor }),\n        Some(WitnessCheck::Invalid) | None => Ok(None),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "function": "witnessed", "category": "postcondition not satisfied"}]
+    },
+    "a_standing_witness_is_ended": {
+      "defect": "A witness that still holds is told as ended at the judged version.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "find": "                None => Ok(None),\n            }", "replace": "                None => Ok(Some(through)),\n            }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "function": "witnessed", "category": "postcondition not satisfied"}]
+    },
+    "a_witness_ends_at_the_judged_version": {
+      "defect": "The first change of a witness is told as the judged version.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "find": "Some(at) => Ok(Some(Version(at))),", "replace": "Some(_) => Ok(Some(through)),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "function": "witnessed", "category": "postcondition not satisfied"}]
+    },
+    "a_witness_forgets_its_change": {
+      "defect": "The change that ended a witness is not judged.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "find": "let change = match first { Some(at) => Some(at.0), None => None };", "replace": "let change = None;"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "function": "witnessed", "category": "postcondition not satisfied"}]
+    },
+    "an_old_answer_is_called_invalid": {
+      "defect": "A held answer that is too old loses its floor and is refused as invalid.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "find": "Ok(*first),\n        Some(WitnessCheck::TooOld { answer_floor }) => Err(WitnessError::TooOld { answer_floor: *answer_floor }),\n", "replace": "Ok(*first),\n        Some(WitnessCheck::TooOld { .. }) => Err(WitnessError::Invalid),\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "function": "answered", "category": "postcondition not satisfied"}]
+    },
+    "an_unopened_answer_holds": {
+      "defect": "A held answer that no read opened is told as one that holds.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "find": "Ok(*first),\n        Some(WitnessCheck::TooOld { answer_floor }) => Err(WitnessError::TooOld { answer_floor: *answer_floor }),\n        Some(WitnessCheck::Invalid) | None => Err(WitnessError::Invalid),", "replace": "Ok(*first),\n        Some(WitnessCheck::TooOld { answer_floor }) => Err(WitnessError::TooOld { answer_floor: *answer_floor }),\n        Some(WitnessCheck::Invalid) | None => Ok(None),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "function": "answered", "category": "postcondition not satisfied"}]
+    },
     "a_change_past_the_cut_is_named": {
       "defect": "A change after the judged version ends the answer there.",
       "mutate": [

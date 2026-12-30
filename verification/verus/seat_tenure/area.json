@@ -27,6 +27,41 @@
     "proof::laws::only_an_unrelated_occupant_releases_a_writing_seat": "verification/verus/seat_tenure/laws.rs"
   },
   "controls": {
+    "report_an_epoch_of_an_empty_seat": {
+      "defect": "A seat without a writer reports the epoch zero.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "Self::HandedOff | Self::Vacated => None,", "replace": "Self::HandedOff | Self::Vacated => Some(0),"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "epoch", "category": "postcondition not satisfied"}]
+    },
+    "hold_an_empty_seat": {
+      "defect": "A seat without a writer is held at every epoch.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "Self::HandedOff | Self::Vacated => false,", "replace": "Self::HandedOff | Self::Vacated => true,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "holds", "category": "postcondition not satisfied"}]
+    },
+    "keep_a_vacated_seat": {
+      "defect": "A residency keeps a seat that no writer will append on again.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "Self::Vacated => true,", "replace": "Self::Vacated => false,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "releases", "category": "postcondition not satisfied"}]
+    },
+    "forget_the_started_epoch": {
+      "defect": "Starting a writer clears the mark of the epochs served.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "self.served = Some(epoch);\n        true", "replace": "self.served = None;\n        true"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "occupy", "category": "postcondition not satisfied"}]
+    },
+    "refuse_a_started_writer": {
+      "defect": "A writer that raised the mark is told as refused.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "self.served = Some(epoch);\n        true", "replace": "self.served = Some(epoch);\n        false"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "occupy", "category": "postcondition not satisfied"}]
+    },
+    "admit_a_spent_epoch": {
+      "defect": "A writer at a spent epoch is told as started.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "if high >= epoch {\n                return false;", "replace": "if high >= epoch {\n                return true;"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "occupy", "category": "postcondition not satisfied"}]
+    },
+    "seat_a_refused_writer": {
+      "defect": "A writer that the mark refused still gets a credential.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "Some(Seated { epoch }) } else { None }", "replace": "Some(Seated { epoch }) } else { Some(Seated { epoch }) }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "seat", "category": "postcondition not satisfied"}]
+    },
     "spend_before_first_seating": {
       "defect": "The caller spends the first epoch before requesting its credential.",
       "mutate": [{"file": "verification/verus/seat_tenure/laws.rs", "find": "let token = marks.seat(epoch);", "replace": "let _ = marks.occupy(epoch);\n    let token = marks.seat(epoch);"}],
