@@ -156,6 +156,11 @@ verus! {
         open spec fn lent(self, name: (A, T)) -> bool { name.0 == self.0 && cloned::<T>(*self.1, name.1) }
     }
 
+    /// A clone used for a library call preserves the caller's stored key.
+    pub open spec fn faithful_name<S, T: Lent<S>>(item: T) -> bool {
+        forall|name: S| #[trigger] <T as Lent<S>>::lent(item, name) ==> name == <T as Stored<S>>::stored(item)
+    }
+
     impl<S: Ord, T: Stored<S>> Contained<T> for BTreeSet<S> {
         open spec fn has(&self, item: T) -> bool { self@.contains(<T as Stored<S>>::stored(item)) }
     }
@@ -590,11 +595,34 @@ mod keyed_step;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use keyed_step::bounds;
 
+/// Both membership and removal report the library's bit for the borrowed name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|name: &S| #[trigger] call_requires(operation, (name,)),
+    ensures
+        exists|name: S| <T as Lent<S>>::lent(*item, name) && #[trigger] call_ensures(operation, (&name,), out),
+        faithful_name::<S, T>(*item) ==> call_ensures(operation, (&<T as Stored<S>>::stored(*item),), out),
+))]
+fn probe_named<S, T: KeyOf<S>, F: FnOnce(&S) -> bool>(item: &T, operation: F) -> bool {
+    item.with_ref(operation)
+}
+
+/// Lookup and removal both return the entry at the borrowed name, including absence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|name: &S| #[trigger] call_requires(lookup, (name,)),
+    ensures
+        exists|name: S| <K as Lent<S>>::lent(*key, name) && #[trigger] call_ensures(lookup, (&name,), out),
+        faithful_name::<S, K>(*key) ==> call_ensures(lookup, (&<K as Stored<S>>::stored(*key),), out),
+))]
+fn lookup_named<S, K: KeyOf<S>, V, F: FnOnce(&S) -> Option<V>>(key: &K, lookup: F) -> Option<V> {
+    key.with_ref(lookup)
+}
+
 /// Pass the payload unchanged under a name lent by the key and return the library's prior value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|name: S| #[trigger] call_requires(insert, (name, made)),
     ensures exists|name: S| <K as Lent<S>>::lent(key, name)
         && #[trigger] call_ensures(insert, (name, made), out),
+        faithful_name::<S, K>(key) ==> call_ensures(insert, (<K as Stored<S>>::stored(key), made), out),
 ))]
 fn replace_named<S, K: KeyOf<S>, V, F: FnOnce(S, V) -> Option<V>>(key: K, made: V, insert: F) -> Option<V> {
     let name = key.into_stored();
@@ -610,10 +638,25 @@ fn replace_named<S, K: KeyOf<S>, V, F: FnOnce(S, V) -> Option<V>>(key: K, made: 
             &&& out == !old(set)@.contains(name)
             &&& final(set)@ == old(set)@.insert(name)
         }),
+        faithful_name::<S, T>(item) && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) ==> {
+            &&& out == !old(set).has(item)
+            &&& membership_transition(old(set).has(item), false, out, final(set).has(item))
+            &&& forall|other: T| #[trigger] final(set).has(other) == edited_member(other == item, old(set).has(other), false)
+        },
 ))]
 fn enter_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, item: T) -> bool {
     let name = item.into_stored();
-    set_enter(set, name)
+    let fresh = set_enter(set, name);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if faithful_name::<S, T>(item) && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) {
+            assert(name == <T as Stored<S>>::stored(item));
+            assert forall|other: T| #[trigger] set.has(other) == edited_member(other == item, old(set).has(other), false) by {
+                <T as Stored<S>>::same_name(item, other);
+            }
+        }
+    }
+    fresh
 }
 
 /// The library reports the displaced item. Only an empty displacement means a new member.
@@ -622,6 +665,8 @@ fn enter_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, item: T) -> bool {
     requires forall|name: S| #[trigger] call_requires(insert, (name,)),
     ensures exists|name: S, displaced: Option<S>| <T as Lent<S>>::lent(item, name)
         && #[trigger] call_ensures(insert, (name,), displaced) && out == (displaced is None),
+        faithful_name::<S, T>(item) ==> exists|prior: Option<S>|
+            #[trigger] call_ensures(insert, (<T as Stored<S>>::stored(item),), prior) && out == (prior is None),
 ))]
 fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: F) -> bool {
     let name = item.into_stored();
@@ -635,9 +680,11 @@ fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: 
     requires forall|probe: &S| #[trigger] call_requires(remove, (probe,)),
     ensures exists|name: S, removed: Option<S>| <T as Lent<S>>::lent(*item, name)
         && #[trigger] call_ensures(remove, (&name,), removed) && out == (removed is Some),
+        faithful_name::<S, T>(*item) ==> exists|prior: Option<S>|
+            #[trigger] call_ensures(remove, (&<T as Stored<S>>::stored(*item),), prior) && out == (prior is Some),
 ))]
 fn leave_persistent<S, T: KeyOf<S>, F: FnOnce(&S) -> Option<S>>(item: &T, remove: F) -> bool {
-    let removed = item.with_ref(remove);
+    let removed = lookup_named(item, remove);
     keyed_step::was_present(removed)
 }
 
@@ -673,7 +720,7 @@ mod believed {
 
     impl<S, K, V> Tables<K, V> for imbl::OrdMap<S, V>
     where S: Ord + Clone, K: KeyOf<S>, V: Clone {
-        fn get(&self, key: &K) -> Option<&V> { key.with_ref(|k| imbl::OrdMap::get(self, k)) }
+        fn get(&self, key: &K) -> Option<&V> { super::lookup_named::<S, _, _, _>(key, |k| imbl::OrdMap::get(self, k)) }
     }
 
     impl<S, K, V> Edited<K, V> for imbl::OrdMap<S, V>
@@ -687,13 +734,13 @@ mod believed {
 
     impl<S, T> Asked<T> for BTreeSet<S>
     where S: Ord, T: KeyOf<S> {
-        fn holds(&self, item: &T) -> bool { item.with_ref(|k| super::set_probe(self, k)) }
+        fn holds(&self, item: &T) -> bool { super::probe_named(item, |k| super::set_probe(self, k)) }
     }
 
     impl<S, T> Members<T> for BTreeSet<S>
     where S: Ord, T: KeyOf<S> {
         fn enter(&mut self, item: T) -> bool { super::enter_named(self, item) }
-        fn leave(&mut self, item: &T) -> bool { item.with_ref(|k| super::set_leave(self, k)) }
+        fn leave(&mut self, item: &T) -> bool { super::probe_named(item, |k| super::set_leave(self, k)) }
     }
 
     impl<S, T> Members<T> for imbl::OrdSet<S>

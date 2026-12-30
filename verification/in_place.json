@@ -166111,6 +166111,8 @@
         "rtdb_storage_encoding::keyed::conversion::impl&%1::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
         "rtdb_storage_encoding::keyed::conversion::impl&%2::T::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
         "rtdb_storage_encoding::keyed::conversion::impl&%2::T::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+        "rtdb_storage_encoding::keyed::probe_named": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::lookup_named": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::enter_named": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::enter_persistent": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::leave_persistent": "rust/crates/storage-encoding/src/keyed.rs",
@@ -184221,11 +184223,23 @@
           "replace": "    match hit { Some((_, _)) => None, None => None }",
           "defect": "Drops the timestamp of a successful search."
         },
+        "keyed_probe_named_inverted": {
+          "function": "rtdb_storage_encoding::keyed::probe_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    item.with_ref(operation)",
+          "replace": "    !item.with_ref(operation)"
+        },
+        "keyed_lookup_named_drops_hit": {
+          "function": "rtdb_storage_encoding::keyed::lookup_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    key.with_ref(lookup)",
+          "replace": "    key.with_ref(lookup); None"
+        },
         "keyed_enter_named_inverted": {
           "function": "rtdb_storage_encoding::keyed::enter_named",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "    set_enter(set, name)",
-          "replace": "    !set_enter(set, name)"
+          "find": "    let fresh = set_enter(set, name);",
+          "replace": "    let fresh = !set_enter(set, name);"
         },
         "keyed_enter_persistent_inverted": {
           "function": "rtdb_storage_encoding::keyed::enter_persistent",
