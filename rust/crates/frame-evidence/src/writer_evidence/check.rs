@@ -19,9 +19,8 @@ use super::commit::claimed;
 use vstd::prelude::*;
 
 /// The strongest evidence verified for a signed frame at its position.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommitEvidence {
     /// The frame was signed but no proof reaches its position.
     SignedOnly,
@@ -43,9 +42,8 @@ impl CommitEvidence {
 }
 
 /// A database, a version of its history and the time of that version. `version` 0 is no batch.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimedVersion {
     pub database: [u8; 16],
     pub version: u64,

@@ -10,9 +10,8 @@ use rtdb_storage_encoding::field;
 use vstd::prelude::*;
 
 /// The proof a caller requires for this attempt. Never part of the durable decision or retry identity.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommitRequirement {
     /// A certified writer or keeper quorum for a new decision. A replay may return a signed opening alone.
     Standard,
@@ -21,9 +20,8 @@ pub enum CommitRequirement {
 }
 
 /// What a proof shows of a log: that a record committed, or that the log was lost.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum ProofKind {
     Append = 1,

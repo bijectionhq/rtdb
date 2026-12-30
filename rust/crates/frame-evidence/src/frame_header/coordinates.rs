@@ -15,9 +15,8 @@ use super::version_line;
 use vstd::prelude::*;
 
 /// The stream a frame belongs to (SHARD-v1 §1, V9).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameStream {
     /// Home's stream, whose authority is the writer epoch its entry carries: the only stream at N = 1.
     Home,
@@ -34,9 +33,8 @@ pub enum FrameStream {
 /// The offset is signed. In aligned mode it is the stream's constant `d ≥ 0`. In stage 1 home appends every shard's
 /// frames to its one log in arrival order, and versions increase only along each stream (V1), so a frame granted early
 /// and appended late lands above its version and its offset is negative.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameCoordinates {
     pub stream: FrameStream,
     /// `version − lsn`.

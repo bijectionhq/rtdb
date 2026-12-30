@@ -16,8 +16,8 @@ const VALUE_TAG_BOOL: u8 = 1;
 /// - Null declared columns and null struct fields are omitted.
 /// - `ValidTime::ALWAYS` / `Interval::ALL` encode as `(valid_from = i64::MIN, valid_to = None)`.
 /// - `_units` are deduplicated and sorted lexicographically.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug)]
 pub struct CanonicalRowEncoder {
     pub(super) bytes: Vec<u8>,
 }
