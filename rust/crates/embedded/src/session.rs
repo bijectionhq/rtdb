@@ -49,9 +49,7 @@ pub struct EmbeddedDatabase {
 #[derive(Clone)]
 pub struct EmbeddedFork {
     engine: Engine,
-    principal: Digest,
-    scope: ScopeFilter,
-    budget: usize,
+    context: session_step::ForkContext<ScopeFilter>,
 }
 
 impl EmbeddedFork {
@@ -59,7 +57,7 @@ impl EmbeddedFork {
 
     pub fn submit(&mut self, request: &Submit, now: Timestamp) -> Result<Decision, SubmitError> {
         require_log(self.engine.id(), request)?;
-        let evidence = self.engine.decide(request, self.principal, &self.scope.clone().for_decision(), now)
+        let evidence = self.engine.decide(request, self.context.principal, &self.context.scope.clone().for_decision(), now)
             .map_err(SubmitError::NotApplied)?;
         Decision::of(Ok(evidence))
     }
@@ -68,7 +66,7 @@ impl EmbeddedFork {
     pub async fn read(
         &self, queries: &[Query], at: Option<Version>,
     ) -> Result<(TimedCut, rtdb_query::sections::read::ReadResult), Anomaly> {
-        let page = self.engine.read(queries, at.map(|version| version.0), &self.scope, self.budget, self.head().system_time, None)
+        let page = self.engine.read(queries, at.map(|version| version.0), &self.context.scope, self.context.budget, self.head().system_time, None)
             .await.map_err(|refusal| refusal.reason)?;
         Ok((page.cut, page.result))
     }
@@ -140,7 +138,8 @@ impl EmbeddedDatabase {
     /// upkeep, or followers. A stopped writer must recover before it can supply a snapshot.
     pub fn fork_cow(&self) -> io::Result<EmbeddedFork> {
         let engine = self.shared.core.database.lock().snapshot()?;
-        Ok(EmbeddedFork { engine, principal: self.principal, scope: self.scope.clone(), budget: self.shared.image_limit })
+        let context = session_step::fork_context(self.principal, self.scope.clone(), self.shared.image_limit);
+        Ok(EmbeddedFork { engine, context })
     }
 
     /// The same database for another caller.

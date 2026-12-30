@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::session_step::fork_context": "rust/crates/embedded/src/session/session_step.rs",
     "proof::session_step::exact": "rust/crates/embedded/src/session/session_step.rs",
     "proof::session_step::least": "rust/crates/embedded/src/session/session_step.rs",
     "proof::session_step::is_behind": "rust/crates/embedded/src/session/session_step.rs",
@@ -42,6 +43,40 @@
     "proof::session_step::fault_of": "rust/crates/embedded/src/session/session_step.rs"
   },
   "controls": {
+    "fork_resets_owner": {
+      "defect": "Reset the fork principal to the default owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "ForkContext { principal, scope, budget: image_limit }",
+          "replace": "ForkContext { principal: [0; 32], scope, budget: image_limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "fork_context",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_resets_budget": {
+      "defect": "Discard the inherited read budget on a fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "ForkContext { principal, scope, budget: image_limit }",
+          "replace": "ForkContext { principal, scope, budget: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "fork_context",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "read_requires_two_absences": {
       "defect": "Require a read to omit both its exact cut and its lower bound.",
       "mutate": [{"file": "verification/verus/w37_c04_steps/laws.rs", "find": "exact_of(asked) is None || session_step::least_of(asked) is None", "replace": "exact_of(asked) is None && session_step::least_of(asked) is None"}],

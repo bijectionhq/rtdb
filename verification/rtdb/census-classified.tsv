@@ -10587,8 +10587,9 @@ rust/crates/embedded/src/session.rs	draw	shell	draws from the entropy of the hos
 rust/crates/embedded/src/session.rs	drive	shell	Reports the sweep outcome and checkpoints on request or when due, all in one turn.
 rust/crates/embedded/src/session.rs	first_page	shell	reads on until page_end ends the page
 rust/crates/embedded/src/session.rs	followed	shell	takes a snapshot under the lock and looks for the first page in it
+rust/crates/embedded/src/session.rs	fork_cow	shell	Takes a guarded snapshot under the database lock and binds the inherited authority and read budget through session_step::fork_context.
 rust/crates/embedded/src/session.rs	fresh_id	shell	Draws eight bytes under the database lock and decodes the pin ID in little-endian order.
-rust/crates/embedded/src/session.rs	head	shell	Reads the simulator’s current cut under the database lock.
+rust/crates/embedded/src/session.rs	head	shell	Reads the fork engine cut directly or the simulated database cut under lock.
 rust/crates/embedded/src/session.rs	held	shell	runs one look under the lock
 rust/crates/embedded/src/session.rs	is_erase_pending	shell	Queries the database under the lock and maps storage errors.
 rust/crates/embedded/src/session.rs	join	shell	Extends the last change group when session_w40_step::continues_commit says it continues the same commit, otherwise appends a group.
@@ -10601,7 +10602,7 @@ rust/crates/embedded/src/session.rs	open_memory	shell	Opens the simulated databa
 rust/crates/embedded/src/session.rs	pause	shell	Returns false to the schema host because embedded index preparation does not wait for another turn.
 rust/crates/embedded/src/session.rs	place	shell	Translates Read and Durable one for one, forwards the pin under the session principal and returns the recorded cut.
 rust/crates/embedded/src/session.rs	raise_floor	shell	runs one turn that raises the floor
-rust/crates/embedded/src/session.rs	read	shell	Delegates to read_bounded with the full host allocation.
+rust/crates/embedded/src/session.rs	read	shell	Reads the fork engine with its inherited scope and budget or delegates a hosted read to read_bounded.
 rust/crates/embedded/src/session.rs	read_bounded	shell	Pairs each answer with its optional query dependency and encodes continuations for the client.
 rust/crates/embedded/src/session.rs	rebuild	shell	takes the version that every end of a feed names
 rust/crates/embedded/src/session.rs	release	shell	Forwards the pin ID to release_pin and returns its result.
@@ -10612,7 +10613,7 @@ rust/crates/embedded/src/session.rs	require_reached	shell	reads the head only wh
 rust/crates/embedded/src/session.rs	retained_floor	shell	reads the floor under the lock
 rust/crates/embedded/src/session.rs	scan_page	shell	reads one page and packs it as an Arrow batch
 rust/crates/embedded/src/session.rs	status	shell	Reads the cut, clock and checkpoint status under one lock.
-rust/crates/embedded/src/session.rs	submit	shell	hands the request to decide
+rust/crates/embedded/src/session.rs	submit	shell	Checks the log and calls the fork engine under inherited authority or delegates a hosted submission to decide.
 rust/crates/embedded/src/session.rs	tend	shell	Sweeps on the simulated turn, propagates held clocks and checkpoints when due.
 rust/crates/embedded/src/session.rs	turn	shell	runs the work under the lock and then wakes every follower
 rust/crates/embedded/src/session.rs	uncertified	shell	one fixed refusal

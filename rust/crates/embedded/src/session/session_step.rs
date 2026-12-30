@@ -10,6 +10,23 @@ use vstd::prelude::*;
 
 use crate::submission::SubmitError;
 
+/// A volatile branch inherits the handle's authority and the database's read limit.
+#[derive(Clone)]
+pub(super) struct ForkContext<S> {
+    pub(super) principal: [u8; 32],
+    pub(super) scope: S,
+    pub(super) budget: usize,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.principal == principal,
+    out.scope == scope,
+    out.budget == image_limit,
+))]
+pub(super) fn fork_context<S>(principal: [u8; 32], scope: S, image_limit: usize) -> ForkContext<S> {
+    ForkContext { principal, scope, budget: image_limit }
+}
+
 /// The cut that a read asks for, by its version.
 #[derive(Clone, Copy)]
 pub(super) enum Asked {
