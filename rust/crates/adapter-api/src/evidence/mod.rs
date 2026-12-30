@@ -16,7 +16,6 @@ pub mod database_end;
 mod database_end_step;
 pub mod failover;
 pub mod floors;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod limit;
 pub mod lineage;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

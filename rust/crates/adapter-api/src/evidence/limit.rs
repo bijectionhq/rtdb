@@ -3,32 +3,9 @@ use rtdb_wire::admission_rule::{DeliveryLimit, LimitClass, cell_delivery, delive
 pub use rtdb_wire::admission_rule::{Delivery, Malformed};
 use crate::v1::tables::refusal::{LimitExceeded, LimitKind, feed_item_position::Position};
 
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Debug, PartialEq)]
-pub enum Bound<K> {
-    Ordinary { kind: K, limit: Option<u64> },
-    Delivery { item: Delivery, bytes: u64 },
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<K> Bound<K> {
-    /// A delivery ceiling belongs to a particular feed item and cannot bound a read page.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        match self {
-            Bound::Ordinary { kind, limit } => out == Some((kind, limit)),
-            Bound::Delivery { .. } => out is None,
-        },
-    ))]
-    pub fn ordinary_step(self) -> Option<(K, Option<u64>)> {
-        match self {
-            Bound::Ordinary { kind, limit } => Some((kind, limit)),
-            Bound::Delivery { .. } => None,
-        }
-    }
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bound;
+pub use bound::Bound;
 
 fn limit_class(kind: LimitKind) -> LimitClass {
     match kind {

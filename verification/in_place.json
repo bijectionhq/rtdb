@@ -101,7 +101,7 @@
         "rtdb_adapter_api::evidence::floors::floors_step::statement_items": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::floors::floors_step::time_part": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::floors::floors_step::version_row": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
-        "rtdb_adapter_api::evidence::limit::Bound::ordinary_step": "rust/crates/adapter-api/src/evidence/limit.rs",
+        "rtdb_adapter_api::evidence::limit::bound::Bound::ordinary_step": "rust/crates/adapter-api/src/evidence/limit/bound.rs",
         "rtdb_adapter_api::evidence::lineage::lineage_w41_step::claim_of": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
         "rtdb_adapter_api::evidence::lineage::lineage_w41_step::is_restore": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
         "rtdb_adapter_api::evidence::observation::Asked::judge": "rust/crates/adapter-api/src/evidence/observation.rs",
@@ -1907,8 +1907,8 @@
           "defect": "Accept an event whose naming contradicts it when its replacement claim stands."
         },
         "ordinary_bound_drops_ceiling": {
-          "function": "rtdb_adapter_api::evidence::limit::Bound::ordinary_step",
-          "file": "rust/crates/adapter-api/src/evidence/limit.rs",
+          "function": "rtdb_adapter_api::evidence::limit::bound::Bound::ordinary_step",
+          "file": "rust/crates/adapter-api/src/evidence/limit/bound.rs",
           "find": "Bound::Ordinary { kind, limit } => Some((kind, limit)),",
           "replace": "Bound::Ordinary { kind, limit: _ } => Some((kind, None)),",
           "defect": "Discard a stated byte ceiling while retaining its limit kind."
