@@ -456,57 +456,51 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         predicate: &Predicate,
         assigned: Option<Timestamp>,
     ) -> Result<()> {
-        use std::collections::btree_map::Entry;
         // The judge refuses a batch outside its window before it asks a guard.
-        if let adapter::Guard::Unchanged { since, .. } = guard && let Some(commit) = assigned {
-            let since = Version(*since);
-            let prefix = if request.staged_unchanged.is_empty() {
-                None
+        let (adapter::Guard::Unchanged { since, .. }, Some(commit)) = (guard, assigned) else { return Ok(()) };
+        let since = Version(*since);
+        let prefix = if request.staged_unchanged.is_empty() {
+            None
+        } else {
+            request.staged_unchanged.get(&(predicate.clone(), since.0))
+        };
+        if prefix.is_none() && self.cached_place_change(predicate, since).is_some() { return Ok(()); }
+        self.read_unchanged_changes(def, predicate, since, prefix, commit)
+    }
+
+    fn cached_place_change(&self, predicate: &Predicate, since: Version) -> Option<&PlaceChangeEntry> {
+        self.place_changes.get(&predicate.table)?.get(&since)?.iter().find(|entry| {
+            entry.partition_in == predicate.partition_in && entry.partition_prefixes == predicate.partition_prefixes
+        })
+    }
+
+    fn can_share_changes(&self, def: &Defined, predicate: &Predicate) -> bool {
+        if def.def.expires { return false; }
+        let table = predicate.table.table_ref();
+        let erasures = self.view.head.snapshot().lineage_erasures();
+        erasures.table(&table).is_none() && erasures.named_rows(&table, |_| true).is_ok_and(|rows| rows.is_none())
+    }
+
+    fn read_unchanged_changes(
+        &mut self, def: &Defined, predicate: &Predicate, since: Version, prefix: Option<&(u64, [u8; 32])>, commit: Timestamp,
+    ) -> Result<()> {
+        use std::collections::btree_map::Entry;
+        let read = || {
+            if view_step::unchanged_guard_available(since.0, self.head.cut.through.0) {
+                staged_place_changes(self.view, def, predicate, since, prefix, commit)
             } else {
-                request.staged_unchanged.get(&(predicate.clone(), since.0))
-            };
-            if prefix.is_none()
-                && let Some(by_ver) = self.place_changes.get(&predicate.table)
-                && let Some(entries) = by_ver.get(&since)
-                && entries.iter().any(|entry| {
-                    entry.partition_in == predicate.partition_in
-                        && entry.partition_prefixes == predicate.partition_prefixes
-                })
-            {
-                return Ok(());
+                Ok(Err(ChangeError::Unavailable))
             }
-            if prefix.is_none() && !def.def.expires {
-                let table_ref = predicate.table.table_ref();
-                let erasures = self.view.head.snapshot().lineage_erasures();
-                if erasures.table(&table_ref).is_none()
-                    && erasures.named_rows(&table_ref, |_| true).is_ok_and(|rows| rows.is_none())
-                {
-                    let changes = if !view_step::unchanged_guard_available(since.0, self.head.cut.through.0) {
-                        Err(ChangeError::Unavailable)
-                    } else {
-                        staged_place_changes(self.view, def, predicate, since, None, commit)?
-                    };
-                    self.place_changes
-                        .entry(predicate.table.clone())
-                        .or_default()
-                        .entry(since)
-                        .or_default()
-                        .push(PlaceChangeEntry {
-                            partition_in: predicate.partition_in.clone(),
-                            partition_prefixes: predicate.partition_prefixes.clone(),
-                            result: changes,
-                        });
-                    return Ok(());
-                }
-            }
-            if let Entry::Vacant(slot) = self.changes.entry((predicate.clone(), since)) {
-                let changes = if !view_step::unchanged_guard_available(since.0, self.head.cut.through.0) {
-                    Err(ChangeError::Unavailable)
-                } else {
-                    staged_place_changes(self.view, def, predicate, since, prefix, commit)?
-                };
-                slot.insert(changes);
-            }
+        };
+        if prefix.is_none() && self.can_share_changes(def, predicate) {
+            let result = read()?;
+            self.place_changes.entry(predicate.table.clone()).or_default().entry(since).or_default().push(PlaceChangeEntry {
+                partition_in: predicate.partition_in.clone(),
+                partition_prefixes: predicate.partition_prefixes.clone(),
+                result,
+            });
+        } else if let Entry::Vacant(slot) = self.changes.entry((predicate.clone(), since)) {
+            slot.insert(read()?);
         }
         Ok(())
     }
@@ -734,13 +728,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn changes(&self, predicate: &Predicate, after: Version) -> std::result::Result<&TableChanges, ChangeError> {
-        if let Some(by_ver) = self.place_changes.get(&predicate.table)
-            && let Some(entries) = by_ver.get(&after)
-            && let Some(entry) = entries.iter().find(|entry| {
-                entry.partition_in == predicate.partition_in
-                    && entry.partition_prefixes == predicate.partition_prefixes
-            })
-        {
+        if let Some(entry) = self.cached_place_change(predicate, after) {
             return entry.result.as_ref().map_err(|error| *error);
         }
         read_pieces::changes(&self.changes, &(predicate.clone(), after), || self.lacks(Piece::Changes, &predicate.table))

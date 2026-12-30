@@ -655,16 +655,14 @@ impl ListBuilder {
     }
 
     pub fn push(&mut self, value: Value) {
+        if matches!(&self.0, BuildingList::Empty(_) | BuildingList::Numeric(_))
+            && NumericCell::from_value(&value).is_some_and(|number| self.try_push_numeric(number))
+        {
+            return;
+        }
         match &mut self.0 {
             BuildingList::Empty(cap) => {
                 let cap = *cap;
-                if let Some(number) = NumericCell::from_value(&value) {
-                    let mut builder = NumericListBuilder::new(cap);
-                    if builder.push(number).is_some() {
-                        self.0 = BuildingList::Numeric(builder);
-                        return;
-                    }
-                }
                 let mut values = Vec::with_capacity(cap.max(1));
                 values.push(value);
                 self.0 = BuildingList::Values(values);
@@ -672,7 +670,6 @@ impl ListBuilder {
             BuildingList::Values(values) => values.push(value),
             BuildingList::Mixed { tail, .. } => tail.push(value),
             BuildingList::Numeric(builder) => {
-                if NumericCell::from_value(&value).is_some_and(|number| builder.push(number).is_some()) { return; }
                 let builder = std::mem::replace(builder, NumericListBuilder::new(0));
                 self.0 = BuildingList::Mixed { prefix: finish_numeric(builder), tail: vec![value] };
             }

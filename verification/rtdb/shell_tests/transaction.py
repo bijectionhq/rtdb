@@ -2702,6 +2702,8 @@ class TransactionShellTests(ShellCase):
             (parts, "precomputed_fields(kept, parts.premises, parts.primary)", "precomputed_fields(kept, None, parts.primary)"),
             (parts, "precomputed_fields(kept, parts.premises, parts.primary)", "precomputed_fields(kept, parts.premises, [0; 32])"),
             (parts, "(!kept).then(|| arm_commitment", "kept.then(|| arm_commitment"),
+            (parts, "(submit.ops.clone(), blinding(Part::Primary))", "(submit.ops.clone(), None)"),
+            (parts, "(Vec::new(), None)", "(Vec::new(), blinding(Part::Primary))"),
             (parts, "primary: arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(),",
              "primary: arm_commitment(&submit.retry_key, None,"),
             (native, "canonical.ok_or_else(invalid_record)?", "canonical.unwrap()"),

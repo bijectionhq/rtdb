@@ -260,7 +260,11 @@ impl Recorded {
                         (!kept).then(|| arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(), &typed::primary_arm(submit))),
                     ),
                 };
-                let ops = if kept { submit.ops.clone() } else { Vec::new() };
+                let (ops, primary_blinding) = if kept {
+                    (submit.ops.clone(), blinding(Part::Primary))
+                } else {
+                    (Vec::new(), None)
+                };
                 Body::Typed(Box::new(RecordedSubmission {
                     principal: adapter.principal,
                     expected_incarnation: adapter.expected_incarnation,
@@ -269,7 +273,7 @@ impl Recorded {
                     answered,
                     premises,
                     primary,
-                    blinding: submit.blinding.filter(|_| kept).map(|value| value.of_part(rtdb_submit::submit::Part::Primary)),
+                    blinding: primary_blinding,
                     submit: Submit {
                         blinding: None,
                         database_id: submit.database_id,
