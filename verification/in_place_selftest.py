@@ -71,7 +71,7 @@ class InPlace(unittest.TestCase):
 
     def test_a_pass_is_recorded_and_counts_while_the_crate_keeps_its_interface(self):
         self.stamp()
-        self.assertEqual(in_place.json.loads(self.kept.read_text())["schema"], 4)
+        self.assertEqual(in_place.json.loads(self.kept.read_text())["schema"], 5)
         self.assertEqual(in_place.recorded(self.root, self.kept), {CRATE: (frozenset({(FILE, 3)}), 0)})
         (self.root / CRATE / "src/lib.rs").write_text("mod rule;\n")
         self.assertEqual(in_place.recorded(self.root, self.kept), {CRATE: (frozenset(), 1)})
@@ -99,7 +99,44 @@ class InPlace(unittest.TestCase):
         self.assertEqual(self.stamp(full=True).call_count, 1)
         self.assertEqual(self.stamp(version="v2").call_count, 1)
 
-    def test_v4_digest_bytes_and_item_boundaries(self):
+    def test_v5_ignored_attributes_and_derive_paths(self):
+        source = """#![allow(unused)] #[warn(unused)] #[deny(x)] #[forbid(y)] #[expect(z)]
+            #[doc = "text ]"] #[inline(always)] #[cold] #[must_use] #[deprecated(note = "x")]
+            #[track_caller] #[non_exhaustive] #[derive(Debug, Display, ::serde::Serialize, serde::Deserialize,)]
+            struct S;"""
+        self.assertEqual(in_place.live_tokens(source), ["struct", "S", ";"])
+        for attr in ("verifier::inline", "verus_spec(ensures true)", "cfg(feature)", "cfg_attr(x, inline)",
+                     "repr(C)", "macro_export", 'path = "x.rs"', "doc::other", "derive()", "derive(Debug::Other)"):
+            tokens = in_place.rust_tokens(f"#[{attr}]")
+            self.assertEqual(in_place.strip_ignored_rust_attrs(tokens), tokens)
+        for trait in ("Clone", "Copy", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Default", "Custom"):
+            tokens = in_place.rust_tokens(f"#[derive(Debug, {trait}, Serialize)]")
+            self.assertEqual(in_place.strip_ignored_rust_attrs(tokens), tokens)
+
+    def test_v5_only_sorts_contiguous_private_imports(self):
+        for prefix in ("pub", "pub(crate)", "pub(in crate::m)", "broadcast", "#[cfg(x)]", "#[allow(unused)]"):
+            source = f"use z; use b; {prefix} use y; use d::{{q, p}}; use a as x;"
+            expected = f"use b; use z; {prefix} use y; use a as x; use d::{{q, p}};"
+            self.assertEqual(in_place.normalize_private_uses(in_place.rust_tokens(source)),
+                             in_place.rust_tokens(expected))
+        source = "fn f() { use z; use a; } mod m { use y; use b; } macro_rules! m { () => { #[cold] fn g() {} } }"
+        self.assertEqual(in_place.live_tokens(source), in_place.rust_tokens(source))
+        self.assertEqual(in_place.live_tokens("use z; #[allow(unused)] use a;"), in_place.rust_tokens("use z; use a;"))
+
+    def test_v5_normalization_reaches_all_digest_inputs(self):
+        file = self.root / FILE
+        file.write_text("use a; use z; fn f() { let x = 1; } closed spec fn g() { 1 }")
+        before = in_place.Snapshot(self.root, CRATE)
+        digests = in_place.file_digests(file)
+        file.write_text("#![warn(unused)] use z; use a; #[inline] fn f() { #[allow(unused)] let x = 1; } "
+                        "#[doc(hidden)] closed spec fn g() { 1 }")
+        after = in_place.Snapshot(self.root, CRATE)
+        self.assertEqual(in_place.file_digests(file), digests)
+        self.assertEqual(after.source, before.source)
+        self.assertEqual(after.proof_interface, before.proof_interface)
+        self.assertEqual(after.indexes, before.indexes)
+
+    def test_v5_digest_bytes_and_item_boundaries(self):
         def digest(text):
             return hashlib.sha256(text.encode()).hexdigest()
 
@@ -110,12 +147,12 @@ class InPlace(unittest.TestCase):
         self.assertFalse(ambiguous)
         self.assertEqual(kinds, {FILE + "::f": "exec", FILE + "::Box::g": "proof"})
         self.assertEqual(bodies, {
-            FILE + "::f": digest('[4,"exec",["{","1","}"]]'),
-            FILE + "::Box::g": digest('[4,"proof",["{","assert","(","true",")",";","}"]]')})
+            FILE + "::f": digest('[5,"exec",["{","1","}"]]'),
+            FILE + "::Box::g": digest('[5,"proof",["{","assert","(","true",")",";","}"]]')})
         stripped = source.replace("{1}", "{}").replace("{assert(true);}", "{}")
         inner = digest("\x1f".join(in_place.live_tokens(stripped)))
         self.assertEqual(in_place.module_interface_digest(self.root, CRATE, "rule"),
-                         digest(f'[4,"rule",[["{FILE}","{inner}"]]]'))
+                         digest(f'[5,"rule",[["{FILE}","{inner}"]]]'))
 
     def test_only_changed_function_needs_evidence_and_sibling_lines_move(self):
         source = self.add_other()
@@ -157,7 +194,7 @@ class InPlace(unittest.TestCase):
         self.assertNotIn("--verify-function", self.stamp().call_args.args)
 
     def test_ambiguous_names_and_protected_bodies_disable_selection(self):
-        for prefix in ("#[inline]", "const", "broadcast proof", "open spec", "closed spec", "spec", "#[opaque]"):
+        for prefix in ("#[verifier::inline]", "const", "broadcast proof", "open spec", "closed spec", "spec", "#[opaque]"):
             source = SOURCE + prefix + " fn special() { 1 }"
             (self.root / FILE).write_text(source)
             old = in_place.module_interface_digest(self.root, CRATE, "rule")
@@ -186,7 +223,10 @@ class InPlace(unittest.TestCase):
         self.stamp()
         document = in_place.json.loads(self.kept.read_text())
         document["schema"] = 3
+        legacy = in_place.Snapshot(self.root, CRATE, schema=3)
+        document["crates"][CRATE]["interface"] = legacy.interface
         module = document["crates"][CRATE]["modules"]["rule"]
+        module["body"] = legacy.modules["rule"]
         del module["fn_bodies"], module["mod_interface"]
         self.kept.write_text(in_place.json.dumps(document))
         self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE][1], 0)
@@ -281,14 +321,34 @@ class InPlace(unittest.TestCase):
     def test_only_a_v2_document_uses_the_old_interface(self):
         self.stamp()
         document = in_place.json.loads(self.kept.read_text())
-        document["crates"][CRATE]["interface"] = in_place.Snapshot(self.root, CRATE, schema=2).interface
+        legacy = in_place.Snapshot(self.root, CRATE, schema=2)
+        document["crates"][CRATE]["interface"] = legacy.interface
+        document["crates"][CRATE]["modules"]["rule"]["body"] = legacy.modules["rule"]
         self.kept.write_text(in_place.json.dumps(document))
         self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], (set(), 1))
         document["schema"] = 2
         self.kept.write_text(in_place.json.dumps(document))
         self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], ({(FILE, 3)}, 0))
 
-    def test_v3_digest_bytes_for_a_root_module(self):
+    def test_v4_partial_evidence_uses_unnormalized_tokens(self):
+        source = "use z; use a; " + self.add_other()
+        (self.root / FILE).write_text(source)
+        self.stamp()
+        document = in_place.json.loads(self.kept.read_text())
+        document["schema"] = 4
+        legacy = in_place.Snapshot(self.root, CRATE, schema=4)
+        run = document["crates"][CRATE]
+        run.update(interface=legacy.interface, proof_interface=legacy.proof_interface)
+        index = legacy.indexes["rule"]
+        run["modules"]["rule"].update(body=legacy.modules["rule"], mod_interface=index.interface,
+                                      fn_bodies=index.bodies)
+        self.kept.write_text(in_place.json.dumps(document))
+        (self.root / FILE).write_text(source.replace("n < 8\n", "n < 7\n"))
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], ({(FILE, 7)}, 1))
+        (self.root / FILE).write_text(source.replace("use z; use a;", "use a; use z;"))
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], (set(), 2))
+
+    def test_digest_bytes_for_a_root_module(self):
         def digest(text):
             return hashlib.sha256(text.encode()).hexdigest()
 
@@ -299,19 +359,20 @@ class InPlace(unittest.TestCase):
         raw = digest((self.root / cargo).read_text())
         signature = digest("\x1f".join(["fn", "f", "(", ")", "{", "}"]))
         body = digest("\x1f".join(["fn", "f", "(", ")", "{", "1", "}"]))
-        interface = digest(f'[3,[["{cargo}","{raw}"],["{lib}","{signature}"]],[],[]]')
-        module = digest(f'[2,"",[["{lib}","{body}"]]]')
-        current = in_place.Snapshot(self.root, CRATE)
-        self.assertEqual(current.interface, interface)
-        self.assertEqual(current.modules, {"": module})
-        self.assertEqual(current.source, digest(f'[2,"{interface}",[["","{module}"]]]'))
+        for schema, iface_tag, body_tag in ((2, 2, 2), (3, 3, 2), (4, 3, 2), (5, 5, 5)):
+            interface = digest(f'[{iface_tag},[["{cargo}","{raw}"],["{lib}","{signature}"]],[],[]]')
+            module = digest(f'[{body_tag},"",[["{lib}","{body}"]]]')
+            current = in_place.Snapshot(self.root, CRATE, schema=schema)
+            self.assertEqual(current.interface, interface)
+            self.assertEqual(current.modules, {"": module})
+            self.assertEqual(current.source, digest(f'[{body_tag},"{interface}",[["","{module}"]]]'))
 
     def test_literals_lifetimes_and_punctuation_are_canonical(self):
         literals = [r'br#"/*"#', 'cr"//"', r'b"\""', r"b'\n'", "'é'", "'life", "1_u8", "=", ">"]
         self.assertEqual(in_place.rust_tokens(" ".join(literals)), literals)
 
     def test_exec_body_alone_is_elided(self):
-        for prefix in ("const", "open spec", "broadcast proof", "tracked", "#[inline]", "#[opaque]",
+        for prefix in ("const", "open spec", "broadcast proof", "tracked", "#[verifier::inline]", "#[opaque]",
                        "#[verus_spec(closed)]", "#[verifier::proof]"):
             tokens = in_place.live_tokens(prefix + " pub(crate) fn f() { fn g() { x() } }")
             self.assertEqual(in_place.interface_tokens(tokens), tokens)

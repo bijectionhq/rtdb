@@ -326,7 +326,90 @@ def brackets(tokens: list[str]) -> dict[int, int]:
     return pairs if not stack else {}
 
 
-def live_tokens(source: str) -> list[str]:
+IGNORED_ATTRS = {"allow", "warn", "deny", "forbid", "expect", "doc", "inline", "cold", "must_use",
+                 "deprecated", "track_caller", "non_exhaustive"}
+IGNORED_DERIVES = {"Debug", "Display", "Serialize", "Deserialize"}
+
+
+def ignored_attribute(attr: list[str]) -> bool:
+    if not attr:
+        return False
+    if attr[0] in IGNORED_ATTRS:
+        return len(attr) == 1 or attr[1] in ("(", "=", "[", "{")
+    if attr[:2] != ["derive", "("] or attr[-1] != ")" or len(attr) <= 3:
+        return False
+    i = 2
+    while i < len(attr) - 1:
+        if attr[i:i + 2] == [":", ":"]:
+            i += 2
+        while WORD.fullmatch(attr[i]) and attr[i + 1:i + 3] == [":", ":"]:
+            i += 3
+        if attr[i] not in IGNORED_DERIVES:
+            return False
+        i += 1
+        if i < len(attr) - 1 and attr[i] != ",":
+            return False
+        i += 1
+    return True
+
+
+def strip_ignored_rust_attrs(tokens: list[str]) -> list[str]:
+    if "#" not in tokens:
+        return tokens
+    pairs = brackets(tokens)
+    if not pairs:
+        return tokens
+    result = []
+    start = i = 0
+    while i < len(tokens):
+        if tokens[i] == "macro_rules" and i + 3 < len(tokens) and tokens[i + 1] == "!" and tokens[i + 3] in CLOSE:
+            i = pairs[i + 3] + 1
+            continue
+        if tokens[i] == "#":
+            opening = i + (2 if tokens[i + 1:i + 2] == ["!"] else 1)
+            if tokens[opening:opening + 1] == ["["]:
+                end = pairs[opening]
+                if ignored_attribute(tokens[opening + 1:end]):
+                    result.extend(tokens[start:i])
+                    start = end + 1
+                i = end + 1
+                continue
+        i += 1
+    return result + tokens[start:]
+
+
+def normalize_private_uses(tokens: list[str]) -> list[str]:
+    """Sort whole import statements only at file-level item boundaries."""
+    if tokens.count("use") < 2:
+        return tokens
+    pairs = brackets(tokens)
+    if not pairs and any(token in CLOSE or token in CLOSE.values() for token in tokens):
+        return tokens
+    result = []
+    boundary = True
+    i = 0
+    while i < len(tokens):
+        if not boundary or tokens[i] != "use":
+            end = pairs[i] + 1 if tokens[i] in CLOSE else i + 1
+            boundary = tokens[i] in (";", "{") or (tokens[i] == "[" and i >= 2 and tokens[i - 2:i] == ["#", "!"])
+            result.extend(tokens[i:end])
+            i = end
+            continue
+        run = []
+        while i < len(tokens) and tokens[i] == "use":
+            start = i
+            while i < len(tokens) and tokens[i] != ";":
+                i = pairs[i] + 1 if tokens[i] in CLOSE else i + 1
+            if i == len(tokens):
+                return tokens
+            i += 1
+            run.append(tokens[start:i])
+        for statement in sorted(run):
+            result.extend(statement)
+    return result
+
+
+def live_tokens(source: str, *, schema=5) -> list[str]:
     tokens = rust_tokens(source)
     pairs = brackets(tokens)
     live = []
@@ -346,7 +429,8 @@ def live_tokens(source: str) -> list[str]:
             live.extend(tokens[start:i])
         else:
             i = pairs[i] + 1 if tokens[i] == "{" else i + 1
-    return live
+    # Outer attributes separate import runs even when the attribute itself is ignored.
+    return strip_ignored_rust_attrs(normalize_private_uses(live)) if schema == 5 else live
 
 
 KEEP = {"const", "spec", "proof", "open", "closed", "broadcast", "uninterp", "tracked"}
@@ -518,11 +602,11 @@ class ModuleIndex:
         return dirty if dirty <= self.safe else set()
 
 
-def v4_digest(value) -> str:
+def item_digest(value) -> str:
     return sha(json.dumps(value, separators=(",", ":")).encode())
 
 
-def index_module(mod: str, files: dict[str, list[str]]) -> ModuleIndex:
+def index_module(mod: str, files: dict[str, list[str]], *, schema=5) -> ModuleIndex:
     interfaces, bodies, safe, kinds, counts = [], {}, set(), {}, Counter()
     for file, tokens in sorted(files.items()):
         pairs = brackets(tokens)
@@ -546,13 +630,13 @@ def index_module(mod: str, files: dict[str, list[str]]) -> ModuleIndex:
                 kinds[key] = kind
                 closing = pairs[opening]
                 body = tokens[opening:closing + 1]
-                bodies[key] = v4_digest([4, kind, body])
+                bodies[key] = item_digest([schema, kind, body])
                 if modes | attrs <= {"proof"}:
                     safe.add(key)
                     kept.extend(tokens[start:opening + 1])
                     start = closing
         interfaces.append([file, sha("\x1f".join(kept + tokens[start:]).encode())])
-    return ModuleIndex(v4_digest([4, mod, interfaces]), bodies, safe, kinds, any(n > 1 for n in counts.values()))
+    return ModuleIndex(item_digest([schema, mod, interfaces]), bodies, safe, kinds, any(n > 1 for n in counts.values()))
 
 
 def module_index(root: Path, crate: str, mod: str, files: list[str] | None = None) -> ModuleIndex:
@@ -572,12 +656,12 @@ def module_fn_bodies(root: Path, crate: str, mod: str, files: list[str] | None =
     return index.bodies, index.kinds, index.ambiguous
 
 
-def file_digests(file: Path, *, tokens=None) -> tuple[str, str, str]:
+def file_digests(file: Path, *, tokens=None, schema=5) -> tuple[str, str, str]:
     """Body, defining crate interface and downstream interface, from one read."""
     data = file.read_bytes().replace(b"\r\n", b"\n")
     if file.name == "Cargo.toml" or (file.name == "build.rs" and (file.parent / "Cargo.toml").is_file()):
         return (sha(data),) * 3
-    live = live_tokens(data.decode())
+    live = live_tokens(data.decode(), schema=schema)
     if tokens is not None:
         tokens[file] = live
     own = sha("\x1f".join(interface_tokens(live)).encode())
@@ -642,40 +726,44 @@ def dependencies(root: Path, crate: str) -> list[str]:
     return sorted(seen - {crate})
 
 
-def module_body_digest(root: Path, crate: str, mod: str, files: list[str], *, bodies=None) -> str:
-    return compact([2, mod, [[file, bodies[file] if bodies is not None else body_digest(root / file)]
-                            for file in sorted(files)]])
+def module_body_digest(root: Path, crate: str, mod: str, files: list[str], *, bodies=None, schema=5) -> str:
+    if bodies is None:
+        bodies = {file: file_digests(root / file, schema=schema)[0] for file in files}
+    return compact([5 if schema == 5 else 2, mod, [[file, bodies[file]] for file in sorted(files)]])
 
 
 class Snapshot:
     """One checkout read, sharing file digests across the census's overlapping dependency closures."""
 
-    def __init__(self, root: Path, crate: str, cache=None, *, schema=4):
+    def __init__(self, root: Path, crate: str, cache=None, *, schema=5):
         cache = {} if cache is None else cache
 
         tokens = {}
-        own = {file: file_digests(root / file, tokens=tokens) for file in visible_files(root, crate)}
-        cache[crate] = own
+        own = {file: file_digests(root / file, tokens=tokens, schema=schema) for file in visible_files(root, crate)}
+        cache[schema, crate] = own
         deps = []
         for dep in dependencies(root, crate):
-            if dep not in cache:
-                cache[dep] = {file: file_digests(root / file) for file in visible_files(root, dep)}
-            deps.append([dep, [[file, digests[1 if schema == 2 else 2]] for file, digests in cache[dep].items()]])
+            if (schema, dep) not in cache:
+                cache[schema, dep] = {file: file_digests(root / file, schema=schema)
+                                      for file in visible_files(root, dep)}
+            deps.append([dep, [[file, digests[1 if schema == 2 else 2]]
+                               for file, digests in cache[schema, dep].items()]])
         interfaces = [[file, digests[1]] for file, digests in own.items()]
-        self.interface = compact([2 if schema == 2 else 3, interfaces, deps, []])
+        self.interface = compact([3 if schema == 4 else schema, interfaces, deps, []])
         self.bodies = {file: digests[0] for file, digests in own.items()}
         groups = {}
         for file in self.bodies:
             if file.startswith((Path(crate) / "src").as_posix() + "/"):
                 groups.setdefault(module_path_of(crate, file), []).append(file)
-        self.indexes = {mod: index_module(mod, {file: tokens[root / file] for file in files})
+        self.indexes = {mod: index_module(mod, {file: tokens[root / file] for file in files}, schema=schema)
                         for mod, files in sorted(groups.items())}
-        # v3 includes proof bodies. Bind all other inputs independently for proof-only edits.
+        # Bind all other inputs independently for proof-only edits.
         inputs = [[file, digest] for file, digest in interfaces if root / file not in tokens]
-        self.proof_interface = v4_digest([4, inputs, [[mod, idx.interface] for mod, idx in self.indexes.items()], deps])
-        self.modules = {mod: module_body_digest(root, crate, mod, files, bodies=self.bodies)
+        module_interfaces = [[mod, idx.interface] for mod, idx in self.indexes.items()]
+        self.proof_interface = item_digest([schema, inputs, module_interfaces, deps])
+        self.modules = {mod: module_body_digest(root, crate, mod, files, bodies=self.bodies, schema=schema)
                         for mod, files in sorted(groups.items())}
-        self.source = compact([2, self.interface, list(self.modules.items())])
+        self.source = compact([5 if schema == 5 else 2, self.interface, list(self.modules.items())])
 
 
 def crate_interface_digest(root: Path, crate: str) -> str:
@@ -774,15 +862,15 @@ def recorded(root: Path, path: Path) -> dict[str, tuple[frozenset[tuple[str, int
     for crate, run in document["crates"].items():
         fresh = set()
         modules = run.get("modules")
-        if schema in (2, 3, 4) and modules and (root / crate / "Cargo.toml").is_file():
+        if schema in (2, 3, 4, 5) and modules and (root / crate / "Cargo.toml").is_file():
             current = Snapshot(root, crate, cache, schema=schema)
-            if run.get("interface") == current.interface or (schema == 4 and matching_interface(current, run)):
+            if run.get("interface") == current.interface or (schema >= 4 and matching_interface(current, run)):
                 for mod, item in modules.items():
                     if mod not in current.modules:
                         continue
                     if item.get("body") == current.modules[mod]:
                         fresh.update(locations(item["functions"]))
-                    elif schema == 4 and (dirty := dirty_functions(current.indexes[mod], item)):
+                    elif schema >= 4 and (dirty := dirty_functions(current.indexes[mod], item)):
                         changed = {function_id(key) for key in dirty}
                         for file, lines in item["functions"].items():
                             live = declaration_lines(mutants.Source(file, (root / file).read_text()))
@@ -797,7 +885,7 @@ def recorded(root: Path, path: Path) -> dict[str, tuple[frozenset[tuple[str, int
 def records(path: Path) -> dict:
     if path.is_file():
         document = json.loads(path.read_text())
-        if document.get("schema") in (2, 3, 4):
+        if document.get("schema") in (2, 3, 4, 5):
             return document["crates"]
     return {}
 
@@ -826,7 +914,7 @@ def record(root: Path, crate: str, current: Snapshot, version: str, modules: dic
                      "controls": controls}
     document = {
         "$comment": "Written by in_place.py after a run whose report named each of these functions. Never edit it.",
-        "schema": 4, "crates": dict(sorted(crates.items()))}
+        "schema": 5, "crates": dict(sorted(crates.items()))}
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as out:
         json.dump(document, out, indent=2, ensure_ascii=False)
         out.write("\n")
