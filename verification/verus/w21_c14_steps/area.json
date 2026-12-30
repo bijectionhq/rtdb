@@ -79,6 +79,41 @@
     "proof::laws::either_empty_geometry_rules_out_distance": "verification/verus/w21_c14_steps/laws.rs"
   },
   "controls": {
+    "w21_c14_escape_letter": {
+      "defect": "Emit the control character instead of its short escape letter.",
+      "mutate": [{"file": "verification/verus/w21_c14_steps/laws.rs", "find": "Escape::Short(letter)", "replace": "Escape::Short(ch)"}],
+      "expect": [{"file": "verification/verus/w21_c14_steps/laws.rs", "function": "short_escapes_take_precedence", "category": "postcondition not satisfied"}]
+    },
+    "w21_c14_plain_control": {
+      "defect": "Leave an unlisted control character unescaped.",
+      "mutate": [{"file": "verification/verus/w21_c14_steps/laws.rs", "find": "spelling(ch) is Hex", "replace": "spelling(ch) is Plain"}],
+      "expect": [{"file": "verification/verus/w21_c14_steps/laws.rs", "function": "unlisted_controls_use_hex", "category": "postcondition not satisfied"}]
+    },
+    "w21_c14_pool_role": {
+      "defect": "Treat an absent endpoint as a control role.",
+      "mutate": [{"file": "verification/verus/w21_c14_steps/laws.rs", "find": "compatible(endpoint is Some, control_pool)", "replace": "compatible(endpoint is None, control_pool)"}],
+      "expect": [{"file": "verification/verus/w21_c14_steps/laws.rs", "function": "only_matching_roles_are_checked", "category": "postcondition not satisfied"}]
+    },
+    "w21_c14_dotless_i": {
+      "defect": "Exclude dotless i from case folding.",
+      "mutate": [{"file": "verification/verus/w21_c14_steps/laws.rs", "find": "pattern == 'İ' || pattern == 'ı'", "replace": "pattern == 'İ'"}],
+      "expect": [{"file": "verification/verus/w21_c14_steps/laws.rs", "function": "the_four_i_forms_fold_together", "category": "postcondition not satisfied"}]
+    },
+    "w21_c14_cut_census": {
+      "defect": "Read the census time from an empty cut even when a version is present.",
+      "mutate": [{"file": "verification/verus/w21_c14_steps/laws.rs", "find": "enrollment_step::census(cut)", "replace": "enrollment_step::census(None)"}],
+      "expect": [{"file": "verification/verus/w21_c14_steps/laws.rs", "function": "cut_fields_have_one_source", "category": "postcondition not satisfied"}]
+    },
+    "w21_c14_fresh_age": {
+      "defect": "Report an unknown or overflowing age as zero.",
+      "mutate": [{"file": "verification/verus/w21_c14_steps/laws.rs", "find": "sample(age).1 == u64::MAX", "replace": "sample(age).1 == 0"}],
+      "expect": [{"file": "verification/verus/w21_c14_steps/laws.rs", "function": "an_unknown_or_overflowing_age_never_looks_fresh", "category": "postcondition not satisfied"}]
+    },
+    "w21_c14_absent_result": {
+      "defect": "Report a definite negative for an absent subject.",
+      "mutate": [{"file": "verification/verus/w21_c14_steps/laws.rs", "find": "unknown_result(evaluation_step::Subject::Absent) == Some(true)", "replace": "unknown_result(evaluation_step::Subject::Absent) == Some(false)"}],
+      "expect": [{"file": "verification/verus/w21_c14_steps/laws.rs", "function": "an_absent_subject_is_unknown_in_every_space", "category": "postcondition not satisfied"}]
+    },
     "edn_run_keyword": {
       "defect": "Render the 16-bit run end as the default 32-bit width.",
       "mutate": [

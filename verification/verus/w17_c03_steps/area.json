@@ -83,6 +83,16 @@
     "proof::barrier_step::same_bucket_line": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs"
   },
   "controls": {
+    "w17_c03_key_prefix": {
+      "defect": "Include the namespace prefix in the recovered name.",
+      "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "ensures one == other,\n{\n    assert forall", "replace": "ensures one == space + other,\n{\n    assert forall"}],
+      "expect": [{"file": "verification/verus/w17_c03_steps/laws.rs", "function": "one_key_holds_one_name", "category": "postcondition not satisfied"}]
+    },
+    "w17_c03_scope_offset": {
+      "defect": "Report the slot after the first matching scope.",
+      "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "ensures one == other,\n{\n    if one < other", "replace": "ensures one == other + 1,\n{\n    if one < other"}],
+      "expect": [{"file": "verification/verus/w17_c03_steps/laws.rs", "function": "a_scope_has_one_first_place", "category": "postcondition not satisfied"}]
+    },
     "w17_c03_keep_missing_identity": {
       "defect": "Preserve identity when projecting away the row name.",
       "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "after_projection(rows, false)", "replace": "after_projection(rows, true)"}],
