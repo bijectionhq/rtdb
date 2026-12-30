@@ -181,6 +181,11 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx-derive/src/model/granted.rs"
   },
   "controls": {
+    "serving_denies_its_own_replay": {
+      "defect": "The right to serve promises a replay other than the one that it holds.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "ensures *out == self.replay()", "replace": "ensures *out != self.replay()"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "replayed", "category": "postcondition not satisfied"}]
+    },
     "project_time_without_lead": {
       "defect": "Ignore the configured lead limit when projecting a hinted time.",
       "mutate": [{"file": "verification/verus/system_time/link_projection.rs", "find": "assign_native(lead, previous, request)", "replace": "assign_native(None, previous, request)"}],

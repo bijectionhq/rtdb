@@ -31,6 +31,11 @@
     "proof::laws::a_capability_of_another_pool_is_refused": "verification/verus/writer_access/laws.rs"
   },
   "controls": {
+    "every_verb_is_a_keyed_write": {
+      "defect": "The table promises that every verb carries a retry key, a status read and a floor advance among them.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "returns work(verb)", "replace": "returns Work::ChangesUnderKey"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "function": "work", "category": "postcondition not satisfied"}]
+    },
     "unnamed_pool_request_enters": {
       "defect": "Let a pooled request use its grant without naming the database.",
       "mutate": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "find": "Some(false) => Entry::NeedsName,", "replace": "Some(false) => granted,"}],

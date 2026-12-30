@@ -890,6 +890,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): challenge the last four required functions without a control and drop three repeated controls (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `ingress_route`, `writer_access`, `restore_spans`, `system_time`, `canonical_codec` and `idle_codec`.
+  Confirm that the four new controls fail only the postcondition of `work` or `Serving::replayed`.
+  Least certain are the two on `work`, a `dual_spec` function: its callers in the same area must not fail with it.
+  Three controls of `a65032ee313` planted the same edit with the same expected failure as `a_pair_is_told_by_its_first_field`, `a_listed_field_is_told_by_its_count` and `rounds_are_told_without_the_asked_one`, which stay.
+
 - [ ] **test(bindings): challenge the second arm of 12 cursor and ordered edit contracts (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `keyed_index`.
   Confirm that each of the 12 new controls for the contracts of `e041c237015` compiles and fails only the postcondition of the function that it names.
   Least certain are the controls that leave a parameter unused, such as `sparse_cursor_ignores_the_hint`.

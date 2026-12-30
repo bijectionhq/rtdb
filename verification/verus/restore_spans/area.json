@@ -161,6 +161,11 @@
     "proof::marker_bytes::nonzero_predecessor_marker": "rust/crates/history/src/basis/marker_bytes.rs"
   },
   "controls": {
+    "serving_denies_its_own_replay": {
+      "defect": "The right to serve promises a replay other than the one that it holds.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "ensures *out == self.replay()", "replace": "ensures *out != self.replay()"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "replayed", "category": "postcondition not satisfied"}]
+    },
     "a_projected_history_has_no_record": {
       "defect": "Claim that a history whose records are all named is empty.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "find": "    ensures projects(records, project, named_seq(records, project)),", "replace": "    ensures projects(records, project, named_seq(records, project)), records.len() == 0,"}],

@@ -47,6 +47,11 @@
     "proof::laws::method_frame_round_trip": "verification/verus/ingress_route/laws.rs"
   },
   "controls": {
+    "every_verb_is_an_unkeyed_change": {
+      "defect": "The table promises that every verb is a change that no caller repeats, reads and keyed writes among them.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "returns work(verb)", "replace": "returns Work::Changes"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "function": "work", "category": "postcondition not satisfied"}]
+    },
     "ignore_extra_witness": {
       "defect": "Check the first witness even when a second witness invalidates the reply.",
       "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "crate::ingress_step::answer(first, extra, bounded, terminal)", "replace": "crate::ingress_step::answer(first, false, bounded, terminal)"}],

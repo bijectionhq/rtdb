@@ -93,11 +93,6 @@
     "proof::laws::each_tree_record_reads_back": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
-    "a_pair_binds_only_its_first_half": {
-      "defect": "Bind the first field of a pair and leave the second one, with its end, open.",
-      "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "        self.1.exact(&other.1, rest, tail);\n", "replace": ""}],
-      "expect": [{"file": "rust/crates/value/src/codec.rs", "function": "exact", "category": "postcondition not satisfied"}]
-    },
     "a_pair_writes_its_second_half_twice": {
       "defect": "Write the second field of a pair two times.",
       "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "        second.commit(out);\n", "replace": "        second.commit(out);\n        second.commit(out);\n"}],
