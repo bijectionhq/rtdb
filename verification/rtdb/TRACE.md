@@ -911,7 +911,7 @@ The table says what is registered. A run record says what passed.
 | [`collection_steps`](../verus/collection_steps/area.json) | 53 | 55 | `rust/crates/gc/src/disposal_plan.rs`, `rust/crates/gc/src/ring_step.rs`, `rust/crates/reclaim-ledger/src/collection/drop_step.rs`, `rust/crates/reclaim-ledger/src/collection/key_step.rs` |
 | [`column_charge`](../verus/column_charge/area.json) | 18 | 19 | `rust/crates/columnar/src/charge_step.rs` |
 | [`column_need`](../verus/column_need/area.json) | 4 | 7 | `rust/crates/plan/src/column_need.rs` |
-| [`column_page`](../verus/column_page/area.json) | 22 | 30 | `rust/crates/columnar/src/page.rs` |
+| [`column_page`](../verus/column_page/area.json) | 23 | 53 | `rust/crates/columnar/src/page.rs` |
 | [`column_presence`](../verus/column_presence/area.json) | 17 | 21 | `rust/crates/columnar/src/column_presence.rs` |
 | [`column_shape`](../verus/column_shape/area.json) | 7 | 11 | `rust/crates/ipc/src/column_shape.rs` |
 | [`column_values`](../verus/column_values/area.json) | 32 | 32 | `rust/crates/format/src/timeseries/column.rs`, `rust/crates/format/src/timeseries/column_store.rs`, `rust/crates/format/src/timeseries/column_values.rs` |

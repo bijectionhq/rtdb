@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require the page slice in column_page and challenge 23 page decisions (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `column_page`.
+  Confirm solver evidence for `Page::slice`, which shared its method name with the required `Bits::slice`, and the named failures for all 23 new controls.
+  Least certain are the three slice controls that expect the failure at the proof's own assertion instead of at the postcondition.
+
 - [ ] **test(bindings): require ten sparse walk contracts in keyed_index (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `keyed_index`.
   Confirm solver evidence for the ten newly required functions and the named postcondition failures for all 24 new controls.
   Least certain is `sparse_swapped`, whose contract reads its rows through the new spec function `slot_at_key`.

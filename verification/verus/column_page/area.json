@@ -35,6 +35,7 @@
     "proof::laws::parts_read_as_their_rows": "verification/verus/column_page/laws.rs",
     "proof::laws::rows_share_no_child": "verification/verus/column_page/laws.rs",
     "proof::page::Bits::slice": "rust/crates/columnar/src/page.rs",
+    "proof::page::Page::slice": "rust/crates/columnar/src/page.rs",
     "proof::page::Texts::check": "rust/crates/columnar/src/page.rs",
     "proof::page::Texts::get": "rust/crates/columnar/src/page.rs",
     "proof::laws::a_text_ends_where_the_next_begins": "verification/verus/column_page/laws.rs",
@@ -529,6 +530,121 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_page_slice_forgets_its_nulls": {
+      "defect": "A slice of a page with nulls reads every row as a value.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "Some(valid) => Some(valid.slice(from, to)?),", "replace": "Some(_) => None,"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "slice", "category": "assertion failed"}]
+    },
+    "a_page_slice_takes_the_first_cells": {
+      "defect": "A slice of a page takes its cells from the first row on.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "cells: &self.cells[from..to]", "replace": "cells: &self.cells[0..to - from]"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "slice", "category": "assertion failed"}]
+    },
+    "an_empty_page_slice_is_refused": {
+      "defect": "A slice of no rows is refused although it is in bounds.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "if from > to || to > self.cells.len()", "replace": "if from >= to || to > self.cells.len()"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "slice", "category": "postcondition not satisfied"}]
+    },
+    "a_window_keeps_the_bits_behind_it": {
+      "defect": "A window of bits is as long as its end, not as its span.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "offset: self.offset + from, len: to - from }", "replace": "offset: self.offset + from, len: to }"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "slice", "category": "assertion failed"}]
+    },
+    "judged_bits_start_at_the_first_bit": {
+      "defect": "Judged bits forget the offset at which they start.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "Ok(Self { bytes, offset, len })", "replace": "Ok(Self { bytes, offset: 0, len })"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "check", "category": "postcondition not satisfied"}]
+    },
+    "a_bit_is_picked_without_the_offset": {
+      "defect": "A bit is taken from the right byte at the place it had without the offset.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "((place % 8) as u8)", "replace": "((at % 8) as u8)"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "get", "category": "postcondition not satisfied"}]
+    },
+    "a_judged_page_forgets_its_nulls": {
+      "defect": "A judged page keeps no null bits.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "Ok(Self { cells, valid })", "replace": "Ok(Self { cells, valid: None })"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "check", "category": "postcondition not satisfied"}]
+    },
+    "a_page_without_null_bits_reads_as_nulls": {
+      "defect": "A page without null bits reads every row as a null.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "None => Some(true) };\n        match held {\n            Some(true) => Some(Some(self.cells[at])),", "replace": "None => Some(false) };\n        match held {\n            Some(true) => Some(Some(self.cells[at])),"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "get", "category": "postcondition not satisfied"}]
+    },
+    "every_value_reads_as_the_first_cell": {
+      "defect": "Every value of a page reads as its first cell.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "Some(true) => Some(Some(self.cells[at])),", "replace": "Some(true) => Some(Some(self.cells[0])),"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "get", "category": "postcondition not satisfied"}]
+    },
+    "every_copied_row_counts_as_a_null": {
+      "defect": "A copy gives the count of its rows as the count of its nulls.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "        nulls\n    }\n", "replace": "        done\n    }\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "put", "category": "postcondition not satisfied"}]
+    },
+    "a_copy_without_nulls_repeats_the_first_cell": {
+      "defect": "A copy of a page without null bits writes its first cell into every slot.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "each(self.cells[done])", "replace": "each(self.cells[0])"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "put", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "a_copy_without_nulls_marks_the_rows_before_it": {
+      "defect": "A copy of a page without null bits marks the slots before it as values.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "bit_run::set_run(valid, at, at + self.cells.len());", "replace": "bit_run::set_run(valid, 0, at + self.cells.len());"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "put", "category": "postcondition not satisfied"}]
+    },
+    "fewer_null_bits_than_texts_pass": {
+      "defect": "Texts with fewer null bits than rows are a page.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "if valid.len != offsets.len() - 1 {", "replace": "if valid.len > offsets.len() - 1 {"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "check", "category": "postcondition not satisfied"}]
+    },
+    "judged_texts_forget_their_nulls": {
+      "defect": "Judged texts keep no null bits.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "Ok(Self { offsets, bytes, valid })", "replace": "Ok(Self { offsets, bytes, valid: None })"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "check", "category": "postcondition not satisfied"}]
+    },
+    "texts_without_null_bits_read_as_nulls": {
+      "defect": "Texts without null bits read as nulls.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "None => Some(true) };\n        match held {\n            Some(true) => Some(Some(&self.bytes[", "replace": "None => Some(false) };\n        match held {\n            Some(true) => Some(Some(&self.bytes["}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "get", "category": "postcondition not satisfied"}]
+    },
+    "a_row_runs_to_the_last_child": {
+      "defect": "A row takes the children of the rows behind it.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "end as usize > held { return None; }\n    Some(start as usize..end as usize)", "replace": "end as usize > held { return None; }\n    Some(start as usize..held)"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "row_span", "category": "postcondition not satisfied"}]
+    },
+    "a_negative_offset_passes": {
+      "defect": "A row whose children start below zero is given.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "if start < 0 || end < start || end as usize > held {", "replace": "if end < start || end as usize > held {"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "row_span", "category": "postcondition not satisfied"}]
+    },
+    "a_row_that_ends_with_the_children_is_refused": {
+      "defect": "A row whose last child is the last one held is refused.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "end as usize > held {", "replace": "end as usize >= held {"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "row_span", "category": "postcondition not satisfied"}]
+    },
+    "falling_long_offsets_pass": {
+      "defect": "A row whose long offsets fall is given.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "end < start || end as u64 > held as u64 {", "replace": "end < 0 || end as u64 > held as u64 {"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "long_row_span", "category": "postcondition not satisfied"}]
+    },
+    "a_long_row_without_children_is_refused": {
+      "defect": "A row of long offsets without children is refused.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "end < start || end as u64 > held as u64 {", "replace": "end <= start || end as u64 > held as u64 {"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "long_row_span", "category": "postcondition not satisfied"}]
+    },
+    "a_sparse_union_reads_the_first_cell": {
+      "defect": "Every row of a sparse union reads the first cell of its leg.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "        None => row,\n    };", "replace": "        None => 0,\n    };"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "leg_row", "category": "postcondition not satisfied"}]
+    },
+    "a_negative_place_in_a_leg_passes": {
+      "defect": "A row of a dense union whose place is below zero is not refused for it.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "if offsets.len() != ids.len() || offsets[row] < 0 {", "replace": "if offsets.len() != ids.len() {"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "leg_row", "category": "postcondition not satisfied"}]
+    },
+    "fixed_children_start_at_the_first": {
+      "defect": "The children of every row of fixed width start at the first child.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "Some(start..end)\n", "replace": "Some(0..end)\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "fixed_span", "category": "postcondition not satisfied"}]
     }
   }
 }
