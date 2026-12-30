@@ -1076,6 +1076,7 @@ entity PublicationReceipt {
 -- Only stored sealed bytes enter that cache, scoped by storage domain, immutable unit name and physical range.
 -- An AWS pool may place that cache on fresh private EC2 instance storage, excluded from backups and snapshots.
 -- Without a usable instance store the AWS process starts without the NVMe cache.
+-- If opening the NVMe cache fails, the host logs only the I/O error kind and continues without the cache.
 -- The trusted in-memory index records the ciphertext length and SHA-256 independently of the medium.
 -- A short read, digest mismatch or local I/O error counts as a miss and the remaining tiers answer.
 -- A full queue or device may discard a fill without delaying or refusing publication or a read.

@@ -392,7 +392,7 @@ fn node_nvme(settings: &Arc<crate::config::NvmeCacheSettings>) -> Option<Arc<rtd
             Some(cache)
         }
         Err(error) => {
-            tracing::warn!(%error, "Local ciphertext cache unavailable");
+            tracing::warn!(kind = ?error.kind(), "Local ciphertext cache unavailable");
             None
         }
     }
