@@ -109198,11 +109198,11 @@
       "_legacy_schema": 0
     },
     "rust/crates/storage-encoding": {
-      "revision": "9929caa84b4268aa865c89f63d23add5d10bf2ea",
+      "revision": "0cd6ffb985e0d2e28e7f05dd66201f32389392f5",
       "verus": "0.2026.11.20.9da409b",
-      "source": "ded64985601e9a76fd23a2636424394a19ba0622e246df8b80f6453cbebb5c58",
-      "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-      "proof_interface": "b2d9be58e0c9612f01692eda8007e90ed0ee6dd33ab08ddfbfd701fb9b07f499",
+      "source": "46a4eb4afbfb9b8aa0291d1328213a0a8376d72750f747d2fede89b27d8a7c4b",
+      "interface": "c7f9da6cb10da3c8f9ff763f02029da54380b8d014ff2e6e709ea9b2c4e8e503",
+      "proof_interface": "ccb658d8054454d9ca5862ed79d297ed21e544ed16f6c8472cc9cf21d8ff0c86",
       "modules": {
         "algebra::cut": {
           "body": "55111a92a28960194b146b3b52fa40fd2fe145558db8b0ac6307fc6bf3a2b31c",
@@ -112539,8 +112539,8 @@
           }
         },
         "keyed": {
-          "body": "4fe4cf4a6a725182d7bb2b4d335260c5715a44e636643dc4ef5c09720b99b3a8",
-          "mod_interface": "2e54d10d8af2f89f561403d9c6966951eabcc8c8437a65433e91e3f4662e03a6",
+          "body": "b607962e1064ac8bba748c8ba43967abed6b8681abe65bd55d92da0c2916cc0d",
+          "mod_interface": "0ee7aef33315bc2eddcd5b86b651f4006e33214c26695a5432fe42bdc30c503d",
           "fn_bodies": {
             "rust/crates/storage-encoding/src/keyed.rs::BTreeMap::held": "2c4f016a63a217b70f8d97f0dc5132edb2cd4113da394e8db64a5a3e802e5604",
             "rust/crates/storage-encoding/src/keyed.rs::T::stored": "ac93fb2ef064d0eb8790a6e77e1bff3d95711198ff76509484f975e7df18124b",
@@ -112579,7 +112579,7 @@
             "rust/crates/storage-encoding/src/keyed.rs::rejected": "174a10c1ae760b9043165b8f1da9add99aaa221a02918b30682b3b3fe004dabd",
             "rust/crates/storage-encoding/src/keyed.rs::picked": "8c995272bdfac46038b35f1a00ffae49243e26c913217a84d693b5cf77edb124",
             "rust/crates/storage-encoding/src/keyed.rs::first_passing": "29542b5ad685f08a1151049f7e63a451c54e395072dfadf39c2a03df2c6c6c53",
-            "rust/crates/storage-encoding/src/keyed.rs::first_in_bounds": "498f08a858c6213b40cce5867fb2c210e7d4704a7990901ca1b15be6351ff493",
+            "rust/crates/storage-encoding/src/keyed.rs::first_in_bounds": "70a8e02bf5f5b1d6dfa8ddfad7b1f963bd8509e7751d96af20425bba080e0caf",
             "rust/crates/storage-encoding/src/keyed.rs::probe_named": "84b8565ec0d59800a948f8892968892569a128f7623c105265a9b5dfa99eed49",
             "rust/crates/storage-encoding/src/keyed.rs::holds_named": "a08b0a679c775ebb194282cb4a19b0ee3f5e018d2ba22475fe86ef4f8475c5b9",
             "rust/crates/storage-encoding/src/keyed.rs::leave_named": "f15e255d26c33b83d7f5fe2af24cc37afd0da079710637ac8095484d5c82c966",
@@ -112587,11 +112587,12 @@
             "rust/crates/storage-encoding/src/keyed.rs::replace_named": "37dee33f29d16e6dcf9d23e02e04f2f4cbece81bd3fd39fdd97acbb661471dff",
             "rust/crates/storage-encoding/src/keyed.rs::enter_named": "ce23b94bb9195685a2d1e98125d064d89f2645046a734442a2f801e19df0569c",
             "rust/crates/storage-encoding/src/keyed.rs::persistent_edit": "328fe52e3799d79adb5db36b4b925722731569743a46e5e32e18eac9e18ece4a",
+            "rust/crates/storage-encoding/src/keyed.rs::visible_after_edit": "50ee7c63c94bf168a14ea80c4057e5e9ec0bf3f408b4385a46cb3ce2af151c1b",
             "rust/crates/storage-encoding/src/keyed.rs::group_boundary": "282f3b1ae910a6b6dce4211a45a6cb2f5471793415a88eda61903313eef3452c",
             "rust/crates/storage-encoding/src/keyed.rs::restores_members": "eb1d57deb2cc7d2a1bc0a3757e751fdcf277a155eda8b7c7d9b13fa80430d937",
-            "rust/crates/storage-encoding/src/keyed.rs::displacement_frames_members": "68d2e851961b8fdd99a2528832794de9e61af2e7865b94ace88956ac103f56ec",
-            "rust/crates/storage-encoding/src/keyed.rs::enter_persistent": "2c628c7aacbb78b0bad1b17469ed693643df47a1561bee4cebb6f7541c2ea6ae",
-            "rust/crates/storage-encoding/src/keyed.rs::leave_persistent": "9295e15d97c612919e3686291a43732b41748d6274ee2d4cffcb868e25ea9119",
+            "rust/crates/storage-encoding/src/keyed.rs::displacement_frames_members": "dc73f8f8db87f962c275801c3a6d8d6460156cff4717f00bdd254acf54837f3d",
+            "rust/crates/storage-encoding/src/keyed.rs::enter_persistent": "19ed507f3e7808d904a478d336b5965f0725e105f6156d638f88f7c063a98eb9",
+            "rust/crates/storage-encoding/src/keyed.rs::leave_persistent": "7896b3e6388e0859bf3412f01b349296a95ae9ab6efe262c43835c79c77548fd",
             "rust/crates/storage-encoding/src/keyed.rs::change_one": "3879e3ee201dfbd4b87ba2b7ffd4161beac8fe22bd5e76fa141b716256a0a499",
             "rust/crates/storage-encoding/src/keyed.rs::alter": "112e960c95e7bb09e082ee1ca6b49af4f784acb2fc62f3f071ae53465314e000"
           },
@@ -112607,17 +112608,17 @@
               "467": "rtdb_storage_encoding::keyed::stored_key",
               "476": "rtdb_storage_encoding::keyed::stored_pair",
               "541": "rtdb_storage_encoding::keyed::first_passing",
-              "595": "rtdb_storage_encoding::keyed::first_in_bounds",
-              "669": "rtdb_storage_encoding::keyed::probe_named",
-              "681": "rtdb_storage_encoding::keyed::holds_named",
-              "699": "rtdb_storage_encoding::keyed::leave_named",
-              "738": "rtdb_storage_encoding::keyed::lookup_named",
-              "768": "rtdb_storage_encoding::keyed::replace_named",
-              "797": "rtdb_storage_encoding::keyed::enter_named",
-              "913": "rtdb_storage_encoding::keyed::enter_persistent",
-              "933": "rtdb_storage_encoding::keyed::leave_persistent",
-              "1024": "rtdb_storage_encoding::keyed::change_one",
-              "1055": "rtdb_storage_encoding::keyed::alter"
+              "600": "rtdb_storage_encoding::keyed::first_in_bounds",
+              "687": "rtdb_storage_encoding::keyed::probe_named",
+              "702": "rtdb_storage_encoding::keyed::holds_named",
+              "727": "rtdb_storage_encoding::keyed::leave_named",
+              "772": "rtdb_storage_encoding::keyed::lookup_named",
+              "808": "rtdb_storage_encoding::keyed::replace_named",
+              "839": "rtdb_storage_encoding::keyed::enter_named",
+              "988": "rtdb_storage_encoding::keyed::enter_persistent",
+              "1014": "rtdb_storage_encoding::keyed::leave_persistent",
+              "1110": "rtdb_storage_encoding::keyed::change_one",
+              "1141": "rtdb_storage_encoding::keyed::alter"
             }
           },
           "fn_granular": false
@@ -112644,8 +112645,8 @@
           "fn_granular": false
         },
         "keyed::oracle": {
-          "body": "12a5fd7c735d62b010bdd8ed68cd4d060e1e74d08e607d3e096cffbe665b0799",
-          "mod_interface": "cec7078946eff97e9c60a158881f943448ec6727ef3a8c8498f1b8791d2cac8a",
+          "body": "603cc8985bb9f573765033b514957d34577c86f6cdf2c6673797474d89dd39dd",
+          "mod_interface": "4c5567c02c29ee1666afd803f1461acfdb146fd2221211f10cc86ecac050b06a",
           "fn_bodies": {
             "rust/crates/storage-encoding/src/keyed/oracle.rs::lookup": "d8f83807daf563bad846f8bf76620ee8087d6d1a9d700d77d5ed522e097ce5b2",
             "rust/crates/storage-encoding/src/keyed/oracle.rs::replacement": "ff1f21f08991264bda6c3ba2a4a9e33e011d629c73523fcb0f311e39011e9796",
@@ -113933,7 +113934,62 @@
             "rust/crates/storage-encoding/src/keyed/oracle.rs::ordered_seed": "ea78dbd56c78ce4bc62e5027f3b4d1ce77e2152afd5b46644134d5ea412d7de6",
             "rust/crates/storage-encoding/src/keyed/oracle.rs::ordered_transfer": "b21f8aeef2a7cc53ae8febb10e31825f06d24d0c5536713c7acd20cd5abceea9",
             "rust/crates/storage-encoding/src/keyed/oracle.rs::ordered_guard": "cd917906ec55ac3a22324323bff7963613fef5a5bdadd74e3984f5b433db82b8",
-            "rust/crates/storage-encoding/src/keyed/oracle.rs::ordered_guard_reply": "afa91048cee14d877167eacf3e26b6f34b924b22848246bf944ec12a67ea97bc"
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::ordered_guard_reply": "afa91048cee14d877167eacf3e26b6f34b924b22848246bf944ec12a67ea97bc",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::undo_guarded_edit": "2acb7ef24f9e7833209c164633b91b4f473ae5678ec88990ef7148f977dfe857",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::ordered_undo": "26c27a651770366897bbc92b32d86528b67badb28b9983502ad5692bfbd1f889",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::undo_slots": "30e8b2791b6e01ccc794ee82578c6987eca7d5c1e68e211ad1f57aeb066513b0",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::undo_replies": "b82105992ee9fadbb520016314c2eea5b0a3f629711c66727bd1865cfad50399",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::undo_displacement": "44905ffad48d66fa041ff0708319c4ef6d725951eda4411de8df52e0897259cd",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::undo_map_probe": "cc7bfcbaf33b027607ab42bea7c45c56b254e51197d82821f59492a10a3acf09",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::undo_member_probe": "8738c5d1aae7f77b0683adb735ee4f03227eb85cb7d12d150901fe670fd5b2a4",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::undo_map_extent": "e4b6c635a675c9763780724ca862b0b0cdf11055439c2b19ac6c1e2f632377b8",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::undo_group_extent": "50910ac93bf589aacf55d03fd7f14ee75c81794cfcb7dc947c202ac9d2db34f3",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::undo_scan": "c7c87f819650ffaea742dba91dbf61d8048cd5650dddbf7312fef48c5ff510b8",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::undo_prefixes": "0603edce9db034f3f07684c1c53350228fc0d093d34ce19b8a23b6ca41079668",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::undo_snapshot": "38b1877fc7287d10b0427cfd04cfd5f901a425e10143677d10045c8e4cb87746",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::paired_index_edits": "0bc7e262fd3790b61154e008d34e821ab22c8fcaa44de1fdcf83d3e196bfa115",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::prior_member": "eb424bd93a56b2eea0dff473de41083f8161dd6ca8b6357b56a7a4bcb5eed767",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::revert_index_edit": "7884f27b108856cc9bdf4b3c9e003f2ee4a6153d93053ba29c1ba0c83575b858",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::revert_index_pair": "534d5626668d85e3b25dc32bb11d9bd95ecee9c1c79201f698b96664b8947882",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::index_pair_round_trip": "024127227573cfd08ad89204700367e3a4ca39bf7ee398fed4949df14d106e5a",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::paired_slots": "551414547c5eb04d96d8ed2c829b396294df7de890b2f620d004041b32c9a247",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::pair_receipts": "94f6faaca058e50d61efd94c35f344a25205339acfe9dd9e87bcb7295ee68cad",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::pair_order": "d4f0be34ede8a2d089a08561a678aa7a3fb39ce369093d9109d17820fd0a4d1b",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::pair_map_views": "854376c58a2e15e087f11b9b00fc2d0ef09fd39b3c1fa4aa0120eaf5acddc7b3",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::pair_index_views": "8e43dd5e6b628c4438d9d520960df65ded1596483e6dd60ce55bd98b8d5734bc",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::pair_scan": "f5b422e5acfa07a951ce2518595468d8d0e5fbca5d1d95728e3dd7df4f4b3f6c",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::pair_replay": "002366beecfb6ff68a56ac9fb0219517566d3b977464814f0831c64331289eda",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::map_image": "3ceb24db09c69a9cdcf8792ff3a2a0e3e3001d67f7da1bdbe067b42bc67ab9c5",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::set_image": "5beafa1d5adc7cd2bf9bf7bd7ed68f603a1f5163bb0ee501651e6efe64df0f32",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::matches_map_image": "ceb45c092db17124a3a111a4d034935d19d0d599ea6cc5c7f22f5f5b070944cd",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::matches_set_image": "e4dfda495e166fa3901fa73ccc2f09370207516f234fd01fd6db5030b706ba3e",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::snapshot_reads": "82d3d2d6ddd23f9d5d41abe7d44734a468fa74ef8a96a4f09acbf6c603fd908d",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::snapshot_write": "2c091abeaf83cd281b7e8be36dc3f345003539fb8f48b0f654eb7c937d4a5ae4",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::snapshot_take_rows": "d6e06e577e1efbd4cdb9f4b530d66409a20e21c595d47893801937f3e71b98a3",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::same_rows": "c8106f99af4d9c70d6ebde0df9203535dd258b27f370d8319e156e4c4f19679a",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::snapshot_holds": "3f70baf9f75677b270a2b621ca1bfef41ba1f0d4b2648ee9b0419b96c717dbc6",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::snapshot_enter": "cf047bbefa7b5e05818cd5144b679b2f953a14d4ffb654563a506ef52c3bb3ea",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::snapshot_leave": "48d2887ca6e78174bfaa06799371549116eaea402c78625ba06fcf8df930d7ad",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::snapshot_empty": "019197cf0fa254b418d44b0bc43c484e8a71e3df96f427a1dc08c4032e42f945",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::visited_rows": "e46bed968c55ffb530fbf7dd01a1b4476037374dbf84ebad63f2e423cf5c775f",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::scan_visits": "654e415165b8426117a0d9630266b649956197a9cc34de7ee51472a05f83b94a",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::snapshot_scan": "f763af82127bcb3db30d889a73d9a2a03f7ca0dd1faeb3b139bba274c751301e",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::map_sample": "a9bedbbc12ecae74b4b2ba13e65f8f8babd70b2e7f4aeef71fb00608fbe4c723",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::group_sample": "6c005e610e9edd84dd7b34f4cba11d1101b40b8f7115342cb1852c61fc485265",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::member_sample": "b5efca42b543ab3e92e48af29a5f0f56c21b557e291fb73861d5c00776ac218b",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::matches_map_sample": "ce98c7b93881e60d5d05d8abd6df9052ac7650c1ceb37901ca5005689cc661b4",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::matches_group_sample": "c38b617d325d40c23ed6ca06584eebed7ce4e6a99d9668b3829356d8aa5ff8fb",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::tree_get_call": "6b2a901244daa8fee215e73a53c7711502135ea93ff954fac60463e87f263b43",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::shared_get_call": "813c71a9596db97f029961b04740317574b587bbbe740e3d31a87c6e72d271b3",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::first_where_call": "dabea0d9953685490cfcca9cb9e7dc2ca1406c3d367dd39ac9d2a6eca9b8ae7f",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::shared_set_call": "c2eadf8504e18a6087b7e5f2cce845de4181a19ab3bcb6595def35263574b891",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::shared_take_call": "e749569d6b0ff4d2a80a0d380ae1b9f5feb613cf9c5bfe134cae286297b58a21",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::holds_call": "dce1810bd0413d4ceb27ccd9af61d1e409c971ddfe8f130c51eacb6ae1d19e35",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::matches_member_sample": "39cf88382e0673a379eaa7aab4b444424f7170b94b66d3555a21815b43b60be4",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::enter_call": "59e1963ae1535424c1b2014203010abd72e5643e6a6a6930fbc435cdac083da8",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::leave_call": "1f5d17bd7af44619a2574dad8618162bd28587718b3d9f1332c218db82fb827d",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::none_call": "23e5eeb4fa94e5e4a93bdf928d60db5801b7eb6a8c6abf8d8879cb8eb730d0cf",
+            "rust/crates/storage-encoding/src/keyed/oracle.rs::is_none_call": "95614e727580f3e4d7330948cc1ac069506930ee7b2854ec89dbe96dd0fb01a0"
           },
           "functions": {
             "rust/crates/storage-encoding/src/keyed/oracle.rs": {
@@ -115104,77 +115160,126 @@
               "11862": "rtdb_storage_encoding::keyed::oracle::guard_cases",
               "11869": "rtdb_storage_encoding::keyed::oracle::guard_matches",
               "11878": "rtdb_storage_encoding::keyed::oracle::guarded_slots",
-              "11891": "rtdb_storage_encoding::keyed::oracle::guarded_edit",
-              "11901": "rtdb_storage_encoding::keyed::oracle::guarded_change",
-              "11908": "rtdb_storage_encoding::keyed::oracle::guarded_reply",
-              "11920": "rtdb_storage_encoding::keyed::oracle::guard_replay",
-              "11927": "rtdb_storage_encoding::keyed::oracle::replay_reply",
-              "11938": "rtdb_storage_encoding::keyed::oracle::guarded_size",
-              "11950": "rtdb_storage_encoding::keyed::oracle::guarded_index_size",
-              "11958": "rtdb_storage_encoding::keyed::oracle::guarded_read",
-              "11968": "rtdb_storage_encoding::keyed::oracle::guarded_members",
-              "11977": "rtdb_storage_encoding::keyed::oracle::guarded_scan",
-              "11984": "rtdb_storage_encoding::keyed::oracle::guarded_empty",
-              "11997": "rtdb_storage_encoding::keyed::oracle::sparse_page",
-              "12009": "rtdb_storage_encoding::keyed::oracle::sparse_advance",
-              "12020": "rtdb_storage_encoding::keyed::oracle::sparse_row_matches",
-              "12031": "rtdb_storage_encoding::keyed::oracle::sparse_member_matches",
-              "12039": "rtdb_storage_encoding::keyed::oracle::sparse_remaining",
-              "12046": "rtdb_storage_encoding::keyed::oracle::sparse_members_done",
-              "12056": "rtdb_storage_encoding::keyed::oracle::adjacent_draws",
-              "12064": "rtdb_storage_encoding::keyed::oracle::adjacent_prefix",
-              "12077": "rtdb_storage_encoding::keyed::oracle::prefix_suffix_expected",
-              "12086": "rtdb_storage_encoding::keyed::oracle::guarded_sync",
-              "12094": "rtdb_storage_encoding::keyed::oracle::guarded_indexes",
-              "12101": "rtdb_storage_encoding::keyed::oracle::detached_row",
-              "12110": "rtdb_storage_encoding::keyed::oracle::forward_pair_residue",
-              "12120": "rtdb_storage_encoding::keyed::oracle::row_scan_pair",
-              "12133": "rtdb_storage_encoding::keyed::oracle::threshold_scan_pair",
-              "12146": "rtdb_storage_encoding::keyed::oracle::page_scan_pair",
-              "12160": "rtdb_storage_encoding::keyed::oracle::odd_scan_pair",
-              "12172": "rtdb_storage_encoding::keyed::oracle::drain_scan_pair",
-              "12184": "rtdb_storage_encoding::keyed::oracle::transfer_scan_pair",
-              "12196": "rtdb_storage_encoding::keyed::oracle::fork_scan_pair",
-              "12209": "rtdb_storage_encoding::keyed::oracle::edit_scan_pair",
-              "12221": "rtdb_storage_encoding::keyed::oracle::write_scan_pair",
-              "12233": "rtdb_storage_encoding::keyed::oracle::detached_scan_pair",
-              "12246": "rtdb_storage_encoding::keyed::oracle::instant_scan_pair",
-              "12260": "rtdb_storage_encoding::keyed::oracle::forward_pair_hints",
-              "12274": "rtdb_storage_encoding::keyed::oracle::floor_scan_step",
-              "12292": "rtdb_storage_encoding::keyed::oracle::threshold_scan_step",
-              "12310": "rtdb_storage_encoding::keyed::oracle::page_scan_step",
-              "12329": "rtdb_storage_encoding::keyed::oracle::odd_scan_step",
-              "12346": "rtdb_storage_encoding::keyed::oracle::drain_scan_step",
-              "12363": "rtdb_storage_encoding::keyed::oracle::transfer_scan_step",
-              "12381": "rtdb_storage_encoding::keyed::oracle::fork_scan_step",
-              "12400": "rtdb_storage_encoding::keyed::oracle::edit_scan_step",
-              "12418": "rtdb_storage_encoding::keyed::oracle::write_scan_step",
-              "12436": "rtdb_storage_encoding::keyed::oracle::detached_scan_step",
-              "12455": "rtdb_storage_encoding::keyed::oracle::instant_scan_step",
-              "12471": "rtdb_storage_encoding::keyed::oracle::prefix_lower_rest",
-              "12480": "rtdb_storage_encoding::keyed::oracle::prefix_upper_rest",
-              "12488": "rtdb_storage_encoding::keyed::oracle::prefix_rest_first",
-              "12495": "rtdb_storage_encoding::keyed::oracle::prefix_rest_last",
-              "12503": "rtdb_storage_encoding::keyed::oracle::prefix_rest_span",
-              "12512": "rtdb_storage_encoding::keyed::oracle::prefix_rest_edges",
-              "12522": "rtdb_storage_encoding::keyed::oracle::prefix_rest_left",
-              "12531": "rtdb_storage_encoding::keyed::oracle::prefix_rest_right",
-              "12540": "rtdb_storage_encoding::keyed::oracle::prefix_rest_counts",
-              "12547": "rtdb_storage_encoding::keyed::oracle::prefix_rest_front",
-              "12554": "rtdb_storage_encoding::keyed::oracle::prefix_rest_back",
-              "12561": "rtdb_storage_encoding::keyed::oracle::prefix_rest_middle",
-              "12581": "rtdb_storage_encoding::keyed::oracle::sparse_cursor",
-              "12593": "rtdb_storage_encoding::keyed::oracle::consume_sparse_row",
-              "12605": "rtdb_storage_encoding::keyed::oracle::sparse_member_cursors",
-              "12617": "rtdb_storage_encoding::keyed::oracle::sparse_member_draw",
-              "12629": "rtdb_storage_encoding::keyed::oracle::mixed_draw_hints",
-              "12638": "rtdb_storage_encoding::keyed::oracle::mixed_done",
-              "12651": "rtdb_storage_encoding::keyed::oracle::mixed_map_pair",
-              "12666": "rtdb_storage_encoding::keyed::oracle::mixed_set_pair",
-              "12675": "rtdb_storage_encoding::keyed::oracle::ordered_seed",
-              "12683": "rtdb_storage_encoding::keyed::oracle::ordered_transfer",
-              "12692": "rtdb_storage_encoding::keyed::oracle::ordered_guard",
-              "12703": "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply"
+              "11895": "rtdb_storage_encoding::keyed::oracle::guarded_edit",
+              "11905": "rtdb_storage_encoding::keyed::oracle::guarded_change",
+              "11912": "rtdb_storage_encoding::keyed::oracle::guarded_reply",
+              "11924": "rtdb_storage_encoding::keyed::oracle::guard_replay",
+              "11931": "rtdb_storage_encoding::keyed::oracle::replay_reply",
+              "11942": "rtdb_storage_encoding::keyed::oracle::guarded_size",
+              "11954": "rtdb_storage_encoding::keyed::oracle::guarded_index_size",
+              "11962": "rtdb_storage_encoding::keyed::oracle::guarded_read",
+              "11972": "rtdb_storage_encoding::keyed::oracle::guarded_members",
+              "11981": "rtdb_storage_encoding::keyed::oracle::guarded_scan",
+              "11988": "rtdb_storage_encoding::keyed::oracle::guarded_empty",
+              "12001": "rtdb_storage_encoding::keyed::oracle::sparse_page",
+              "12013": "rtdb_storage_encoding::keyed::oracle::sparse_advance",
+              "12024": "rtdb_storage_encoding::keyed::oracle::sparse_row_matches",
+              "12035": "rtdb_storage_encoding::keyed::oracle::sparse_member_matches",
+              "12043": "rtdb_storage_encoding::keyed::oracle::sparse_remaining",
+              "12050": "rtdb_storage_encoding::keyed::oracle::sparse_members_done",
+              "12060": "rtdb_storage_encoding::keyed::oracle::adjacent_draws",
+              "12068": "rtdb_storage_encoding::keyed::oracle::adjacent_prefix",
+              "12081": "rtdb_storage_encoding::keyed::oracle::prefix_suffix_expected",
+              "12090": "rtdb_storage_encoding::keyed::oracle::guarded_sync",
+              "12098": "rtdb_storage_encoding::keyed::oracle::guarded_indexes",
+              "12105": "rtdb_storage_encoding::keyed::oracle::detached_row",
+              "12114": "rtdb_storage_encoding::keyed::oracle::forward_pair_residue",
+              "12124": "rtdb_storage_encoding::keyed::oracle::row_scan_pair",
+              "12137": "rtdb_storage_encoding::keyed::oracle::threshold_scan_pair",
+              "12150": "rtdb_storage_encoding::keyed::oracle::page_scan_pair",
+              "12164": "rtdb_storage_encoding::keyed::oracle::odd_scan_pair",
+              "12176": "rtdb_storage_encoding::keyed::oracle::drain_scan_pair",
+              "12188": "rtdb_storage_encoding::keyed::oracle::transfer_scan_pair",
+              "12200": "rtdb_storage_encoding::keyed::oracle::fork_scan_pair",
+              "12213": "rtdb_storage_encoding::keyed::oracle::edit_scan_pair",
+              "12225": "rtdb_storage_encoding::keyed::oracle::write_scan_pair",
+              "12237": "rtdb_storage_encoding::keyed::oracle::detached_scan_pair",
+              "12250": "rtdb_storage_encoding::keyed::oracle::instant_scan_pair",
+              "12264": "rtdb_storage_encoding::keyed::oracle::forward_pair_hints",
+              "12278": "rtdb_storage_encoding::keyed::oracle::floor_scan_step",
+              "12296": "rtdb_storage_encoding::keyed::oracle::threshold_scan_step",
+              "12314": "rtdb_storage_encoding::keyed::oracle::page_scan_step",
+              "12333": "rtdb_storage_encoding::keyed::oracle::odd_scan_step",
+              "12350": "rtdb_storage_encoding::keyed::oracle::drain_scan_step",
+              "12367": "rtdb_storage_encoding::keyed::oracle::transfer_scan_step",
+              "12385": "rtdb_storage_encoding::keyed::oracle::fork_scan_step",
+              "12404": "rtdb_storage_encoding::keyed::oracle::edit_scan_step",
+              "12422": "rtdb_storage_encoding::keyed::oracle::write_scan_step",
+              "12440": "rtdb_storage_encoding::keyed::oracle::detached_scan_step",
+              "12459": "rtdb_storage_encoding::keyed::oracle::instant_scan_step",
+              "12475": "rtdb_storage_encoding::keyed::oracle::prefix_lower_rest",
+              "12484": "rtdb_storage_encoding::keyed::oracle::prefix_upper_rest",
+              "12492": "rtdb_storage_encoding::keyed::oracle::prefix_rest_first",
+              "12499": "rtdb_storage_encoding::keyed::oracle::prefix_rest_last",
+              "12507": "rtdb_storage_encoding::keyed::oracle::prefix_rest_span",
+              "12516": "rtdb_storage_encoding::keyed::oracle::prefix_rest_edges",
+              "12526": "rtdb_storage_encoding::keyed::oracle::prefix_rest_left",
+              "12535": "rtdb_storage_encoding::keyed::oracle::prefix_rest_right",
+              "12544": "rtdb_storage_encoding::keyed::oracle::prefix_rest_counts",
+              "12551": "rtdb_storage_encoding::keyed::oracle::prefix_rest_front",
+              "12558": "rtdb_storage_encoding::keyed::oracle::prefix_rest_back",
+              "12565": "rtdb_storage_encoding::keyed::oracle::prefix_rest_middle",
+              "12585": "rtdb_storage_encoding::keyed::oracle::sparse_cursor",
+              "12597": "rtdb_storage_encoding::keyed::oracle::consume_sparse_row",
+              "12609": "rtdb_storage_encoding::keyed::oracle::sparse_member_cursors",
+              "12621": "rtdb_storage_encoding::keyed::oracle::sparse_member_draw",
+              "12633": "rtdb_storage_encoding::keyed::oracle::mixed_draw_hints",
+              "12642": "rtdb_storage_encoding::keyed::oracle::mixed_done",
+              "12655": "rtdb_storage_encoding::keyed::oracle::mixed_map_pair",
+              "12670": "rtdb_storage_encoding::keyed::oracle::mixed_set_pair",
+              "12679": "rtdb_storage_encoding::keyed::oracle::ordered_seed",
+              "12687": "rtdb_storage_encoding::keyed::oracle::ordered_transfer",
+              "12696": "rtdb_storage_encoding::keyed::oracle::ordered_guard",
+              "12707": "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply",
+              "12728": "rtdb_storage_encoding::keyed::oracle::undo_guarded_edit",
+              "12740": "rtdb_storage_encoding::keyed::oracle::ordered_undo",
+              "12751": "rtdb_storage_encoding::keyed::oracle::undo_slots",
+              "12765": "rtdb_storage_encoding::keyed::oracle::undo_replies",
+              "12777": "rtdb_storage_encoding::keyed::oracle::undo_displacement",
+              "12787": "rtdb_storage_encoding::keyed::oracle::undo_map_probe",
+              "12798": "rtdb_storage_encoding::keyed::oracle::undo_member_probe",
+              "12810": "rtdb_storage_encoding::keyed::oracle::undo_map_extent",
+              "12823": "rtdb_storage_encoding::keyed::oracle::undo_group_extent",
+              "12833": "rtdb_storage_encoding::keyed::oracle::undo_scan",
+              "12845": "rtdb_storage_encoding::keyed::oracle::undo_prefixes",
+              "12854": "rtdb_storage_encoding::keyed::oracle::undo_snapshot",
+              "12872": "rtdb_storage_encoding::keyed::oracle::paired_index_edits",
+              "12883": "rtdb_storage_encoding::keyed::oracle::prior_member",
+              "12892": "rtdb_storage_encoding::keyed::oracle::revert_index_edit",
+              "12905": "rtdb_storage_encoding::keyed::oracle::revert_index_pair",
+              "12919": "rtdb_storage_encoding::keyed::oracle::index_pair_round_trip",
+              "12933": "rtdb_storage_encoding::keyed::oracle::paired_slots",
+              "12944": "rtdb_storage_encoding::keyed::oracle::pair_receipts",
+              "12957": "rtdb_storage_encoding::keyed::oracle::pair_order",
+              "12966": "rtdb_storage_encoding::keyed::oracle::pair_map_views",
+              "12976": "rtdb_storage_encoding::keyed::oracle::pair_index_views",
+              "12988": "rtdb_storage_encoding::keyed::oracle::pair_scan",
+              "13001": "rtdb_storage_encoding::keyed::oracle::pair_replay",
+              "13025": "rtdb_storage_encoding::keyed::oracle::matches_map_image",
+              "13032": "rtdb_storage_encoding::keyed::oracle::matches_set_image",
+              "13040": "rtdb_storage_encoding::keyed::oracle::snapshot_reads",
+              "13051": "rtdb_storage_encoding::keyed::oracle::snapshot_write",
+              "13063": "rtdb_storage_encoding::keyed::oracle::snapshot_take_rows",
+              "13074": "rtdb_storage_encoding::keyed::oracle::same_rows",
+              "13094": "rtdb_storage_encoding::keyed::oracle::snapshot_holds",
+              "13104": "rtdb_storage_encoding::keyed::oracle::snapshot_enter",
+              "13115": "rtdb_storage_encoding::keyed::oracle::snapshot_leave",
+              "13123": "rtdb_storage_encoding::keyed::oracle::snapshot_empty",
+              "13148": "rtdb_storage_encoding::keyed::oracle::scan_visits",
+              "13173": "rtdb_storage_encoding::keyed::oracle::snapshot_scan",
+              "13208": "rtdb_storage_encoding::keyed::oracle::matches_map_sample",
+              "13215": "rtdb_storage_encoding::keyed::oracle::matches_group_sample",
+              "13224": "rtdb_storage_encoding::keyed::oracle::tree_get_call",
+              "13236": "rtdb_storage_encoding::keyed::oracle::shared_get_call",
+              "13248": "rtdb_storage_encoding::keyed::oracle::first_where_call",
+              "13263": "rtdb_storage_encoding::keyed::oracle::shared_set_call",
+              "13279": "rtdb_storage_encoding::keyed::oracle::shared_take_call",
+              "13292": "rtdb_storage_encoding::keyed::oracle::holds_call",
+              "13304": "rtdb_storage_encoding::keyed::oracle::matches_member_sample",
+              "13317": "rtdb_storage_encoding::keyed::oracle::enter_call",
+              "13331": "rtdb_storage_encoding::keyed::oracle::leave_call",
+              "13344": "rtdb_storage_encoding::keyed::oracle::none_call",
+              "13354": "rtdb_storage_encoding::keyed::oracle::is_none_call"
             }
           }
         },
@@ -116267,16 +116372,16 @@
           }
         },
         "order_time": {
-          "body": "2306584b9fd035d822ae3624d212acb39f3973ce4945d4c47bdc9d00372245a6",
-          "mod_interface": "2306584b9fd035d822ae3624d212acb39f3973ce4945d4c47bdc9d00372245a6",
+          "body": "34b0d705ec1af0bb05e4e1024e7d16b21d80df6f3fb20205907edd6de8404759",
+          "mod_interface": "34b0d705ec1af0bb05e4e1024e7d16b21d80df6f3fb20205907edd6de8404759",
           "fn_bodies": {
             "rust/crates/storage-encoding/src/order_time.rs::OrderTime::head_time": "09edeb7f254d877f686fa044f349646b8051813e5d728e53eb0dfa0134c05b8c"
           },
           "functions": {
             "rust/crates/storage-encoding/src/order_time.rs": {
-              "28": "rtdb_storage_encoding::order_time::OrderTime::of_head",
-              "31": "rtdb_storage_encoding::order_time::OrderTime::timestamp",
-              "34": "rtdb_storage_encoding::order_time::OrderTime::as_micros"
+              "27": "rtdb_storage_encoding::order_time::OrderTime::of_head",
+              "30": "rtdb_storage_encoding::order_time::OrderTime::timestamp",
+              "33": "rtdb_storage_encoding::order_time::OrderTime::as_micros"
             }
           }
         },
@@ -117616,8 +117721,8 @@
           }
         },
         "time::event_order": {
-          "body": "bd1c38a83db5b8899e47e007b8b2b5fa25d226991456db36cdab163695bf118a",
-          "mod_interface": "15bf51d523d09a8bad8f658472745f44c66dedd9122aa7da75c7bfdfa70bedfc",
+          "body": "aa8ff54c61e70770418161d2f55f664cc0fb53605c3b8e1929ff0a485f3eeb62",
+          "mod_interface": "c70f9d8471239c774663e9193dd52268e9380b24396917bb56330a04cc458a08",
           "fn_bodies": {
             "rust/crates/storage-encoding/src/time/event_order.rs::bucket": "70c01b77bd8736c6abea44f2aeffdd00c5a33158df9d66f387f45a70381efc5d",
             "rust/crates/storage-encoding/src/time/event_order.rs::ordinal": "44d146a4de5306b6d2b4fff2c72e94572a24cfb15cc562b137ea8c967cc5d66d",
@@ -117633,11 +117738,11 @@
           "functions": {
             "rust/crates/storage-encoding/src/time/event_order.rs": {
               "39": "rtdb_storage_encoding::time::event_order::is_before",
-              "55": "rtdb_storage_encoding::time::event_order::NewestEvent::default",
-              "76": "rtdb_storage_encoding::time::event_order::NewestEvent::shown",
-              "87": "rtdb_storage_encoding::time::event_order::NewestEvent::covers",
-              "104": "rtdb_storage_encoding::time::event_order::precedence",
-              "122": "rtdb_storage_encoding::time::event_order::transaction_version"
+              "54": "rtdb_storage_encoding::time::event_order::NewestEvent::default",
+              "75": "rtdb_storage_encoding::time::event_order::NewestEvent::shown",
+              "86": "rtdb_storage_encoding::time::event_order::NewestEvent::covers",
+              "103": "rtdb_storage_encoding::time::event_order::precedence",
+              "121": "rtdb_storage_encoding::time::event_order::transaction_version"
             }
           }
         },
@@ -117693,8 +117798,8 @@
           "fn_granular": false
         },
         "time::log_cutoff": {
-          "body": "badf38ab937c3548b217e1f431d61073e27b4c7956570a3bd72e5d772d211f5c",
-          "mod_interface": "5f95fba959ea0a5afe3ecb151ec19c6125de051ad6f4f09a11af46b5a7885da9",
+          "body": "24538d158d8386d6020ee1da672d5f7e66ea5eaf7554ae2ca4649552d33d5a95",
+          "mod_interface": "108d9d7d0646af88d18d3a12cce0ab651ecf8286317221bd2b61493b2f00916f",
           "fn_bodies": {
             "rust/crates/storage-encoding/src/time/log_cutoff.rs::TimedLogCutoff::parts": "09b945b426252ab0799065b4dfbd3c22cf1fdf2a7acc7e15e922672b4b8ca71b",
             "rust/crates/storage-encoding/src/time/log_cutoff.rs::names_a_certificate": "0211e3b592e5ff4b7c3b50f0d01f38b5b618bae55fcaec14750a05c32f116ce9",
@@ -117704,9 +117809,9 @@
           },
           "functions": {
             "rust/crates/storage-encoding/src/time/log_cutoff.rs": {
-              "41": "rtdb_storage_encoding::time::log_cutoff::TimedLogCutoff::certified",
-              "54": "rtdb_storage_encoding::time::log_cutoff::TimedLogCutoff::before",
-              "57": "rtdb_storage_encoding::time::log_cutoff::TimedLogCutoff::certificate_sha256"
+              "40": "rtdb_storage_encoding::time::log_cutoff::TimedLogCutoff::certified",
+              "53": "rtdb_storage_encoding::time::log_cutoff::TimedLogCutoff::before",
+              "56": "rtdb_storage_encoding::time::log_cutoff::TimedLogCutoff::certificate_sha256"
             }
           }
         },
@@ -119599,17 +119704,17 @@
           "467": "rtdb_storage_encoding::keyed::stored_key",
           "476": "rtdb_storage_encoding::keyed::stored_pair",
           "541": "rtdb_storage_encoding::keyed::first_passing",
-          "595": "rtdb_storage_encoding::keyed::first_in_bounds",
-          "669": "rtdb_storage_encoding::keyed::probe_named",
-          "681": "rtdb_storage_encoding::keyed::holds_named",
-          "699": "rtdb_storage_encoding::keyed::leave_named",
-          "738": "rtdb_storage_encoding::keyed::lookup_named",
-          "768": "rtdb_storage_encoding::keyed::replace_named",
-          "797": "rtdb_storage_encoding::keyed::enter_named",
-          "913": "rtdb_storage_encoding::keyed::enter_persistent",
-          "933": "rtdb_storage_encoding::keyed::leave_persistent",
-          "1024": "rtdb_storage_encoding::keyed::change_one",
-          "1055": "rtdb_storage_encoding::keyed::alter"
+          "600": "rtdb_storage_encoding::keyed::first_in_bounds",
+          "687": "rtdb_storage_encoding::keyed::probe_named",
+          "702": "rtdb_storage_encoding::keyed::holds_named",
+          "727": "rtdb_storage_encoding::keyed::leave_named",
+          "772": "rtdb_storage_encoding::keyed::lookup_named",
+          "808": "rtdb_storage_encoding::keyed::replace_named",
+          "839": "rtdb_storage_encoding::keyed::enter_named",
+          "988": "rtdb_storage_encoding::keyed::enter_persistent",
+          "1014": "rtdb_storage_encoding::keyed::leave_persistent",
+          "1110": "rtdb_storage_encoding::keyed::change_one",
+          "1141": "rtdb_storage_encoding::keyed::alter"
         },
         "rust/crates/storage-encoding/src/keyed/conversion.rs": {
           "9": "rtdb_storage_encoding::keyed::conversion::impl&%0::with_ref",
@@ -120787,77 +120892,126 @@
           "11862": "rtdb_storage_encoding::keyed::oracle::guard_cases",
           "11869": "rtdb_storage_encoding::keyed::oracle::guard_matches",
           "11878": "rtdb_storage_encoding::keyed::oracle::guarded_slots",
-          "11891": "rtdb_storage_encoding::keyed::oracle::guarded_edit",
-          "11901": "rtdb_storage_encoding::keyed::oracle::guarded_change",
-          "11908": "rtdb_storage_encoding::keyed::oracle::guarded_reply",
-          "11920": "rtdb_storage_encoding::keyed::oracle::guard_replay",
-          "11927": "rtdb_storage_encoding::keyed::oracle::replay_reply",
-          "11938": "rtdb_storage_encoding::keyed::oracle::guarded_size",
-          "11950": "rtdb_storage_encoding::keyed::oracle::guarded_index_size",
-          "11958": "rtdb_storage_encoding::keyed::oracle::guarded_read",
-          "11968": "rtdb_storage_encoding::keyed::oracle::guarded_members",
-          "11977": "rtdb_storage_encoding::keyed::oracle::guarded_scan",
-          "11984": "rtdb_storage_encoding::keyed::oracle::guarded_empty",
-          "11997": "rtdb_storage_encoding::keyed::oracle::sparse_page",
-          "12009": "rtdb_storage_encoding::keyed::oracle::sparse_advance",
-          "12020": "rtdb_storage_encoding::keyed::oracle::sparse_row_matches",
-          "12031": "rtdb_storage_encoding::keyed::oracle::sparse_member_matches",
-          "12039": "rtdb_storage_encoding::keyed::oracle::sparse_remaining",
-          "12046": "rtdb_storage_encoding::keyed::oracle::sparse_members_done",
-          "12056": "rtdb_storage_encoding::keyed::oracle::adjacent_draws",
-          "12064": "rtdb_storage_encoding::keyed::oracle::adjacent_prefix",
-          "12077": "rtdb_storage_encoding::keyed::oracle::prefix_suffix_expected",
-          "12086": "rtdb_storage_encoding::keyed::oracle::guarded_sync",
-          "12094": "rtdb_storage_encoding::keyed::oracle::guarded_indexes",
-          "12101": "rtdb_storage_encoding::keyed::oracle::detached_row",
-          "12110": "rtdb_storage_encoding::keyed::oracle::forward_pair_residue",
-          "12120": "rtdb_storage_encoding::keyed::oracle::row_scan_pair",
-          "12133": "rtdb_storage_encoding::keyed::oracle::threshold_scan_pair",
-          "12146": "rtdb_storage_encoding::keyed::oracle::page_scan_pair",
-          "12160": "rtdb_storage_encoding::keyed::oracle::odd_scan_pair",
-          "12172": "rtdb_storage_encoding::keyed::oracle::drain_scan_pair",
-          "12184": "rtdb_storage_encoding::keyed::oracle::transfer_scan_pair",
-          "12196": "rtdb_storage_encoding::keyed::oracle::fork_scan_pair",
-          "12209": "rtdb_storage_encoding::keyed::oracle::edit_scan_pair",
-          "12221": "rtdb_storage_encoding::keyed::oracle::write_scan_pair",
-          "12233": "rtdb_storage_encoding::keyed::oracle::detached_scan_pair",
-          "12246": "rtdb_storage_encoding::keyed::oracle::instant_scan_pair",
-          "12260": "rtdb_storage_encoding::keyed::oracle::forward_pair_hints",
-          "12274": "rtdb_storage_encoding::keyed::oracle::floor_scan_step",
-          "12292": "rtdb_storage_encoding::keyed::oracle::threshold_scan_step",
-          "12310": "rtdb_storage_encoding::keyed::oracle::page_scan_step",
-          "12329": "rtdb_storage_encoding::keyed::oracle::odd_scan_step",
-          "12346": "rtdb_storage_encoding::keyed::oracle::drain_scan_step",
-          "12363": "rtdb_storage_encoding::keyed::oracle::transfer_scan_step",
-          "12381": "rtdb_storage_encoding::keyed::oracle::fork_scan_step",
-          "12400": "rtdb_storage_encoding::keyed::oracle::edit_scan_step",
-          "12418": "rtdb_storage_encoding::keyed::oracle::write_scan_step",
-          "12436": "rtdb_storage_encoding::keyed::oracle::detached_scan_step",
-          "12455": "rtdb_storage_encoding::keyed::oracle::instant_scan_step",
-          "12471": "rtdb_storage_encoding::keyed::oracle::prefix_lower_rest",
-          "12480": "rtdb_storage_encoding::keyed::oracle::prefix_upper_rest",
-          "12488": "rtdb_storage_encoding::keyed::oracle::prefix_rest_first",
-          "12495": "rtdb_storage_encoding::keyed::oracle::prefix_rest_last",
-          "12503": "rtdb_storage_encoding::keyed::oracle::prefix_rest_span",
-          "12512": "rtdb_storage_encoding::keyed::oracle::prefix_rest_edges",
-          "12522": "rtdb_storage_encoding::keyed::oracle::prefix_rest_left",
-          "12531": "rtdb_storage_encoding::keyed::oracle::prefix_rest_right",
-          "12540": "rtdb_storage_encoding::keyed::oracle::prefix_rest_counts",
-          "12547": "rtdb_storage_encoding::keyed::oracle::prefix_rest_front",
-          "12554": "rtdb_storage_encoding::keyed::oracle::prefix_rest_back",
-          "12561": "rtdb_storage_encoding::keyed::oracle::prefix_rest_middle",
-          "12581": "rtdb_storage_encoding::keyed::oracle::sparse_cursor",
-          "12593": "rtdb_storage_encoding::keyed::oracle::consume_sparse_row",
-          "12605": "rtdb_storage_encoding::keyed::oracle::sparse_member_cursors",
-          "12617": "rtdb_storage_encoding::keyed::oracle::sparse_member_draw",
-          "12629": "rtdb_storage_encoding::keyed::oracle::mixed_draw_hints",
-          "12638": "rtdb_storage_encoding::keyed::oracle::mixed_done",
-          "12651": "rtdb_storage_encoding::keyed::oracle::mixed_map_pair",
-          "12666": "rtdb_storage_encoding::keyed::oracle::mixed_set_pair",
-          "12675": "rtdb_storage_encoding::keyed::oracle::ordered_seed",
-          "12683": "rtdb_storage_encoding::keyed::oracle::ordered_transfer",
-          "12692": "rtdb_storage_encoding::keyed::oracle::ordered_guard",
-          "12703": "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply"
+          "11895": "rtdb_storage_encoding::keyed::oracle::guarded_edit",
+          "11905": "rtdb_storage_encoding::keyed::oracle::guarded_change",
+          "11912": "rtdb_storage_encoding::keyed::oracle::guarded_reply",
+          "11924": "rtdb_storage_encoding::keyed::oracle::guard_replay",
+          "11931": "rtdb_storage_encoding::keyed::oracle::replay_reply",
+          "11942": "rtdb_storage_encoding::keyed::oracle::guarded_size",
+          "11954": "rtdb_storage_encoding::keyed::oracle::guarded_index_size",
+          "11962": "rtdb_storage_encoding::keyed::oracle::guarded_read",
+          "11972": "rtdb_storage_encoding::keyed::oracle::guarded_members",
+          "11981": "rtdb_storage_encoding::keyed::oracle::guarded_scan",
+          "11988": "rtdb_storage_encoding::keyed::oracle::guarded_empty",
+          "12001": "rtdb_storage_encoding::keyed::oracle::sparse_page",
+          "12013": "rtdb_storage_encoding::keyed::oracle::sparse_advance",
+          "12024": "rtdb_storage_encoding::keyed::oracle::sparse_row_matches",
+          "12035": "rtdb_storage_encoding::keyed::oracle::sparse_member_matches",
+          "12043": "rtdb_storage_encoding::keyed::oracle::sparse_remaining",
+          "12050": "rtdb_storage_encoding::keyed::oracle::sparse_members_done",
+          "12060": "rtdb_storage_encoding::keyed::oracle::adjacent_draws",
+          "12068": "rtdb_storage_encoding::keyed::oracle::adjacent_prefix",
+          "12081": "rtdb_storage_encoding::keyed::oracle::prefix_suffix_expected",
+          "12090": "rtdb_storage_encoding::keyed::oracle::guarded_sync",
+          "12098": "rtdb_storage_encoding::keyed::oracle::guarded_indexes",
+          "12105": "rtdb_storage_encoding::keyed::oracle::detached_row",
+          "12114": "rtdb_storage_encoding::keyed::oracle::forward_pair_residue",
+          "12124": "rtdb_storage_encoding::keyed::oracle::row_scan_pair",
+          "12137": "rtdb_storage_encoding::keyed::oracle::threshold_scan_pair",
+          "12150": "rtdb_storage_encoding::keyed::oracle::page_scan_pair",
+          "12164": "rtdb_storage_encoding::keyed::oracle::odd_scan_pair",
+          "12176": "rtdb_storage_encoding::keyed::oracle::drain_scan_pair",
+          "12188": "rtdb_storage_encoding::keyed::oracle::transfer_scan_pair",
+          "12200": "rtdb_storage_encoding::keyed::oracle::fork_scan_pair",
+          "12213": "rtdb_storage_encoding::keyed::oracle::edit_scan_pair",
+          "12225": "rtdb_storage_encoding::keyed::oracle::write_scan_pair",
+          "12237": "rtdb_storage_encoding::keyed::oracle::detached_scan_pair",
+          "12250": "rtdb_storage_encoding::keyed::oracle::instant_scan_pair",
+          "12264": "rtdb_storage_encoding::keyed::oracle::forward_pair_hints",
+          "12278": "rtdb_storage_encoding::keyed::oracle::floor_scan_step",
+          "12296": "rtdb_storage_encoding::keyed::oracle::threshold_scan_step",
+          "12314": "rtdb_storage_encoding::keyed::oracle::page_scan_step",
+          "12333": "rtdb_storage_encoding::keyed::oracle::odd_scan_step",
+          "12350": "rtdb_storage_encoding::keyed::oracle::drain_scan_step",
+          "12367": "rtdb_storage_encoding::keyed::oracle::transfer_scan_step",
+          "12385": "rtdb_storage_encoding::keyed::oracle::fork_scan_step",
+          "12404": "rtdb_storage_encoding::keyed::oracle::edit_scan_step",
+          "12422": "rtdb_storage_encoding::keyed::oracle::write_scan_step",
+          "12440": "rtdb_storage_encoding::keyed::oracle::detached_scan_step",
+          "12459": "rtdb_storage_encoding::keyed::oracle::instant_scan_step",
+          "12475": "rtdb_storage_encoding::keyed::oracle::prefix_lower_rest",
+          "12484": "rtdb_storage_encoding::keyed::oracle::prefix_upper_rest",
+          "12492": "rtdb_storage_encoding::keyed::oracle::prefix_rest_first",
+          "12499": "rtdb_storage_encoding::keyed::oracle::prefix_rest_last",
+          "12507": "rtdb_storage_encoding::keyed::oracle::prefix_rest_span",
+          "12516": "rtdb_storage_encoding::keyed::oracle::prefix_rest_edges",
+          "12526": "rtdb_storage_encoding::keyed::oracle::prefix_rest_left",
+          "12535": "rtdb_storage_encoding::keyed::oracle::prefix_rest_right",
+          "12544": "rtdb_storage_encoding::keyed::oracle::prefix_rest_counts",
+          "12551": "rtdb_storage_encoding::keyed::oracle::prefix_rest_front",
+          "12558": "rtdb_storage_encoding::keyed::oracle::prefix_rest_back",
+          "12565": "rtdb_storage_encoding::keyed::oracle::prefix_rest_middle",
+          "12585": "rtdb_storage_encoding::keyed::oracle::sparse_cursor",
+          "12597": "rtdb_storage_encoding::keyed::oracle::consume_sparse_row",
+          "12609": "rtdb_storage_encoding::keyed::oracle::sparse_member_cursors",
+          "12621": "rtdb_storage_encoding::keyed::oracle::sparse_member_draw",
+          "12633": "rtdb_storage_encoding::keyed::oracle::mixed_draw_hints",
+          "12642": "rtdb_storage_encoding::keyed::oracle::mixed_done",
+          "12655": "rtdb_storage_encoding::keyed::oracle::mixed_map_pair",
+          "12670": "rtdb_storage_encoding::keyed::oracle::mixed_set_pair",
+          "12679": "rtdb_storage_encoding::keyed::oracle::ordered_seed",
+          "12687": "rtdb_storage_encoding::keyed::oracle::ordered_transfer",
+          "12696": "rtdb_storage_encoding::keyed::oracle::ordered_guard",
+          "12707": "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply",
+          "12728": "rtdb_storage_encoding::keyed::oracle::undo_guarded_edit",
+          "12740": "rtdb_storage_encoding::keyed::oracle::ordered_undo",
+          "12751": "rtdb_storage_encoding::keyed::oracle::undo_slots",
+          "12765": "rtdb_storage_encoding::keyed::oracle::undo_replies",
+          "12777": "rtdb_storage_encoding::keyed::oracle::undo_displacement",
+          "12787": "rtdb_storage_encoding::keyed::oracle::undo_map_probe",
+          "12798": "rtdb_storage_encoding::keyed::oracle::undo_member_probe",
+          "12810": "rtdb_storage_encoding::keyed::oracle::undo_map_extent",
+          "12823": "rtdb_storage_encoding::keyed::oracle::undo_group_extent",
+          "12833": "rtdb_storage_encoding::keyed::oracle::undo_scan",
+          "12845": "rtdb_storage_encoding::keyed::oracle::undo_prefixes",
+          "12854": "rtdb_storage_encoding::keyed::oracle::undo_snapshot",
+          "12872": "rtdb_storage_encoding::keyed::oracle::paired_index_edits",
+          "12883": "rtdb_storage_encoding::keyed::oracle::prior_member",
+          "12892": "rtdb_storage_encoding::keyed::oracle::revert_index_edit",
+          "12905": "rtdb_storage_encoding::keyed::oracle::revert_index_pair",
+          "12919": "rtdb_storage_encoding::keyed::oracle::index_pair_round_trip",
+          "12933": "rtdb_storage_encoding::keyed::oracle::paired_slots",
+          "12944": "rtdb_storage_encoding::keyed::oracle::pair_receipts",
+          "12957": "rtdb_storage_encoding::keyed::oracle::pair_order",
+          "12966": "rtdb_storage_encoding::keyed::oracle::pair_map_views",
+          "12976": "rtdb_storage_encoding::keyed::oracle::pair_index_views",
+          "12988": "rtdb_storage_encoding::keyed::oracle::pair_scan",
+          "13001": "rtdb_storage_encoding::keyed::oracle::pair_replay",
+          "13025": "rtdb_storage_encoding::keyed::oracle::matches_map_image",
+          "13032": "rtdb_storage_encoding::keyed::oracle::matches_set_image",
+          "13040": "rtdb_storage_encoding::keyed::oracle::snapshot_reads",
+          "13051": "rtdb_storage_encoding::keyed::oracle::snapshot_write",
+          "13063": "rtdb_storage_encoding::keyed::oracle::snapshot_take_rows",
+          "13074": "rtdb_storage_encoding::keyed::oracle::same_rows",
+          "13094": "rtdb_storage_encoding::keyed::oracle::snapshot_holds",
+          "13104": "rtdb_storage_encoding::keyed::oracle::snapshot_enter",
+          "13115": "rtdb_storage_encoding::keyed::oracle::snapshot_leave",
+          "13123": "rtdb_storage_encoding::keyed::oracle::snapshot_empty",
+          "13148": "rtdb_storage_encoding::keyed::oracle::scan_visits",
+          "13173": "rtdb_storage_encoding::keyed::oracle::snapshot_scan",
+          "13208": "rtdb_storage_encoding::keyed::oracle::matches_map_sample",
+          "13215": "rtdb_storage_encoding::keyed::oracle::matches_group_sample",
+          "13224": "rtdb_storage_encoding::keyed::oracle::tree_get_call",
+          "13236": "rtdb_storage_encoding::keyed::oracle::shared_get_call",
+          "13248": "rtdb_storage_encoding::keyed::oracle::first_where_call",
+          "13263": "rtdb_storage_encoding::keyed::oracle::shared_set_call",
+          "13279": "rtdb_storage_encoding::keyed::oracle::shared_take_call",
+          "13292": "rtdb_storage_encoding::keyed::oracle::holds_call",
+          "13304": "rtdb_storage_encoding::keyed::oracle::matches_member_sample",
+          "13317": "rtdb_storage_encoding::keyed::oracle::enter_call",
+          "13331": "rtdb_storage_encoding::keyed::oracle::leave_call",
+          "13344": "rtdb_storage_encoding::keyed::oracle::none_call",
+          "13354": "rtdb_storage_encoding::keyed::oracle::is_none_call"
         },
         "rust/crates/storage-encoding/src/keyed_index.rs": {
           "63": "rtdb_storage_encoding::keyed_index::renote",
@@ -121209,9 +121363,9 @@
           "292": "rtdb_storage_encoding::order::zeros::by_zeros"
         },
         "rust/crates/storage-encoding/src/order_time.rs": {
-          "28": "rtdb_storage_encoding::order_time::OrderTime::of_head",
-          "31": "rtdb_storage_encoding::order_time::OrderTime::timestamp",
-          "34": "rtdb_storage_encoding::order_time::OrderTime::as_micros"
+          "27": "rtdb_storage_encoding::order_time::OrderTime::of_head",
+          "30": "rtdb_storage_encoding::order_time::OrderTime::timestamp",
+          "33": "rtdb_storage_encoding::order_time::OrderTime::as_micros"
         },
         "rust/crates/storage-encoding/src/ordered_merge/keyset.rs": {
           "55": "rtdb_storage_encoding::ordered_merge::keyset::an_early_difference_stays",
@@ -121643,11 +121797,11 @@
         },
         "rust/crates/storage-encoding/src/time/event_order.rs": {
           "39": "rtdb_storage_encoding::time::event_order::is_before",
-          "55": "rtdb_storage_encoding::time::event_order::NewestEvent::default",
-          "76": "rtdb_storage_encoding::time::event_order::NewestEvent::shown",
-          "87": "rtdb_storage_encoding::time::event_order::NewestEvent::covers",
-          "104": "rtdb_storage_encoding::time::event_order::precedence",
-          "122": "rtdb_storage_encoding::time::event_order::transaction_version"
+          "54": "rtdb_storage_encoding::time::event_order::NewestEvent::default",
+          "75": "rtdb_storage_encoding::time::event_order::NewestEvent::shown",
+          "86": "rtdb_storage_encoding::time::event_order::NewestEvent::covers",
+          "103": "rtdb_storage_encoding::time::event_order::precedence",
+          "121": "rtdb_storage_encoding::time::event_order::transaction_version"
         },
         "rust/crates/storage-encoding/src/time/event_position.rs": {
           "31": "rtdb_storage_encoding::time::event_position::EventPosition::coordinates",
@@ -121669,9 +121823,9 @@
           "166": "rtdb_storage_encoding::time::header::EventOrigin::source"
         },
         "rust/crates/storage-encoding/src/time/log_cutoff.rs": {
-          "41": "rtdb_storage_encoding::time::log_cutoff::TimedLogCutoff::certified",
-          "54": "rtdb_storage_encoding::time::log_cutoff::TimedLogCutoff::before",
-          "57": "rtdb_storage_encoding::time::log_cutoff::TimedLogCutoff::certificate_sha256"
+          "40": "rtdb_storage_encoding::time::log_cutoff::TimedLogCutoff::certified",
+          "53": "rtdb_storage_encoding::time::log_cutoff::TimedLogCutoff::before",
+          "56": "rtdb_storage_encoding::time::log_cutoff::TimedLogCutoff::certificate_sha256"
         },
         "rust/crates/storage-encoding/src/time/origin_bytes.rs": {
           "19": "rtdb_storage_encoding::time::origin_bytes::encode",
@@ -121932,533 +122086,7 @@
           "14": "rtdb_storage_encoding::zone_label::zone_label_w41_step::hashed_length"
         }
       },
-      "controls": {
-        "id_oracle_tag_bounds_fault": {
-          "digest": "d003999eef56a7ed46217eac467232f08651d8ebd9d0d54cb90d7a9b7b3b6885",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_keyword_suffix_fault": {
-          "digest": "6cf0a2d73c1acfd2d751d296f501eef2d3c10d3bb568d7ca0d5c3df9b8bbb9f6",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "a_short_integer_boundary_is_taken": {
-          "digest": "4d304ddc2afd98cdca264a2e1ed95a6a97a6bbbe8ee6e4bbed8897d371465095",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_prefix_round_trip_fault": {
-          "digest": "cb352181d406c61071c34e22b7287215981ee78af7a5567ed068d93bd6eb47db",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_handle_decodable_fault": {
-          "digest": "87a8605cc6fb43e120a2c87402bbdaa4d24ae607c6dde9580dbfff29e0f20bff",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_handle_split_result_fault": {
-          "digest": "98cb171291f8efc6369ad7e5306ccbc5e9f3496ff6509ee0a19b9c5015fee265",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "equal_iid_windows_count_as_ascending": {
-          "digest": "4e4d0a2e50128af84779d3c9de20414640819b42b64bae373fe9564e133c950e",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "a_keyword_is_drawn_as_text": {
-          "digest": "05d911edd092edbaabbbbd09b69caf5e704e965f9370fb9daa8a5e8ede9701a7",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_draw_pair_fault": {
-          "digest": "ba2b4ff93e2210158ba4296a6596f14448ce7a0401d7ec575435016012a4c8d7",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_uuid_word_fault": {
-          "digest": "f64456abe4cfe649efccf4dc4104214d778c99cab23ed9f595d49f0144a8b032",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_corpus_tag_fault": {
-          "digest": "3157049a06a442e5dcbe97cca2765d5746618eda8f70204dc716d257365ec593",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_draw_integer_fault": {
-          "digest": "e32067e1ff2cde1be1a5a4fd90d531451c83c842d0fd48e6122657736ca625e2",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_draw_keyword_width_fault": {
-          "digest": "7198c95913e045cde3f04d4a847779b9dfd30b45aa80859873b614354a425462",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_integer_rank_fault": {
-          "digest": "657c8451ae0727e608a67ffeca78da3b01ce4ba905fba36b4eb5d686db28c8cf",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_short_length_fault": {
-          "digest": "e493d43c835fa0125b228df4d2007915ffa0bc3a0228d78d1e78830ca56552e0",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_complementary_ranges_fault": {
-          "digest": "524a328badefc60602ac2cb2a76853fd89ea8d9742e4efc1533179ed016b7825",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_iid_fixture_byte_fault": {
-          "digest": "07d4dcaf18083c44b1b2b71c0b13e1473b4f6894a959c6947431ed0e738fe036",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_ascii_byte_fault": {
-          "digest": "76038b20b792e56a8d99c86bca360835d2e085b4501040a0cf3e7eb263801943",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_valid_bounds_fault": {
-          "digest": "979a4d1883271ba5d9c92d3e950858613db9913d0c394c7edb63e41b6af9e9f8",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_text_decodable_fault": {
-          "digest": "b2539a75427f1d0f2ea2aa3683c179e5d274c7c463b38a8cd45da8da006d9f75",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "a_corpus_may_hold_extra_cases": {
-          "digest": "54c25fecb255b83fd71afc0c8eaaafffd17dac453b01d9680635a6ea1969b402",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_typed_bounds_result_fault": {
-          "digest": "a033484c8875cd5d536df59f048c7575c5789f91d2ca533ecc2e7d75d40a9256",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_include_keyword_fault": {
-          "digest": "7c651cb35d787f5706547007577f0ca8597599b6a3f528bdd0d8543088d0a542",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "a_string_id_is_tagged_as_a_keyword": {
-          "digest": "d52e947cfe3e06439fc6fca3fc0603ac967d4376ba49f04bd86ebc7097232f81",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "a_range_ignores_its_end": {
-          "digest": "3e5b209ec96dfbbab5c5532bb9f7fc0473a400398adb1327063f99a35be3d79c",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_next_word_fault": {
-          "digest": "d5aa3a1a5f1e629e3fb8945d82adccf4822c73bfcc2cfa504dfc2140cd2341f8",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "the_third_keyword_digit_is_the_fourth": {
-          "digest": "956049092ac13defa77b0b8a7d591889987c274bbc2a1b781aafc654f60920b7",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_draw_shape_fault": {
-          "digest": "ddacd4bbeef0fb06c5c5e0cef2739ab5ee49abfcd08defd990adb8eb0e19a177",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_encoded_endpoints_fault": {
-          "digest": "9157a4b6b8544d30b42d482f6e835068c265d7eb73e23254a993af85b8c45143",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "a_row_past_the_end_is_found": {
-          "digest": "9599189de782acd0632c669c9d848cbdf21937c4b1490d2ea47edc05aaca8c15",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_prefix_decodable_fault": {
-          "digest": "ff8949e760056e89f047d063ad66dfad480ca445d5e9cb9b4942e56390594ceb",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_boundary_counts_fault": {
-          "digest": "15a92c535c2da23658a245b17c6741bb7ee1b1cbe186e20740bde1abd72878b0",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_iid_cell_matches_fault": {
-          "digest": "76eabd9759d4f6c583d0d4489f404d06fa9f6d9aa5667a3ff89796c6e3dabfe9",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_endpoint_membership_fault": {
-          "digest": "a638d3ed1fdbdc4ffa7245f2bc0871b6a9cd82304586b9ea05642a93c43cdf06",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_prefix_shape_fault": {
-          "digest": "a58a9f1acc565452575b66ba8d08eeb6dc9ae9bda43629bee926f9b14234f601",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_handle_order_fault": {
-          "digest": "454505bdf45c121f577bff455cf7484189e2e6c95020ce74ccb612b97011725c",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "keyed_enter_persistent_inverted": {
-          "digest": "8f652b8440314d5f8f6f02108684b3a7eb6b8e7e07ab9e92eb24eaf2f8a2a02f",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "body": "afc85659a66344fa452dd1aaa087318eabb1510cf57b723da1ce025ebb585e32"
-        },
-        "id_oracle_short_byte_fault": {
-          "digest": "ec4438c3bf3b9bd04cbfa5b0659167bcc49bc16bb7815e51d3d0dcca4d2c4ec0",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_iid_window_derived_fault": {
-          "digest": "bff59cf267debde8d1da4c57cd7c467297bb56af253f15ddced01094353a5695",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_prefix_payload_fault": {
-          "digest": "c23fb4c13740bdb60b44e6002bd1358ee1a3c806ca117fd3dd0737baf4aae39c",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_draw_uuid_octet_fault": {
-          "digest": "892716a743d284d7c25321403f13ffba044ab873c08246f0e630e303758cc42e",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_biased_sign_fault": {
-          "digest": "41e56e86e9c54683ab42a94c20097884decba3addc55f816265178830ef7a19a",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_draw_short_octet_fault": {
-          "digest": "8cbd689f3ab1cf19dad77753256884e234dd871f5cb29808e6b90d2211229fbc",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "descending_bounds_are_accepted_and_refused": {
-          "digest": "65c9c53e8a1d715a1aaf16a74bc72b17e3c9983c56ad5d739bf6b7a8afa8fead",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_iid_fixture_row_fault": {
-          "digest": "0522835812bbbceed5f88b4fd457d288eb724a0c1f1749abf67c32d8d1be93fe",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_iid_error_length_fault": {
-          "digest": "a488900f684e0296f2828d125e555802e95a392566871dc1540c3d09811bd2bc",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "keyed_leave_persistent_inverted": {
-          "digest": "709aa541a541cce72837d2906f7a7697afa362df8dab9339fb4106a7ec116e60",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "body": "afc85659a66344fa452dd1aaa087318eabb1510cf57b723da1ce025ebb585e32"
-        },
-        "id_oracle_draw_keyword_byte_fault": {
-          "digest": "a3706c05f2fe45bbf6002b709b9f45914dcff87c87146640ff848bf4893c443d",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_handle_word_fault": {
-          "digest": "fe10cc4e102987d4875c333786bb7abf357f179cab83268baed322df8db574c6",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_range_membership_fault": {
-          "digest": "5d7d7128f3c1bc4a1babbb721aa3bbcb6627a171421cf5ca937d7e7077ffc6fc",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_prefix_order_fault": {
-          "digest": "0233d94e6d9341b48efd8b9d6fa130d9f2f91d0a6e3d702d5ed70f68323d3564",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_prefix_partition_fault": {
-          "digest": "ce9f4a1200508e3d2afe497565d3debde2d2578de46a48b4d0867818de56666c",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_network_octet_fault": {
-          "digest": "f27a218b6db24e5f8a8b2d2f640c142ecfaf72090be3e4c9c9501de5c3d8ee9e",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_handle_refusal_fault": {
-          "digest": "9339b56f0ac228857139678f8c2ab711013fad1b98184bd7c12a2f6a29ef5548",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "a_column_without_its_underscore_is_reserved": {
-          "digest": "847cc454920169acad68f9c9c1dc0eca788ff9ee883b459147f532711fc693c8",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_prefix_interval_fault": {
-          "digest": "d8d4ca1c015b2c418553b24d9a8e52dff8eda41f85a15153f1b2f6d1f190eace",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_derived_byte_fault": {
-          "digest": "ee36b58cfcc0b55b3dd599632ccd76e9b9cdfa01c39382ae159bc9d220608d0e",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "date32_keeps_only_the_low_half": {
-          "digest": "bc374e5a0d226eee1f66af042da87ae7f94470d4aa1dc26f380e9ae775df8930",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/calendar/physical.rs",
-          "body": "37b943bae15589640ddc3acd00a4b46ee66a893b55bbc5555276aff99a24a10d"
-        },
-        "id_oracle_handle_tag_order_fault": {
-          "digest": "11a3ca9d2a16aec5d1ad1771a95b4f3b420f732168a09e3f69c25bcd7a86c521",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_tag_partition_fault": {
-          "digest": "90bb5fe541a741324349a90057ab5d287ea00f2ffa326132e650352c7353dd6c",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_prefix_raw_cut_fault": {
-          "digest": "a8adcce52a489797b5a8f28f0f6b72c3f2cc0966437701eed73cb6a8f3e6c842",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_iid_window_byte_fault": {
-          "digest": "0415e37034eeccd93a8a079ffb16885aaab31c50485a92ee6b67f5b4fb344322",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_iid_overlap_fault": {
-          "digest": "dfcfd24fc55cece12e69c9afbd8d6f128ad34151e36e59cc910a31dc8d4633b3",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_split_membership_fault": {
-          "digest": "bbb3d78840c011f5dbf4294523dd9aedfad59b9387753f29d23978dba14485f9",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_corpus_extent_fault": {
-          "digest": "1fead788e61d1d9da21de0bc4a0964598656802889e5ffc1f36eaec082e9e8e3",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_prefix_result_fault": {
-          "digest": "d0264e204bc9716abc6ada9407e12181201736dfc9f6ab8f42a46250729e88bc",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_tag_member_fault": {
-          "digest": "029b83b0df6c354a9f79d7be6ce95552bb96914996409556033ff2543cd879ad",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_typed_projection_fault": {
-          "digest": "31b0f8415f0aeda1d3ce2686ccac1b5ee82fcf46ed9706374db86412be003de0",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_draw_integer_octet_fault": {
-          "digest": "65762a5afa8a03ac0d155671e0a037e4a96161c855e91a9993593f635cb96d3b",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_iid_window_fault": {
-          "digest": "d4b30ef7904a078439e3508d6b647ac294889c877ebd5bdac648459ab6aefad7",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "a_short_uuid_payload_is_taken": {
-          "digest": "c277cf5939f299b7df2795361d5462287f362866287b0ba0eb80b49c43069f5a",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_placed_byte_fault": {
-          "digest": "345b6d79c06e0b63194a4d85dc1db356c07f349bc30a406ec894f49a3c7d1c65",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "a_whole_iid_is_read_and_refused": {
-          "digest": "a486fc2d791b3fbea8a2b882d298541df03c2e6c0910a4862069931acd855724",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_draw_state_fault": {
-          "digest": "647a8f86c1467df85eb7f8d6b9066d696da02bce8755ee0559851b4ad398e22f",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        },
-        "id_oracle_key_placement_fault": {
-          "digest": "167dfa367b7e95100179786a95dec16eb3a3b66aacfb507a549bb86ea9548d40",
-          "verus": "0.2026.11.20.9da409b",
-          "interface": "9662a5e020f34438c0ebfaee98252c6113e6f93609f6a856649187812b0ece59",
-          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
-          "body": "cd05de4c5491d687d5bcc71a04e17c013c31f2178a5379fb332e30e0c5c73c48"
-        }
-      },
+      "controls": {},
       "used_deps": {
         "rust/crates/codec-derive": [
           "Arms",

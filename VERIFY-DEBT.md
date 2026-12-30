@@ -13979,6 +13979,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
     The record includes all 72 functions of `id/oracle.rs`, `calendar::physical::encode`, `keyed::enter_persistent` and `keyed::leave_persistent`.
     At `9929caa84b4`, one planted error per function broke each of those 75 proofs at its named target.
     The other in-place controls remain unchecked by this run.
+  - On 2026-12-30 at `0cd6ffb985e`, single-threaded Cargo Verus verified all 3,021 required functions in 231 modules with zero errors.
+    The 49 additional functions in `keyed/oracle.rs` check guarded undo, paired edits, snapshots, scan traces and the results of adapter calls.
+    These checks do not prove the collection implementations below.
   - [ ] The 12 adapters of `keyed::believed` still owe their trait contracts.
     `BTreeMap::get` and the three methods of `BTreeSet` need a lawful order and `btree_map_inv` or `btree_set_inv` in the traits, and so in their callers in `erase-ledger`, `reclaim-ledger`, `tx`, `fold-core` and `fold-persisted`.
     `first_where` and the seven `imbl` methods need verified range and persistent collection operations.
