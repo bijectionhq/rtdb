@@ -9982,6 +9982,7 @@ rust/crates/read/src/query/spatial_join.rs	w23_c10_steps	verus	keep	r-w4-query	P
 rust/crates/read/src/query/spatial_join/spatial_join_step.rs	w22_c05_steps	verus	keep	r-w4-query	Spatial and correlated nearest join limits, explicit left rank, embedded cursor, distance, named places and refusal precedence (link spatial_join)	design	active
 rust/crates/read/src/query/spatial_join/spatial_join_step.rs	w23_c10_steps	verus	keep	r-w4-query	Join bounds, pending probes, full-page skips, strict left advancement and nearest origin selection	design	active
 rust/crates/read/src/query/staged.rs	staged_admission	verus	keep	r-w4-query	RTDB.Query.StagedAdmission edit counts, byte charges, same-key replacements, address precedence, table storage and sample lifetime	design	active
+rust/crates/read/src/query/staged.rs	w14_c01_steps	verus	keep	r-w4-query	Staged edits check address widths, replacement keys, valid time and sample lifetime	inferred	active
 rust/crates/read/src/query/staged.rs	w26_c13_steps	verus	keep	r-w1-core	W26-C13: Writer turns, keeper scope, spatial reservations, revision display, expiry addresses and staged overlays. (w26_c13_steps)	inferred	active
 rust/crates/read/src/query/staged/admission.rs	staged_admission	verus	keep	r-w4-query	RTDB.Query.StagedAdmission edit counts, byte charges, same-key replacements, address precedence, table storage and sample lifetime	design	active
 rust/crates/read/src/query/staged/admission.rs	w14_c01_steps	verus	keep	r-w4-query	Staged edits and served row positions agree on the widths of both address components	design	active
@@ -11382,6 +11383,7 @@ rust/crates/scalar/src/lawful_keys.rs	due_report	verus	keep	r-w1-core	Lift the o
 rust/crates/scalar/src/lawful_keys.rs	event_time	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for event time projection	design	active
 rust/crates/scalar/src/lawful_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 rust/crates/scalar/src/lawful_keys.rs	family_end	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for family retirement.	design	active
+rust/crates/scalar/src/lawful_keys.rs	feed_delivery	verus	keep	r-w11-adapter	Lift the order of signed microseconds to timestamps for feed delivery time floors	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/scalar/src/lawful_keys.rs	header_image	verus	keep	r-w1-core	Lift signed microsecond order to timestamps for continuing frame headers	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	history_floor	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps for history retention floors	inferred	active
@@ -11426,6 +11428,7 @@ rust/crates/scalar/src/lawful_keys.rs	row_span	verus	keep	r-w1-core	Lift the ord
 rust/crates/scalar/src/lawful_keys.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/scalar/src/lawful_keys.rs	segment_boundary	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps in applied bases and transaction keys	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	segment_collection	verus	keep	r-w3-reclaim	Lift the order of signed microseconds to timestamps for journal expiry at the witnessed floor	inferred	active
+rust/crates/scalar/src/lawful_keys.rs	session_values	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for session transaction keys	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	settled_values	verus	keep	r-w2-fold	Lift signed microsecond ordering to timestamps for inherited file caps	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	shown_fragments	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps for visible version fragments	design	active
 rust/crates/scalar/src/lawful_keys.rs	signed_header	verus	keep	r-w1-core	Lift signed microsecond order to timestamps for continuing frame headers	inferred	active
@@ -11968,6 +11971,7 @@ rust/crates/scalar/src/timestamp_order.rs	decided_once	verus	keep	r-w1-core	Comp
 rust/crates/scalar/src/timestamp_order.rs	due_report	verus	keep	r-w1-core	Compare deadlines by signed microseconds when ordering due report keys	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	event_time	verus	keep	r-w1-core	Compare timestamps by signed microseconds for event time projection	design	active
 rust/crates/scalar/src/timestamp_order.rs	family_end	verus	keep	r-w1-core	Compare timestamps by signed microseconds for family retirement.	design	active
+rust/crates/scalar/src/timestamp_order.rs	feed_delivery	verus	keep	r-w11-adapter	Compare timestamps by signed microseconds for feed delivery time floors	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	header_image	verus	keep	r-w1-core	Compare timestamps by signed microseconds for continuing frame headers	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	history_floor	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for history retention floors	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
@@ -11990,6 +11994,7 @@ rust/crates/scalar/src/timestamp_order.rs	retry_identity	verus	keep	r-w1-core	Co
 rust/crates/scalar/src/timestamp_order.rs	row_span	verus	keep	r-w1-core	Compare timestamps by signed microseconds for row lifetime bounds	design	active
 rust/crates/scalar/src/timestamp_order.rs	segment_boundary	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for applied bases and transaction keys	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	segment_collection	verus	keep	r-w3-reclaim	Compare timestamps by signed microseconds for journal expiry at the witnessed floor	inferred	active
+rust/crates/scalar/src/timestamp_order.rs	session_values	verus	keep	r-w1-core	Compare timestamps by signed microseconds for session transaction keys	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	settled_values	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for inherited file caps	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	shown_fragments	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for visible version fragments	design	active
 rust/crates/scalar/src/timestamp_order.rs	signed_header	verus	keep	r-w1-core	Compare timestamps by signed microseconds for continuing frame headers	inferred	active
