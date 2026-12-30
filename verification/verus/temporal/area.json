@@ -5,6 +5,17 @@
     "--rlimit",
     "40"
   ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/temporal/basis.rs",
+    "rust/crates/fold-core/src/temporal/mod.rs",
+    "rust/crates/fold-core/src/temporal/range_walk.rs",
+    "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+    "rust/crates/fold-core/src/temporal/repr/coverage.rs",
+    "rust/crates/fold-core/src/temporal/repr/point_cell.rs",
+    "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+    "rust/crates/fold-core/src/temporal/row_step.rs",
+    "rust/crates/fold-core/src/temporal/shown_step.rs"
+  ],
   "required_functions": {
     "proof::events::coordinates": "rust/crates/fold-core/src/temporal/event_step.rs",
     "proof::events::genesis": "rust/crates/fold-core/src/temporal/event_step.rs",

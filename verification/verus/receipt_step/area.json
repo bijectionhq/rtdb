@@ -11,6 +11,9 @@
     "--verify-module",
     "link_projection"
   ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/desk/admission.rs"
+  ],
   "required_functions": {
     "proof::production::admit_receipt_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::production::finish_receipt_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",

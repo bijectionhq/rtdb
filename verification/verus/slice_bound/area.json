@@ -9,6 +9,10 @@
     "--verify-module",
     "laws"
   ],
+  "caller_sources": [
+    "rust/crates/columnar/src/funded.rs",
+    "rust/crates/query/src/operators/spill.rs"
+  ],
   "required_functions": {
     "proof::slice_bound::within": "rust/crates/storage-encoding/src/slice_bound.rs",
     "proof::laws::an_admitted_slice_indexes_inside_its_source": "verification/verus/slice_bound/laws.rs",

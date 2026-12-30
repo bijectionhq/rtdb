@@ -9,6 +9,14 @@
     "--verify-module",
     "laws"
   ],
+  "caller_sources": [
+    "rust/crates/adapter-api/src/typed/read_admission/materialized.rs",
+    "rust/crates/adapter-services/src/protocol/fields.rs",
+    "rust/crates/changes/src/changes.rs",
+    "rust/crates/query/src/sections/read.rs",
+    "rust/crates/read/src/query.rs",
+    "rust/crates/read/src/query/ranked.rs"
+  ],
   "required_functions": {
     "proof::request_limit::request_limit": "rust/crates/storage-encoding/src/request_limit.rs",
     "proof::laws::a_page_never_exceeds_its_bound": "verification/verus/request_limit/laws.rs",

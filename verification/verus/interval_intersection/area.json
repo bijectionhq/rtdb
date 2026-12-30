@@ -1,6 +1,9 @@
 {
   "summary": "Shared half-open interval intersection and rectangle admission preserve validity at every point in the query.",
   "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws", "--verify-module", "link_projection"],
+  "caller_sources": [
+    "rust/crates/value/src/time/interval.rs"
+  ],
   "required_functions": {
     "proof::production::intersect": "rust/crates/value/src/interval_step.rs",
     "proof::production::admit_fragment": "rust/crates/value/src/interval_step.rs",

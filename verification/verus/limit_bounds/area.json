@@ -5,6 +5,9 @@
     "--verify-module",
     "bounds"
   ],
+  "caller_sources": [
+    "rust/crates/query/src/open_columns.rs"
+  ],
   "required_functions": {
     "proof::bounds::checked_row_count": "rust/crates/query/src/limit_bounds.rs",
     "proof::bounds::sort_prefix_len": "rust/crates/query/src/limit_bounds.rs"

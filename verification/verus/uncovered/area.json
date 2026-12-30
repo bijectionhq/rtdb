@@ -9,6 +9,9 @@
     "--verify-module",
     "laws"
   ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/decisions.rs"
+  ],
   "required_functions": {
     "proof::laws::wave_prefix": "verification/verus/uncovered/laws.rs",
     "proof::uncovered::admits_uncovered": "rust/crates/writer/src/pipeline/writer/decisions/uncovered.rs",
