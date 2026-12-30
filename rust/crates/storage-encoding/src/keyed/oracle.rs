@@ -12854,3 +12854,152 @@ pub(super) fn undo_prefixes(
 pub(super) fn undo_snapshot(prior: Option<u32>, restored: Option<u32>, same_map: bool, same_set: bool) -> bool {
     same_map == (prior == restored) && same_set == (odd_payload(prior).is_some() == odd_payload(restored).is_some())
 }
+
+// A record keeps the displaced payload and whether the edit flipped membership.
+// The old index can disagree with the old payload, so undo needs both fields.
+pub(super) type IndexEdit = (u32, Option<u32>);
+pub(super) type IndexRecord = (Option<u32>, bool);
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (old(map).held(first.0), old(set).has(first.0) != indexed(first.1)),
+        out.1.0 == (if second.0 == first.0 { first.1 } else { old(map).held(second.0) }),
+        out.1.1 == ((if second.0 == first.0 { indexed(first.1) } else { old(set).has(second.0) }) != indexed(second.1)),
+        forall|k: u32| #[trigger] final(map).held(k) == (if k == second.0 { second.1 }
+            else if k == first.0 { first.1 } else { old(map).held(k) }),
+        forall|k: u32| #[trigger] final(set).has(k) == (if k == second.0 { indexed(second.1) }
+            else if k == first.0 { indexed(first.1) } else { old(set).has(k) }),
+))]
+pub(super) fn paired_index_edits<M: Rows<u32, u32>, S: Members<u32>>(
+    map: &mut M, set: &mut S, first: IndexEdit, second: IndexEdit,
+) -> (IndexRecord, IndexRecord) {
+    let a = indexed_edit(map, set, first.0, first.1);
+    let b = indexed_edit(map, set, second.0, second.1);
+    (a, b)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if changed { !indexed(installed) } else { indexed(installed) }),
+))]
+fn prior_member(installed: Option<u32>, changed: bool) -> bool {
+    odd_payload(installed).is_some() != changed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures only(*old(map), *final(map), edit.0, record.0),
+        forall|k: u32| #[trigger] final(set).has(k) ==
+            (if k == edit.0 { indexed(edit.1) != record.1 } else { old(set).has(k) }),
+))]
+fn revert_index_edit<M: Rows<u32, u32>, S: Members<u32>>(
+    map: &mut M, set: &mut S, edit: IndexEdit, record: IndexRecord,
+) {
+    let _ = restore_value(map, edit.0, record.0);
+    apply_membership(set, edit.0, !prior_member(edit.1, record.1));
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures forall|k: u32| #[trigger] final(map).held(k) == (if k == first.0 { records.0.0 }
+            else if k == second.0 { records.1.0 } else { old(map).held(k) }),
+        forall|k: u32| #[trigger] final(set).has(k) == (if k == first.0 { indexed(first.1) != records.0.1 }
+            else if k == second.0 { indexed(second.1) != records.1.1 } else { old(set).has(k) }),
+))]
+pub(super) fn revert_index_pair<M: Rows<u32, u32>, S: Members<u32>>(
+    map: &mut M, set: &mut S, first: IndexEdit, second: IndexEdit, records: (IndexRecord, IndexRecord),
+) {
+    revert_index_edit(map, set, second, records.1);
+    revert_index_edit(map, set, first, records.0);
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures forall|k: u32| #[trigger] final(map).held(k) == old(map).held(k),
+        forall|k: u32| #[trigger] final(set).has(k) == old(set).has(k),
+        out.0 == (old(map).held(first.0), old(set).has(first.0) != indexed(first.1)),
+        out.1 == (if first.0 == second.0 { (first.1, indexed(first.1) != indexed(second.1)) }
+            else { (old(map).held(second.0), old(set).has(second.0) != indexed(second.1)) }),
+))]
+pub(super) fn index_pair_round_trip<M: Rows<u32, u32>, S: Members<u32>>(
+    map: &mut M, set: &mut S, first: IndexEdit, second: IndexEdit,
+) -> (IndexRecord, IndexRecord) {
+    let records = paired_index_edits(map, set, first, second);
+    revert_index_pair(map, set, first, second, records);
+    records
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == edited_prefix_slots(edited_prefix_slots(rows, first.0, first.1), second.0, second.1),
+        forall|k: u32| (k == 0 || k == 1 || k == u32::MAX) ==>
+            #[trigger] slot_at_key(out, k) == (if k == second.0 { second.1 }
+                else if k == first.0 { first.1 } else { slot_at_key(rows, k) }),
+))]
+pub(super) fn paired_slots(rows: Slots, first: IndexEdit, second: IndexEdit) -> Slots {
+    let middle = slot_edit(rows, first.0, first.1);
+    slot_edit(middle, second.0, second.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (records.0.0 == slot_at_key(rows, first.0)
+        && records.1.0 == (if first.0 == second.0 { first.1 } else { slot_at_key(rows, second.0) })
+        && records.0.1 == (members.0 != indexed(first.1))
+        && records.1.1 == ((if first.0 == second.0 { indexed(first.1) } else { members.1 }) != indexed(second.1))),
+))]
+pub(super) fn pair_receipts(
+    rows: Slots, members: (bool, bool), first: IndexEdit, second: IndexEdit, records: (IndexRecord, IndexRecord),
+) -> bool {
+    let prior = slot_value(rows, first.0);
+    let next = value_after(second.0, first.0, slot_value(rows, second.0), first.1);
+    let changes = paired_changes(members, (first.0, odd_payload(first.1).is_none()), (second.0, odd_payload(second.1).is_none()));
+    records == ((prior, changes.0), (next, changes.1))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_map == (first.0 != second.0 || first.1 == second.1)
+        && same_group == (first.0 != second.0 || indexed(first.1) == indexed(second.1))),
+))]
+pub(super) fn pair_order(first: IndexEdit, second: IndexEdit, same_map: bool, same_group: bool) -> bool {
+    if first.0 == second.0 { undo_snapshot(first.1, second.1, same_map, same_group) }
+    else { same_map && same_group }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (tree == slot_at_key(rows, probe) && owned == tree && borrowed == tree
+        && saved == slot_at_key(before, probe)),
+))]
+pub(super) fn pair_map_views(
+    before: Slots, rows: Slots, probe: u32, tree: Option<u32>, owned: Option<u32>, borrowed: Option<u32>, saved: Option<u32>,
+) -> bool {
+    prefix_lookup(slot_value(rows, probe), tree, owned, borrowed) && saved == slot_value(before, probe)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (owned == indexed(slot_at_key(rows, probe)) && borrowed == owned && shared == owned
+        && saved == indexed(slot_at_key(before, probe))),
+))]
+pub(super) fn pair_index_views(
+    before: Slots, rows: Slots, probe: u32, owned: bool, borrowed: bool, shared: bool, saved: bool,
+) -> bool {
+    prefix_presence(odd_payload(slot_value(rows, probe)), owned, borrowed, shared)
+        && saved == odd_payload(slot_value(before, probe)).is_some()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (found == prefix_candidate(rows, after, through, true)
+        && local == (match found { Some((k, _)) => Some(k), None => None })
+        && shared == local && payload == (match found { Some((_, v)) => Some(v), None => None })),
+))]
+pub(super) fn pair_scan(
+    rows: Slots, after: Option<u32>, through: Option<u32>, found: SlotHit,
+    local: Option<u32>, shared: Option<u32>, payload: Option<u32>,
+) -> bool {
+    let expected = match found { Some((_, value)) => Some(value), None => None };
+    undo_scan(rows, after, through, found, local, shared) && payload == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if first.0 == second.0 {
+        records == ((second.1, indexed(first.1) != indexed(second.1)), (first.1, indexed(first.1) != indexed(second.1)))
+    } else { records == ((first.1, false), (second.1, false)) }),
+))]
+pub(super) fn pair_replay(first: IndexEdit, second: IndexEdit, records: (IndexRecord, IndexRecord)) -> bool {
+    if first.0 != second.0 { return records == ((first.1, false), (second.1, false)); }
+    let flips = odd_payload(second.1).is_some() != odd_payload(first.1).is_some();
+    records == ((second.1, flips), (first.1, flips))
+}

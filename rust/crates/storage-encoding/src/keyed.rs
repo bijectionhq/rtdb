@@ -2943,6 +2943,111 @@ mod tests {
         }
     }
 
+    fn check_pair_views(
+        before: oracle::Slots, rows: oracle::Slots,
+        (tree, local): (&BTreeMap<u32, u32>, &BTreeSet<u32>),
+        (map, group): (&SharedMap<u32, u32>, &imbl::OrdSet<u32>),
+        (original, saved): (&SharedMap<u32, u32>, &imbl::OrdSet<u32>),
+    ) {
+        assert!(oracle::undo_map_extent(rows, tree, map, (tree.len(), map.len())));
+        assert!(oracle::undo_group_extent(rows, local, group, (local.len(), group.len())));
+        for probe in [0, 1, 2, u32::MAX] {
+            assert!(oracle::pair_map_views(
+                before, rows, probe, Tables::get(tree, &probe).copied(), Tables::get(map, &probe).copied(),
+                Tables::get(map, &&probe).copied(), Tables::get(original, &&probe).copied(),
+            ));
+            assert!(oracle::pair_index_views(
+                before, rows, probe, local.holds(&probe), local.holds(&&probe), group.contains(&probe), saved.contains(&probe),
+            ));
+        }
+        for after in oracle::slot_cuts() {
+            for through in oracle::slot_cuts() {
+                let hit = tree.first_where(after.as_ref(), through.as_ref(), |_, v| oracle::index_member(*v));
+                let inside = |k: &u32| oracle::in_range(*k, after, through);
+                let left = local.iter().copied().find(inside);
+                let right = group.iter().copied().find(inside);
+                let payload = right.and_then(|key| Tables::get(map, &&key).copied());
+                assert!(oracle::pair_scan(rows, after, through, oracle::copy_hit(hit), left, right, payload));
+            }
+        }
+    }
+
+    fn check_index_pair(
+        rows: oracle::Slots, first: oracle::IndexEdit, second: oracle::IndexEdit,
+        (original, saved): (&SharedMap<u32, u32>, &imbl::OrdSet<u32>),
+    ) {
+        let (mut map, mut group) = (original.clone(), saved.clone());
+        let mut tree: BTreeMap<_, _> = original.iter().map(|(k, v)| (*k, *v)).collect();
+        let mut local: BTreeSet<_> = saved.iter().copied().collect();
+        let members = (local.holds(&first.0), local.holds(&second.0));
+        let records = oracle::paired_index_edits(&mut map, &mut group, first, second);
+        assert!(oracle::pair_receipts(rows, members, first, second, records));
+        for ((key, value), record) in [(first, records.0), (second, records.1)] {
+            let displaced = match value {
+                Some(v) => tree.insert(key, v),
+                None => tree.remove(&key),
+            };
+            assert_eq!(record, (displaced, oracle::sync_index(&mut local, key, value)));
+        }
+        let expected = oracle::paired_slots(rows, first, second);
+        check_pair_views(rows, expected, (&tree, &local), (&map, &group), (original, saved));
+        let (mut reverse, mut reversed_group) = (original.clone(), saved.clone());
+        let reversed = oracle::paired_index_edits(&mut reverse, &mut reversed_group, second, first);
+        assert!(oracle::pair_receipts(rows, (members.1, members.0), second, first, reversed));
+        assert!(oracle::pair_order(first, second, map == reverse, group == reversed_group));
+        let replay = oracle::paired_index_edits(&mut map, &mut group, first, second);
+        assert!(oracle::pair_replay(first, second, replay));
+        check_pair_views(rows, expected, (&tree, &local), (&map, &group), (original, saved));
+        oracle::revert_index_pair(&mut map, &mut group, first, second, records);
+        assert_eq!((&map, &group), (original, saved));
+
+        oracle::apply_membership(&mut group, first.0, members.0);
+        let inconsistent = group.clone();
+        let prior = (group.contains(&first.0), group.contains(&second.0));
+        assert_ne!(prior.0, members.0);
+        let undone = oracle::index_pair_round_trip(&mut map, &mut group, first, second);
+        assert!(oracle::pair_receipts(rows, prior, first, second, undone));
+        assert_eq!((&map, &group), (original, &inconsistent));
+    }
+
+    #[test]
+    fn paired_edits_replay_and_restore_even_an_inconsistent_index() {
+        for rows in oracle::slot_cases() {
+            let mut original = SharedMap::<u32, u32>::new();
+            let mut saved = <imbl::OrdSet<u32> as EmptyGroup<u32>>::none();
+            assert!(EmptyGroup::<u32>::is_none(&saved));
+            for key in oracle::slot_keys() {
+                if let Some(value) = oracle::slot_value(rows, key) {
+                    Edited::set(&mut original, &key, value);
+                    oracle::sync_index(&mut saved, key, Some(value));
+                }
+            }
+            for a in oracle::slot_keys() {
+                for b in oracle::slot_keys() {
+                    for x in oracle::index_replacements() {
+                        for y in oracle::index_replacements() {
+                            check_index_pair(rows, (a, x), (b, y), (&original, &saved));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn paired_checks_reject_stale_reads_and_lost_changes() {
+        let before = (Some(7), None, None);
+        let after = (Some(0), None, None);
+        let write = (0, Some(0));
+        let remove = (0, None);
+        assert!(!oracle::pair_map_views(before, after, 0, Some(0), Some(0), Some(7), Some(7)));
+        assert!(!oracle::pair_index_views(before, after, 0, true, true, true, true));
+        assert!(!oracle::pair_scan(before, None, None, Some((0, 7)), Some(0), Some(0), Some(9)));
+        assert!(!oracle::pair_receipts(before, (true, true), write, remove, ((Some(7), true), (Some(7), false))));
+        assert!(!oracle::pair_order(write, remove, false, false));
+        assert!(!oracle::pair_replay(write, (0, Some(1)), ((Some(1), false), (Some(0), false))));
+    }
+
     fn check_undo_probes(
         rows: oracle::Slots, key: u32, prior: Option<u32>,
         original: (&BTreeMap<u32, u32>, &BTreeSet<u32>),

@@ -623,6 +623,18 @@
     "proof::keyed::oracle::undo_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::undo_prefixes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::undo_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::paired_index_edits": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prior_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::revert_index_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::revert_index_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::index_pair_round_trip": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::paired_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::pair_receipts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::pair_order": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::pair_map_views": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::pair_index_views": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::pair_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::pair_replay": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::ordered_guard_reply": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_after_max": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::borrowed_tag_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -5392,6 +5404,66 @@
       "defect": "Treat a same-parity payload replacement as a membership change.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "same_map == (prior == restored) && same_set == (odd_payload(prior).is_some() == odd_payload(restored).is_some())", "replace": "same_map == (prior == restored) && same_set == same_map"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "undo_snapshot", "category": "postcondition not satisfied"}]
+    },
+    "paired_index_edits_fault": {
+      "defect": "Write the second payload at the first key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "let b = indexed_edit(map, set, second.0, second.1);", "replace": "let b = indexed_edit(map, set, first.0, second.1);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "paired_index_edits", "category": "postcondition not satisfied"}]
+    },
+    "prior_member_fault": {
+      "defect": "Reverse the old membership bit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "odd_payload(installed).is_some() != changed", "replace": "odd_payload(installed).is_some() == changed"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prior_member", "category": "postcondition not satisfied"}]
+    },
+    "revert_index_edit_fault": {
+      "defect": "Infer the old membership from the displaced payload instead of the installed one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "!prior_member(edit.1, record.1)", "replace": "!prior_member(record.0, record.1)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "revert_index_edit", "category": "postcondition not satisfied"}]
+    },
+    "revert_index_pair_fault": {
+      "defect": "Undo in insertion order so an overwritten key retains its intermediate value.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "revert_index_edit(map, set, second, records.1);\n    revert_index_edit(map, set, first, records.0);", "replace": "revert_index_edit(map, set, first, records.0);\n    revert_index_edit(map, set, second, records.1);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "revert_index_pair", "category": "postcondition not satisfied"}]
+    },
+    "index_pair_round_trip_fault": {
+      "defect": "Exchange the two undo records.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "revert_index_pair(map, set, first, second, records);", "replace": "revert_index_pair(map, set, first, second, (records.1, records.0));"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "index_pair_round_trip", "category": "postcondition not satisfied"}]
+    },
+    "paired_slots_fault": {
+      "defect": "Reuse the first payload for the second edit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "slot_edit(middle, second.0, second.1)", "replace": "slot_edit(middle, second.0, first.1)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "paired_slots", "category": "postcondition not satisfied"}]
+    },
+    "pair_receipts_fault": {
+      "defect": "Read the second prior payload from the snapshot even when the keys coincide.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "records == ((prior, changes.0), (next, changes.1))", "replace": "records == ((prior, changes.0), (if first.0 == second.0 { prior } else { next }, changes.1))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "pair_receipts", "category": "postcondition not satisfied"}]
+    },
+    "pair_order_fault": {
+      "defect": "Confuse full map equality with equality of the odd index.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "undo_snapshot(first.1, second.1, same_map, same_group)", "replace": "undo_snapshot(first.1, second.1, same_map, same_map)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "pair_order", "category": "postcondition not satisfied"}]
+    },
+    "pair_map_views_fault": {
+      "defect": "Ignore a stale borrowed read.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "prefix_lookup(slot_value(rows, probe), tree, owned, borrowed)", "replace": "prefix_lookup(slot_value(rows, probe), tree, owned, owned)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "pair_map_views", "category": "postcondition not satisfied"}]
+    },
+    "pair_index_views_fault": {
+      "defect": "Index every occupied key including even payloads.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "prefix_presence(odd_payload(slot_value(rows, probe)), owned, borrowed, shared)", "replace": "prefix_presence(slot_value(rows, probe), owned, borrowed, shared)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "pair_index_views", "category": "postcondition not satisfied"}]
+    },
+    "pair_scan_fault": {
+      "defect": "Accept a range hit whose point lookup disagrees.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "undo_scan(rows, after, through, found, local, shared) && payload == expected", "replace": "undo_scan(rows, after, through, found, local, shared) && payload.is_some() == expected.is_some()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "pair_scan", "category": "postcondition not satisfied"}]
+    },
+    "pair_replay_fault": {
+      "defect": "Treat a replay as two no-ops when a repeated key changes parity twice.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "records == ((second.1, flips), (first.1, flips))", "replace": "records == ((second.1, false), (first.1, false))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "pair_replay", "category": "postcondition not satisfied"}]
     },
     "ordered_guard_reply_fault": {
       "defect": "Report a displacement for a refused edit.",

@@ -173484,6 +173484,18 @@
         "rtdb_storage_encoding::keyed::oracle::undo_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::undo_prefixes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::undo_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::paired_index_edits": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prior_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::revert_index_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::revert_index_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::index_pair_round_trip": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::paired_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::pair_receipts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::pair_order": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::pair_map_views": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::pair_index_views": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::pair_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::pair_replay": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_after_max": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::borrowed_tag_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -184384,6 +184396,90 @@
           "find": "same_map == (prior == restored) && same_set == (odd_payload(prior).is_some() == odd_payload(restored).is_some())",
           "replace": "same_map == (prior == restored) && same_set == same_map",
           "defect": "Treat a same-parity payload replacement as a membership change."
+        },
+        "keyed_oracle_paired_index_edits_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::paired_index_edits",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let b = indexed_edit(map, set, second.0, second.1);",
+          "replace": "let b = indexed_edit(map, set, first.0, second.1);",
+          "defect": "Write the second payload at the first key."
+        },
+        "keyed_oracle_prior_member_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prior_member",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "odd_payload(installed).is_some() != changed",
+          "replace": "odd_payload(installed).is_some() == changed",
+          "defect": "Reverse the old membership bit."
+        },
+        "keyed_oracle_revert_index_edit_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::revert_index_edit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "!prior_member(edit.1, record.1)",
+          "replace": "!prior_member(record.0, record.1)",
+          "defect": "Infer the old membership from the displaced payload instead of the installed one."
+        },
+        "keyed_oracle_revert_index_pair_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::revert_index_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "revert_index_edit(map, set, second, records.1);\n    revert_index_edit(map, set, first, records.0);",
+          "replace": "revert_index_edit(map, set, first, records.0);\n    revert_index_edit(map, set, second, records.1);",
+          "defect": "Undo in insertion order so an overwritten key retains its intermediate value."
+        },
+        "keyed_oracle_index_pair_round_trip_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::index_pair_round_trip",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "revert_index_pair(map, set, first, second, records);",
+          "replace": "revert_index_pair(map, set, first, second, (records.1, records.0));",
+          "defect": "Exchange the two undo records."
+        },
+        "keyed_oracle_paired_slots_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::paired_slots",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "slot_edit(middle, second.0, second.1)",
+          "replace": "slot_edit(middle, second.0, first.1)",
+          "defect": "Reuse the first payload for the second edit."
+        },
+        "keyed_oracle_pair_receipts_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_receipts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "records == ((prior, changes.0), (next, changes.1))",
+          "replace": "records == ((prior, changes.0), (if first.0 == second.0 { prior } else { next }, changes.1))",
+          "defect": "Read the second prior payload from the snapshot even when the keys coincide."
+        },
+        "keyed_oracle_pair_order_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_order",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "undo_snapshot(first.1, second.1, same_map, same_group)",
+          "replace": "undo_snapshot(first.1, second.1, same_map, same_map)",
+          "defect": "Confuse full map equality with equality of the odd index."
+        },
+        "keyed_oracle_pair_map_views_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_map_views",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_lookup(slot_value(rows, probe), tree, owned, borrowed)",
+          "replace": "prefix_lookup(slot_value(rows, probe), tree, owned, owned)",
+          "defect": "Ignore a stale borrowed read."
+        },
+        "keyed_oracle_pair_index_views_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_index_views",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_presence(odd_payload(slot_value(rows, probe)), owned, borrowed, shared)",
+          "replace": "prefix_presence(slot_value(rows, probe), owned, borrowed, shared)",
+          "defect": "Index every occupied key including even payloads."
+        },
+        "keyed_oracle_pair_scan_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_scan",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "undo_scan(rows, after, through, found, local, shared) && payload == expected",
+          "replace": "undo_scan(rows, after, through, found, local, shared) && payload.is_some() == expected.is_some()",
+          "defect": "Accept a range hit whose point lookup disagrees."
+        },
+        "keyed_oracle_pair_replay_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_replay",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "records == ((second.1, flips), (first.1, flips))",
+          "replace": "records == ((second.1, false), (first.1, false))",
+          "defect": "Treat a replay as two no-ops when a repeated key changes parity twice."
         },
         "keyed_oracle_ordered_guard_reply_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply",
