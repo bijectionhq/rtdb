@@ -181,6 +181,34 @@ mod tests {
     }
 
     #[test]
+    fn a_deadline_wakes_each_live_wait_once_with_its_latest_waker() {
+        let clock = SimClock::new();
+        let [old, new, peer] = [(); 3].map(|_| Arc::new(Woken::default()));
+        let poll = |wait: &mut Pause<'_>, counter: &Arc<Woken>| {
+            wait.as_mut().poll(&mut Context::from_waker(&Waker::from(counter.clone())))
+        };
+        let delay = Duration::from_secs(2);
+        let deadline = clock.now() + delay;
+        let mut first = clock.sleep_until(deadline);
+        let mut second = clock.sleep_until(deadline);
+        let mut cancelled = clock.sleep_until(deadline);
+        assert!(poll(&mut first, &old).is_pending());
+        assert!(poll(&mut second, &peer).is_pending());
+        assert!(poll(&mut cancelled, &old).is_pending());
+        assert!(poll(&mut first, &new).is_pending());
+        drop(cancelled);
+
+        clock.step();
+        assert_eq!(clock.elapsed(), delay);
+        let wakes = || [&old, &new, &peer].map(|counter| counter.0.load(Ordering::SeqCst));
+        assert_eq!(wakes(), [0, 1, 1]);
+        assert!(poll(&mut first, &new).is_ready());
+        assert!(poll(&mut second, &peer).is_ready());
+        clock.step();
+        assert_eq!(wakes(), [0, 1, 1]);
+    }
+
+    #[test]
     fn the_wall_clock_goes_with_the_virtual_time_and_its_skew() {
         let clock = Arc::new(SimClock::new());
         let wall = SimWall::new(clock.clone(), 100);

@@ -1015,9 +1015,11 @@
       "test": "rust/crates/host/src/health/checks.rs::public_readiness_follows_the_listener_lifecycle"
     },
     "rust/crates/sim/src/clock.rs::poll": {
-      "test": "rust/crates/sim/src/clock.rs::a_step_ends_the_earliest_wait_alone_and_a_dropped_wait_holds_no_seat"
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/sim/src/clock.rs::a_deadline_wakes_each_live_wait_once_with_its_latest_waker"
     },
     "rust/crates/sim/src/clock.rs::spawn": {
+      "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/sim/src/clock.rs::a_task_refused_outside_the_runtime_can_be_spawned_and_cancelled_inside_it"
     },
     "rust/crates/sim/src/handle.rs::now": {

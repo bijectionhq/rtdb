@@ -7,7 +7,7 @@
 \* rust/crates/fold-persisted (catalog/pages/read.rs, durable_roots/fetch.rs,
 \*   persisted/page_reader.rs,
 \*   persisted/visible.rs, read.rs),
-\* rust/crates/{read (read/series.rs), sim (handle.rs), embedded (inline.rs, upkeep.rs)},
+\* rust/crates/{read (read/series.rs), sim (clock.rs, handle.rs), embedded (inline.rs, upkeep.rs)},
 \* rust/crates/read-tiers (disk_cache.rs, peer_cache.rs),
 \* rust/crates/lineage (lineage/fork_fence/gate.rs),
 \* rust/crates/blob (io_region.rs, spaces.rs),
@@ -61,6 +61,60 @@ SpawnOwnership ==
       IN /\ waiting.replies = 0 /\ wrong = waiting
          /\ done.handle = directory /\ done.replies = 1
          /\ RunTask(done, owner, TRUE) = done
+
+\* SimClock returns the original task outside a runtime.
+\* On its single thread, dropping Spawned between polls aborts unfinished work.
+SimSpawn(tasks, inside) ==
+  IF inside THEN [returned |-> {}, running |-> tasks, replies |-> 0]
+  ELSE [returned |-> tasks, running |-> {}, replies |-> 0]
+
+SimPoll(job, ready) ==
+  IF ready /\ job.running # {} THEN [job EXCEPT !.running = {}, !.replies = @ + 1]
+  ELSE job
+
+SimSpawnOwnership ==
+  \A task \in {1, 2}, dropAt \in 0..2 :
+    LET refused == SimSpawn({task}, FALSE)
+        retry == SimSpawn(refused.returned, TRUE)
+        abort(job, at) == IF dropAt = at THEN [job EXCEPT !.running = {}] ELSE job
+        waiting == abort(SimPoll(abort(retry, 0), FALSE), 1)
+        done == abort(SimPoll(waiting, TRUE), 2)
+    IN /\ refused.returned = {task} /\ SimPoll(refused, TRUE) = refused
+       /\ retry.returned = {} /\ retry.running = {task}
+       /\ waiting.replies = 0
+       /\ done.replies = (IF dropAt = 2 THEN 1 ELSE 0)
+       /\ done.running = {}
+       /\ SimPoll(done, TRUE) = done
+
+\* Two seats suffice to distinguish equal deadlines from either strict order.
+\* A second poll replaces the waker at the same seat before the clock steps.
+SleepPoll(line, seat, deadline, waker) ==
+  IF deadline <= line.now THEN line
+  ELSE [line EXCEPT !.sleepers =
+          {s \in @ : s.seat # seat} \cup {[seat |-> seat, due |-> deadline, wake |-> waker]}]
+
+ClockStep(line) ==
+  IF line.sleepers = {} THEN [line EXCEPT !.woken = {}]
+  ELSE LET first == CHOOSE s \in line.sleepers : \A t \in line.sleepers : s.due <= t.due
+           due == {s \in line.sleepers : s.due <= first.due}
+       IN [now |-> first.due, sleepers |-> line.sleepers \ due, woken |-> {s.wake : s \in due}]
+
+SimSleepWakeups ==
+  \A a, b \in 1..2, cancel \in BOOLEAN :
+    LET empty == [now |-> 0, sleepers |-> {}, woken |-> {}]
+        both == SleepPoll(SleepPoll(empty, 0, a, "old"), 1, b, "other")
+        replaced == SleepPoll(both, 0, a, "new")
+        live == IF cancel THEN [replaced EXCEPT !.sleepers = {s \in @ : s.seat # 0}] ELSE replaced
+        first == ClockStep(live)
+        second == ClockStep(first)
+    IN /\ first.now = (IF cancel \/ b < a THEN b ELSE a)
+       /\ ("new" \in first.woken) <=> (~cancel /\ a <= b)
+       /\ ("other" \in first.woken) <=> (b <= a \/ cancel)
+       /\ first.woken \cap second.woken = {}
+       /\ first.woken \cup second.woken = (IF cancel THEN {"other"} ELSE {"new", "other"})
+       /\ second.now = (IF cancel \/ a < b THEN b ELSE a)
+       /\ second.sleepers = {}
+       /\ SleepPoll(second, 1, b, "again") = second
 
 \* Upkeep::start creates a capacity-one wake channel. Its worker drains a
 \* queued wake even after disconnect, but disconnect interrupts a retry pause.
