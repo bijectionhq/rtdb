@@ -64,8 +64,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/date_shift.rs",
-          "find": "    match unit {\n        TimeUnit::Second => 1_000_000_000,\n        TimeUnit::Millisecond => 1_000_000,\n        TimeUnit::Microsecond => 1_000,\n        TimeUnit::Nanosecond => 1,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n    out == ticks",
-          "replace": "    match unit {\n        TimeUnit::Second => 1_000_000_000,\n        TimeUnit::Millisecond => 1_000,\n        TimeUnit::Microsecond => 1_000,\n        TimeUnit::Nanosecond => 1,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n    out == ticks"
+          "find": "fn tick_nanos(unit: TimeUnit) -> i128 {\n    match unit {\n        TimeUnit::Second => 1_000_000_000,\n        TimeUnit::Millisecond => 1_000_000,\n        TimeUnit::Microsecond => 1_000,\n        TimeUnit::Nanosecond => 1,\n    }\n}",
+          "replace": "fn tick_nanos(unit: TimeUnit) -> i128 {\n    match unit {\n        TimeUnit::Second => 1_000_000_000,\n        TimeUnit::Millisecond => 1_000,\n        TimeUnit::Microsecond => 1_000,\n        TimeUnit::Nanosecond => 1,\n    }\n}"
         }
       ],
       "expect": [

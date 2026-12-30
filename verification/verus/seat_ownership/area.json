@@ -321,8 +321,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/tenure.rs",
-          "find": "            Permit::Unborn { version: at } => *at == version,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl SealOver",
-          "replace": "            Permit::Unborn { .. } => true,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl SealOver"
+          "find": "            Permit::Unborn { version: at } => *at == version,\n        }\n    }",
+          "replace": "            Permit::Unborn { .. } => true,\n        }\n    }"
         }
       ],
       "expect": [

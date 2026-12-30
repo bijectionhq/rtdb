@@ -334,8 +334,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/operator_type.rs",
-          "find": "precision: shape.precision, scale: shape.scale, bit_width: shape.bit_width }),\n        None => None,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == number_result",
-          "replace": "precision: shape.scale, scale: shape.scale, bit_width: shape.bit_width }),\n        None => None,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == number_result"
+          "find": "fn rest_type(precision: i32, scale: i32, bit_width: u16) -> Option<Number> {\n    match remainder_shape(precision, scale, bit_width) {\n        Some(shape) => Some(Number::Decimal { precision: shape.precision, scale: shape.scale, bit_width: shape.bit_width }),\n        None => None,\n    }\n}",
+          "replace": "fn rest_type(precision: i32, scale: i32, bit_width: u16) -> Option<Number> {\n    match remainder_shape(precision, scale, bit_width) {\n        Some(shape) => Some(Number::Decimal { precision: shape.scale, scale: shape.scale, bit_width: shape.bit_width }),\n        None => None,\n    }\n}"
         }
       ],
       "expect": [

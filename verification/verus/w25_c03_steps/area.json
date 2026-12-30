@@ -57,7 +57,7 @@
   "controls": {
     "settled_marker_is_zero": {
       "defect": "Report position zero instead of the settled marker.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "find": "{ self.at }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl Held", "replace": "{ 0 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl Held"}],
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "find": "pub fn at(&self) -> u64 { self.at }", "replace": "pub fn at(&self) -> u64 { 0 }"}],
       "expect": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "function": "at", "category": "postcondition not satisfied"}]
     },
     "archive_at_cut_is_local": {

@@ -821,8 +821,8 @@
       "mutate": [
         {
           "file": "rust/crates/keys/src/keyrings/keyring/keyring_step.rs",
-          "find": "|| byte == 45 || byte == 46 || byte == 95\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures out <==> all_plain",
-          "replace": "|| byte == 45 || byte == 46 || byte == 47 || byte == 95\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures out <==> all_plain"
+          "find": "pub(super) fn plain_byte(byte: u8) -> bool {\n    (48 <= byte && byte <= 57) || (65 <= byte && byte <= 90) || (97 <= byte && byte <= 122)\n        || byte == 45 || byte == 46 || byte == 95\n}",
+          "replace": "pub(super) fn plain_byte(byte: u8) -> bool {\n    (48 <= byte && byte <= 57) || (65 <= byte && byte <= 90) || (97 <= byte && byte <= 122)\n        || byte == 45 || byte == 46 || byte == 47 || byte == 95\n}"
         }
       ],
       "expect": [

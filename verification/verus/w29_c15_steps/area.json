@@ -73,8 +73,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/history_pin_w29_step.rs",
-          "find": "        Some(end) => end < expires,\n        None => true,\n    }\n}\n\n/// Whether a record",
-          "replace": "        Some(end) => end <= expires,\n        None => true,\n    }\n}\n\n/// Whether a record"
+          "find": "pub(super) fn outlasts(known: Option<i64>, expires: i64) -> bool {\n    match known {\n        Some(end) => end < expires,\n        None => true,\n    }\n}",
+          "replace": "pub(super) fn outlasts(known: Option<i64>, expires: i64) -> bool {\n    match known {\n        Some(end) => end <= expires,\n        None => true,\n    }\n}"
         }
       ],
       "expect": [

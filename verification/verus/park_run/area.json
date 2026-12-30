@@ -63,8 +63,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
-          "find": "    Next::Ask(act, ParkRun { stage })\n}\n\n#[cfg",
-          "replace": "    Next::Ask(act, ParkRun { stage: Stage::Reporting })\n}\n\n#[cfg"
+          "find": "fn go<P, C, D, F>(act: Act<P, C, D>, stage: Stage<D, F>) -> Turn<P, C, D, F> {\n    Next::Ask(act, ParkRun { stage })\n}",
+          "replace": "fn go<P, C, D, F>(act: Act<P, C, D>, stage: Stage<D, F>) -> Turn<P, C, D, F> {\n    Next::Ask(act, ParkRun { stage: Stage::Reporting })\n}"
         }
       ],
       "expect": [

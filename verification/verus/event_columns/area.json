@@ -188,8 +188,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/event_columns.rs",
-          "find": "            Self::EventOrdinal => 14,\n            Self::Other => 15,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl PartialEq for EventColumn {",
-          "replace": "            Self::EventOrdinal => 14,\n            Self::Other => 14,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl PartialEq for EventColumn {"
+          "find": "fn tag(self) -> u8 {\n        match self {\n            Self::Iid => 0,\n            Self::SystemFrom => 1,\n            Self::ValidFrom => 2,\n            Self::ValidTo => 3,\n            Self::Op => 4,\n            Self::Recency => 5,\n            Self::EntityKey => 6,\n            Self::CommitPosition => 7,\n            Self::Origin => 8,\n            Self::EventPosition => 9,\n            Self::Units => 11,\n            Self::RetryHorizon => 12,\n            Self::KeyCheck => 13,\n            Self::EventOrdinal => 14,\n            Self::Other => 15,\n        }\n    }",
+          "replace": "fn tag(self) -> u8 {\n        match self {\n            Self::Iid => 0,\n            Self::SystemFrom => 1,\n            Self::ValidFrom => 2,\n            Self::ValidTo => 3,\n            Self::Op => 4,\n            Self::Recency => 5,\n            Self::EntityKey => 6,\n            Self::CommitPosition => 7,\n            Self::Origin => 8,\n            Self::EventPosition => 9,\n            Self::Units => 11,\n            Self::RetryHorizon => 12,\n            Self::KeyCheck => 13,\n            Self::EventOrdinal => 14,\n            Self::Other => 14,\n        }\n    }"
         }
       ],
       "expect": [

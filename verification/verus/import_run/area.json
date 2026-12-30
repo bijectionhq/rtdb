@@ -65,8 +65,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs",
-          "find": "    Next::Ask(act, ImportRun { stage })\n}\n\n#[cfg",
-          "replace": "    Next::Ask(act, ImportRun { stage: Stage::Settling })\n}\n\n#[cfg"
+          "find": "fn go<K, W, H, P, F>(act: Act<K, W, H>, stage: Stage<F>) -> Turn<K, W, H, P, F> {\n    Next::Ask(act, ImportRun { stage })\n}",
+          "replace": "fn go<K, W, H, P, F>(act: Act<K, W, H>, stage: Stage<F>) -> Turn<K, W, H, P, F> {\n    Next::Ask(act, ImportRun { stage: Stage::Settling })\n}"
         }
       ],
       "expect": [

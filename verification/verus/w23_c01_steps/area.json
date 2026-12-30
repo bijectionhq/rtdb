@@ -61,8 +61,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
-          "find": "    elapsed >= least\n}\n\n/// The turn",
-          "replace": "    true\n}\n\n/// The turn"
+          "find": "pub(super) fn has_lasted(elapsed: u128, least: u128) -> bool {\n    elapsed >= least\n}",
+          "replace": "pub(super) fn has_lasted(elapsed: u128, least: u128) -> bool {\n    true\n}"
         }
       ],
       "expect": [
@@ -248,8 +248,8 @@
       "mutate": [
         {
           "file": "rust/crates/text/src/letters/letters_step.rs",
-          "find": "    code == 0x27 || code == 0x2E || code == 0x3A || code == 0x5E || code == 0x60\n}\n\n/// Where",
-          "replace": "    code == 0x2E || code == 0x3A || code == 0x5E || code == 0x60\n}\n\n/// Where"
+          "find": "pub(super) fn ascii_passed_over(code: u32) -> bool {\n    code == 0x27 || code == 0x2E || code == 0x3A || code == 0x5E || code == 0x60\n}",
+          "replace": "pub(super) fn ascii_passed_over(code: u32) -> bool {\n    code == 0x2E || code == 0x3A || code == 0x5E || code == 0x60\n}"
         }
       ],
       "expect": [

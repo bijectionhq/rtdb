@@ -68,8 +68,8 @@
       "mutate": [
         {
           "file": "rust/crates/index/src/router_rules.rs",
-          "find": "-> bool { now < deadline }\n\n/// Activates",
-          "replace": "-> bool { now <= deadline }\n\n/// Activates"
+          "find": "pub fn before_deadline(now: i64, deadline: i64) -> bool { now < deadline }",
+          "replace": "pub fn before_deadline(now: i64, deadline: i64) -> bool { now <= deadline }"
         }
       ],
       "expect": [

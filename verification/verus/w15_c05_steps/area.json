@@ -463,8 +463,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/hash/vector_step.rs",
-          "find": "    acc.wrapping_add(lane.wrapping_mul(0x85eb_ca77u32)).rotate_left(13).wrapping_mul(0x9e37_79b1u32)\n}\n\n/// The four",
-          "replace": "    acc\n}\n\n/// The four"
+          "find": "pub(super) fn lane_round(acc: u32, lane: u32) -> u32 {\n    acc.wrapping_add(lane.wrapping_mul(0x85eb_ca77u32)).rotate_left(13).wrapping_mul(0x9e37_79b1u32)\n}",
+          "replace": "pub(super) fn lane_round(acc: u32, lane: u32) -> u32 {\n    acc\n}"
         }
       ],
       "expect": [
@@ -531,8 +531,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/hash/vector_step.rs",
-          "find": "    hash.wrapping_add(lane.wrapping_mul(0xc2b2_ae3du32)).rotate_left(17).wrapping_mul(0x27d4_eb2fu32)\n}\n\n/// The hash one last",
-          "replace": "    hash\n}\n\n/// The hash one last"
+          "find": "pub(super) fn word_round(hash: u32, lane: u32) -> u32 {\n    hash.wrapping_add(lane.wrapping_mul(0xc2b2_ae3du32)).rotate_left(17).wrapping_mul(0x27d4_eb2fu32)\n}",
+          "replace": "pub(super) fn word_round(hash: u32, lane: u32) -> u32 {\n    hash\n}"
         }
       ],
       "expect": [
@@ -548,8 +548,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/hash/vector_step.rs",
-          "find": "    hash.wrapping_add((value as u32).wrapping_mul(0x1656_67b1u32)).rotate_left(11).wrapping_mul(0x9e37_79b1u32)\n}\n\n/// Spreads",
-          "replace": "    hash\n}\n\n/// Spreads"
+          "find": "pub(super) fn byte_round(hash: u32, value: u8) -> u32 {\n    hash.wrapping_add((value as u32).wrapping_mul(0x1656_67b1u32)).rotate_left(11).wrapping_mul(0x9e37_79b1u32)\n}",
+          "replace": "pub(super) fn byte_round(hash: u32, value: u8) -> u32 {\n    hash\n}"
         }
       ],
       "expect": [
@@ -565,8 +565,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/hash/vector_step.rs",
-          "find": "    second ^ (second >> 16u32)\n}\n\n/// The hash of a truth",
-          "replace": "    second\n}\n\n/// The hash of a truth"
+          "find": "pub(super) fn avalanche(hash: u32) -> u32 {\n    let first = (hash ^ (hash >> 15u32)).wrapping_mul(0x85eb_ca77u32);\n    let second = (first ^ (first >> 13u32)).wrapping_mul(0xc2b2_ae3du32);\n    second ^ (second >> 16u32)\n}",
+          "replace": "pub(super) fn avalanche(hash: u32) -> u32 {\n    let first = (hash ^ (hash >> 15u32)).wrapping_mul(0x85eb_ca77u32);\n    let second = (first ^ (first >> 13u32)).wrapping_mul(0xc2b2_ae3du32);\n    second\n}"
         }
       ],
       "expect": [
@@ -1075,8 +1075,8 @@
       "mutate": [
         {
           "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
-          "find": "{ last } else { end },\n        None => end,\n    }\n}\n\n/// Whether a statement",
-          "replace": "{ end } else { last },\n        None => end,\n    }\n}\n\n/// Whether a statement"
+          "find": "pub fn later_end(held: Option<i64>, end: i64) -> i64 {\n    match held {\n        Some(last) => if last >= end { last } else { end },\n        None => end,\n    }\n}",
+          "replace": "pub fn later_end(held: Option<i64>, end: i64) -> i64 {\n    match held {\n        Some(last) => if last >= end { end } else { last },\n        None => end,\n    }\n}"
         }
       ],
       "expect": [

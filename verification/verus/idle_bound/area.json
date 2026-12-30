@@ -244,8 +244,8 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
-          "find": "        None => true,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fresh",
-          "replace": "        None => false,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fresh"
+          "find": "fn is_unasked(nonce: &Option<[u8; 32]>) -> bool {\n    match nonce {\n        Some(nonce) => same(nonce, &ZERO_NONCE),\n        None => true,\n    }\n}",
+          "replace": "fn is_unasked(nonce: &Option<[u8; 32]>) -> bool {\n    match nonce {\n        Some(nonce) => same(nonce, &ZERO_NONCE),\n        None => false,\n    }\n}"
         }
       ],
       "expect": [
@@ -363,8 +363,8 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
-          "find": "            return true;\n        }\n        i += 1;\n    }\n    false\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == needed",
-          "replace": "            return true;\n        }\n        i += 1;\n    }\n    true\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == needed"
+          "find": "        if among[i].0 == segment.0 {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(among@[i as int] == segment); }\n            return true;\n        }\n        i += 1;\n    }\n    false\n}",
+          "replace": "        if among[i].0 == segment.0 {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(among@[i as int] == segment); }\n            return true;\n        }\n        i += 1;\n    }\n    true\n}"
         }
       ],
       "expect": [

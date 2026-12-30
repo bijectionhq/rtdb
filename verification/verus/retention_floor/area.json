@@ -272,8 +272,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
-          "find": "        Some(raised) => if held < raised { raised } else { held },\n        None => held,\n    }\n}\n\n/// The lowest version that `after`",
-          "replace": "        Some(_) => held,\n        None => held,\n    }\n}\n\n/// The lowest version that `after`"
+          "find": "        i += 1;\n    }\n    match raised {\n        Some(raised) => if held < raised { raised } else { held },\n        None => held,\n    }\n}",
+          "replace": "        i += 1;\n    }\n    match raised {\n        Some(_) => held,\n        None => held,\n    }\n}"
         }
       ],
       "expect": [

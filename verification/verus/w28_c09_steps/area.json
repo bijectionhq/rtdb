@@ -575,8 +575,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/unread_cell_step.rs",
-          "find": "-> RowRead<M, E> {\n    match mark {\n        Some(place) => RowRead::Unread(place),\n        None => RowRead::Whole,\n    }\n}\n\n/// The place",
-          "replace": "-> RowRead<M, E> {\n    match mark {\n        Some(_) => RowRead::Whole,\n        None => RowRead::Whole,\n    }\n}\n\n/// The place"
+          "find": "pub(crate) fn as_read<M, E>(mark: Option<M>) -> RowRead<M, E> {\n    match mark {\n        Some(place) => RowRead::Unread(place),\n        None => RowRead::Whole,\n    }\n}",
+          "replace": "pub(crate) fn as_read<M, E>(mark: Option<M>) -> RowRead<M, E> {\n    match mark {\n        Some(_) => RowRead::Whole,\n        None => RowRead::Whole,\n    }\n}"
         }
       ],
       "expect": [

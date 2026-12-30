@@ -93,8 +93,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
-          "find": "        None => true,\n        Some(through) => through < erase,\n    }\n}\n\n/// Whether the sketches of a table last",
-          "replace": "        None => true,\n        Some(through) => through <= erase,\n    }\n}\n\n/// Whether the sketches of a table last"
+          "find": "pub fn must_drop(dropped: Option<i64>, erase: i64) -> bool {\n    match dropped {\n        None => true,\n        Some(through) => through < erase,\n    }\n}",
+          "replace": "pub fn must_drop(dropped: Option<i64>, erase: i64) -> bool {\n    match dropped {\n        None => true,\n        Some(through) => through <= erase,\n    }\n}"
         }
       ],
       "expect": [

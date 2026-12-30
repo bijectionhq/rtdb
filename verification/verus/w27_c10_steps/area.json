@@ -89,8 +89,8 @@
       "mutate": [
         {
           "file": "rust/crates/telemetry/src/otlp_step.rs",
-          "find": "{ Answered::Later } else { Answered::Refused }\n}\n\n#[",
-          "replace": "{ Answered::Later } else { Answered::Later }\n}\n\n#["
+          "find": "if is_retried(code) { Answered::Later } else { Answered::Refused }\n}",
+          "replace": "if is_retried(code) { Answered::Later } else { Answered::Later }\n}"
         }
       ],
       "expect": [

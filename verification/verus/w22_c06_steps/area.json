@@ -157,8 +157,8 @@
       "mutate": [
         {
           "file": "rust/crates/submit/src/submit/envelope_step.rs",
-          "find": "        Some(SubmissionPlan::Exceeded) => None,\n    }\n}\n\n#[",
-          "replace": "        Some(SubmissionPlan::Exceeded) => Some(Admission::Retained),\n    }\n}\n\n#["
+          "find": "pub(crate) fn admission(plan: Option<SubmissionPlan>, expects_versions: bool) -> Option<Admission> {\n    match plan {\n        None => Some(Admission::Retained),\n        Some(SubmissionPlan::Inline) => Some(Admission::Inline { expects_versions }),\n        Some(SubmissionPlan::Exceeded) => None,\n    }\n}",
+          "replace": "pub(crate) fn admission(plan: Option<SubmissionPlan>, expects_versions: bool) -> Option<Admission> {\n    match plan {\n        None => Some(Admission::Retained),\n        Some(SubmissionPlan::Inline) => Some(Admission::Inline { expects_versions }),\n        Some(SubmissionPlan::Exceeded) => Some(Admission::Retained),\n    }\n}"
         }
       ],
       "expect": [
@@ -191,8 +191,8 @@
       "mutate": [
         {
           "file": "rust/crates/submit/src/submit/envelope_step.rs",
-          "find": "        None => usize::MAX,\n    }\n}\n\n#[",
-          "replace": "        None => 0,\n    }\n}\n\n#["
+          "find": "pub(crate) fn measured(encoded: Option<u64>) -> usize {\n    match encoded {\n        Some(bytes) => if bytes <= usize::MAX as u64 { bytes as usize } else { usize::MAX },\n        None => usize::MAX,\n    }\n}",
+          "replace": "pub(crate) fn measured(encoded: Option<u64>) -> usize {\n    match encoded {\n        Some(bytes) => if bytes <= usize::MAX as u64 { bytes as usize } else { usize::MAX },\n        None => 0,\n    }\n}"
         }
       ],
       "expect": [

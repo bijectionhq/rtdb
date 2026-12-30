@@ -125,8 +125,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/peer/refusal_step.rs",
-          "find": "{ if now > from { now - from } else { 0 } }\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]",
-          "replace": "{ if from > now { from - now } else { 0 } }\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]"
+          "find": "fn passed(from: u64, now: u64) -> u64 { if now > from { now - from } else { 0 } }",
+          "replace": "fn passed(from: u64, now: u64) -> u64 { if from > now { from - now } else { 0 } }"
         }
       ],
       "expect": [

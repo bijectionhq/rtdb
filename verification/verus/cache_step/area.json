@@ -131,8 +131,8 @@
       "mutate": [
         {
           "file": "rust/crates/read-tiers/src/cache_step.rs",
-          "find": "-> bool { brought.live && brought.unrevoked && brought.vacant }\n\n/// Whether the disk",
-          "replace": "-> bool { brought.live && brought.vacant }\n\n/// Whether the disk"
+          "find": "pub fn keeps(brought: Brought) -> bool { brought.live && brought.unrevoked && brought.vacant }",
+          "replace": "pub fn keeps(brought: Brought) -> bool { brought.live && brought.vacant }"
         }
       ],
       "expect": [
@@ -148,8 +148,8 @@
       "mutate": [
         {
           "file": "rust/crates/read-tiers/src/cache_step.rs",
-          "find": "-> bool { brought.live && brought.unrevoked && brought.vacant }\n\n/// Whether the disk",
-          "replace": "-> bool { brought.unrevoked && brought.vacant }\n\n/// Whether the disk"
+          "find": "pub fn keeps(brought: Brought) -> bool { brought.live && brought.unrevoked && brought.vacant }",
+          "replace": "pub fn keeps(brought: Brought) -> bool { brought.unrevoked && brought.vacant }"
         }
       ],
       "expect": [
@@ -165,8 +165,8 @@
       "mutate": [
         {
           "file": "rust/crates/read-tiers/src/cache_step.rs",
-          "find": "Some(forgotten) => forgotten < at, None => true }\n}\n\n/// How often",
-          "replace": "Some(forgotten) => forgotten <= at, None => true }\n}\n\n/// How often"
+          "find": "pub fn outlives(at: u64, forgotten: Option<u64>) -> bool {\n    match forgotten { Some(forgotten) => forgotten < at, None => true }\n}",
+          "replace": "pub fn outlives(at: u64, forgotten: Option<u64>) -> bool {\n    match forgotten { Some(forgotten) => forgotten <= at, None => true }\n}"
         }
       ],
       "expect": [

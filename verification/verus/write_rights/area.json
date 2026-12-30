@@ -325,8 +325,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/rights/set.rs",
-          "find": "            Self::Erase => 9,\n            Self::Export => 10,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl RightSet",
-          "replace": "            Self::Erase => 1,\n            Self::Export => 10,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl RightSet"
+          "find": "const fn ordinal(self) -> u16 {\n        match self {\n            Self::Read => 0,\n            Self::Write => 1,\n            Self::HandoffWriter => 2,\n            Self::ReadFootprint => 3,\n            Self::RetirePool => 6,\n            Self::Erase => 9,\n            Self::Export => 10,\n        }\n    }",
+          "replace": "const fn ordinal(self) -> u16 {\n        match self {\n            Self::Read => 0,\n            Self::Write => 1,\n            Self::HandoffWriter => 2,\n            Self::ReadFootprint => 3,\n            Self::RetirePool => 6,\n            Self::Erase => 1,\n            Self::Export => 10,\n        }\n    }"
         }
       ],
       "expect": [

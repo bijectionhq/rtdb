@@ -68,8 +68,8 @@
     "join_time_keeps_left_upper": {
       "mutate": [{
         "file": "rust/crates/format/src/trie/summary_step.rs",
-        "find": "        upper: if left.upper >= right.upper {\n            left.upper\n        } else {\n            right.upper\n        },\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(result =>\n    ensures\n        covers_iid",
-        "replace": "        upper: left.upper,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(result =>\n    ensures\n        covers_iid"
+        "find": "fn join_time(left: Bounds<i64>, right: Bounds<i64>) -> Bounds<i64> {\n    Bounds {\n        lower: if left.lower <= right.lower {\n            left.lower\n        } else {\n            right.lower\n        },\n        upper: if left.upper >= right.upper {\n            left.upper\n        } else {\n            right.upper\n        },\n    }\n}",
+        "replace": "fn join_time(left: Bounds<i64>, right: Bounds<i64>) -> Bounds<i64> {\n    Bounds {\n        lower: if left.lower <= right.lower {\n            left.lower\n        } else {\n            right.lower\n        },\n        upper: left.upper,\n    }\n}"
       }],
       "expect": [{
         "file": "rust/crates/format/src/trie/summary_step.rs",

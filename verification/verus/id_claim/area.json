@@ -43,7 +43,7 @@
     },
     "import_forgets_which_answer_it_awaits": {
       "defect": "Every request waits for the source lookup answer regardless of its act.",
-      "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs", "find": "    Next::Ask(act, ImportRun { stage })\n}\n\n#[cfg", "replace": "    Next::Ask(act, ImportRun { stage: Stage::Looking })\n}\n\n#[cfg"}],
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs", "find": "fn go<K, W, H, P, F>(act: Act<K, W, H>, stage: Stage<F>) -> Turn<K, W, H, P, F> {\n    Next::Ask(act, ImportRun { stage })\n}", "replace": "fn go<K, W, H, P, F>(act: Act<K, W, H>, stage: Stage<F>) -> Turn<K, W, H, P, F> {\n    Next::Ask(act, ImportRun { stage: Stage::Looking })\n}"}],
       "expect": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs", "function": "go", "category": "postcondition not satisfied"}]
     },
     "import_retries_a_failed_lookup": {
