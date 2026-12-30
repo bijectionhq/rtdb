@@ -196,7 +196,17 @@ impl RetainedBasis {
     }
 }
 
-fn read_only() -> Anomaly { Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write in a read-only transaction") }
+fn write_refusal(reason: transaction_step::WriteRefusal) -> Anomaly {
+    let message = transaction_step::refusal_message(
+        reason,
+        "Cannot write with a pinned CLOCK_TIME",
+        "Cannot write: the transactions of this session are set to READ ONLY",
+        "Cannot write in a read-only transaction",
+    );
+    Anomaly::from_code(crate::errors::READ_ONLY_TX, message)
+}
+
+fn read_only() -> Anomaly { write_refusal(transaction_step::WriteRefusal::TransactionReadOnly) }
 
 /// Refuses what a transaction of this access would write.
 fn require_access(scope: &Scope) -> Result<()> {
@@ -618,18 +628,13 @@ impl SessionState {
     /// Whether the session set the access of its transactions to read-only, or to read-write.
     fn set_read_only(&self) -> Option<bool> { transaction_step::default_read_only(self.settings().default_access()) }
     fn lone_access(&self, work: Lone) -> Result<Opens> {
-        use transaction_step::WriteRefusal;
-        transaction_step::lone_permission(work, self.clock().is_fixed(), self.set_read_only()).map_err(|reason| match reason {
-            WriteRefusal::Pinned => Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write with a pinned CLOCK_TIME"),
-            WriteRefusal::ReadOnly => Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write: the transactions of this session are set to READ ONLY"),
-        })
+        transaction_step::lone_permission(work, self.clock().is_fixed(), self.set_read_only()).map_err(write_refusal)
     }
     /// Refuses a write under a pinned clock, in a read-only transaction, and outside a transaction where the session set its
     /// transactions to read-only.
     pub fn require_write(&self) -> Result<()> {
-        if !self.txn.is_open() { return self.lone_access(Lone::Writes).map(drop); }
-        self.require_live_clock()?;
-        require_access(&self.scope())
+        let current = self.txn.scope().map(|scope| scope.access);
+        transaction_step::write_permission(current, self.clock().is_fixed(), self.set_read_only()).map_err(write_refusal)
     }
     /// Whether the open transaction is read-only, or else one that begins now: `SHOW transaction_read_only`.
     pub(crate) fn shows_read_only(&self) -> bool {
@@ -947,7 +952,7 @@ impl SessionState {
     }
     pub fn require_live_clock(&self) -> Result<()> {
         session_state_step::live_write_clock(self.clock().is_fixed())
-            .map_err(|()| Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write with a pinned CLOCK_TIME"))
+            .map_err(|()| write_refusal(transaction_step::WriteRefusal::Pinned))
     }
     pub async fn execute_bound_dml(
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>, reuse_plan: bool,

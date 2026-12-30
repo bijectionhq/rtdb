@@ -149605,6 +149605,12 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "required": {
+        "rtdb_session::txn::ClientKey::as_bytes": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::ClientKey::nonce": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::ClientKey::not_after": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::submission_key::SubmissionKey::not_after": "rust/crates/session/src/txn.rs",
+        "rtdb_session::session::state::transaction_step::write_permission": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::refusal_message": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::stage_access": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::returning_access": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::characteristic_access": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -150071,6 +150077,62 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_client_empty_wire": {
+          "function": "rtdb_session::txn::ClientKey::as_bytes",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "{ self.identity.as_bytes() }",
+          "replace": "{ &[] }",
+          "defect": "Drop the canonical retry identity."
+        },
+        "session_client_tagged_nonce": {
+          "function": "rtdb_session::txn::ClientKey::nonce",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "{ self.identity.nonce() }",
+          "replace": "{ self.identity.as_bytes() }",
+          "defect": "Include the horizon prefix in the caller nonce."
+        },
+        "session_client_epoch": {
+          "function": "rtdb_session::txn::ClientKey::not_after",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "{ self.identity.horizon() }",
+          "replace": "{ Timestamp(0) }",
+          "defect": "Expire every client key at the epoch."
+        },
+        "session_submission_epoch": {
+          "function": "rtdb_session::txn::submission_key::SubmissionKey::not_after",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "{ self.identity().not_after() }",
+          "replace": "{ Timestamp(0) }",
+          "defect": "Ignore the horizon of the selected submission identity."
+        },
+        "session_write_pinned_open": {
+          "function": "rtdb_session::session::state::transaction_step::write_permission",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(_) if pinned => Err(WriteRefusal::Pinned)",
+          "replace": "Some(_) if pinned => Ok(())",
+          "defect": "Allow writes under a pinned clock in an open transaction."
+        },
+        "session_write_default_override": {
+          "function": "rtdb_session::session::state::transaction_step::write_permission",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "lone_permission(Lone::Writes, pinned, default_ro)",
+          "replace": "lone_permission(Lone::Writes, pinned, None)",
+          "defect": "Ignore a read-only session default outside a transaction."
+        },
+        "session_write_read_only_open": {
+          "function": "rtdb_session::session::state::transaction_step::write_permission",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Err(()) => Err(WriteRefusal::TransactionReadOnly)",
+          "replace": "Err(()) => Ok(())",
+          "defect": "Allow writes inside an explicitly read-only transaction."
+        },
+        "session_write_wrong_scope": {
+          "function": "rtdb_session::session::state::transaction_step::refusal_message",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "WriteRefusal::TransactionReadOnly => transaction",
+          "replace": "WriteRefusal::TransactionReadOnly => session",
+          "defect": "Blame the session default for an explicit transaction restriction."
+        },
         "session_stage_access_scope": {
           "function": "rtdb_session::session::state::transaction_step::stage_access",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",

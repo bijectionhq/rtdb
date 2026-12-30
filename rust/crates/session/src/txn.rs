@@ -12,6 +12,11 @@
 //! - [`Standing::InDoubt`] is absorbing within the call: only a recorded decision under the key answers it, so every
 //!   undecided end after a send of unknown fate reports `MAY_HAVE_APPLIED` ([`Submitting::settle`]).
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use rtdb_domain::retry_identity::deadline;
+
 use rtdb_value::error::public;
 use std::future::Future;
 use std::time::Duration;
@@ -70,6 +75,7 @@ pub const SERIALIZATION_FAILURE: Code = crate::errors::SERIALIZATION_FAILURE;
 /// field can change. The client sends the same identity for every retry of one logical transaction, and never mints
 /// another key for one whose outcome is unknown.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub struct ClientKey {
     identity: BoundedIdentity,
 }
@@ -92,13 +98,34 @@ impl ClientKey {
         ))?;
         Ok(Self { identity })
     }
+}
 
+#[cfg(verus_keep_ghost)]
+verus! {
+impl ClientKey {
+    pub closed spec fn wire(&self) -> Seq<u8> { self.identity.wire() }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ClientKey {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
     pub fn as_bytes(&self) -> &[u8] { self.identity.as_bytes() }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires deadline(self.wire()) is Some,
+        ensures out@ == self.wire().skip(8),
+    ))]
     pub fn nonce(&self) -> &[u8] { self.identity.nonce() }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires deadline(self.wire()) is Some,
+        ensures deadline(self.wire()) == Some(out), out.0 >= 0,
+    ))]
     pub fn not_after(&self) -> Timestamp { self.identity.horizon() }
+}
 
+impl ClientKey {
     /// The key that a native call under this one commits under.
     pub fn native_ledger_key(&self) -> RetryIdentity { self.ledger_key(KeyKind::Native) }
 
@@ -148,9 +175,24 @@ impl SubmissionKey {
             }
         })
     }
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl SubmissionKey {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires match *self {
+            SubmissionKey::Client(key) => deadline(key.wire()) is Some,
+            SubmissionKey::Session(key) => deadline(key.wire()) is Some,
+        },
+        ensures out.0 >= 0, match *self {
+            SubmissionKey::Client(key) => deadline(key.wire()) == Some(out),
+            SubmissionKey::Session(key) => deadline(key.wire()) == Some(out),
+        },
+    ))]
     pub fn not_after(&self) -> Timestamp { self.identity().not_after() }
+}
 
+impl SubmissionKey {
     /// A failure of the commit before its key was looked up. An earlier call can have applied the write under a client key.
     /// A right that is missing now was perhaps there for that call.
     pub(crate) fn unasked(&self, error: Anomaly) -> WriteEnd { WriteEnd::before(error, unasked_step::unasked(self.resumable())) }

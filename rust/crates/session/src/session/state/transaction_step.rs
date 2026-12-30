@@ -365,6 +365,44 @@ pub(super) fn commit_plan(stands: Stands, failure: Option<FailedBy>) -> CommitAc
 pub(super) enum WriteRefusal {
     Pinned,
     ReadOnly,
+    TransactionReadOnly,
+}
+
+/// An open transaction overrides the session default, but never a pinned clock.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Err(WriteRefusal::Pinned) <==> pinned,
+    out == Err(WriteRefusal::TransactionReadOnly) <==> !pinned && current == Some(Opens::ReadOnly),
+    out == Err(WriteRefusal::ReadOnly) <==> !pinned && current is None && default_ro == Some(true),
+    out is Ok <==> !pinned && match current {
+        Some(access) => !(access is ReadOnly),
+        None => default_ro != Some(true),
+    },
+))]
+pub(super) fn write_permission(current: Option<Opens>, pinned: bool, default_ro: Option<bool>) -> Result<(), WriteRefusal> {
+    match current {
+        None => match lone_permission(Lone::Writes, pinned, default_ro) {
+            Ok(_) => Ok(()),
+            Err(reason) => Err(reason),
+        },
+        Some(_) if pinned => Err(WriteRefusal::Pinned),
+        Some(access) => match write_access(access) {
+            Ok(()) => Ok(()),
+            Err(()) => Err(WriteRefusal::TransactionReadOnly),
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    reason is Pinned ==> out == clock,
+    reason is ReadOnly ==> out == session,
+    reason is TransactionReadOnly ==> out == transaction,
+))]
+pub(super) fn refusal_message<T>(reason: WriteRefusal, clock: T, session: T, transaction: T) -> T {
+    match reason {
+        WriteRefusal::Pinned => clock,
+        WriteRefusal::ReadOnly => session,
+        WriteRefusal::TransactionReadOnly => transaction,
+    }
 }
 
 /// When both restrictions apply the pinned clock explains the refusal.
