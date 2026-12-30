@@ -184,6 +184,325 @@
     "proof::laws::a_skipped_decision_is_not_shown": "verification/verus/fold/laws.rs"
   },
   "controls": {
+    "tip_records_epoch_as_head": {
+      "defect": "The tip records the writer epoch as the log position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "Self { database, epoch, head }",
+          "replace": "Self { database, epoch, head: epoch.0 }"
+        }
+      ],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "tip_reports_epoch_as_head": {
+      "defect": "The tip reports its epoch when asked for its position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "fn head(&self) -> u64 { self.head }",
+          "replace": "fn head(&self) -> u64 { self.epoch.0 }"
+        }
+      ],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "head", "category": "postcondition not satisfied"}]
+    },
+    "opening_requires_a_later_record": {
+      "defect": "Opening refuses a root installed exactly at the tip.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "if opened <= self.head",
+          "replace": "if opened < self.head"
+        }
+      ],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "opens", "category": "postcondition not satisfied"}]
+    },
+    "recovery_ignores_later_claim": {
+      "defect": "Recovery protects only the acknowledged position when a settled claim landed later.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "Some(last) if last > acknowledged => last,",
+          "replace": "Some(last) if last > acknowledged => acknowledged,"
+        }
+      ],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "recovers", "category": "postcondition not satisfied"}]
+    },
+    "kept_head_stops_at_root": {
+      "defect": "The kept tip reports the opening position even when the log has advanced.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "fn head(&self) -> u64 { self.tip.head }",
+          "replace": "fn head(&self) -> u64 { match self.opened { Some(at) => at, None => self.tip.head } }"
+        }
+      ],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "head", "category": "postcondition not satisfied"}]
+    },
+    "serving_rejects_installed_image": {
+      "defect": "A replay cannot serve when its image cut equals the installed root position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "if replayed.image() > opened",
+          "replace": "if replayed.image() >= opened"
+        }
+      ],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "serving", "category": "postcondition not satisfied"}]
+    },
+    "serving_returns_position_as_epoch": {
+      "defect": "The serving token reports the head as the writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "fn epoch(&self) -> u64 { self.tip.epoch.0 }",
+          "replace": "fn epoch(&self) -> u64 { self.tip.head }"
+        }
+      ],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "epoch", "category": "postcondition not satisfied"}]
+    },
+    "serving_loses_owner": {
+      "defect": "The serving token returns a fixed database identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "fn database(&self) -> DatabaseId { self.tip.database }",
+          "replace": "fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "database", "category": "postcondition not satisfied"}]
+    },
+    "serving_denies_own_replay": {
+      "defect": "The contract claims that the replay returned by the token differs from the one it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "ensures *out == self.replay()",
+          "replace": "ensures *out != self.replay()"
+        }
+      ],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "replayed", "category": "postcondition not satisfied"}]
+    },
+    "serving_returns_image_as_head": {
+      "defect": "The serving token reports the image cut instead of the replayed end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "proof! { use_type_invariant(self); }\n        self.tip.head",
+          "replace": "proof! { use_type_invariant(self); }\n        self.replayed.image()"
+        }
+      ],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "head", "category": "postcondition not satisfied"}]
+    },
+    "start_ignores_acknowledgement": {
+      "defect": "A writer starts with an acknowledged end that differs from its prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "self.captures(prefix_head) && self.captures(acknowledged)",
+          "replace": "self.captures(prefix_head)"
+        }
+      ],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "starts", "category": "postcondition not satisfied"}]
+    },
+    "capture_accepts_older_prefix": {
+      "defect": "A serving token accepts a prefix that ends before its tip.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "prefix_head == self.tip.head",
+          "replace": "prefix_head <= self.tip.head"
+        }
+      ],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "captures", "category": "postcondition not satisfied"}]
+    },
+    "leaf_tag_is_top": {
+      "defect": "A leaf name with only the high bit set passes as a top page.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "    seq & TOP_PAGE_SEQ == TOP_PAGE_SEQ\n}",
+          "replace": "    seq & LEAF_PAGE_SEQ == LEAF_PAGE_SEQ\n}"
+        }
+      ],
+      "expect": [{"file": "rust/crates/catalog/src/page_names/readback.rs", "function": "top", "category": "postcondition not satisfied"}]
+    },
+    "child_accepts_unissued_ordinal": {
+      "defect": "The next unissued local ordinal counts as a child.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "!local || seq - LEAF_PAGE_SEQ < next",
+          "replace": "!local || seq - LEAF_PAGE_SEQ <= next"
+        }
+      ],
+      "expect": [{"file": "rust/crates/catalog/src/page_names/readback.rs", "function": "child", "category": "postcondition not satisfied"}]
+    },
+    "sequence_drops_cut": {
+      "defect": "Every cut receives the first top page name.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "requires seq == (TOP_PAGE_SEQ | through);\n    }\n    seq\n}",
+          "replace": "requires seq == (TOP_PAGE_SEQ | through);\n    }\n    TOP_PAGE_SEQ\n}"
+        }
+      ],
+      "expect": [{"file": "rust/crates/catalog/src/page_names/readback.rs", "function": "sequence", "category": "postcondition not satisfied"}]
+    },
+    "digest_accepts_first_byte": {
+      "defect": "Matching first bytes suffice for digest equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "if equal { assert(left@ =~= right@); }\n    }\n    equal",
+          "replace": "if equal { assert(left@ =~= right@); }\n    }\n    left[0] == right[0]"
+        }
+      ],
+      "expect": [{"file": "rust/crates/catalog/src/page_names/readback.rs", "function": "same_digest", "category": "postcondition not satisfied"}]
+    },
+    "control_record_moves_cut": {
+      "defect": "A control record above the cut advances it as a decision would.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/quiet.rs",
+          "find": "fn moved(moves_cut: bool, at: u64, before: u64) -> u64 {\n    if moves_cut && before < at",
+          "replace": "fn moved(moves_cut: bool, at: u64, before: u64) -> u64 {\n    if before < at"
+        }
+      ],
+      "expect": [{"file": "rust/crates/tx/src/replay/quiet.rs", "function": "moved", "category": "postcondition not satisfied"}]
+    },
+    "owned_frame_has_no_run": {
+      "defect": "A position owned by a run is claimed to have no owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "assert(exists |j: int| owns_at(runs, p, j));",
+          "replace": "assert(!(exists |j: int| owns_at(runs, p, j)));"
+        }
+      ],
+      "expect": [{"file": "rust/crates/tx/src/replay/frame_index.rs", "function": "found", "category": "assertion failed"}]
+    },
+    "vacancy_has_a_digest": {
+      "defect": "A gap at the insertion pivot is claimed to contain a digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "assert forall |i: int| !owns_at(runs, p, i) by {}",
+          "replace": "assert(lookup(runs, p).is_some());"
+        }
+      ],
+      "expect": [{"file": "rust/crates/tx/src/replay/frame_index.rs", "function": "vacant", "category": "assertion failed"}]
+    },
+    "insert_loses_digest": {
+      "defect": "The newly inserted position is claimed to have no digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "found(result, q, pivot);\n            assert(r.value(q) =~= r.bytes@);",
+          "replace": "found(result, q, pivot);\n            assert(lookup(result, q).is_none());"
+        }
+      ],
+      "expect": [{"file": "rust/crates/tx/src/replay/frame_index.rs", "function": "inserted", "category": "assertion failed"}]
+    },
+    "trim_excludes_floor": {
+      "defect": "Trimming is claimed to remove the digest at the floor itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "assert(runs[i + n].valid());\n        assert(reduced(runs[i + n], kept[i], floor));",
+          "replace": "assert(runs[i + n].valid());\n        assert(reduced(runs[i + n], kept[i], floor));\n        assert(kept[i].base > floor);"
+        }
+      ],
+      "expect": [{"file": "rust/crates/tx/src/replay/frame_index.rs", "function": "trimmed", "category": "assertion failed"}]
+    },
+    "cursor_gap_has_digest": {
+      "defect": "A cursor with no owner at its position is claimed to have a digest there.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "assert forall |j: int| !owns_at(runs, p, j) by {}",
+          "replace": "assert(lookup(runs, p).is_some());"
+        }
+      ],
+      "expect": [{"file": "rust/crates/tx/src/replay/frame_index.rs", "function": "missing", "category": "assertion failed"}]
+    },
+    "copy_omits_last_frame": {
+      "defect": "The copied length excludes the digest at the inclusive upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "let data = prior + part;",
+          "replace": "let data = prior + part;\n    assert(data.len() == (last - first) * 32);"
+        }
+      ],
+      "expect": [{"file": "rust/crates/tx/src/replay/frame_index.rs", "function": "copied", "category": "assertion failed"}]
+    },
+    "entry_invisible_at_own_version": {
+      "defect": "An appended entry is claimed to be invisible at its own version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "assert(entries.push(entry).last() == entry);",
+          "replace": "assert(entries.push(entry).last() == entry);\n    assert(standing(entries.push(entry), entry.0.0).is_none());"
+        }
+      ],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "function": "entered", "category": "assertion failed"}]
+    },
+    "retention_discards_last_visible_entry": {
+      "defect": "Retention is claimed to empty the line when its last entry is at or below the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "assert(kept(entries, floor).last() == entries.last());",
+          "replace": "assert(kept(entries, floor).len() == 0);"
+        }
+      ],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "function": "kept_reads", "category": "assertion failed"}]
+    },
+    "visits_stop_before_head": {
+      "defect": "A nonempty replay span is claimed to end one position before its head.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/laws.rs",
+          "find": "assert(span(start, head).last() == head);",
+          "replace": "assert(span(start, head).last() == before);"
+        }
+      ],
+      "expect": [{"file": "verification/verus/fold/laws.rs", "function": "visited_state", "category": "assertion failed"}]
+    },
+    "last_visit_changes_only_left": {
+      "defect": "Agreement is claimed when only one state takes the final visit.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/foldable_log.rs",
+          "find": "assert(log.agree(each(l, visits.last()), each(r, visits.last())));",
+          "replace": "assert(log.agree(each(l, visits.last()), r));"
+        }
+      ],
+      "expect": [{"file": "verification/verus/fold/foldable_log.rs", "function": "replay_agrees", "category": "assertion failed"}]
+    },
+    "record_leaves_peer_unchanged": {
+      "defect": "A record applied to one state alone is claimed to preserve agreement.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/foldable_log.rs",
+          "find": "log.step_homomorphism(left, right, event);",
+          "replace": "log.step_homomorphism(left, right, event);\n        assert(log.agree(each(left, event), right));"
+        }
+      ],
+      "expect": [{"file": "verification/verus/fold/foldable_log.rs", "function": "records_keep", "category": "assertion failed"}]
+    },
+    "visit_at_image_applies_record": {
+      "defect": "A visit at the image cut is claimed to apply its record a second time.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/foldable_log.rs",
+          "find": "if position > image { log.step_homorphism(left, right, records[position - 1]); }",
+          "replace": "if position > image { log.step_homomorphism(left, right, records[position - 1]); }\n        if 0 < position && position == image && position <= records.len() {\n            assert(each(left, position) == log.step(left, records[position - 1]));\n        }"
+        }
+      ],
+      "expect": [{"file": "verification/verus/fold/foldable_log.rs", "function": "visits_keep", "category": "assertion failed"}]
+    },
     "the_log_head_is_taken_as_the_frontier": {
       "defect": "The aligned frontier is judged in place of the raw log head.",
       "mutate": [
