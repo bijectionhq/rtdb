@@ -13,6 +13,21 @@
     "proof::laws::an_owed_erase_needs_the_same_root": "verification/verus/warm_prefix/laws.rs"
   },
   "controls": {
+    "law_omit_prefix_head": {
+      "defect": "Leave the last reused position outside both replay ranges.",
+      "mutate": [{"file": "verification/verus/warm_prefix/laws.rs", "find": "warm.image->0 < at <= warm.head", "replace": "warm.image->0 < at < warm.head"}],
+      "expect": [{"file": "verification/verus/warm_prefix/laws.rs", "function": "a_reused_prefix_leaves_no_gap", "category": "assertion failed"}]
+    },
+    "law_reject_matching_epoch": {
+      "defect": "Reject a fitting prefix from the winning epoch.",
+      "mutate": [{"file": "verification/verus/warm_prefix/laws.rs", "find": "warm.epoch > won.epoch", "replace": "warm.epoch >= won.epoch"}],
+      "expect": [{"file": "verification/verus/warm_prefix/laws.rs", "function": "a_prefix_of_another_log_is_not_reused", "category": "assertion failed"}]
+    },
+    "law_erase_assumes_same_root": {
+      "defect": "Claim the roots coincide while checking an inherited erase across roots.",
+      "mutate": [{"file": "verification/verus/warm_prefix/laws.rs", "find": "reusable(warm, won, false, Some(branch))", "replace": "reusable(warm, won, true, Some(branch))"}],
+      "expect": [{"file": "verification/verus/warm_prefix/laws.rs", "function": "an_owed_erase_needs_the_same_root", "category": "assertion failed"}]
+    },
     "leave_a_gap_after_the_root": {
       "defect": "The contract and implementation both allow the reused image to start beyond the won root.",
       "mutate": [

@@ -16,6 +16,21 @@
     "proof::laws::an_empty_slice_at_the_end_fits": "verification/verus/slice_bound/laws.rs"
   },
   "controls": {
+    "law_index_includes_length": {
+      "defect": "Admit the index just past the last element.",
+      "mutate": [{"file": "verification/verus/slice_bound/laws.rs", "find": "requires i < length,", "replace": "requires i <= length,"}],
+      "expect": [{"file": "verification/verus/slice_bound/laws.rs", "function": "an_admitted_slice_indexes_inside_its_source", "category": "assertion failed"}]
+    },
+    "law_exact_fit_refused": {
+      "defect": "Classify an exact fit as an overrun.",
+      "mutate": [{"file": "verification/verus/slice_bound/laws.rs", "find": "length as int > total as int", "replace": "length as int >= total as int"}],
+      "expect": [{"file": "verification/verus/slice_bound/laws.rs", "function": "a_slice_past_its_source_is_refused", "category": "assertion failed"}]
+    },
+    "law_one_byte_at_end": {
+      "defect": "Read one byte at the exclusive end of the source.",
+      "mutate": [{"file": "verification/verus/slice_bound/laws.rs", "find": "within(total, 0, total)", "replace": "within(total, 1, total)"}],
+      "expect": [{"file": "verification/verus/slice_bound/laws.rs", "function": "an_empty_slice_at_the_end_fits", "category": "assertion failed"}]
+    },
     "length_ignored": {
       "defect": "The bound checks only the start, so a slice from the last item reaches past its source.",
       "mutate": [

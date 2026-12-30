@@ -37,6 +37,26 @@
     "proof::submission::GuardedWrite::with_expected_incarnation": "rust/crates/tx-derive/src/model/submission.rs"
   },
   "controls": {
+    "law_default_writes": {
+      "defect": "Require write rights for an empty branch.",
+      "mutate": [{"file": "verification/verus/guarded_write/laws.rs", "find": "assert(!used.writes && !used.erases);", "replace": "assert(used.writes && !used.erases);"}],
+      "expect": [{"file": "verification/verus/guarded_write/laws.rs", "function": "the_default_branch_needs_no_write_or_erase_rights", "category": "assertion failed"}]
+    },
+    "law_unbound_incarnation_accepted": {
+      "defect": "Accept an incarnation binding without a submission.",
+      "mutate": [{"file": "verification/verus/guarded_write/laws.rs", "find": "assert(refused is Err);", "replace": "assert(refused is Ok);"}],
+      "expect": [{"file": "verification/verus/guarded_write/laws.rs", "function": "a_request_without_a_submission_takes_nothing", "category": "assertion failed"}]
+    },
+    "law_validation_erases": {
+      "defect": "Treat validation alone as an erase.",
+      "mutate": [{"file": "verification/verus/guarded_write/laws.rs", "find": "assert(!used.erases && !used.writes);", "replace": "assert(used.erases && !used.writes);"}],
+      "expect": [{"file": "verification/verus/guarded_write/laws.rs", "function": "a_request_that_only_validates_changes_nothing", "category": "assertion failed"}]
+    },
+    "law_erase_right_omitted": {
+      "defect": "Deny that a branch containing an erase needs erase rights.",
+      "mutate": [{"file": "verification/verus/guarded_write/laws.rs", "find": "assert(used.erases);", "replace": "assert(!used.erases);"}],
+      "expect": [{"file": "verification/verus/guarded_write/laws.rs", "function": "an_erase_is_told_wherever_it_stands", "category": "assertion failed"}]
+    },
     "the_default_branch_writes_a_row": {
       "defect": "Claim that the default branch has a row effect.",
       "mutate": [{"file": "rust/crates/tx-derive/src/model/effects.rs", "find": "ensures out.applies_nothing()", "replace": "ensures out.applies_nothing(), out.rows@.len() > 0"}],

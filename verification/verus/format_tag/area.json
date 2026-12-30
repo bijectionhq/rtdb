@@ -17,6 +17,21 @@
     "proof::format_tag::check": "rust/crates/storage-encoding/src/format_tag.rs"
   },
   "controls": {
+    "law_retain_tag_in_body": {
+      "defect": "Include the format tag in the returned body.",
+      "mutate": [{"file": "verification/verus/format_tag/laws.rs", "find": "assert(read@ == written);", "replace": "assert(read@ == stored@);"}],
+      "expect": [{"file": "verification/verus/format_tag/laws.rs", "function": "a_stored_body_is_read_back", "category": "assertion failed"}]
+    },
+    "law_same_version_refused": {
+      "defect": "Require rejection even when the two version tags agree.",
+      "mutate": [{"file": "verification/verus/format_tag/laws.rs", "find": "tag@ != other@,", "replace": "tag@ == other@,"}],
+      "expect": [{"file": "verification/verus/format_tag/laws.rs", "function": "another_version_is_refused", "category": "assertion failed"}]
+    },
+    "law_exact_tag_too_short": {
+      "defect": "Reject a complete tag with an empty body as truncated.",
+      "mutate": [{"file": "verification/verus/format_tag/laws.rs", "find": "stored@.len() < tag@.len()", "replace": "stored@.len() <= tag@.len()"}],
+      "expect": [{"file": "verification/verus/format_tag/laws.rs", "function": "a_short_object_is_refused", "category": "assertion failed"}]
+    },
     "an_early_nul_is_accepted": {
       "defect": "A tag with a NUL before its last byte passes the declaration check.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/format_tag.rs", "find": "return Err(TagIssue::EarlyNul);", "replace": "return Ok(());"}],

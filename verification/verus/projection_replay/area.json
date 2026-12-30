@@ -14,6 +14,21 @@
     "proof::laws::a_replay_that_ends_at_the_tip_took_each_position_once": "verification/verus/projection_replay/laws.rs"
   },
   "controls": {
+    "law_cover_excluded_claims": {
+      "defect": "Require the tip to cover excluded claims.",
+      "mutate": [{"file": "verification/verus/projection_replay/laws.rs", "find": "0 <= j < claims.len() && (#[trigger] claims@[j]).0", "replace": "0 <= j < claims.len() && !(#[trigger] claims@[j]).0"}],
+      "expect": [{"file": "verification/verus/projection_replay/laws.rs", "function": "a_tip_that_is_owed_covers_the_root_and_each_admitted_claim", "category": "assertion failed"}]
+    },
+    "law_charge_excluded_claim": {
+      "defect": "Count an excluded claim as admitted when computing the owed tip.",
+      "mutate": [{"file": "verification/verus/projection_replay/laws.rs", "find": "owed_tip(owed, false, claimed)", "replace": "owed_tip(owed, true, claimed)"}],
+      "expect": [{"file": "verification/verus/projection_replay/laws.rs", "function": "an_excluded_claim_owes_nothing", "category": "assertion failed"}]
+    },
+    "law_count_root_frame": {
+      "defect": "Count the root itself as a replayed frame.",
+      "mutate": [{"file": "verification/verus/projection_replay/laws.rs", "find": "assert(frames.len() == tip - root);", "replace": "assert(frames.len() == tip - root + 1);"}],
+      "expect": [{"file": "verification/verus/projection_replay/laws.rs", "function": "a_replay_that_ends_at_the_tip_took_each_position_once", "category": "assertion failed"}]
+    },
     "an_excluded_claim_is_owed": {
       "defect": "A claim that the log excluded raises the position that the log must hold, so a sound recovery is refused.",
       "mutate": [

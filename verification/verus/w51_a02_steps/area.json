@@ -21,6 +21,21 @@
     "proof::versions_w51_step::after_deletion": "rust/crates/blob/src/provider/versions/versions_w51_step.rs"
   },
   "controls": {
+    "law_stale_deletion_current": {
+      "defect": "Allow a stale exact version to reserve the last deletion.",
+      "mutate": [{"file": "verification/verus/w51_a02_steps/laws.rs", "find": "in_prefix && exact && fresh && latest", "replace": "in_prefix && exact && latest"}],
+      "expect": [{"file": "verification/verus/w51_a02_steps/laws.rs", "function": "last_deletion_requires_a_fresh_exact_version", "category": "postcondition not satisfied"}]
+    },
+    "law_reserve_current_twice": {
+      "defect": "Forget the current reservation when placing another latest version.",
+      "mutate": [{"file": "verification/verus/w51_a02_steps/laws.rs", "find": "position_for(latest, true)", "replace": "position_for(latest, false)"}],
+      "expect": [{"file": "verification/verus/w51_a02_steps/laws.rs", "function": "after_reserving_current", "category": "postcondition not satisfied"}]
+    },
+    "law_skip_duplicate_neighbor": {
+      "defect": "Skip a repeated neighbor instead of rejecting the listing.",
+      "mutate": [{"file": "verification/verus/w51_a02_steps/laws.rs", "find": "selected(true, false, false) == Err(())", "replace": "selected(true, false, false) == Ok(false)"}],
+      "expect": [{"file": "verification/verus/w51_a02_steps/laws.rs", "function": "repeated_neighbors_are_invalid", "category": "postcondition not satisfied"}]
+    },
     "w51-a02-unmarked-current": {
       "defect": "Reserve the last deletion for a version without a latest marker.",
       "mutate": [

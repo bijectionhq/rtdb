@@ -19,6 +19,21 @@
     "proof::laws::a_held_end_is_not_reported_again": "verification/verus/watch_opening/laws.rs"
   },
   "controls": {
+    "law_report_intermediate_commit": {
+      "defect": "Report an intermediate commit instead of the committed end.",
+      "mutate": [{"file": "verification/verus/watch_opening/laws.rs", "find": "assert(opening == Some(committed));", "replace": "assert(opening == Some(commit));"}],
+      "expect": [{"file": "verification/verus/watch_opening/laws.rs", "function": "a_commit_before_the_round_is_reported", "category": "assertion failed"}]
+    },
+    "law_repeat_starting_cut": {
+      "defect": "Append the starting cut for each advance.",
+      "mutate": [{"file": "verification/verus/watch_opening/laws.rs", "find": "out.push(position);", "replace": "out.push(cut);"}],
+      "expect": [{"file": "verification/verus/watch_opening/laws.rs", "function": "a_subscription_reports_every_advance_once", "category": "assertion failed"}]
+    },
+    "law_repeat_equal_end": {
+      "defect": "Report the held end again when the round makes no progress.",
+      "mutate": [{"file": "verification/verus/watch_opening/laws.rs", "find": "assert(opening is None);", "replace": "assert(opening == Some(held));"}],
+      "expect": [{"file": "verification/verus/watch_opening/laws.rs", "function": "a_held_end_is_not_reported_again", "category": "assertion failed"}]
+    },
     "opening_removed": {
       "defect": "The subscription starts at the sampled feed tail and never reports the commits before it.",
       "mutate": [

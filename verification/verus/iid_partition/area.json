@@ -22,6 +22,21 @@
     "proof::laws::child_membership_extends_parent_membership": "verification/verus/iid_partition/laws.rs"
   },
   "controls": {
+    "law_digit_past_end": {
+      "defect": "Select the digit just past the final IID digit.",
+      "mutate": [{"file": "verification/verus/iid_partition/laws.rs", "find": "base4_bucket(iid, 63)", "replace": "base4_bucket(iid, 64)"}],
+      "expect": [{"file": "verification/verus/iid_partition/laws.rs", "function": "every_iid_digit_can_be_selected", "category": "assertion failed"}]
+    },
+    "law_low_byte_in_high_range": {
+      "defect": "Include the last byte of bucket zero in the high range.",
+      "mutate": [{"file": "verification/verus/iid_partition/laws.rs", "find": "iid@[0] >= 64", "replace": "iid@[0] >= 63"}],
+      "expect": [{"file": "verification/verus/iid_partition/laws.rs", "function": "a_high_leading_byte_cannot_belong_to_bucket_zero", "category": "assertion failed"}]
+    },
+    "law_parent_alone_selects_child": {
+      "defect": "Accept a parent match without checking the child digit.",
+      "mutate": [{"file": "verification/verus/iid_partition/laws.rs", "find": "parent_order == Ordering::Equal && child@[depth] == bucket", "replace": "parent_order == Ordering::Equal || child@[depth] == bucket"}],
+      "expect": [{"file": "verification/verus/iid_partition/laws.rs", "function": "child_membership_extends_parent_membership", "category": "assertion failed"}]
+    },
     "accept_larger_iid_digit": {
       "defect": "A larger digit at the first mismatch counts as a path match.",
       "mutate": [{"file": "rust/crates/format/src/trie/partition_step.rs", "find": "return Ordering::Greater;", "replace": "return Ordering::Equal;"}],
