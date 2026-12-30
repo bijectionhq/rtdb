@@ -39,6 +39,11 @@
     "proof::laws::a_commit_that_the_judge_passes_changes_no_page": "verification/verus/page_note/laws.rs"
   },
   "controls": {
+    "a_page_drops_its_first_item_left": {
+      "defect": "A page ends without the first item that it left.",
+      "mutate": [{"file": "rust/crates/query/src/sections/page_note.rs", "find": "{ read.note(first) }", "replace": "{ read.note(None) }"}],
+      "expect": [{"file": "rust/crates/query/src/sections/page_note.rs", "function": "end_page", "category": "postcondition not satisfied"}]
+    },
     "singleton_idle": {
       "defect": "A single range counts as no work.",
       "mutate": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "find": "    count != 0\n}", "replace": "    count > 1\n}"}],

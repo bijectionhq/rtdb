@@ -158,6 +158,16 @@
     "proof::marker_bytes::nonzero_predecessor_marker": "rust/crates/history/src/basis/marker_bytes.rs"
   },
   "controls": {
+    "a_tip_tells_its_epoch": {
+      "defect": "A tip tells the epoch of its writer as its position.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "fn head(&self) -> u64 { self.head }", "replace": "fn head(&self) -> u64 { self.epoch.0 }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "head", "category": "postcondition not satisfied"}]
+    },
+    "a_serving_writer_stops_at_its_image": {
+      "defect": "The right to serve tells the cut of the opened image as its head.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "        self.tip.head\n    }", "replace": "        self.replayed.image()\n    }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "head", "category": "postcondition not satisfied"}]
+    },
     "a_word_swaps_its_first_two_bytes": {
       "defect": "The encoder writes the second byte of a word before the first.",
       "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "        (n >> 56) as u8, (n >> 48) as u8,", "replace": "        (n >> 48) as u8, (n >> 56) as u8,"}],

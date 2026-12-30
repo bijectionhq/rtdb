@@ -16,6 +16,11 @@
     "proof::laws::only_keys": "verification/verus/frame_keys/laws.rs"
   },
   "controls": {
+    "an_ascent_begins_behind_an_empty_key": {
+      "defect": "An ascent begins with an empty key already met.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/ascent.rs", "find": "Self { last: None }", "replace": "Self { last: Some(&[]) }"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/ascent.rs", "function": "new", "category": "postcondition not satisfied"}]
+    },
     "the_earlier_keys_are_unproved": {
       "defect": "Compare two ascending lists by their last keys alone.",
       "mutate": [{"file": "verification/verus/frame_keys/laws.rs", "find": "        one_order(p, q);\n        assert(a =~= p.push(x));\n", "replace": "        assert(a =~= p.push(x));\n"}],

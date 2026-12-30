@@ -112,6 +112,26 @@
     "proof::line_place::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs"
   },
   "controls": {
+    "a_fork_loses_its_audience": {
+      "defect": "A fork tells an audience digest of zeros.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth.rs", "find": "pub fn terms(self) -> BirthTerms { self.terms }", "replace": "pub fn terms(self) -> BirthTerms { BirthTerms { audience: AudienceDigest::new([0; 32]), ..self.terms } }"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth.rs", "function": "terms", "category": "postcondition not satisfied"}]
+    },
+    "a_forked_birth_hides_its_audience": {
+      "defect": "A birth that is a fork tells an audience digest of zeros.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth.rs", "find": "Self::Forked(fork) => fork.terms(),", "replace": "Self::Forked(fork) => BirthTerms { audience: AudienceDigest::new([0; 32]), ..fork.terms() },"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth.rs", "function": "terms", "category": "postcondition not satisfied"}]
+    },
+    "a_birth_states_a_fixed_statement": {
+      "defect": "Every birth tells one statement.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth.rs", "find": "{ self.terms().statement }", "replace": "{ match BirthStatement::new([1; 32]) { Some(other) => other, None => self.terms().statement } }"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth.rs", "function": "statement", "category": "postcondition not satisfied"}]
+    },
+    "a_birth_admits_a_fixed_audience": {
+      "defect": "Every birth tells one audience digest.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth.rs", "find": "{ self.terms().audience }", "replace": "{ AudienceDigest::new([0; 32]) }"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth.rs", "function": "audience", "category": "postcondition not satisfied"}]
+    },
     "a_restore_names_a_decision": {
       "defect": "Let a header that names a restore name a decision.",
       "mutate": [{"file": "verification/verus/signed_header/laws.rs", "find": "==> decision is None);", "replace": "==> decision is Some);"}],

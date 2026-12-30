@@ -39,6 +39,11 @@
     "proof::label_slots::leads_the_rest": "rust/crates/format/src/label_slots.rs"
   },
   "controls": {
+    "a_new_list_holds_a_tag": {
+      "defect": "A new list of tags holds one that nobody admitted.",
+      "mutate": [{"file": "rust/crates/format/src/label_slots.rs", "find": "{ Self { held: Vec::new() } }", "replace": "{ let mut held = Vec::new(); held.push([0; 32]); Self { held } }"}],
+      "expect": [{"file": "rust/crates/format/src/label_slots.rs", "function": "new", "category": "postcondition not satisfied"}]
+    },
     "a_new_list_of_tags_is_not_empty": {
       "defect": "A new list of tags is promised to hold one.",
       "mutate": [

@@ -207,6 +207,11 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "new_changes_charge_the_first_group": {
+      "defect": "New changes begin with a change of a group that no write reached.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "find": "Self { by_group: BTreeMap::new() }", "replace": "let mut by_group = BTreeMap::new(); by_group.insert(0, (1, 0)); Self { by_group }"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "function": "new", "category": "postcondition not satisfied"}]
+    },
     "a_word_swaps_its_first_two_bytes": {
       "defect": "The encoder writes the second byte of a word before the first.",
       "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "        (n >> 56) as u8, (n >> 48) as u8,", "replace": "        (n >> 48) as u8, (n >> 56) as u8,"}],

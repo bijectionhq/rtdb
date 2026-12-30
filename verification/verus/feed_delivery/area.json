@@ -155,6 +155,11 @@
     "proof::delivery::receipt_admitted": "rust/crates/changes/src/changes/delivery.rs"
   },
   "controls": {
+    "a_cut_page_says_it_is_whole": {
+      "defect": "A page says that it gives everything where it was cut.",
+      "mutate": [{"file": "rust/crates/query/src/changes/coverage.rs", "find": "pub fn reach(self) -> Reach { self.reach }", "replace": "pub fn reach(self) -> Reach { Reach::Whole }"}],
+      "expect": [{"file": "rust/crates/query/src/changes/coverage.rs", "function": "reach", "category": "postcondition not satisfied"}]
+    },
     "feed_delivery_advances_key": {
       "defect": "Lets a position follow itself.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "find": "previous.tx_id.0 < self.tx_id.0", "replace": "previous.tx_id.0 <= self.tx_id.0"}],

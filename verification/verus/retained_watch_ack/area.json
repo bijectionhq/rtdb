@@ -285,6 +285,16 @@
     "proof::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
   },
   "controls": {
+    "a_batch_forgets_that_its_rows_are_current": {
+      "defect": "Freshly staged rows are marked as no longer those of their record.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/batch.rs", "find": "        Self { judged, binding }\n", "replace": "        let mut judged = judged;\n        let record = Arc::clone(judged.record());\n        judged.settle(record, false);\n        Self { judged, binding }\n"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/batch.rs", "function": "new", "category": "postcondition not satisfied"}]
+    },
+    "a_retry_key_matches_any_other": {
+      "defect": "A retry key is compared with itself and matches any other.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs", "find": "same_slot(left.as_bytes(), None, right.as_bytes(), None)", "replace": "same_slot(left.as_bytes(), None, left.as_bytes(), None)"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs", "function": "same_key", "category": "postcondition not satisfied"}]
+    },
     "an_inherited_issuer_shares_nothing": {
       "defect": "An issuer found among the ancestors is reported as foreign.",
       "mutate": [{"file": "rust/crates/fold-core/src/ancestry.rs", "find": "                return Some(through);", "replace": "                return None;"}],

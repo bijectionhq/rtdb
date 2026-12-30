@@ -14267,3 +14267,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A throwaway text search counted each edit once in its source and found it in the function that must fail.
   The counts of these areas in `TRACE.md` were set from their registers by hand, not by its renderer.
   - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `compaction_heap`, `named_keys`, `retraction_cut`, `stamp_page`, `value_identity`, `whole_walk`.
+- **test(bindings): 19 tip, birth, heap, filter and page contracts of 11 areas are challenged (2026-12-30, by reading).** The controls of its area either missed the function, where another one shares its name, or changed its contract and never its body.
+  Each edit changes the body of one shipped function and leaves its contract alone.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
+  A throwaway text search counted each edit once in its source and found it in the function that must fail.
+  The counts of these areas in `TRACE.md` were set from their registers by hand, not by its renderer.
+  - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `adapter_submit_judge`, `feed_delivery`, `filter_meaning`, `frame_keys`, `label_slots`, `ordered_selection`, `page_note`, `restore_spans`, `retained_watch_ack`, `signed_header`, `system_time`.
