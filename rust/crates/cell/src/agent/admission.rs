@@ -8,7 +8,7 @@
 //! activations and paces rather than refusing, up to a bounded queue and wait.
 
 use bijection_effects::within as timeout;
-use rtdb_database::attached::AWAKE_IDLE_FOOTPRINT;
+use rtdb_database::attached::{AWAKE_IDLE_FOOTPRINT, PLACED_OPEN_FOOTPRINT};
 use std::{collections::BTreeMap, sync::Arc};
 use std::time::Duration;
 
@@ -61,8 +61,10 @@ pub fn max_open_for(memory_bytes: u64, per_open: u64) -> usize {
     slots_step::open_limit(slots_step::slots_of(memory_bytes, per_open), MIN_OPEN)
 }
 
-// Activating holds both current metadata and a candidate view.
-const ACTIVATION_FOOTPRINT: u64 = 2 * AWAKE_IDLE_FOOTPRINT;
+// Activation and placement overlap on the same replay work. Neither permit lasts for the idle tenure.
+const ACTIVATION_FOOTPRINT: u64 = PLACED_OPEN_FOOTPRINT;
+// Keeper creation is paced independently of the size of an idle handle.
+const GENESIS_BYTES_PER_SECOND_SLOT: u64 = 8 << 20;
 
 impl AdmissionOptions {
     /// The default limits for a node whose execution memory is `memory_bytes`.
@@ -76,7 +78,7 @@ impl AdmissionOptions {
             max_followed: max_open_for(memory_bytes, AWAKE_IDLE_FOOTPRINT),
             max_writes_in_flight: None,
             memory_per_open: AWAKE_IDLE_FOOTPRINT,
-            geneses_per_second: slots_step::slots_of(memory_bytes, AWAKE_IDLE_FOOTPRINT) as f64,
+            geneses_per_second: slots_step::slots_of(memory_bytes, GENESIS_BYTES_PER_SECOND_SLOT) as f64,
             prefix_reads_per_second: max_activations as f64,
             max_queued: slots_step::queue_limit(max_activations, queue_within.as_secs() as usize),
             queue_within,
@@ -431,13 +433,13 @@ mod tests {
 
     #[test]
     fn the_default_open_cap_is_the_nodes_memory_over_the_idle_footprint_with_a_floor() {
-        assert_eq!(max_open_for(512 << 20, AWAKE_IDLE_FOOTPRINT), 64);
-        assert_eq!(max_open_for(16 << 30, AWAKE_IDLE_FOOTPRINT), 2_048);
-        assert_eq!(max_open_for(16 << 20, AWAKE_IDLE_FOOTPRINT), MIN_OPEN);
-        assert_eq!(max_open_for(1 << 40, AWAKE_IDLE_FOOTPRINT), 131_072);
+        assert_eq!(max_open_for(512 << 20, AWAKE_IDLE_FOOTPRINT), 1_024);
+        assert_eq!(max_open_for(16 << 30, AWAKE_IDLE_FOOTPRINT), 32_768);
+        assert_eq!(max_open_for(1 << 20, AWAKE_IDLE_FOOTPRINT), MIN_OPEN);
+        assert_eq!(max_open_for(1 << 40, AWAKE_IDLE_FOOTPRINT), 2_097_152);
         let options = AdmissionOptions::for_memory(512 << 20);
-        assert_eq!((options.max_open, options.memory_per_open), (64, AWAKE_IDLE_FOOTPRINT));
-        assert_eq!(AdmissionOptions::default().max_open, 64, "the default node's 512 MiB");
+        assert_eq!((options.max_open, options.memory_per_open), (1_024, 512 << 10));
+        assert_eq!(AdmissionOptions::default().max_open, 1_024, "the default node's 512 MiB");
     }
 
     #[test]
@@ -445,6 +447,10 @@ mod tests {
         let memory = 512 << 20;
         let small = AdmissionOptions::for_memory(memory);
         let large = AdmissionOptions::for_memory(4 * memory);
+        assert_eq!((small.max_open, small.max_followed), (1_024, 1_024));
+        assert_eq!((small.max_activations, small.max_queued), (32, 960));
+        assert_eq!((small.geneses_per_second, small.prefix_reads_per_second), (64.0, 32.0));
+        assert_eq!(small.max_activations, rtdb_database::attached::placed_opens_for(memory));
         assert_eq!(large.max_activations, 4 * small.max_activations);
         assert_eq!(large.geneses_per_second, 4.0 * small.geneses_per_second);
         assert_eq!(large.prefix_reads_per_second, 4.0 * small.prefix_reads_per_second);

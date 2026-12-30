@@ -203,7 +203,7 @@ Each limit and each node or worker size is the first one stated of:
 The file states `quota_bytes`, `max_record_bytes`, `max_open_per_node`, the node and worker `min`, `max`, `cpu` and `memory`, the node's `disk_cache_max_size_bytes`, and the read followers' `followers.min`, `followers.max`, `followers.target` and task `cpu` and `memory`, and its `sources` cite where each number comes from.
 The release manifest publishes it as `pool_classes`, so a first pool is sized from RTDB's published defaults before any running pool publishes its envelope, and no client invents a number.
 No input sets anything of the followers (link:../rtdb-pool/README.adoc#followers[read followers]), and Terraform drops a `followers` field in a `pool_classes` entry without an error.
-`max_open_per_node` follows the node's memory (its memory limit over the 8 MiB awake idle footprint), so a class or pool that changes `node.memory` changes it too.
+`max_open_per_node` follows the node's memory (its memory limit over the 512 KiB awake idle footprint), so a class or pool that changes `node.memory` changes it too.
 
 [[retire]]
 === Retire a pool

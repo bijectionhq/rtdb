@@ -1262,6 +1262,9 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- After the last admitted use ends, its writer is due to park immediately.
 -- A serving seat's next visit is driven by progress or by a retry of outstanding work.
 -- The cell rolls no log. A roll happens inside Logkeeper under the writer's own epoch, and writes no standing.
+-- Default writer and follower limits each allow one idle seat per 512 KiB of execution memory, with a floor of eight seats.
+-- Activation and placement each allow one concurrent open per 16 MiB, with a floor of one.
+-- These limits count work in flight, including replay, and release that capacity after opening.
 -- When open seats reach capacity or available memory drops below the per-open threshold, residency evicts idle serving seats in oldest-idle LRU order before refusing an incoming wake with AwakeState overload.
 -- As open-seat utilization rises above 75%, effective idle-park deadlines tighten adaptively toward the minimum tick interval.
 -- A clean cold wake reuses the verified sealed head and runs independent read-only opening steps concurrently without redundant head observations or archive prefix scans.

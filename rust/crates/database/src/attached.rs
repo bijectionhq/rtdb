@@ -7,7 +7,7 @@ mod driver;
 mod open_limit;
 
 pub use driver::{LocalCatalogDriver, AttachmentPort, AttachmentOpenPermit};
-pub use open_limit::placed_opens_for;
+pub use open_limit::{AWAKE_IDLE_FOOTPRINT, PLACED_OPEN_FOOTPRINT, placed_opens_for};
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -255,12 +255,6 @@ mod placement_tests {
     }
 }
 
-/// Conservative memory allowance for an open database's retained metadata and live state.
-/// A read-only attachment allocates its queue and writer task only on its first ordered write.
-pub const AWAKE_IDLE_FOOTPRINT: u64 = 8 << 20;
-
-const _: () = assert!(open_limit::PLACED_OPEN_FOOTPRINT == 8 * AWAKE_IDLE_FOOTPRINT);
-
 /// Publishes writer attachments in the local serving catalog and owns its open reservations.
 #[async_trait::async_trait]
 pub trait LocalAttachments: Send + Sync {
@@ -280,11 +274,24 @@ pub trait LocalAttachments: Send + Sync {
 
 #[cfg(test)]
 mod capacity_tests {
-    use super::placed_opens_for;
+    use super::{AWAKE_IDLE_FOOTPRINT, AttachmentGeneration, DatabaseHandle, placed_opens_for};
+
+    #[test]
+    fn idle_handle_layout_leaves_room_for_the_seat_and_runtime_allocations() {
+        use rtdb_fold_persisted::{HeadState, IndexRows, catalog::{BoundedCatalog, HeadMemory}, history::DbHead};
+
+        let fixed = size_of::<DatabaseHandle>() + size_of::<AttachmentGeneration>()
+            + size_of::<rtdb_writer::WriterHandle>() + size_of::<HeadState>() + size_of::<IndexRows>()
+            + size_of::<DbHead>() + size_of::<BoundedCatalog>() + size_of::<HeadMemory>();
+        assert!(fixed <= AWAKE_IDLE_FOOTPRINT as usize / 4, "inline handle and metadata occupy {fixed} bytes");
+    }
 
     #[test]
     fn placed_open_limit_scales_with_execution_memory() {
         let memory = 512 << 20;
+        assert_eq!(placed_opens_for(memory), 32);
+        assert_eq!(placed_opens_for((32 << 20) - 1), 1);
+        assert_eq!(placed_opens_for(32 << 20), 2);
         assert_eq!(placed_opens_for(4 * memory), 4 * placed_opens_for(memory));
         assert_eq!(placed_opens_for(1), 1);
     }

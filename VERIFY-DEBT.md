@@ -320,7 +320,7 @@ A crate whose suite fails reopens the archived entries that cite it, which `git 
 - [ ] Whole-system scenarios ×5 and the `rtdb-acceptance` tiers against the built binary at the final SHA pair [L140].
   The planned handoff's `MEMBER_TTL` bound failed once under load, unexplained: on a failure, read the phase timeline to decide between a liveness gap and a bound that measures post-handoff work [L1929].
 - [ ] A cross-node segment read: a node reads and fences a segment another node placed [L135].
-- [ ] Measure the resident bytes of one awake idle database and replace the `AWAKE_IDLE_FOOTPRINT` estimate (8 MiB) and the `max_open_for` limit derived from it [L158].
+- [ ] Measure the resident bytes of one awake idle database and replace the `AWAKE_IDLE_FOOTPRINT` estimate (512 KiB) and the `max_open_for` limit derived from it [L158].
 - [ ] Census continuation space and publication cost at production cardinality (SC-SCALE-47) [L123].
 - [ ] Hosted certificate chains: the signed-stamp payload growth and the Beacon's size with a hosted keeper certificate chain, and the key-home policy assertions in the Terraform test environment [L5698] [L5708].
 - [ ] The `issuer` release job builds `rtdb-identity-issuer-0.0.0-<sha>-linux-arm64.zip` on its first CI run of main [L4132].

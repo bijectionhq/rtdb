@@ -33,7 +33,12 @@ pub(super) open spec fn is_part(of: (int, int)) -> bool {
 
 /// How many times `footprint` lies in `memory`, and once at least.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == within_usize(slots(memory, footprint)),
+    ensures
+        out == within_usize(slots(memory, footprint)),
+        footprint == 524_288 && out > 1 ==> out * 524_288 <= memory,
+        footprint == 524_288 && out < usize::MAX ==> memory < (out + 1) * 524_288,
+        footprint == 16_777_216 && out > 1 ==> out * 16_777_216 <= memory,
+        footprint == 16_777_216 && out < usize::MAX ==> memory < (out + 1) * 16_777_216,
 ))]
 pub(super) fn slots_of(memory: u64, footprint: u64) -> usize {
     let each = if footprint == 0 { 1 } else { footprint };

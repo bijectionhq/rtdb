@@ -3,7 +3,7 @@
   "sources": {
     "limits.quota_bytes": "1 GiB: RTDB's own working value for a pool's retained bytes per database, the one RTDB's fixtures run (rust/crates/cell-membership/src/pool_envelope.rs, rust/crates/log/src/limits.rs, aws/terraform/rtdb-pool/tests/pool.tftest.hcl). No design sizes it; E14 owes its measurement.",
     "limits.max_record_bytes": "1 MiB: RTDB's own working record bound, the one RTDB's fixtures run (rust/crates/cell-membership/src/pool_envelope.rs, rust/crates/log/src/limits.rs).",
-    "limits.max_open_per_node": "384: a node's memory limit (0.75 x its 4096 MiB task, rtdb-pool main.tf memory_limit) over the awake idle footprint of 8 MiB (rust/crates/database/src/attached.rs AWAKE_IDLE_FOOTPRINT and rust/crates/cell/src/agent/admission.rs max_open_for); rendered as the node's maxHoldings. Change it with node.memory.",
+    "limits.max_open_per_node": "6144: a node's memory limit (0.75 x its 4096 MiB task, rtdb-pool main.tf memory_limit) over the awake idle footprint of 512 KiB (rust/crates/database/src/attached/open_limit.rs AWAKE_IDLE_FOOTPRINT and rust/crates/cell/src/agent/admission.rs max_open_for); rendered as the node's maxHoldings. Change it with node.memory.",
     "node": "min 3, max 12, cpu 2048, memory 4096: rtdb-pool's node service defaults (OD-SP14, R8). max is the pool's maxNodes. disk_cache_max_size_bytes 8 GiB: the budget of the node's disk cache (diskCache.maxSizeBytes), RTDB's own working value, owed to measurement (E14); the task's ephemeral storage follows it (rtdb-pool main.tf).",
     "worker": "min 2, max 8, cpu 2048, memory 4096: rtdb-pool's worker service defaults (OD-SP14, R8).",
     "followers": "The read follower service's floor, ceiling and band (R13, R13b: RTDB alone sizes followers from the read demand its nodes observe) and its task size. min 0: the pool's nodes publish its demand (rtdb.pool.bounded_reads.count, every client read bounded by its own cut they route, to a follower or to their own replica), and they always run, so the series exists with no follower and the service scales from zero on it (rtdb-pool main.tf, step scaling); with no follower, nodes serve every bounded read themselves. Follower reads are bounded since fd-linear (5940455fd4). max 12: the default node ceiling (node.max), since a follower serves only what its pool's nodes relay; no envelope measures follower capacity, so it is owed to measurement (E14). target 200: bounded reads per second per follower, the width of each follower's demand band, owed to measurement on the same footing, since no RTDB benchmark measures a follower's bounded read throughput. cpu 1024, memory 4096: rtdb-pool's follower task size (73781ffb55).",
@@ -12,7 +12,7 @@
   "metrics_agent": {"port": 9090},
   "classes": {
     "default": {
-      "limits": {"quota_bytes": 1073741824, "max_record_bytes": 1048576, "max_open_per_node": 384},
+      "limits": {"quota_bytes": 1073741824, "max_record_bytes": 1048576, "max_open_per_node": 6144},
       "node": {"min": 3, "max": 12, "cpu": 2048, "memory": 4096, "disk_cache_max_size_bytes": 8589934592},
       "worker": {"min": 2, "max": 8, "cpu": 2048, "memory": 4096},
       "followers": {"min": 0, "max": 12, "target": 200, "cpu": 1024, "memory": 4096}
