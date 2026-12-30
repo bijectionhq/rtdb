@@ -87443,6 +87443,55 @@
         "rust/crates/frame-evidence/src/writer_evidence/path.rs"
       ],
       "controls": {
+        "restore_empty_page": {
+          "function": "rtdb_frame_evidence::retained_step::page_fits",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "    count <= PAGE_RESTORES\n",
+          "replace": "    count > 0 && count <= PAGE_RESTORES\n",
+          "defect": "Refuse a page without a restore."
+        },
+        "restore_zero_floor_as_birth": {
+          "function": "rtdb_frame_evidence::chain_page::ClaimedEnd::ends_at_birth",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "matches!(Self::terminal(floor), Self::Birth)",
+          "replace": "matches!(floor, None | Some(0))",
+          "defect": "Take a retained floor at zero for a birth."
+        },
+        "chain_page_accepts_an_unread_entry": {
+          "function": "rtdb_frame_evidence::chain_page::ChainPage::read",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "return Err(Refused::Entry(error));",
+          "replace": "let _ = error;\n                    return Ok(page);",
+          "defect": "End a page at an entry that does not open, and accept it."
+        },
+        "restored_backlink_loses_its_predecessor": {
+          "function": "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::backlink",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "self.link(), self.predecessor(), self.marker_position.0,",
+          "replace": "self.link(), None, self.marker_position.0,",
+          "defect": "End the chain at an entry that names an earlier marker."
+        },
+        "batch_is_always_committed": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::committed",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "self.seal.committed()",
+          "replace": "true",
+          "defect": "Report a batch past the commit position as committed."
+        },
+        "batch_returns_its_digest_as_chain": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::chain",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "self.seal.seal().chain",
+          "replace": "self.seal.seal().batch_digest",
+          "defect": "Give the digest of a batch for its chain."
+        },
+        "evidence_check_accepts_an_unshown_commit": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::check",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "settle(signed, &stated, shown, replayed)",
+          "replace": "settle(signed, &stated, shown, true)",
+          "defect": "Accept a signature without a shown commit for a first answer."
+        },
         "a_batch_ends_in_the_first_segment": {
           "function": "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::end",
           "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
@@ -141533,6 +141582,286 @@
         "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
       },
       "controls": {
+        "a_later_writer_owns_the_park": {
+          "function": "rtdb_reclaim_ledger::collection::edit::ParkAdmission::belongs_to",
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "{ self.epoch == epoch }",
+          "replace": "{ self.epoch <= epoch }",
+          "defect": "Let a later writer use the admission of an earlier one."
+        },
+        "an_absent_root_is_staged": {
+          "function": "rtdb_reclaim_ledger::collection::edit::Edited::staged",
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "if self.next.holds(root) { Some(StagedRoot { database, epoch, root }) } else { None }",
+          "replace": "Some(StagedRoot { database, epoch, root })",
+          "defect": "Give evidence of a hold for a root that the register does not hold."
+        },
+        "a_staged_root_loses_its_digest": {
+          "function": "rtdb_reclaim_ledger::collection::edit::StagedRoot::root",
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "{ self.root }",
+          "replace": "{ (self.root.0, [0; 32]) }",
+          "defect": "Name a staged root by its position alone."
+        },
+        "a_regressed_edit_reads_as_released": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::edited",
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "if !next.keeps_newest(held) { return Err(Refused::Regressed); }",
+          "replace": "if !next.keeps_newest(held) { return Err(Refused::Released); }",
+          "defect": "Report a lost newest cut as a released root."
+        },
+        "a_valid_register_is_refused": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::valid_entries",
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "find": "            j += 1;\n        }\n        true\n",
+          "replace": "            j += 1;\n        }\n        false\n",
+          "defect": "Refuse a register whose entries all follow the order."
+        },
+        "root_words_swap_the_first_two": {
+          "function": "rtdb_reclaim_ledger::collection::validation::words",
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "find": "(root.0, a, b, c, d)",
+          "replace": "(root.0, b, a, c, d)",
+          "defect": "Order roots by the second word of the catalog before the first."
+        },
+        "a_checkpoint_opens_without_its_roots": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootCheckpoint::open",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "let covered = resume(&self.covered, through)?;",
+          "replace": "let covered = resume(&[], through)?;",
+          "defect": "Open a checkpoint and leave out the roots that it covers."
+        },
+        "a_birth_has_no_basis": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::imported_birth",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "        Self { publications: Vec::new(), covered }\n",
+          "replace": "        Self { publications: Vec::new(), covered: Vec::new() }\n",
+          "defect": "Start an imported history without the image that it came from."
+        },
+        "a_log_record_resumes_as_a_seal": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::resume_seal",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "if matches!(record.evidence, Coverage::Seal { .. }) {\n            let _ = apply",
+          "replace": "if true {\n            let _ = apply",
+          "defect": "Install a record without a seal as a predecessor."
+        },
+        "coverage_search_passes_the_cut": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::past",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "        entries, cut, position,\n",
+          "replace": "        entries, cut.saturating_add(1), position,\n",
+          "defect": "Count an entry one position past the cut."
+        },
+        "a_whole_history_is_not_resumed": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::resume",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "proof! { assert(history@ =~= records@); }\n    Some(history)\n",
+          "replace": "proof! { assert(history@ =~= records@); }\n    None\n",
+          "defect": "Refuse a history whose records are all valid."
+        },
+        "root_checkpoint_covers_later_roots": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::checkpoint",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "self.projection(through, required)",
+          "replace": "self.projection(u64::MAX, required)",
+          "defect": "Freeze roots that were covered after the cut."
+        },
+        "projection_newest_exists_without_a_root": {
+          "function": "rtdb_reclaim_ledger::root_history::projection::newest",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "assert(!entries@[j].frozen(through));\n            }\n        }\n    }\n    None\n",
+          "replace": "assert(!entries@[j].frozen(through));\n            }\n        }\n    }\n    Some(0)\n",
+          "defect": "Name a first entry as the newest one when none is visible."
+        },
+        "a_later_version_is_the_named_one": {
+          "function": "rtdb_reclaim_ledger::receipt_seals::address::at_version",
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "fields.marker_version.0 == version.0",
+          "replace": "fields.marker_version.0 >= version.0",
+          "defect": "Take a later restore for the version that was asked for."
+        },
+        "parked_object_forgets_its_position": {
+          "function": "rtdb_reclaim_ledger::collection::parked::identity::ParkedObject::written",
+          "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
+          "find": "Self { database, epoch, through, root }",
+          "replace": "Self { database, epoch, through: Lsn(0), root }",
+          "defect": "Write a parked object at the first position."
+        },
+        "sealed_root_admits_any_object": {
+          "function": "rtdb_reclaim_ledger::collection::register::PublishedRoot::admits",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "        &held == object\n",
+          "replace": "        let _ = held;\n        true\n",
+          "defect": "Admit an object other than the sealed one."
+        },
+        "only_a_birth_is_an_own_object": {
+          "function": "rtdb_reclaim_ledger::collection::register::PublishedRoot::own_object",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "if entry.is_birth() { None } else",
+          "replace": "if !entry.is_birth() { None } else",
+          "defect": "List an imported birth as an own object and leave out the others."
+        },
+        "a_published_root_loses_its_digest": {
+          "function": "rtdb_reclaim_ledger::collection::register::PublishedRoot::root",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "pub fn root(self) -> RegisteredRoot { self.0.root }",
+          "replace": "pub fn root(self) -> RegisteredRoot { (self.0.root.0, [0; 32]) }",
+          "defect": "Name a published root by its position alone."
+        },
+        "park_admitted_only_behind_the_newest_root": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::admits_park",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "self.winner(at, true).is_ok()",
+          "replace": "self.winner(at, true).is_err()",
+          "defect": "Admit a park exactly when it would lose the newest cut."
+        },
+        "register_denies_a_published_root": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::holds",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "if self.pending_slot(root).is_some() { return true; }\n        self.publication(root).is_some()",
+          "replace": "self.pending_slot(root).is_some()",
+          "defect": "Let collection delete the files of a published root."
+        },
+        "the_oldest_covered_cut_is_the_newest": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::newest_cut",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "Some(self.covered[n - 1].root.0)",
+          "replace": "Some(self.covered[0].root.0)",
+          "defect": "Answer with the oldest covered cut."
+        },
+        "boundary_refuses_its_own_epoch": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::permits",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "{ self.epoch <= epoch }",
+          "replace": "{ self.epoch < epoch }",
+          "defect": "Fence the writer whose epoch the register holds."
+        },
+        "protect_hides_the_occupant": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::protect",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "        self.hold(root);\n        winner\n",
+          "replace": "        self.hold(root);\n        None\n",
+          "defect": "Hold a root and do not tell which one occupies its position."
+        },
+        "publication_queries_an_empty_digest": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::publication",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "self.scan_publication(root, #[cfg(verus_keep_ghost)] &mut inspected)",
+          "replace": "self.scan_publication((root.0, [0; 32]), #[cfg(verus_keep_ghost)] &mut inspected)",
+          "defect": "Look up a position without the catalog that was asked for."
+        },
+        "published_image_queries_zero_position": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::published_image",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "self.scan_image(root, object, #[cfg(verus_keep_ghost)] &mut inspected)",
+          "replace": "self.scan_image((0, root.1), object, #[cfg(verus_keep_ghost)] &mut inspected)",
+          "defect": "Look up the image of a root at the first position."
+        },
+        "published_image_refuses_its_own_object": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::scan_image",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "if entry.admits(object) { Some(entry) } else { None }",
+          "replace": "if entry.admits(object) { None } else { Some(entry) }",
+          "defect": "Give the publication only for an object that it does not admit."
+        },
+        "stage_keeps_the_old_epoch": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::stage",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "proof_decl! { let ghost held = *self; }\n        self.epoch = epoch;\n",
+          "replace": "proof_decl! { let ghost held = *self; }\n",
+          "defect": "Stage a root and leave the register at the epoch of an earlier writer."
+        },
+        "register_supplies_only_passed_roots": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::supplies",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "self.holds(root) || self.winner(root.0, true).is_err()",
+          "replace": "self.winner(root.0, true).is_err()",
+          "defect": "Keep a recovery from a root that the register holds."
+        },
+        "register_array_refuses_an_exact_fit": {
+          "function": "rtdb_reclaim_ledger::collection::codec::array",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "if data.len() < N { return None; }",
+          "replace": "if data.len() <= N { return None; }",
+          "defect": "Refuse an array that ends with the data."
+        },
+        "register_root_loses_its_position": {
+          "function": "rtdb_reclaim_ledger::collection::codec::take_root",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "Some(((at, digest), rest))",
+          "replace": "Some(((0, digest), rest))",
+          "defect": "Read every root at the first position."
+        },
+        "register_entry_loses_its_seal": {
+          "function": "rtdb_reclaim_ledger::collection::codec::take_entry",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    Some((out, tail))\n",
+          "replace": "    Some((CoveredRoot { root: held, evidence: ImageConstraint::Catalog }, tail))\n",
+          "defect": "Read a sealed entry as a catalog."
+        },
+        "the_entries_that_were_read_are_left_out": {
+          "function": "rtdb_reclaim_ledger::collection::codec::take_entries",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "proof! { finished(items@, count, entries(), rest@); }\n    Some((items, rest))",
+          "replace": "proof! { finished(items@, count, entries(), rest@); }\n    { let _ = items; Some((Vec::new(), rest)) }",
+          "defect": "Read the entries of a register and give none of them."
+        },
+        "register_roots_leave_all_unread": {
+          "function": "rtdb_reclaim_ledger::collection::codec::take_roots",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "proof! { finished(items@, count, roots(), rest@); }\n    Some((items, rest))",
+          "replace": "proof! { finished(items@, count, roots(), rest@); }\n    Some((items, data))",
+          "defect": "Read the roots of a register and leave their bytes unread."
+        },
+        "register_decode_forgets_the_epoch": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::from_bytes",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "        Some((register, write))\n",
+          "replace": "        Some((Self { epoch: 0, covered: register.covered, pending: register.pending }, write))\n",
+          "defect": "Read every register at the first epoch."
+        },
+        "register_root_erases_the_bytes_before_it": {
+          "function": "rtdb_reclaim_ledger::collection::codec::put_root",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    proof! { assert(bytes@ =~= old(bytes)@ + root(held)); }\n",
+          "replace": "    proof! { assert(bytes@ =~= old(bytes)@ + root(held)); }\n    bytes.clear();\n",
+          "defect": "Write a root and drop what was written before it."
+        },
+        "register_encode_writes_nothing": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::to_bytes",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "            assert(bytes@ =~= self.encoded(*write));\n        }\n        bytes\n",
+          "replace": "            assert(bytes@ =~= self.encoded(*write));\n        }\n        bytes.clear();\n        bytes\n",
+          "defect": "Encode every register as no bytes."
+        },
+        "search_passes_every_entry": {
+          "function": "rtdb_reclaim_ledger::root_history::search::past",
+          "file": "rust/crates/reclaim-ledger/src/root_history/search.rs",
+          "find": "    lo\n}",
+          "replace": "    entries.len()\n}",
+          "defect": "Count every entry as one at or before the cut."
+        },
+        "sparse_projection_forgets_at_the_last_request": {
+          "function": "rtdb_reclaim_ledger::root_history::projection::sparse",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "assert(n == keys.len());\n            }\n            return out;\n",
+          "replace": "assert(n == keys.len());\n            }\n            return Vec::new();\n",
+          "defect": "Lose the requested roots when the requests end before the newest root."
+        },
+        "a_dense_image_holds_the_newest_root_twice": {
+          "function": "rtdb_reclaim_ledger::root_history::projection::dense",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "        i += 1;\n    }\n    out\n",
+          "replace": "        i += 1;\n    }\n    out.push(entries[last]);\n    out\n",
+          "defect": "Take in the newest root, which the caller adds."
+        },
+        "a_single_publication_is_not_the_latest": {
+          "function": "rtdb_reclaim_ledger::root_history::publication::latest",
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "if end == 0 { None }",
+          "replace": "if end <= 1 { None }",
+          "defect": "See no publication when only one stands at or before the cut."
+        },
         "the_longest_opening_is_refused": {
           "function": "rtdb_reclaim_ledger::receipt_seals::address::opening_length",
           "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
@@ -153423,6 +153752,27 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_statement_error_hides_an_unknown_write": {
+          "function": "rtdb_session::statement_time::settlement::statement_error",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "report_timeout(unknown, cancelled)",
+          "replace": "report_timeout(false, cancelled)",
+          "defect": "Report a timeout while the outcome of an earlier write is unknown."
+        },
+        "session_submitting_missed_stays_in_doubt": {
+          "function": "rtdb_session::txn::Submitting::missed",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "undecided::lookup_missed(&mut self.machine.standing, before);",
+          "replace": "undecided::lookup_missed(&mut self.machine.standing, Standing::InDoubt);",
+          "defect": "Keep the doubt of a lookup that found no receipt."
+        },
+        "session_submitting_unasked_forgets_the_standing": {
+          "function": "rtdb_session::txn::Submitting::unasked",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "undecided::begin_lookup(&mut self.machine.standing)",
+          "replace": "{ let _ = undecided::begin_lookup(&mut self.machine.standing); Standing::Clean }",
+          "defect": "Answer a clean standing for a key that was in doubt before the lookup."
+        },
         "a_buffered_entry_absorbs_nothing": {
           "function": "rtdb_session::session::state::transaction_step::append_operation",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",

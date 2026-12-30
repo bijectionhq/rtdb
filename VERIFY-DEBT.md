@@ -14842,3 +14842,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The other 45 edits break a second arm or condition of a function for which `in_place.json` held one planted error, and equal no single edit that a register held before.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `history`, `catalog` and `session`, and the controls of the areas `canonical_codec` and `idle_codec`.
+- **test(controls): 50 planted errors, 40 in `reclaim-ledger`, 7 in `frame-evidence` and 3 in `session` (2026-12-30, by reading).** No register requires a function without a control that names it, so these edits add a second planted error to functions that had exactly one.
+  Each breaks another arm, condition or field than the first one did, and changes no source in the way that another control of these registers does.
+  A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  Least certain are the controls that leave a binding unused, such as `sealed_root_admits_any_object`, and `chain_page_accepts_an_unread_entry`, which returns from inside a loop.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `reclaim-ledger`, `frame-evidence` and `session`.
