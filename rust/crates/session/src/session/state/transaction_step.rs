@@ -272,6 +272,21 @@ pub(super) fn read_target<T>(writing: Option<Option<T>>) -> Result<T, ReadRefusa
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match writing {
+        None => out == Err(outside),
+        Some(None) => out == Err(unopened),
+        Some(Some(open)) => out == Ok(open),
+    },
+))]
+pub(super) fn read_access<T, E>(writing: Option<Option<T>>, outside: E, unopened: E) -> Result<T, E> {
+    match read_target(writing) {
+        Ok(open) => Ok(open),
+        Err(ReadRefusal::OutsideWrite) => Err(outside),
+        Err(ReadRefusal::Unopened) => Err(unopened),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is TokenOnly <==> token,
     out is FreshPrepare <==> !token && prepare,
     out is FreshSnapshot <==> !token && !prepare,

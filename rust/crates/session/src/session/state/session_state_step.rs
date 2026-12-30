@@ -860,6 +860,28 @@ pub(super) fn replacement(unchanged: bool, same_database: bool, txn_open: bool, 
     if unchanged { None } else { Some(database_change_gate(same_database, txn_open, unit)) }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum SettingsPlan {
+    Keep,
+    Replace,
+    Rebind,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Ok(SettingsPlan::Keep) <==> unchanged,
+    out == Ok(SettingsPlan::Replace) <==> !unchanged && same_database,
+    out == Ok(SettingsPlan::Rebind) <==> !unchanged && !same_database && !txn_open && !unit,
+    out is Err <==> !unchanged && !same_database && (txn_open || unit),
+))]
+pub(super) fn settings_plan(unchanged: bool, same_database: bool, txn_open: bool, unit: bool) -> Result<SettingsPlan, ()> {
+    match replacement(unchanged, same_database, txn_open, unit) {
+        None => Ok(SettingsPlan::Keep),
+        Some(DatabaseChangeGate::SameDatabase) => Ok(SettingsPlan::Replace),
+        Some(DatabaseChangeGate::Rebind) => Ok(SettingsPlan::Rebind),
+        Some(DatabaseChangeGate::RejectNotIdle) => Err(()),
+    }
+}
+
 /// A floor outside this placement contributes no cut. A placement failure still refuses the read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match placed {

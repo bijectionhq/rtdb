@@ -38,7 +38,7 @@ mod transaction_step;
 use phase::ReadPin;
 use transaction_step::{PinInstall, Retention};
 use session_state_step::{
-    CharacteristicsTarget, CommitAction, DatabaseChangeGate,
+    CharacteristicsTarget, CommitAction, SettingsPlan,
     PinFetchAction, ReadBasisDispatch,
     StageApplyAction, characteristics_is_noop,
     characteristics_needs_live_clock, characteristics_target,
@@ -278,21 +278,18 @@ impl SessionState {
     /// their identity.
     fn replace_settings(&mut self, next: SessionSettings) -> Result<()> {
         self.ensure_open()?;
-        if let Some(change) = session_state_step::replacement(
+        let plan = session_state_step::settings_plan(
             next == self.settings.settings, next.database() == self.database(), self.txn.is_open(), self.unit.is_some(),
-        ) {
-            let placement = match change {
-                DatabaseChangeGate::SameDatabase => None,
-                DatabaseChangeGate::RejectNotIdle => {
-                    return Err(Anomaly::from_code(crate::errors::INVALID_TRANSACTION_OPTION,
-                        "The session database can change only while its transaction is idle"));
-                }
-                DatabaseChangeGate::Rebind => Some(self.service.rebind(next.database())?),
-            };
-            let settings = HeldSettings::charge(next, self.service.memory())?;
-            if let Some(placement) = placement { self.service = placement; }
-            self.settings = settings;
-        }
+        ).map_err(|()| Anomaly::from_code(crate::errors::INVALID_TRANSACTION_OPTION,
+            "The session database can change only while its transaction is idle"))?;
+        let placement = match plan {
+            SettingsPlan::Keep => return Ok(()),
+            SettingsPlan::Replace => None,
+            SettingsPlan::Rebind => Some(self.service.rebind(next.database())?),
+        };
+        let settings = HeldSettings::charge(next, self.service.memory())?;
+        if let Some(placement) = placement { self.service = placement; }
+        self.settings = settings;
         Ok(())
     }
     /// What the open transaction holds of the settings and its access, or what one that begins now takes.
@@ -1169,10 +1166,11 @@ impl SessionState {
             TxnState::Writing(tx) => Some(tx.open.as_mut()),
             _ => None,
         };
-        let open = transaction_step::read_target(writing).map_err(|reason| match reason {
-            transaction_step::ReadRefusal::OutsideWrite => Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A transaction read has no open transaction"),
-            transaction_step::ReadRefusal::Unopened => Anomaly::from_code(crate::errors::QUERIES_IN_READ_WRITE_TX, "This read cannot be captured in a write transaction"),
-        })?;
+        let open = transaction_step::read_access(
+            writing,
+            (crate::errors::TRANSACTION_STATE, "A transaction read has no open transaction"),
+            (crate::errors::QUERIES_IN_READ_WRITE_TX, "This read cannot be captured in a write transaction"),
+        ).map_err(|(code, message)| Anomaly::from_code(code, message))?;
         require_seen(open.read_basis(timezone, search_path, self.read_floor.as_deref().map(|floor| &floor.value))?)
     }
     /// What a commit is sent under: the transaction's client `key`, or a key minted for the call, and the

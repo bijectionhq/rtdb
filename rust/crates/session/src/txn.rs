@@ -84,10 +84,9 @@ impl ClientKey {
     /// Decodes canonical ledger bytes into a bounded [`ClientKey`]. Perpetual or malformed bytes are refused: a session
     /// key never outlives its own horizon.
     pub fn new(bytes: Vec<u8>) -> Result<Self> {
-        let identity = key_step::bounded_client(rtdb_domain::retry_key::validate_key(&bytes)).map_err(|error| error.unwrap_or_else(|| {
+        Self::from_decoded(rtdb_domain::retry_key::validate_key(&bytes)).map_err(|error| error.unwrap_or_else(|| {
             Anomaly::from_code(crate::errors::INVALID_CLIENT_KEY, "A client retry key must carry its horizon")
-        }))?;
-        Ok(Self { identity })
+        }))
     }
 
     /// A new key for one logical transaction, valid until `not_after`, under a non-zero `nonce` of 16 to 56 bytes.
@@ -109,6 +108,20 @@ impl ClientKey {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ClientKey {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        match decoded {
+            Err(error) => out == Err(Some(error)),
+            Ok(RetryIdentity::Perpetual(_)) => out == Err(None),
+            Ok(RetryIdentity::Bounded(identity)) => out == Ok(ClientKey { identity }),
+        },
+    ))]
+    fn from_decoded<E>(decoded: std::result::Result<RetryIdentity, E>) -> std::result::Result<Self, Option<E>> {
+        match key_step::bounded_client(decoded) {
+            Ok(identity) => Ok(Self { identity }),
+            Err(error) => Err(error),
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
     pub fn as_bytes(&self) -> &[u8] { self.identity.as_bytes() }
 
@@ -147,6 +160,7 @@ impl ClientKey {
 
 /// Which submission a ledger key belongs to, so equal client bytes never name another kind's decision.
 #[derive(Clone, Copy)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 enum KeyKind {
     Client = 0,
     Session = 1,
@@ -179,6 +193,40 @@ impl SubmissionKey {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SubmissionKey {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
+        SubmissionKey::Client(key) => *out.0 == key && out.1 == KeyKind::Client,
+        SubmissionKey::Session(key) => *out.0 == key && out.1 == KeyKind::Session,
+    }))]
+    fn ledger_parts(&self) -> (&ClientKey, KeyKind) {
+        (self.identity(), client_step::ledger_kind(self.resumable(), KeyKind::Client, KeyKind::Session))
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires match *self {
+            SubmissionKey::Client(key) => deadline(key.wire()) is Some,
+            SubmissionKey::Session(key) => deadline(key.wire()) is Some,
+        },
+        ensures
+            ({
+                let horizon = match *self {
+                    SubmissionKey::Client(key) => deadline(key.wire()),
+                    SubmissionKey::Session(key) => deadline(key.wire()),
+                };
+                match horizon {
+                    Some(end) => out.deadline() == match timeout {
+                        Some(ns) if ns > 0 && now.0 + ns / 1000 < end.0 => now.0 + ns / 1000,
+                        _ => end.0 as int,
+                    },
+                    None => false,
+                }
+            }),
+            out.available() == if now.0 < out.deadline() { out.deadline() - now.0 } else { 0 },
+            out.next() == 10000,
+    ))]
+    fn initial_budget(&self, now: Timestamp, timeout: Option<u128>) -> budget::Budget {
+        key_step::submission_budget(now, self.not_after(), timeout)
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires match *self {
             SubmissionKey::Client(key) => deadline(key.wire()) is Some,
@@ -202,7 +250,8 @@ impl SubmissionKey {
     /// never enters the key: like a Native keyed write, a SQL submission is decided in its principal's receipt namespace (`Principal::receipt_namespace`), which the request carries as the slot's
     /// namespace, so the Control birth binding of `(actor, key)` names exactly the slot the original commit decided in.
     pub fn ledger_key(&self) -> RetryIdentity {
-        self.identity().ledger_key(client_step::ledger_kind(self.resumable(), KeyKind::Client, KeyKind::Session))
+        let (identity, kind) = self.ledger_parts();
+        identity.ledger_key(kind)
     }
 }
 
@@ -236,7 +285,7 @@ impl SubmittingMachine {
     pub fn new(key: SubmissionKey, now: Timestamp, statement_timeout: Option<Duration>) -> Self {
         let timeout_ns = statement_timeout.map(|duration| duration.as_nanos());
         Self {
-            budget: key_step::submission_budget(now, key.not_after(), timeout_ns),
+            budget: key.initial_budget(now, timeout_ns),
             key,
             standing: Standing::Clean,
             last_retry_after: None,

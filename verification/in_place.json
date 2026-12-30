@@ -149604,7 +149604,15 @@
         "rust/crates/session/src/shared_plan_entries.rs",
         "rust/crates/session/src/statement_time/limit.rs"
       ],
+      "in_part": [
+        "rust/crates/session/src/txn.rs"
+      ],
       "required": {
+        "rtdb_session::txn::ClientKey::from_decoded": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::submission_key::SubmissionKey::ledger_parts": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::submission_key::SubmissionKey::initial_budget": "rust/crates/session/src/txn.rs",
+        "rtdb_session::session::state::session_state_step::settings_plan": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::transaction_step::read_access": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::txn::ClientKey::as_bytes": "rust/crates/session/src/txn.rs",
         "rtdb_session::txn::ClientKey::nonce": "rust/crates/session/src/txn.rs",
         "rtdb_session::txn::ClientKey::not_after": "rust/crates/session/src/txn.rs",
@@ -150077,6 +150085,41 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_decode_drop_error": {
+          "function": "rtdb_session::txn::ClientKey::from_decoded",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(error) => Err(None),",
+          "defect": "Report a malformed retry identity as a perpetual key."
+        },
+        "session_ledger_wrong_namespace": {
+          "function": "rtdb_session::txn::submission_key::SubmissionKey::ledger_parts",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "client_step::ledger_kind(self.resumable(), KeyKind::Client, KeyKind::Session)",
+          "replace": "client_step::ledger_kind(self.resumable(), KeyKind::Session, KeyKind::Client)",
+          "defect": "Swap the client and minted submission namespaces."
+        },
+        "session_budget_ignore_statement": {
+          "function": "rtdb_session::txn::submission_key::SubmissionKey::initial_budget",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "key_step::submission_budget(now, self.not_after(), timeout)",
+          "replace": "key_step::submission_budget(now, self.not_after(), None)",
+          "defect": "Allow sends after an earlier statement deadline."
+        },
+        "session_rebind_busy": {
+          "function": "rtdb_session::session::state::session_state_step::settings_plan",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some(DatabaseChangeGate::RejectNotIdle) => Err(()),",
+          "replace": "Some(DatabaseChangeGate::RejectNotIdle) => Ok(SettingsPlan::Rebind),",
+          "defect": "Rebind a database during an open transaction or implicit unit."
+        },
+        "session_read_wrong_refusal": {
+          "function": "rtdb_session::session::state::transaction_step::read_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Err(ReadRefusal::Unopened) => Err(unopened),",
+          "replace": "Err(ReadRefusal::Unopened) => Err(outside),",
+          "defect": "Report an unopened write basis as a missing transaction."
+        },
         "session_client_empty_wire": {
           "function": "rtdb_session::txn::ClientKey::as_bytes",
           "file": "rust/crates/session/src/txn.rs",

@@ -26616,14 +26616,14 @@ rust/crates/session/src/session/state.rs	prepare_basis	shell	delegates pure sess
 rust/crates/session/src/session/state.rs	put_documents	shell	passes the call to execute_operation
 rust/crates/session/src/session/state.rs	query_admission	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	read_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/session/state.rs	read_in_transaction	shell	Confirms writes and reads the basis selected by read_target.
+rust/crates/session/src/session/state.rs	read_in_transaction	shell	Confirms writes and renders the refusal or reads the basis selected by read_access.
 rust/crates/session/src/session/state.rs	read_only	shell	Renders the transaction-specific write refusal.
 rust/crates/session/src/session/state.rs	record_submit_decision	shell	Passes the earlier decision and writer reply to submission_decision.
 rust/crates/session/src/session/state.rs	record_tx_error	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	renew_work	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	reopen_writing_linearizable	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	replace_all	shell	Dispatches settings_change to clock refusal, zone validation or replacement.
-rust/crates/session/src/session/state.rs	replace_settings	shell	Charges and installs the settings and placement selected by replacement.
+rust/crates/session/src/session/state.rs	replace_settings	shell	Charges and installs settings after settings_plan permits replacement or rebinding.
 rust/crates/session/src/session/state.rs	replace_zoned	shell	Applies the settings after zone_change permits the move.
 rust/crates/session/src/session/state.rs	require_accepted	shell	Renders the cause and retry key returned by request_access.
 rust/crates/session/src/session/state.rs	require_access	shell	Maps write_access refusal to the read-only anomaly.
@@ -26960,10 +26960,10 @@ rust/crates/session/src/txn.rs	finish_budget_lapsed	shell	passes a spent budget 
 rust/crates/session/src/txn.rs	finish_cancelled	shell	passes a cancellation to finish
 rust/crates/session/src/txn.rs	for_commit	shell	Keeps supplied_key or mints a fresh identity under mint_deadline.
 rust/crates/session/src/txn.rs	in_doubt	shell	on_in_doubt decides; execute_action carries it out; open callees: execute_action (this file)
-rust/crates/session/src/txn.rs	ledger_key	shell	Selects the submission namespace with ledger_kind and hashes the kind and key bytes under the horizon.
+rust/crates/session/src/txn.rs	ledger_key	shell	Hashes the identity and namespace paired by ledger_parts or the native caller under the key horizon.
 rust/crates/session/src/txn.rs	missed	shell	Restores the pre-lookup standing through lookup_missed.
 rust/crates/session/src/txn.rs	native_ledger_key	shell	passes the kind of a native call to ledger_key
-rust/crates/session/src/txn.rs	new	shell	Decodes client keys through bounded_client and starts the retry machine under submission_budget.
+rust/crates/session/src/txn.rs	new	shell	Validates client bytes through from_decoded and starts the retry machine with initial_budget.
 rust/crates/session/src/txn.rs	not_decided	shell	on_not_decided decides; execute_action carries it out; open callees: execute_action (this file)
 rust/crates/session/src/txn.rs	observe	shell	samples both clocks and charges the budget
 rust/crates/session/src/txn.rs	on_in_doubt	shell	marks the standing uncertain; plan_pause goes on
