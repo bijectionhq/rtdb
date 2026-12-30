@@ -103,8 +103,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/ipc/page_cut.rs",
-          "find": "    Some(pieces)\n}\n\n/// Cuts a record batch",
-          "replace": "    pieces.pop();\n    Some(pieces)\n}\n\n/// Cuts a record batch"
+          "find": "            if at < before.len() { assert(block_piece(blocks@, before, at)); }\n        }\n    }\n    Some(pieces)",
+          "replace": "            if at < before.len() { assert(block_piece(blocks@, before, at)); }\n        }\n    }\n    pieces.pop();\n    Some(pieces)"
         }
       ],
       "expect": [
@@ -171,8 +171,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/ipc/page_cut.rs",
-          "find": "    Some(pieces)\n}\n\n/// The lengths of the chunks",
-          "replace": "    pieces.pop();\n    Some(pieces)\n}\n\n/// The lengths of the chunks"
+          "find": "            if at < before.len() { assert(column_piece(starts@, metadata, before, at)); }\n        }\n    }\n    Some(pieces)",
+          "replace": "            if at < before.len() { assert(column_piece(starts@, metadata, before, at)); }\n        }\n    }\n    pieces.pop();\n    Some(pieces)"
         }
       ],
       "expect": [

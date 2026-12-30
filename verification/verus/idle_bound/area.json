@@ -431,8 +431,8 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
-          "find": "        i += 1;\n    }\n    None\n}\n\n/// Where a vote stands",
-          "replace": "        break;\n    }\n    None\n}\n\n/// Where a vote stands"
+          "find": "            j += 1;\n        }\n        i += 1;\n    }\n    None",
+          "replace": "            j += 1;\n        }\n        break;\n    }\n    None"
         }
       ],
       "expect": [

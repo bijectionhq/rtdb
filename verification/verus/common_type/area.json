@@ -146,8 +146,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/common_type.rs",
-          "find": "        Width::W32 => Number::Signed(Width::W64),\n        Width::W64 => Number::Decimal { precision: 20, scale: 0, bit_width: 128 },\n    }\n}\n\n/// The type that",
-          "replace": "        Width::W32 => Number::Signed(Width::W32),\n        Width::W64 => Number::Decimal { precision: 20, scale: 0, bit_width: 128 },\n    }\n}\n\n/// The type that"
+          "find": "        Width::W32 => Number::Signed(Width::W64),",
+          "replace": "        Width::W32 => Number::Signed(Width::W32),"
         }
       ],
       "expect": [

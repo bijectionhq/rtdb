@@ -90,8 +90,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/plan_shape.rs",
-          "find": "    tests\n}\n\n/// Orders scan tests",
-          "replace": "    let _ = tests.pop();\n    tests\n}\n\n/// Orders scan tests"
+          "find": "        i += 1;\n    }\n    tests",
+          "replace": "        i += 1;\n    }\n    let _ = tests.pop();\n    tests"
         }
       ],
       "expect": [

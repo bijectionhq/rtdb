@@ -517,8 +517,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/needed/rule.rs",
-          "find": "        None => Err(Refused { field, lack: Lack::Missing }),\n    }\n}\n\n/// Exactly",
-          "replace": "        None => Err(Refused { field, lack: Lack::Another }),\n    }\n}\n\n/// Exactly"
+          "find": "        Some(value) => Ok(value),\n        None => Err(Refused { field, lack: Lack::Missing }),",
+          "replace": "        Some(value) => Ok(value),\n        None => Err(Refused { field, lack: Lack::Another }),"
         }
       ],
       "expect": [
@@ -1758,8 +1758,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "        _ => None,\n    }\n}\n\n/// Every marker",
-          "replace": "        (None, Some(at)) => Some(RestoredForm { cap: 0, at: *at, cap_time: *cap_time_micros }),\n        _ => None,\n    }\n}\n\n/// Every marker"
+          "find": "        (Some(cap), Some(at)) => Some(RestoredForm { cap: *cap, at: *at, cap_time: *cap_time_micros }),\n        _ => None,",
+          "replace": "        (Some(cap), Some(at)) => Some(RestoredForm { cap: *cap, at: *at, cap_time: *cap_time_micros }),\n        (None, Some(at)) => Some(RestoredForm { cap: 0, at: *at, cap_time: *cap_time_micros }),\n        _ => None,"
         }
       ],
       "expect": [
@@ -1928,8 +1928,8 @@
       "mutate": [
         {
           "file": "rust/crates/native-api/src/native_fields.rs",
-          "find": "        Some(count_bound::Bound::Cell(cell)) => Some(Reach::To(cell)),\n        None => None,\n    }\n}\n\n/// The valid time",
-          "replace": "        Some(count_bound::Bound::Cell(cell)) => Some(Reach::To(cell)),\n        None => Some(Reach::Everything),\n    }\n}\n\n/// The valid time"
+          "find": "        Some(count_bound::Bound::Cell(cell)) => Some(Reach::To(cell)),\n        None => None,",
+          "replace": "        Some(count_bound::Bound::Cell(cell)) => Some(Reach::To(cell)),\n        None => Some(Reach::Everything),"
         }
       ],
       "expect": [

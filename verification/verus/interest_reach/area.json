@@ -163,8 +163,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
-          "find": "matches!(to_end, Some(Ordering::Greater))\n}\n\n/// What a probe",
-          "replace": "matches!(to_end, Some(Ordering::Greater | Ordering::Equal))\n}\n\n/// What a probe"
+          "find": "    matches!(to_end, Some(Ordering::Greater))",
+          "replace": "    matches!(to_end, Some(Ordering::Greater | Ordering::Equal))"
         }
       ],
       "expect": [

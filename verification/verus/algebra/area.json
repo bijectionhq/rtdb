@@ -283,8 +283,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
-          "find": "    low\n}\n\n/// [`partition_within`] the whole slice.",
-          "replace": "    from\n}\n\n/// [`partition_within`] the whole slice."
+          "find": "            boundary_cuts(items@, passes, from as int, low as int, to as int);\n        }\n    }\n    low",
+          "replace": "            boundary_cuts(items@, passes, from as int, low as int, to as int);\n        }\n    }\n    from"
         }
       ],
       "expect": [

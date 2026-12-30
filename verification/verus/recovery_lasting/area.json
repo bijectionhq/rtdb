@@ -100,8 +100,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "        _ => false,\n    }\n}\n\n/// Whether the caller of a refused write",
-          "replace": "        _ => true,\n    }\n}\n\n/// Whether the caller of a refused write"
+          "find": "            | public::STANDING_STATE | public::SUSPENDED | public::QUARANTINED)),\n        _ => false,",
+          "replace": "            | public::STANDING_STATE | public::SUSPENDED | public::QUARANTINED)),\n        _ => true,"
         }
       ],
       "expect": [
