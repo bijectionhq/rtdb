@@ -14518,3 +14518,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover 26 crates: `adapter-api`, `adapter-services`, `catalog`, `deploy`, `deploy-config`, `eval`, `format`, `iam`, `identity`, `identity-aws`, `ipc`, `lang`, `pg-codec`, `plan`, `query-operators`, `read`, `series`, `sql`, `sql-syntax`, `storage-encoding`, `store-fs`, `tx-derive`, `value`, `wire`, `writer` and `xtql`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 26 crates.
+- **test(bindings): 118 planted errors challenge six contracted functions (2026-12-30, by reading).** Each of the six functions already had at least one control. The new edits are in `verification/in_place.json`.
+  They cover `conflict_leaf` in `adapter-api`, `refused` in `read`, `is_reading` in `series`, and `same_kind`, `same_conflict` and `same_route` in `value`.
+  A text search found each edit once, inside the body of the function that must fail, and equal to no single edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the four crates.

@@ -479,6 +479,237 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "conflict_leaf_head_moved_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::HEAD_MOVED)) => Some(ConflictLeaf::Writer(WriterConflict::HeadMoved)),",
+          "replace": "(ConflictKind::Conflict, Some(public::HEAD_MOVED)) => Some(ConflictLeaf::Writer(WriterConflict::Fenced)),",
+          "defect": "Tells HeadMoved as Fenced."
+        },
+        "conflict_leaf_cut_undone_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::CutUndone, _) => Some(ConflictLeaf::Writer(WriterConflict::CutUndone)),",
+          "replace": "(ConflictKind::CutUndone, _) => Some(ConflictLeaf::Writer(WriterConflict::Fenced)),",
+          "defect": "Tells CutUndone as Fenced."
+        },
+        "conflict_leaf_fenced_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Fenced, _) => Some(ConflictLeaf::Writer(WriterConflict::Fenced)),",
+          "replace": "(ConflictKind::Fenced, _) => Some(ConflictLeaf::Writer(WriterConflict::CutUndone)),",
+          "defect": "Tells Fenced as CutUndone."
+        },
+        "conflict_leaf_writer_epoch_stale_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::WRITER_EPOCH_STALE)) => Some(ConflictLeaf::Writer(WriterConflict::WriterEpochStale)),",
+          "replace": "(ConflictKind::Conflict, Some(public::WRITER_EPOCH_STALE)) => Some(ConflictLeaf::Writer(WriterConflict::Fenced)),",
+          "defect": "Tells WriterEpochStale as Fenced."
+        },
+        "conflict_leaf_quarantined_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::QUARANTINED)) => Some(ConflictLeaf::Writer(WriterConflict::Quarantined)),",
+          "replace": "(ConflictKind::Conflict, Some(public::QUARANTINED)) => Some(ConflictLeaf::Writer(WriterConflict::Fenced)),",
+          "defect": "Tells Quarantined as Fenced."
+        },
+        "conflict_leaf_fork_id_spent_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::FORK_ID_SPENT)) => Some(ConflictLeaf::Birth(BirthConflict::ForkIdSpent)),",
+          "replace": "(ConflictKind::Conflict, Some(public::FORK_ID_SPENT)) => Some(ConflictLeaf::Birth(BirthConflict::BirthEndedUnborn)),",
+          "defect": "Tells ForkIdSpent as BirthEndedUnborn."
+        },
+        "conflict_leaf_birth_ended_unborn_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::BIRTH_ENDED_UNBORN)) => Some(ConflictLeaf::Birth(BirthConflict::BirthEndedUnborn)),",
+          "replace": "(ConflictKind::Conflict, Some(public::BIRTH_ENDED_UNBORN)) => Some(ConflictLeaf::Birth(BirthConflict::ForkIdSpent)),",
+          "defect": "Tells BirthEndedUnborn as ForkIdSpent."
+        },
+        "conflict_leaf_birth_pool_uncovered_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::BirthPoolUncovered, _) => Some(ConflictLeaf::Birth(BirthConflict::BirthPoolUncovered)),",
+          "replace": "(ConflictKind::BirthPoolUncovered, _) => Some(ConflictLeaf::Birth(BirthConflict::ForkIdSpent)),",
+          "defect": "Tells BirthPoolUncovered as ForkIdSpent."
+        },
+        "conflict_leaf_erased_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Erased { unit }, _) => Some(ConflictLeaf::Row(RowConflict::Erased(unit))),",
+          "replace": "(ConflictKind::Erased { .. }, _) => Some(ConflictLeaf::Row(RowConflict::Expired)),",
+          "defect": "Tells Erased as Expired."
+        },
+        "conflict_leaf_unit_erased_since_decision_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::UNIT_ERASED_SINCE_DECISION)) => Some(ConflictLeaf::Row(RowConflict::UnitErasedSinceDecision)),",
+          "replace": "(ConflictKind::Conflict, Some(public::UNIT_ERASED_SINCE_DECISION)) => Some(ConflictLeaf::Row(RowConflict::Expired)),",
+          "defect": "Tells UnitErasedSinceDecision as Expired."
+        },
+        "conflict_leaf_erase_retired_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::EraseRetired, _) => Some(ConflictLeaf::Row(RowConflict::EraseRetired)),",
+          "replace": "(ConflictKind::EraseRetired, _) => Some(ConflictLeaf::Row(RowConflict::Expired)),",
+          "defect": "Tells EraseRetired as Expired."
+        },
+        "conflict_leaf_expired_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::EXPIRED)) => Some(ConflictLeaf::Row(RowConflict::Expired)),",
+          "replace": "(ConflictKind::Conflict, Some(public::EXPIRED)) => Some(ConflictLeaf::Row(RowConflict::GenerationEnded)),",
+          "defect": "Tells Expired as GenerationEnded."
+        },
+        "conflict_leaf_generation_ended_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::GENERATION_ENDED)) => Some(ConflictLeaf::Row(RowConflict::GenerationEnded)),",
+          "replace": "(ConflictKind::Conflict, Some(public::GENERATION_ENDED)) => Some(ConflictLeaf::Row(RowConflict::Expired)),",
+          "defect": "Tells GenerationEnded as Expired."
+        },
+        "conflict_leaf_generation_below_floor_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::GENERATION_BELOW_FLOOR)) => Some(ConflictLeaf::Row(RowConflict::GenerationBelowFloor)),",
+          "replace": "(ConflictKind::Conflict, Some(public::GENERATION_BELOW_FLOOR)) => Some(ConflictLeaf::Row(RowConflict::Expired)),",
+          "defect": "Tells GenerationBelowFloor as Expired."
+        },
+        "conflict_leaf_key_conflict_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::KEY_CONFLICT)) => Some(ConflictLeaf::Query(QueryConflict::KeyConflict)),",
+          "replace": "(ConflictKind::Conflict, Some(public::KEY_CONFLICT)) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),",
+          "defect": "Tells KeyConflict as Duplicate."
+        },
+        "conflict_leaf_assert_failed_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::ASSERT_FAILED)) | (ConflictKind::Conflict, Some(public::GLOBAL_CHANGED)) => Some(ConflictLeaf::Query(QueryConflict::AssertFailed)),",
+          "replace": "(ConflictKind::Conflict, Some(public::ASSERT_FAILED)) | (ConflictKind::Conflict, Some(public::GLOBAL_CHANGED)) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),",
+          "defect": "Tells AssertFailed as Duplicate."
+        },
+        "conflict_leaf_ranked_continuation_stale_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::RankedContinuationStale, _) => Some(ConflictLeaf::Query(QueryConflict::RankedContinuationStale)),",
+          "replace": "(ConflictKind::RankedContinuationStale, _) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),",
+          "defect": "Tells RankedContinuationStale as Duplicate."
+        },
+        "conflict_leaf_fusion_image_conflict_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::FUSION_IMAGE_CONFLICT)) => Some(ConflictLeaf::Query(QueryConflict::FusionImageConflict)),",
+          "replace": "(ConflictKind::Conflict, Some(public::FUSION_IMAGE_CONFLICT)) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),",
+          "defect": "Tells FusionImageConflict as Duplicate."
+        },
+        "conflict_leaf_incarnation_changed_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::IncarnationChanged, _) => Some(ConflictLeaf::Query(QueryConflict::IncarnationChanged)),",
+          "replace": "(ConflictKind::IncarnationChanged, _) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),",
+          "defect": "Tells IncarnationChanged as Duplicate."
+        },
+        "conflict_leaf_duplicate_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::DUPLICATE)) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),",
+          "replace": "(ConflictKind::Conflict, Some(public::DUPLICATE)) => Some(ConflictLeaf::Query(QueryConflict::KeyConflict)),",
+          "defect": "Tells Duplicate as KeyConflict."
+        },
+        "conflict_leaf_capacity_exceeded_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::CAPACITY_EXCEEDED)) => Some(ConflictLeaf::Query(QueryConflict::CapacityExceeded)),",
+          "replace": "(ConflictKind::Conflict, Some(public::CAPACITY_EXCEEDED)) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),",
+          "defect": "Tells CapacityExceeded as Duplicate."
+        },
+        "conflict_leaf_unstated_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::PublicationMoved { .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),",
+          "replace": "(ConflictKind::PublicationMoved { .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryHistoryLost)),",
+          "defect": "Tells Unstated as RetryHistoryLost."
+        },
+        "conflict_leaf_ended_at_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::PublicationAbandoned { position, .. }, _) | (ConflictKind::StagedErased { position, .. }, _) | (ConflictKind::StagedRestored { position, .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::EndedAt(*position))),",
+          "replace": "(ConflictKind::PublicationAbandoned { .. }, _) | (ConflictKind::StagedErased { .. }, _) | (ConflictKind::StagedRestored { .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),",
+          "defect": "Tells EndedAt as Unstated."
+        },
+        "conflict_leaf_retry_unverifiable_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::RetryUnverifiable { position }, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryUnverifiable(*position))),",
+          "replace": "(ConflictKind::RetryUnverifiable { .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),",
+          "defect": "Tells RetryUnverifiable as Unstated."
+        },
+        "conflict_leaf_retry_birth_rebound_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::RETRY_BIRTH_REBOUND)) => Some(ConflictLeaf::Publication(PublicationConflict::RetryBirthRebound)),",
+          "replace": "(ConflictKind::Conflict, Some(public::RETRY_BIRTH_REBOUND)) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),",
+          "defect": "Tells RetryBirthRebound as Unstated."
+        },
+        "conflict_leaf_retry_history_lost_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::RetryHistoryLost, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryHistoryLost)),",
+          "replace": "(ConflictKind::RetryHistoryLost, _) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),",
+          "defect": "Tells RetryHistoryLost as Unstated."
+        },
+        "conflict_leaf_retry_another_place_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::RetryAnotherPlace, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryAnotherPlace)),",
+          "replace": "(ConflictKind::RetryAnotherPlace, _) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),",
+          "defect": "Tells RetryAnotherPlace as Unstated."
+        },
+        "conflict_leaf_restore_given_up_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::RESTORE_GIVEN_UP)) => Some(ConflictLeaf::Birth(BirthConflict::RestoreGivenUp)),",
+          "replace": "(ConflictKind::Conflict, Some(public::RESTORE_GIVEN_UP)) => Some(ConflictLeaf::Birth(BirthConflict::ForkIdSpent)),",
+          "defect": "Tells RestoreGivenUp as ForkIdSpent."
+        },
+        "conflict_leaf_pool_not_empty_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::POOL_NOT_EMPTY)) => Some(ConflictLeaf::Administration(AdministrationConflict::PoolNotEmpty)),",
+          "replace": "(ConflictKind::Conflict, Some(public::POOL_NOT_EMPTY)) => Some(ConflictLeaf::Administration(AdministrationConflict::NameTaken)),",
+          "defect": "Tells PoolNotEmpty as NameTaken."
+        },
+        "conflict_leaf_pool_closed_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::POOL_CLOSED)) => Some(ConflictLeaf::Administration(AdministrationConflict::PoolClosed)),",
+          "replace": "(ConflictKind::Conflict, Some(public::POOL_CLOSED)) => Some(ConflictLeaf::Administration(AdministrationConflict::NameTaken)),",
+          "defect": "Tells PoolClosed as NameTaken."
+        },
+        "conflict_leaf_grant_root_rotation_stale_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::GRANT_ROOT_ROTATION_STALE)) => Some(ConflictLeaf::Administration(AdministrationConflict::GrantRootRotationStale)),",
+          "replace": "(ConflictKind::Conflict, Some(public::GRANT_ROOT_ROTATION_STALE)) => Some(ConflictLeaf::Administration(AdministrationConflict::NameTaken)),",
+          "defect": "Tells GrantRootRotationStale as NameTaken."
+        },
+        "conflict_leaf_name_taken_is_told_as_another": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(ConflictKind::Conflict, Some(public::NAME_TAKEN)) => Some(ConflictLeaf::Administration(AdministrationConflict::NameTaken)),",
+          "replace": "(ConflictKind::Conflict, Some(public::NAME_TAKEN)) => Some(ConflictLeaf::Administration(AdministrationConflict::PoolClosed)),",
+          "defect": "Tells NameTaken as PoolClosed."
+        },
+        "conflict_leaf_names_an_unclassified_conflict": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "AdministrationConflict::NameTaken)),\n        _ => None,",
+          "replace": "AdministrationConflict::NameTaken)),\n        _ => Some(ConflictLeaf::Writer(WriterConflict::Fenced)),",
+          "defect": "Tells an unclassified conflict as a fence."
+        },
         "statement_fields_without_a_statement_run": {
           "function": "rtdb_adapter_api::message_step::query_program",
           "file": "rust/crates/adapter-api/src/message_step.rs",
@@ -129776,6 +130007,202 @@
         "rust/crates/read/src/filter/point_ids.rs"
       ],
       "controls": {
+        "a_section_position_reaches_another_operator": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "if !may_go_on(asked.kind, asked.inside) || !begins && asked.staged {",
+          "replace": "if !begins && asked.staged {",
+          "defect": "Accepts a section position that the operator cannot go on at."
+        },
+        "staged_rows_reach_a_page_inside_a_section": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "if !may_go_on(asked.kind, asked.inside) || !begins && asked.staged {",
+          "replace": "if !may_go_on(asked.kind, asked.inside) {",
+          "defect": "Accepts staged rows inside a section."
+        },
+        "a_series_table_cannot_be_described": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "if !matches!(asked.kind, Kind::Describe) && asked.series != matches!(asked.kind, Kind::Series) {",
+          "replace": "if asked.series != matches!(asked.kind, Kind::Series) {",
+          "defect": "Refuses to describe a series."
+        },
+        "a_series_read_reaches_an_ordinary_table": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "if !matches!(asked.kind, Kind::Describe) && asked.series != matches!(asked.kind, Kind::Series) {",
+          "replace": "if asked.series && !matches!(asked.kind, Kind::Describe | Kind::Series) {",
+          "defect": "Accepts a series read of a table without series."
+        },
+        "a_series_reaches_an_ordinary_read": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "if !matches!(asked.kind, Kind::Describe) && asked.series != matches!(asked.kind, Kind::Series) {",
+          "replace": "if !asked.series && matches!(asked.kind, Kind::Series) {",
+          "defect": "Accepts an ordinary read of a series."
+        },
+        "a_table_without_expiry_shows_expired_rows": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "if asked.expired && (!asked.expires || asked.staged || !begins || ",
+          "replace": "if asked.expired && (asked.staged || !begins || ",
+          "defect": "Shows expired rows of a table whose rows do not expire."
+        },
+        "staged_rows_join_an_expired_page": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "if asked.expired && (!asked.expires || asked.staged || !begins || ",
+          "replace": "if asked.expired && (!asked.expires || !begins || ",
+          "defect": "Shows expired rows beside staged ones."
+        },
+        "a_section_goes_on_with_expired_rows": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "if asked.expired && (!asked.expires || asked.staged || !begins || ",
+          "replace": "if asked.expired && (!asked.expires || asked.staged || ",
+          "defect": "Shows expired rows inside a section."
+        },
+        "expired_rows_come_in_any_order": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::Rows => if asked.expired && !asked.allowed_expiry_order { Some(Refusal::ExpiredOrder) } else { None },",
+          "replace": "Kind::Rows => None,",
+          "defect": "Shows expired rows in an order that tells of other columns."
+        },
+        "expired_rows_come_in_no_order": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::Rows => if asked.expired && !asked.allowed_expiry_order { Some(Refusal::ExpiredOrder) } else { None },",
+          "replace": "Kind::Rows => if asked.expired { Some(Refusal::ExpiredOrder) } else { None },",
+          "defect": "Refuses expired rows in an order that may show them."
+        },
+        "live_rows_need_an_expiry_order": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::Rows => if asked.expired && !asked.allowed_expiry_order { Some(Refusal::ExpiredOrder) } else { None },",
+          "replace": "Kind::Rows => if !asked.allowed_expiry_order { Some(Refusal::ExpiredOrder) } else { None },",
+          "defect": "Refuses live rows in an ordinary order."
+        },
+        "a_description_ignores_its_places": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::Describe => if asked.every_place && unfiltered && all_times && !asked.staged {",
+          "replace": "Kind::Describe => if unfiltered && all_times && !asked.staged {",
+          "defect": "Describes a table for a selection of places."
+        },
+        "a_description_ignores_its_filter": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::Describe => if asked.every_place && unfiltered && all_times && !asked.staged {",
+          "replace": "Kind::Describe => if asked.every_place && all_times && !asked.staged {",
+          "defect": "Describes a table under a filter."
+        },
+        "a_description_ignores_staged_rows": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::Describe => if asked.every_place && unfiltered && all_times && !asked.staged {",
+          "replace": "Kind::Describe => if asked.every_place && unfiltered && all_times {",
+          "defect": "Describes a table with staged rows."
+        },
+        "a_description_takes_the_present": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "let all_times = matches!(asked.times, Times::All);",
+          "replace": "let all_times = matches!(asked.times, Times::All | Times::Present);",
+          "defect": "Describes a table at one instant."
+        },
+        "a_system_filter_counts_as_none": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "let unfiltered = matches!(asked.filtered, Filtered::No);",
+          "replace": "let unfiltered = matches!(asked.filtered, Filtered::No | Filtered::BySystemColumn);",
+          "defect": "Drops a filter over a system column."
+        },
+        "a_unit_page_names_no_unit": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::UnitRows => if !asked.names_unit { Some(Refusal::UnitUnnamed) } else if asked.staged { Some(Refusal::UnitRows) } else { None },",
+          "replace": "Kind::UnitRows => if asked.staged { Some(Refusal::UnitRows) } else { None },",
+          "defect": "Accepts a unit page without its unit."
+        },
+        "staged_rows_reach_a_unit_page": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::UnitRows => if !asked.names_unit { Some(Refusal::UnitUnnamed) } else if asked.staged { Some(Refusal::UnitRows) } else { None },",
+          "replace": "Kind::UnitRows => if !asked.names_unit { Some(Refusal::UnitUnnamed) } else { None },",
+          "defect": "Accepts staged rows in a unit page."
+        },
+        "a_strict_scan_ignores_its_places": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::StrictScan => if asked.every_place && unfiltered && !asked.staged {",
+          "replace": "Kind::StrictScan => if unfiltered && !asked.staged {",
+          "defect": "Accepts a strict scan of chosen places."
+        },
+        "a_strict_scan_ignores_its_filter": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::StrictScan => if asked.every_place && unfiltered && !asked.staged {",
+          "replace": "Kind::StrictScan => if asked.every_place && !asked.staged {",
+          "defect": "Accepts a strict scan under a filter."
+        },
+        "a_strict_scan_ignores_staged_rows": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::StrictScan => if asked.every_place && unfiltered && !asked.staged {",
+          "replace": "Kind::StrictScan => if asked.every_place && unfiltered {",
+          "defect": "Accepts a strict scan beside staged rows."
+        },
+        "contributors_are_counted_unsigned": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::CountContributors => Some(Refusal::CountContributors),",
+          "replace": "Kind::CountContributors => None,",
+          "defect": "Counts the contributors of an unsigned observation."
+        },
+        "staged_rows_reach_complete_groups": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::CompleteGroups => if asked.staged || asked.every_place {",
+          "replace": "Kind::CompleteGroups => if asked.every_place {",
+          "defect": "Accepts complete groups beside staged rows."
+        },
+        "complete_groups_take_every_place": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Kind::CompleteGroups => if asked.staged || asked.every_place {",
+          "replace": "Kind::CompleteGroups => if asked.staged {",
+          "defect": "Accepts complete groups without chosen places."
+        },
+        "staged_rows_reach_a_total": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "            Some(Refusal::Total)\n",
+          "replace": "            None\n",
+          "defect": "Accepts a total beside staged rows."
+        },
+        "a_moving_total_is_refused_at_its_instant": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "} else if asked.moving && !matches!(asked.times, Times::At) {",
+          "replace": "} else if asked.moving {",
+          "defect": "Refuses a moving total that names its instant."
+        },
+        "a_still_total_needs_an_instant": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "} else if asked.moving && !matches!(asked.times, Times::At) {",
+          "replace": "} else if !matches!(asked.times, Times::At) {",
+          "defect": "Refuses a total that does not move with the clock."
+        },
+        "a_moving_total_names_no_instant": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "            Some(Refusal::MovingTotal)\n",
+          "replace": "            None\n",
+          "defect": "Accepts a moving total over all times."
+        },
         "a_complete_count_takes_staged_rows": {
           "function": "rtdb_read::query::premise::refused",
           "file": "rust/crates/read/src/query/premise.rs",
@@ -144292,6 +144719,139 @@
         "rtdb_series::series_resample::series_resample_step::valid_gap": "rust/crates/series/src/series_resample_step.rs"
       },
       "controls": {
+        "a_reading_holds_a_text": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "    if !is_numeric(value) { return false; }\n",
+          "replace": "",
+          "defect": "Accepts a text as the value of a reading."
+        },
+        "a_reading_without_samples_names_a_basis": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "basis == 0 && match value { Cell::Null => true, _ => false },",
+          "replace": "match value { Cell::Null => true, _ => false },",
+          "defect": "Accepts any basis for a reading without samples."
+        },
+        "a_reading_without_samples_has_a_value": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "basis == 0 && match value { Cell::Null => true, _ => false },",
+          "replace": "basis == 0,",
+          "defect": "Accepts a value that no sample decided."
+        },
+        "an_exact_reading_ends_at_another_sample": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "            one == at && other == at\n",
+          "replace": "            one == at\n",
+          "defect": "Accepts an exact reading whose second sample is elsewhere."
+        },
+        "an_exact_reading_begins_at_another_sample": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "            one == at && other == at\n",
+          "replace": "            other == at\n",
+          "defect": "Accepts an exact reading whose first sample is elsewhere."
+        },
+        "an_interpolation_stands_on_its_sample": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "=> if basis == 1 {",
+          "replace": "=> if basis == 1 || basis == 4 {",
+          "defect": "Accepts an interpolation between one sample and itself."
+        },
+        "an_unknown_basis_interpolates": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "basis == 4 && match method { Method::Linear => true, Method::Previous | Method::Next => false }",
+          "replace": "basis >= 4 && match method { Method::Linear => true, Method::Previous | Method::Next => false }",
+          "defect": "Accepts a basis that no reading has."
+        },
+        "a_held_sample_interpolates": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "basis == 4 && match method { Method::Linear => true, Method::Previous | Method::Next => false }",
+          "replace": "basis == 4 && match method { Method::Linear | Method::Previous => true, Method::Next => false }",
+          "defect": "Accepts an interpolation by a method that holds the sample before."
+        },
+        "an_interpolation_begins_at_its_instant": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "&& one < at && at < other && distance(one, other) <= gap",
+          "replace": "&& one <= at && at < other && distance(one, other) <= gap",
+          "defect": "Interpolates at the first of its two samples."
+        },
+        "an_interpolation_ends_at_its_instant": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "&& one < at && at < other && distance(one, other) <= gap",
+          "replace": "&& one < at && at <= other && distance(one, other) <= gap",
+          "defect": "Interpolates at the second of its two samples."
+        },
+        "an_interpolation_answers_a_decimal": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "match value { Cell::Null | Cell::Float => true, _ => false }",
+          "replace": "match value { Cell::Null | Cell::Float | Cell::Decimal => true, _ => false }",
+          "defect": "Accepts an interpolated decimal."
+        },
+        "an_interpolation_must_have_a_value": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "match value { Cell::Null | Cell::Float => true, _ => false }",
+          "replace": "match value { Cell::Float => true, _ => false }",
+          "defect": "Refuses an interpolation without a value."
+        },
+        "a_held_sample_names_another_basis": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "basis == 2\n",
+          "replace": "basis >= 2\n",
+          "defect": "Accepts another basis for a sample held from before."
+        },
+        "a_later_sample_names_another_basis": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "basis == 3\n",
+          "replace": "basis >= 3\n",
+          "defect": "Accepts another basis for a sample taken from after."
+        },
+        "an_interpolation_holds_one_sample": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "Method::Previous => true, Method::Next | Method::Linear => false",
+          "replace": "Method::Previous | Method::Linear => true, Method::Next => false",
+          "defect": "Interpolates from the sample before alone."
+        },
+        "an_interpolation_takes_one_later_sample": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "Method::Next => true, Method::Previous | Method::Linear => false",
+          "replace": "Method::Next | Method::Linear => true, Method::Previous => false",
+          "defect": "Interpolates from the sample after alone."
+        },
+        "a_held_sample_stands_at_its_instant": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "one < at && distance(one, at) < gap",
+          "replace": "one <= at && distance(one, at) < gap",
+          "defect": "Holds a sample from before that stands at the instant itself."
+        },
+        "a_later_sample_stands_at_its_instant": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "at < other && distance(at, other) < gap",
+          "replace": "at <= other && distance(at, other) < gap",
+          "defect": "Takes a sample from after that stands at the instant itself."
+        },
+        "a_reading_names_a_cell_without_an_instant": {
+          "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "distance(at, other) < gap,\n        _ => false,",
+          "replace": "distance(at, other) < gap,\n        _ => true,",
+          "defect": "Accepts a sample whose place is no instant."
+        },
         "a_line_does_not_span_a_whole_gap": {
           "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
           "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
@@ -191043,6 +191603,272 @@
         "rtdb_value::valid_time::overlaps": "rust/crates/value/src/valid_time.rs"
       },
       "controls": {
+        "any_two_incorrect_kinds_are_one": {
+          "function": "rtdb_value::error::same_kind::same_kind",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(Kind::Incorrect(a), Kind::Incorrect(b)) => *a == *b,",
+          "replace": "(Kind::Incorrect(_), Kind::Incorrect(_)) => true,",
+          "defect": "Equates two incorrect requests of different kinds."
+        },
+        "any_two_notfound_kinds_are_one": {
+          "function": "rtdb_value::error::same_kind::same_kind",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(Kind::NotFound(a), Kind::NotFound(b)) => *a == *b,",
+          "replace": "(Kind::NotFound(_), Kind::NotFound(_)) => true,",
+          "defect": "Equates two missing things of different kinds."
+        },
+        "any_two_forbidden_kinds_are_one": {
+          "function": "rtdb_value::error::same_kind::same_kind",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(Kind::Forbidden(a), Kind::Forbidden(b)) => *a == *b,",
+          "replace": "(Kind::Forbidden(_), Kind::Forbidden(_)) => true,",
+          "defect": "Equates two forbidden acts of different kinds."
+        },
+        "any_two_unavailable_kinds_are_one": {
+          "function": "rtdb_value::error::same_kind::same_kind",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(Kind::Unavailable(a), Kind::Unavailable(b)) => *a == *b,",
+          "replace": "(Kind::Unavailable(_), Kind::Unavailable(_)) => true,",
+          "defect": "Equates two unavailable services of different kinds."
+        },
+        "any_two_interrupted_kinds_are_one": {
+          "function": "rtdb_value::error::same_kind::same_kind",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(Kind::Interrupted(a), Kind::Interrupted(b)) => *a == *b,",
+          "replace": "(Kind::Interrupted(_), Kind::Interrupted(_)) => true,",
+          "defect": "Equates two interruptions of different kinds."
+        },
+        "any_two_fault_kinds_are_one": {
+          "function": "rtdb_value::error::same_kind::same_kind",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(Kind::Fault(a), Kind::Fault(b)) => *a == *b,",
+          "replace": "(Kind::Fault(_), Kind::Fault(_)) => true,",
+          "defect": "Equates two faults of different kinds."
+        },
+        "any_two_conflicts_are_one": {
+          "function": "rtdb_value::error::same_kind::same_kind",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(Kind::Conflict(a), Kind::Conflict(b)) => same_conflict(a, b),",
+          "replace": "(Kind::Conflict(_), Kind::Conflict(_)) => true,",
+          "defect": "Equates two different conflicts."
+        },
+        "any_two_route_refusals_are_one": {
+          "function": "rtdb_value::error::same_kind::same_kind",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(Kind::Route(a), Kind::Route(b)) => same_route(a, b),",
+          "replace": "(Kind::Route(_), Kind::Route(_)) => true,",
+          "defect": "Equates two different route refusals."
+        },
+        "kinds_of_two_families_are_one": {
+          "function": "rtdb_value::error::same_kind::same_kind",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "same_route(a, b),\n        _ => false,",
+          "replace": "same_route(a, b),\n        _ => true,",
+          "defect": "Equates kinds of two families."
+        },
+        "a_plain_conflict_equals_an_optimistic_one": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::Conflict => matches!(right, ConflictKind::Conflict),",
+          "replace": "ConflictKind::Conflict => matches!(right, ConflictKind::Conflict | ConflictKind::OptimisticConflict),",
+          "defect": "Equates Conflict with OptimisticConflict."
+        },
+        "an_optimistic_conflict_equals_a_serialization_failure": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::OptimisticConflict => matches!(right, ConflictKind::OptimisticConflict),",
+          "replace": "ConflictKind::OptimisticConflict => matches!(right, ConflictKind::OptimisticConflict | ConflictKind::SerializationFailure),",
+          "defect": "Equates OptimisticConflict with SerializationFailure."
+        },
+        "a_serialization_failure_equals_a_plain_conflict": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::SerializationFailure => matches!(right, ConflictKind::SerializationFailure),",
+          "replace": "ConflictKind::SerializationFailure => matches!(right, ConflictKind::SerializationFailure | ConflictKind::Conflict),",
+          "defect": "Equates SerializationFailure with Conflict."
+        },
+        "a_stale_ranking_equals_an_expired_read": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::RankedContinuationStale => matches!(right, ConflictKind::RankedContinuationStale),",
+          "replace": "ConflictKind::RankedContinuationStale => matches!(right, ConflictKind::RankedContinuationStale | ConflictKind::ReadExpired),",
+          "defect": "Equates RankedContinuationStale with ReadExpired."
+        },
+        "a_lost_retry_history_equals_another_place": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::RetryHistoryLost => matches!(right, ConflictKind::RetryHistoryLost),",
+          "replace": "ConflictKind::RetryHistoryLost => matches!(right, ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace),",
+          "defect": "Equates RetryHistoryLost with RetryAnotherPlace."
+        },
+        "a_retry_at_another_place_equals_a_lost_history": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::RetryAnotherPlace => matches!(right, ConflictKind::RetryAnotherPlace),",
+          "replace": "ConflictKind::RetryAnotherPlace => matches!(right, ConflictKind::RetryAnotherPlace | ConflictKind::RetryHistoryLost),",
+          "defect": "Equates RetryAnotherPlace with RetryHistoryLost."
+        },
+        "an_undone_cut_equals_a_fence": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::CutUndone => matches!(right, ConflictKind::CutUndone),",
+          "replace": "ConflictKind::CutUndone => matches!(right, ConflictKind::CutUndone | ConflictKind::Fenced),",
+          "defect": "Equates CutUndone with Fenced."
+        },
+        "a_fence_equals_an_undone_cut": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::Fenced => matches!(right, ConflictKind::Fenced),",
+          "replace": "ConflictKind::Fenced => matches!(right, ConflictKind::Fenced | ConflictKind::CutUndone),",
+          "defect": "Equates Fenced with CutUndone."
+        },
+        "an_uncovered_birth_pool_equals_a_plain_conflict": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::BirthPoolUncovered => matches!(right, ConflictKind::BirthPoolUncovered),",
+          "replace": "ConflictKind::BirthPoolUncovered => matches!(right, ConflictKind::BirthPoolUncovered | ConflictKind::Conflict),",
+          "defect": "Equates BirthPoolUncovered with Conflict."
+        },
+        "a_retired_erase_equals_a_changed_incarnation": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::EraseRetired => matches!(right, ConflictKind::EraseRetired),",
+          "replace": "ConflictKind::EraseRetired => matches!(right, ConflictKind::EraseRetired | ConflictKind::IncarnationChanged),",
+          "defect": "Equates EraseRetired with IncarnationChanged."
+        },
+        "a_changed_incarnation_equals_a_retired_erase": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::IncarnationChanged => matches!(right, ConflictKind::IncarnationChanged),",
+          "replace": "ConflictKind::IncarnationChanged => matches!(right, ConflictKind::IncarnationChanged | ConflictKind::EraseRetired),",
+          "defect": "Equates IncarnationChanged with EraseRetired."
+        },
+        "a_moved_publication_forgets_its_cause": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::PublicationMoved { cause: b } => *a == *b,",
+          "replace": "ConflictKind::PublicationMoved { cause: _ } => true,",
+          "defect": "Equates publications that moved for different causes."
+        },
+        "an_abandoned_publication_forgets_its_position": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::PublicationAbandoned { position: b0, released_bytes: b1 } => *a0 == *b0 && *a1 == *b1,",
+          "replace": "ConflictKind::PublicationAbandoned { position: b0, released_bytes: b1 } => *a1 == *b1,",
+          "defect": "Equates publications abandoned at different positions."
+        },
+        "an_abandoned_publication_forgets_its_bytes": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::PublicationAbandoned { position: b0, released_bytes: b1 } => *a0 == *b0 && *a1 == *b1,",
+          "replace": "ConflictKind::PublicationAbandoned { position: b0, released_bytes: b1 } => *a0 == *b0,",
+          "defect": "Equates abandoned publications that released different bytes."
+        },
+        "an_erased_stage_forgets_its_position": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::StagedErased { position: b0, released_bytes: b1 } => *a0 == *b0 && *a1 == *b1,",
+          "replace": "ConflictKind::StagedErased { position: b0, released_bytes: b1 } => *a1 == *b1,",
+          "defect": "Equates stages erased at different positions."
+        },
+        "an_erased_stage_forgets_its_bytes": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::StagedErased { position: b0, released_bytes: b1 } => *a0 == *b0 && *a1 == *b1,",
+          "replace": "ConflictKind::StagedErased { position: b0, released_bytes: b1 } => *a0 == *b0,",
+          "defect": "Equates erased stages that released different bytes."
+        },
+        "a_restored_stage_forgets_its_position": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::StagedRestored { position: b0, cap: b1, released_bytes: b2 } => *a0 == *b0 && *a1 == *b1 && *a2 == *b2,",
+          "replace": "ConflictKind::StagedRestored { position: b0, cap: b1, released_bytes: b2 } => *a1 == *b1 && *a2 == *b2,",
+          "defect": "Equates stages restored at different positions."
+        },
+        "a_restored_stage_forgets_its_cap": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::StagedRestored { position: b0, cap: b1, released_bytes: b2 } => *a0 == *b0 && *a1 == *b1 && *a2 == *b2,",
+          "replace": "ConflictKind::StagedRestored { position: b0, cap: b1, released_bytes: b2 } => *a0 == *b0 && *a2 == *b2,",
+          "defect": "Equates stages restored under different caps."
+        },
+        "a_restored_stage_forgets_its_bytes": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::StagedRestored { position: b0, cap: b1, released_bytes: b2 } => *a0 == *b0 && *a1 == *b1 && *a2 == *b2,",
+          "replace": "ConflictKind::StagedRestored { position: b0, cap: b1, released_bytes: b2 } => *a0 == *b0 && *a1 == *b1,",
+          "defect": "Equates restored stages that released different bytes."
+        },
+        "an_unverifiable_retry_forgets_its_position": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::RetryUnverifiable { position: b } => *a == *b,",
+          "replace": "ConflictKind::RetryUnverifiable { position: _ } => true,",
+          "defect": "Equates unverifiable retries at different positions."
+        },
+        "erased_units_are_all_one": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "                same\n            }",
+          "replace": "                true\n            }",
+          "defect": "Equates the erasures of different units."
+        },
+        "a_move_forgets_its_pool": {
+          "function": "rtdb_value::error::same_kind::same_route",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "*a == *b && *m == *n,",
+          "replace": "*m == *n,",
+          "defect": "Equates moves to different pools in one generation."
+        },
+        "any_two_redirects_are_one": {
+          "function": "rtdb_value::error::same_kind::same_route",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(Some(a), Some(b)) => *a == *b,",
+          "replace": "(Some(_), Some(_)) => true,",
+          "defect": "Equates redirects to different places."
+        },
+        "two_refusals_without_a_redirect_differ": {
+          "function": "rtdb_value::error::same_kind::same_route",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(None, None) => true,",
+          "replace": "(None, None) => false,",
+          "defect": "Separates two equal refusals that name no redirect."
+        },
+        "a_redirect_equals_none": {
+          "function": "rtdb_value::error::same_kind::same_route",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "            _ => false,\n        },\n        (RouteRefusal::Gone,",
+          "replace": "            _ => true,\n        },\n        (RouteRefusal::Gone,",
+          "defect": "Equates a refusal that names a redirect with one that names none."
+        },
+        "a_gone_route_equals_every_refusal": {
+          "function": "rtdb_value::error::same_kind::same_route",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(RouteRefusal::Gone, RouteRefusal::Gone)",
+          "replace": "(RouteRefusal::Gone, _)",
+          "defect": "Equates Gone with every other route refusal."
+        },
+        "a_closing_writer_equals_every_refusal": {
+          "function": "rtdb_value::error::same_kind::same_route",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(RouteRefusal::WriterClosing, RouteRefusal::WriterClosing)",
+          "replace": "(RouteRefusal::WriterClosing, _)",
+          "defect": "Equates WriterClosing with every other route refusal."
+        },
+        "a_missing_writer_equals_every_refusal": {
+          "function": "rtdb_value::error::same_kind::same_route",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(RouteRefusal::NoWriter, RouteRefusal::NoWriter)",
+          "replace": "(RouteRefusal::NoWriter, _)",
+          "defect": "Equates NoWriter with every other route refusal."
+        },
+        "a_route_without_a_seat_equals_every_refusal": {
+          "function": "rtdb_value::error::same_kind::same_route",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(RouteRefusal::NotSeat, RouteRefusal::NotSeat)",
+          "replace": "(RouteRefusal::NotSeat, _)",
+          "defect": "Equates NotSeat with every other route refusal."
+        },
         "an_equivocation_is_transient": {
           "function": "rtdb_value::error::reason::by_kind",
           "file": "rust/crates/value/src/error/reason.rs",
