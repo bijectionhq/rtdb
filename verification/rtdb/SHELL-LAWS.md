@@ -4373,3 +4373,10 @@ The capability law of `exact-replica-admission` follows both authorization paths
 Only an absent capability selects the configured account.
 A capability for another cell and a refusal of either grant both reach the caller as `catalog_not_admitted`.
 The scoped right law of `authz-deny-by-default` follows the same step and holds that the admission carries the granted authority.
+
+## Session attachment before release
+
+The scoped right and receipt projection in `authz-deny-by-default` establish how the session constructs an admission.
+The release rules follow that admission through `check_still_attached` and `attached_admission`.
+The `capability-use` rule connects the attachment check to the current authority.
+Both `grant_check` and `attached_admission` must propagate its refusal before the caller can use the admission.
