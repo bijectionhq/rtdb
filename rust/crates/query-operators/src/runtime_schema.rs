@@ -508,11 +508,19 @@ fn bitwise_type(op: BinaryOp, left: &L, right: &L) -> Result<L> {
 
 fn call_type(id: rtdb_plan::ScalarId, args: &[Expr], return_type: &L, input: &Schema, emitter: &Emitter<'_>) -> Result<L> {
     use rtdb_plan::ScalarId::*;
-    if id == Coalesce { return coalesce_type(args, input, emitter); }
-    if id == RegexpReplace && let [source, Expr::Literal(rtdb_storage_encoding::value::Value::Utf8(pattern)),
-        Expr::Literal(rtdb_storage_encoding::value::Value::Utf8(replacement)), tail @ ..] = args
-    {
-        return replacement_type(expression_type(source, input, emitter)?, (pattern, replacement, tail), return_type, emitter);
+    use rtdb_storage_encoding::value::Value::Utf8;
+    use schema_step::CallRule;
+    let literals = || match args {
+        [source, Expr::Literal(Utf8(pattern)), Expr::Literal(Utf8(replacement)), tail @ ..] =>
+            Some((source, pattern.as_str(), replacement.as_str(), tail)),
+        _ => None,
+    };
+    match schema_step::call_type_step(id == Coalesce, id == RegexpReplace, literals) {
+        CallRule::Coalesce => return coalesce_type(args, input, emitter),
+        CallRule::Replacement((source, pattern, replacement, tail)) => {
+            return replacement_type(expression_type(source, input, emitter)?, (pattern, replacement, tail), return_type, emitter);
+        }
+        CallRule::Ordinary => {}
     }
     let types = args.iter().map(|arg| expression_type(arg, input, emitter)).collect::<Result<Vec<_>>>()?;
     let equality = matches!(id, NullEq | DistinctFrom | Nullif);

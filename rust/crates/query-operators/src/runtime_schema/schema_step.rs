@@ -509,6 +509,41 @@ pub(super) fn equality_pair_step<T>(equality: bool, types: &[T]) -> Option<(&T, 
     if equality && types.len() == 2 { Some((&types[0], &types[1])) } else { None }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum CallRule<T> {
+    Coalesce,
+    Replacement(T),
+    Ordinary,
+}
+
+/// Only REGEXP_REPLACE inspects literal syntax before ordinary overload selection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !coalesce && regexp ==> call_requires(literals, ()),
+    ensures match out {
+        CallRule::Coalesce => coalesce,
+        CallRule::Replacement(parts) => !coalesce && regexp && call_ensures(literals, (), Some(parts)),
+        CallRule::Ordinary => !coalesce && (!regexp || call_ensures(literals, (), None::<T>)),
+    },
+))]
+pub(super) fn call_type_step<T, F: FnOnce() -> Option<T>>(coalesce: bool, regexp: bool, literals: F) -> CallRule<T> {
+    if coalesce { return CallRule::Coalesce; }
+    if !regexp { return CallRule::Ordinary; }
+    match literals() {
+        Some(parts) => CallRule::Replacement(parts),
+        None => CallRule::Ordinary,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn replacement_typing_requires_both_the_function_and_literal_arguments() {
+    assert_eq!(call_type_step(true, false, || panic!()), CallRule::<u8>::Coalesce);
+    assert_eq!(call_type_step(false, false, || panic!()), CallRule::<u8>::Ordinary);
+    assert_eq!(call_type_step(false, true, || None), CallRule::<u8>::Ordinary);
+    assert_eq!(call_type_step(false, true, || Some(7)), CallRule::Replacement(7));
+}
+
 /// Changed argument types require a fresh overload selection, including its refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires

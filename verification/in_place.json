@@ -130463,6 +130463,7 @@
         "rtdb_query_operators::literals::literals_step::all_null": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::cell_allowed": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::cell_payload_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::plain_cell_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::cell_type_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::bound_column_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::bound_measure_step": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -130659,6 +130660,7 @@
         "rtdb_query_operators::runtime_schema::schema_step::aggregate_input_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::binary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::call_type_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::call_result_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::between_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::case_branch_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -133118,6 +133120,12 @@
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
           "find": "if let Some(ty) = operand { compare(ty)?; }",
           "replace": "if let Some(ty) = operand { let _comparison = compare(ty); }"
+        },
+        "query_literal_replacement_loses_special_typing": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::call_type_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "Some(parts) => CallRule::Replacement(parts),",
+          "replace": "Some(_) => CallRule::Ordinary,"
         },
         "runtime_call_reuses_stale_result": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::call_result_step",
@@ -135664,6 +135672,12 @@
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
           "find": "        None => Some(0),\n",
           "replace": "        None => None,\n"
+        },
+        "query_plain_null_flips_validity": {
+          "function": "rtdb_query_operators::literals::literals_step::plain_cell_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if plain { Some(valid()) } else { None }",
+          "replace": "if plain { Some(!valid()) } else { None }"
         },
         "values_accepts_wrong_arrow_type": {
           "function": "rtdb_query_operators::literals::literals_step::cell_type_step",

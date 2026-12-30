@@ -663,6 +663,27 @@ pub(crate) fn plain_arrow(same_type: bool, metadata: bool, supported: bool) -> b
     same_type && !metadata && supported
 }
 
+/// An unsupported layout declines before reading the bitmap.
+/// A null in a plain layout still reaches the consumer's nullability check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires plain ==> call_requires(valid, ()),
+    ensures match out {
+        Some(bit) => plain && call_ensures(valid, (), bit),
+        None => !plain,
+    },
+))]
+pub(super) fn plain_cell_step<F: FnOnce() -> bool>(plain: bool, valid: F) -> Option<bool> {
+    if plain { Some(valid()) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn unsupported_cells_and_plain_nulls_are_distinct() {
+    assert_eq!(plain_cell_step(false, || panic!()), None);
+    assert_eq!(plain_cell_step(true, || false), Some(false));
+    assert_eq!(plain_cell_step(true, || true), Some(true));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (valid || nullable),
 ))]

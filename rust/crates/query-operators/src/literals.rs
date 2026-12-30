@@ -103,7 +103,7 @@ fn borrowed_cell<'a>(
     let field = source.schema().fields().get(*index)?;
     let adopted = source.columns().get(*index)?;
     let plain = plain_field(array, field);
-    let valid = plain && array.is_valid(row);
+    let valid = literals_step::plain_cell_step(plain, || array.is_valid(row))?;
     let same_type = literals_step::cell_type_step(valid, false, || {
         rtdb_columnar::from_field(field).map(|ty| &ty == result)
     });
@@ -171,8 +171,8 @@ fn bound_table_cell<'a>(expression: &Expr, execution: &'a ExpressionExecution) -
     let (source, row) = execution.parameters.arrow_input(*index)?;
     let array = source.as_record_batch().columns().get(*index)?;
     let field = source.schema().fields().get(*index)?;
-    if !plain_field(array, field) { return None; }
-    literals_step::cell_type_step(array.is_valid(row), field.is_nullable(), || {
+    let valid = literals_step::plain_cell_step(plain_field(array, field), || array.is_valid(row))?;
+    literals_step::cell_type_step(valid, field.is_nullable(), || {
         rtdb_columnar::from_field(field).map(|ty| {
             literals_step::parameter_type_step(execution.parameters.types(), *index, |declared| &ty == declared)
         })
