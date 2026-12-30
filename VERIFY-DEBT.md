@@ -893,6 +893,16 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - [ ] **test(bindings): require named probes and lookups in keyed_index and challenge 44 guidance and lookup decisions (2026-12-30)** Central verification remains pending for `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `keyed_index` and `w9_we_steps`.
   Confirm the baseline proves `probe_named` and `lookup_named`, and each new control fails only the named function's postcondition.
 
+- **test(controls): 60 planted errors in `session` decisions (2026-12-30, by reading).** A text search over the contracts under `rust/crates` found no required function without a control in some register.
+  It found 75 required functions whose controls edit only the contract. Most are accessors and empty constructors, whose body has no other value of its type to return.
+  Eight of these edits break the bodies of seven such functions: `catalog_result`, `page_capability`, `requested_zone`, `require_submission`, `require_execution`, `require_pin` and `buffer_after_apply`.
+  The other 52 break another arm, bound or condition of functions that had a control in their body already.
+  All edit a body, and none gives the same source as a single edit of the crate in `in_place.json` or in a Verus area.
+  Where an edit asks for a refusal that the contract does not permit, the call's precondition fails beside the postcondition.
+  A text search found each edit once, in the function that must fail.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/session --controls`.
+
 - **test(controls): 42 more planted errors in `erase-ledger` decisions (2026-12-30, by reading).** Matched by file and name, no required executable function lacks a control in every register.
   These edits therefore break another arm, bound or condition of functions that had exactly one control in `in_place.json` and at most one in the Verus areas.
   All edit a body, and none gives the same source as a single edit of `in_place.json` or of an area that names the crate.

@@ -156316,6 +156316,426 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "a_found_database_is_concealed": {
+          "function": "rtdb_session::admission::admission_step::catalog_result",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "    match catalog_answer(answer) {\n        Some(value) => Ok(value),",
+          "replace": "    match catalog_answer(answer) {\n        Some(_) => Err(conceal()),",
+          "defect": "Conceal a database that the lookup found and admitted."
+        },
+        "a_current_capability_withholds_the_page": {
+          "function": "rtdb_session::admission::admission_step::page_capability",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "    match current {\n        Some(capability) => Ok(capability),",
+          "replace": "    match current {\n        Some(_) => Err(denied()),",
+          "defect": "Withhold a page from a principal that still holds the capability."
+        },
+        "a_finished_wait_reads_as_interrupted": {
+          "function": "rtdb_session::admission::admission_step::context_result",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Ok(context) => Ok(context),",
+          "replace": "Ok(_) => Err(interrupted()),",
+          "defect": "Report an interruption for a wait that finished with a context."
+        },
+        "a_complete_binding_is_refused": {
+          "function": "rtdb_session::admission::admission_step::advance_scope",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Some(binding) => Ok(binding),",
+          "replace": "Some(_) => Err(denied()),",
+          "defect": "Refuse a permit that has both its capability and its scope."
+        },
+        "a_read_only_refusal_is_concealed": {
+          "function": "rtdb_session::admission::admission_step::request_result",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "    match request_verdict(answer, read_only) {\n        Ok(()) => Ok(()),\n        Err(Some(reason)) => Err(reason),",
+          "replace": "    match request_verdict(answer, read_only) {\n        Ok(()) => Ok(()),\n        Err(Some(_)) => Err(denied()),",
+          "defect": "Conceal the refusal of a read-only grant, which may be told."
+        },
+        "a_closed_node_reports_an_interruption": {
+          "function": "rtdb_session::admission::admission_step::lookup_access",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "    match lookup_gate(open, cancelled) {\n        Ok(()) => Ok(()),\n        Err(Some(reason)) => Err(reason),",
+          "replace": "    match lookup_gate(open, cancelled) {\n        Ok(()) => Ok(()),\n        Err(Some(_)) => Err(interrupted()),",
+          "defect": "Report an interruption where the node closed for a reason of its own."
+        },
+        "a_named_zone_reads_as_a_reset": {
+          "function": "rtdb_session::session::state::transaction_step::requested_zone",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        Some(zone) => zone,\n        None => initial(),",
+          "replace": "        Some(_) => initial(),\n        None => initial(),",
+          "defect": "Answer a named time zone with the opening zone."
+        },
+        "a_submitted_reply_reads_as_missing": {
+          "function": "rtdb_session::session::state::transaction_step::require_submission",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(sent) => Ok(sent),",
+          "replace": "Some(_) => Err(missing()),",
+          "defect": "Report a missing submission for a reply that carries one."
+        },
+        "an_executed_reply_reads_as_missing": {
+          "function": "rtdb_session::session::state::transaction_step::require_execution",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(executed) => Ok(executed),",
+          "replace": "Some(_) => Err(missing()),",
+          "defect": "Report a missing result for a reply that carries one."
+        },
+        "a_pinned_source_reads_as_missing": {
+          "function": "rtdb_session::session::state::transaction_step::require_pin",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(retained) => Ok(retained),",
+          "replace": "Some(_) => Err(missing()),",
+          "defect": "Report a missing basis for a source that is pinned."
+        },
+        "an_applied_write_loses_its_buffer": {
+          "function": "rtdb_session::session::state::transaction_step::buffer_after_apply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "(Ok(rows), Some(target)) => Ok((target, rows)),",
+          "replace": "(Ok(_), Some(_)) => Err(stopped()),",
+          "defect": "Report a stopped transaction although the buffer is there."
+        },
+        "a_failed_application_blames_the_buffer": {
+          "function": "rtdb_session::session::state::transaction_step::buffer_after_apply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "(Err(reason), _) => Err(reason),",
+          "replace": "(Err(_), _) => Err(stopped()),",
+          "defect": "Replace the failure of the application with the loss of the buffer."
+        },
+        "a_restore_reads_as_a_shortfall": {
+          "function": "rtdb_session::session::state::transaction_step::snapshot_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "    match floor_seen(verdict) {\n        Ok(()) => Ok(()),\n        Err(Some(reason)) => Err(reason),",
+          "replace": "    match floor_seen(verdict) {\n        Ok(()) => Ok(()),\n        Err(Some(_)) => Err(shortfall()),",
+          "defect": "Report a serialization failure where a restore undid the floor."
+        },
+        "a_failed_sample_reads_as_cancelled": {
+          "function": "rtdb_session::session::state::transaction_step::clock_reply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        Ok(times) => Ok(times),\n        Err(Some(reason)) => Err(reason),",
+          "replace": "        Ok(times) => Ok(times),\n        Err(Some(_)) => Err(cancelled()),",
+          "defect": "Report a cancellation where the clock sample itself failed."
+        },
+        "a_refused_refresh_reads_as_cancelled": {
+          "function": "rtdb_session::session::state::transaction_step::refresh_reply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "    match super::session_state_step::refresh_result(refresh) {\n        Ok(()) => Ok(()),\n        Err(Some(reason)) => Err(reason),",
+          "replace": "    match super::session_state_step::refresh_result(refresh) {\n        Ok(()) => Ok(()),\n        Err(Some(_)) => Err(cancelled()),",
+          "defect": "Report a cancellation where the finished refresh was refused."
+        },
+        "an_unusable_connection_reads_as_busy": {
+          "function": "rtdb_session::session::state::transaction_step::idle_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "    match super::session_state_step::begin_gate(usable, open) {\n        Ok(()) => Ok(()),\n        Err(Some(reason)) => Err(reason),",
+          "replace": "    match super::session_state_step::begin_gate(usable, open) {\n        Ok(()) => Ok(()),\n        Err(Some(_)) => Err(busy()),",
+          "defect": "Report a nested transaction on a connection that is unusable."
+        },
+        "a_slice_leaves_out_its_first_identity": {
+          "function": "rtdb_session::analytical::slice_step::contains_id",
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "find": "    slice.0 <= id && id <= slice.1\n",
+          "replace": "    slice.0 < id && id <= slice.1\n",
+          "defect": "Leave the first identity of a slice without a reader."
+        },
+        "a_token_is_issued_without_a_keyring": {
+          "function": "rtdb_session::connection::attached_connection::attached_connection_step::caller_issues_snapshot_token",
+          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+          "find": "    is_session_caller && unrestricted && has_read_and_history && has_keyring\n}",
+          "replace": "    is_session_caller && unrestricted && has_read_and_history\n}",
+          "defect": "Issue a snapshot token that no keyring can seal."
+        },
+        "an_absent_catalog_counts_as_open": {
+          "function": "rtdb_session::connection::attached_connection::attached_connection_step::check_open_vacant_reopen",
+          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+          "find": "    attached_ok || (catalog_absent && reopens_tenure)\n}",
+          "replace": "    attached_ok || catalog_absent\n}",
+          "defect": "Accept a vacant session that does not reopen its own tenure."
+        },
+        "a_floor_without_cuts_has_a_token": {
+          "function": "rtdb_session::connection::attached_connection::attached_connection_step::encoded_await_token_present",
+          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+          "find": "    !floor_empty && mapped_count > 0\n}",
+          "replace": "    !floor_empty\n}",
+          "defect": "Produce a token from a floor of which no entry was mapped."
+        },
+        "a_captured_inspection_is_linearizable": {
+          "function": "rtdb_session::connection::attached_connection::attached_connection_step::inspection_is_linearizable",
+          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+          "find": "    !has_capture && !has_resume_token\n}",
+          "replace": "    !has_resume_token\n}",
+          "defect": "Open a linearizable read beside an existing capture."
+        },
+        "every_linearizable_failure_loses_its_placement": {
+          "function": "rtdb_session::connection::attached_connection::attached_connection_step::log_sql_lost_placement",
+          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+          "find": "    is_linearizable && is_no_writer\n}",
+          "replace": "    is_linearizable\n}",
+          "defect": "Report a lost placement for a failure other than a missing writer."
+        },
+        "a_read_only_database_admits_a_write": {
+          "function": "rtdb_session::connection::attached_connection::attached_connection_step::may_write_admitted",
+          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+          "find": "    node_writable && db_writable && auth_ok\n}",
+          "replace": "    node_writable && auth_ok\n}",
+          "defect": "Admit a write on a database that is not writable."
+        },
+        "a_new_generation_continues_the_token": {
+          "function": "rtdb_session::connection::attached_connection::attached_connection_step::reopen_continues_admitted",
+          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+          "find": "    generation_continues && read_authorized\n}",
+          "replace": "    read_authorized\n}",
+          "defect": "Continue a token across a generation that does not continue."
+        },
+        "a_matching_restored_token_is_rejected": {
+          "function": "rtdb_session::connection::attached_connection::attached_connection_step::restored_token_rejected",
+          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+          "find": "    has_restored && !token_names_admitted\n}",
+          "replace": "    has_restored\n}",
+          "defect": "Reject a restored token that names the admitted cut."
+        },
+        "an_explicit_selector_is_ignored": {
+          "function": "rtdb_session::connection::attached_connection::attached_connection_step::selector_source_kind",
+          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+          "find": "    } else if has_explicit_selector {\n        SelectorSourceKind::ExplicitSelector",
+          "replace": "    } else if has_explicit_selector {\n        SelectorSourceKind::AsOfTime",
+          "defect": "Read as of a time where the statement gave an explicit selector."
+        },
+        "a_missing_floor_checks_the_attachment": {
+          "function": "rtdb_session::connection::attached_connection::attached_connection_step::submission_basis_checks_attachment",
+          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+          "find": "    has_floor && same_database\n}",
+          "replace": "    same_database\n}",
+          "defect": "Check the attachment of a submission that has no floor."
+        },
+        "a_double_is_four_bytes_wide": {
+          "function": "rtdb_session::connection::control::control_step::float_list_elem_width",
+          "file": "rust/crates/session/src/connection/control/control_step.rs",
+          "find": "pub(crate) fn float_list_elem_width(kind: FloatListKind) -> usize {\n    match kind {\n        FloatListKind::F32 => 4,\n        FloatListKind::F64 => 8,",
+          "replace": "pub(crate) fn float_list_elem_width(kind: FloatListKind) -> usize {\n    match kind {\n        FloatListKind::F32 => 4,\n        FloatListKind::F64 => 4,",
+          "defect": "Give a double the width of a single float."
+        },
+        "a_list_at_its_limit_falls_back": {
+          "function": "rtdb_session::connection::control::control_step::packed_list_step",
+          "file": "rust/crates/session/src/connection/control/control_step.rs",
+          "find": "if bound > limit {",
+          "replace": "if bound >= limit {",
+          "defect": "Refuse the packed form of a list that costs exactly its limit."
+        },
+        "a_later_declaration_counts_as_begin": {
+          "function": "rtdb_session::connection::control::set::set_step::check_begin",
+          "file": "rust/crates/session/src/connection/control/set_step.rs",
+          "find": "    match declared { Declared::Begin => true, Declared::SetTransaction => false }\n",
+          "replace": "    match declared { Declared::Begin => true, Declared::SetTransaction => true }\n",
+          "defect": "Treat SET TRANSACTION as the statement that begins."
+        },
+        "an_unnamed_parameter_sets_the_zone": {
+          "function": "rtdb_session::connection::control::set::set_step::sets_zone",
+          "file": "rust/crates/session/src/connection/control/set_step.rs",
+          "find": "    direct || match parameter { Some(name) => zone_name(name), None => false }\n",
+          "replace": "    direct || match parameter { Some(name) => zone_name(name), None => true }\n",
+          "defect": "Treat a setting without a name as the time zone."
+        },
+        "the_standard_strings_flag_is_text": {
+          "function": "rtdb_session::session_control::columns_step::columns_of",
+          "file": "rust/crates/session/src/session_control/columns_step.rs",
+          "find": "ShownName::StandardStrings => Columns::MaybeFlag,",
+          "replace": "ShownName::StandardStrings => Columns::MaybeText,",
+          "defect": "Describe the flag of standard strings as text."
+        },
+        "a_recorded_key_reads_as_a_miss": {
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::definite_miss",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
+          "find": "    match status { Some(hit) => !hit, None => false }\n",
+          "replace": "    match status { Some(hit) => hit, None => false }\n",
+          "defect": "Treat a key with a recorded receipt as a definite miss."
+        },
+        "a_staging_erase_is_not_held": {
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::erase_held",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
+          "find": "    behind || staging\n",
+          "replace": "    behind\n",
+          "defect": "Miss an erase that is still being staged."
+        },
+        "a_missing_key_reads_as_unknown": {
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::lookup_status",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
+          "find": "        Ok(None) => Some(false),\n        Err(_) => None,",
+          "replace": "        Ok(None) => None,\n        Err(_) => None,",
+          "defect": "Lose the answer that the key was never recorded."
+        },
+        "a_deadline_reads_as_unknown": {
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::public_reason",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
+          "find": "        Disclosure::Unknown => unknown,\n        Disclosure::Deadline => deadline,\n    }\n",
+          "replace": "        Disclosure::Unknown => unknown,\n        Disclosure::Deadline => unknown,\n    }\n",
+          "defect": "Report an unknown outcome where the deadline passed."
+        },
+        "a_private_hold_is_told": {
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::reveals_hold",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
+          "find": "    hold || fenced\n",
+          "replace": "    fenced\n",
+          "defect": "Miss that a refusal reveals a hold."
+        },
+        "a_held_erase_hides_the_conflict": {
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::send_cause",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
+          "find": "    if taken { conflict } else if held { erase } else { other }\n",
+          "replace": "    if held { erase } else if taken { conflict } else { other }\n",
+          "defect": "Blame the held erase where the key was already taken."
+        },
+        "a_settled_receipt_is_refused": {
+          "function": "rtdb_session::session_write::write_retry::write_retry_w41_step::after_receipt",
+          "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
+          "find": "(false, _) => AfterReceipt::Answers,",
+          "replace": "(false, _) => AfterReceipt::Refuses,",
+          "defect": "Refuse a receipt that records no conflict."
+        },
+        "a_final_write_stays_in_doubt": {
+          "function": "rtdb_session::session_write::write_retry::write_retry_w41_step::in_doubt_unasked",
+          "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
+          "find": "pub(super) fn in_doubt_unasked(resumable: bool, asked: bool) -> bool {\n    resumable && !asked\n",
+          "replace": "pub(super) fn in_doubt_unasked(resumable: bool, asked: bool) -> bool {\n    !asked\n",
+          "defect": "Leave a write in doubt that cannot be resumed."
+        },
+        "a_metric_name_costs_only_its_text": {
+          "function": "rtdb_session::node_runtime::metrics::metrics_step::metric_bytes",
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "find": "    if name > usize::MAX - 1024 { None } else { Some(name + 1024) }\n",
+          "replace": "    if name > usize::MAX - 1024 { None } else { Some(name) }\n",
+          "defect": "Leave the fixed cost of a metric out of its charge."
+        },
+        "the_largest_finite_limit_is_none": {
+          "function": "rtdb_session::node_runtime::metrics::metrics_step::finite_limit",
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "find": "    if limit < usize::MAX { Some(limit) } else { None }\n",
+          "replace": "    if limit < usize::MAX - 1 { Some(limit) } else { None }\n",
+          "defect": "Report the largest finite limit as no limit."
+        },
+        "a_closed_node_admits_a_write": {
+          "function": "rtdb_session::node_runtime::node_step::entry",
+          "file": "rust/crates/session/src/node_runtime/node_step.rs",
+          "find": "    if ended {\n        Entry::Closed",
+          "replace": "    if ended && !writes {\n        Entry::Closed",
+          "defect": "Answer a write to a closed node as though it were open."
+        },
+        "a_foreign_fragment_has_no_position": {
+          "function": "rtdb_session::node_runtime::node_step::fragment_place",
+          "file": "rust/crates/session/src/node_runtime/node_step.rs",
+          "find": "    if !same_origin {\n        return FragmentPlace::OtherOrigin;",
+          "replace": "    if !same_origin {\n        return FragmentPlace::NoPosition;",
+          "defect": "Report a missing position for a fragment of another database."
+        },
+        "another_placement_is_the_requested_one": {
+          "function": "rtdb_session::node_runtime::node_step::is_requested",
+          "file": "rust/crates/session/src/node_runtime/node_step.rs",
+          "find": "    same_placement && same_driver\n",
+          "replace": "    same_driver\n",
+          "defect": "Accept an attachment that another placement made."
+        },
+        "whole_seconds_set_no_limit": {
+          "function": "rtdb_session::node_runtime::node_step::limits",
+          "file": "rust/crates/session/src/node_runtime/node_step.rs",
+          "find": "    seconds != 0 || nanos != 0\n",
+          "replace": "    nanos != 0\n",
+          "defect": "Ignore a timeout of whole seconds."
+        },
+        "a_node_without_memory_opens": {
+          "function": "rtdb_session::node_runtime::node_step::opening",
+          "file": "rust/crates/session/src/node_runtime/node_step.rs",
+          "find": "} else if memory == 0 || commands == 0 {",
+          "replace": "} else if commands == 0 {",
+          "defect": "Open a node that has no memory."
+        },
+        "a_thread_without_owners_has_a_place": {
+          "function": "rtdb_session::node_runtime::node_step::owner_place",
+          "file": "rust/crates/session/src/node_runtime/node_step.rs",
+          "find": "    if owners == 0 { 0 } else",
+          "replace": "    if owners == 0 { shard } else",
+          "defect": "Name a place of a thread where there are no owners."
+        },
+        "the_own_database_is_hidden": {
+          "function": "rtdb_session::portable::floor_step::await_token_db_visibility",
+          "file": "rust/crates/session/src/portable/floor_step.rs",
+          "find": "    } else if same_as_session || read_authorized {",
+          "replace": "    } else if read_authorized {",
+          "defect": "Hide the database of the session itself."
+        },
+        "a_damaged_file_restarts_the_transaction": {
+          "function": "rtdb_session::restart::step::needs_transaction",
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "Loss::Damaged | Loss::Other => false,",
+          "replace": "Loss::Damaged | Loss::Other => true,",
+          "defect": "Demand a new transaction where the file itself is damaged."
+        },
+        "a_file_in_use_reads_as_replaced": {
+          "function": "rtdb_session::serving::held_query_delivery::held_query_delivery_step::observe",
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "find": "Ok(reads) => Finding::Known(file_use(reads)),",
+          "replace": "Ok(_) => Finding::Known(Use::Replaced),",
+          "defect": "Report a file that the query still reads as replaced."
+        },
+        "a_named_token_keeps_the_session_basis": {
+          "function": "rtdb_session::session::session_w35_step::selects_snapshot",
+          "file": "rust/crates/session/src/session/session_w35_step.rs",
+          "find": "    names_token || names_time\n",
+          "replace": "    names_time\n",
+          "defect": "Keep the basis of the session although the statement names a token."
+        },
+        "an_unchanged_setting_is_replaced": {
+          "function": "rtdb_session::settings::carried_step::carried",
+          "file": "rust/crates/session/src/settings/carried_step.rs",
+          "find": "{ if changed { now } else { stands } }",
+          "replace": "{ if changed { stands } else { now } }",
+          "defect": "Carry a setting only where the transaction left it alone."
+        },
+        "an_application_setting_is_dropped": {
+          "function": "rtdb_session::settings::known::known_step::is_kept",
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "    application || identity || listed || family\n",
+          "replace": "    identity || listed || family\n",
+          "defect": "Drop the value of a setting that belongs to the application."
+        },
+        "an_unread_timeout_is_unlimited": {
+          "function": "rtdb_session::settings::known::known_step::is_unlimited",
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "        Ok(Some(_)) => false,\n        Err(_) => false,\n",
+          "replace": "        Ok(Some(_)) => false,\n        Err(_) => true,\n",
+          "defect": "Treat a timeout that could not be read as none."
+        },
+        "a_plain_name_belongs_to_the_application": {
+          "function": "rtdb_session::settings::known::known_step::of_application",
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "contains(name, 46) && !begins_with(name, own)",
+          "replace": "!begins_with(name, own)",
+          "defect": "Give the application a name that has no dot."
+        },
+        "an_unread_value_agrees": {
+          "function": "rtdb_session::settings::known::known_step::says",
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "        Some(value) => value == wanted,\n        None => false,",
+          "replace": "        Some(value) => value == wanted,\n        None => true,",
+          "defect": "Agree with a value that could not be read."
+        },
+        "no_is_told_before_yes": {
+          "function": "rtdb_session::settings::known::known_step::truth",
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "    if yes { Some(true) } else if no { Some(false) } else { None }\n",
+          "replace": "    if no { Some(false) } else if yes { Some(true) } else { None }\n",
+          "defect": "Read a word that says both as no."
+        },
+        "an_unknown_setting_is_taken": {
+          "function": "rtdb_session::settings::known::known_step::verdict",
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "pub(crate) fn verdict<T>(stands: Option<(T, bool)>, kept: bool) -> Verdict<T> {\n    match stands {\n        Some((only, same)) => if same { Verdict::Taken } else { Verdict::Fixed(only) },\n        None => if kept { Verdict::Taken } else { Verdict::Unknown },",
+          "replace": "pub(crate) fn verdict<T>(stands: Option<(T, bool)>, kept: bool) -> Verdict<T> {\n    match stands {\n        Some((only, same)) => if same { Verdict::Taken } else { Verdict::Fixed(only) },\n        None => Verdict::Taken,",
+          "defect": "Take a setting that nothing keeps."
+        },
+        "off_asks_for_read_only": {
+          "function": "rtdb_session::settings::settings_w29_step::read_only_default",
+          "file": "rust/crates/session/src/settings/settings_w29_step.rs",
+          "find": "        Some(false) => Some(None),\n        None => None,\n",
+          "replace": "        Some(false) => Some(Some(on)),\n        None => None,\n",
+          "defect": "Set the read-only default where the text says off."
+        },
         "session_charged_settings_defect": {
           "function": "rtdb_session::session::state::install_step::charged_settings",
           "file": "rust/crates/session/src/session/state.rs",
