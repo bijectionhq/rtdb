@@ -38,6 +38,41 @@
     "proof::laws::one_point_of_each_ring_tells_all": "verification/verus/polygon_regions/laws.rs"
   },
   "controls": {
+    "union_boundary_becomes_interior": {
+      "defect": "A boundary point of one union must be interior to the reordered union.",
+      "mutate": [{"file": "verification/verus/polygon_regions/laws.rs", "find": "assert((one is Boundary) == (other is Boundary));", "replace": "assert((one is Boundary) == (other is Inside));"}],
+      "expect": [{"file": "verification/verus/polygon_regions/laws.rs", "function": "a_union_has_no_order", "category": "assertion failed"}]
+    },
+    "union_extension_preserves_outside": {
+      "defect": "A point outside the initial union stays outside after adding parts.",
+      "mutate": [{"file": "verification/verus/polygon_regions/laws.rs", "find": "assert(after is Outside ==> before is Outside);", "replace": "assert(before is Outside ==> after is Outside);"}],
+      "expect": [{"file": "verification/verus/polygon_regions/laws.rs", "function": "a_part_takes_nothing_away", "category": "assertion failed"}]
+    },
+    "both_regions_take_the_left_side": {
+      "defect": "Use the left side for both complementary regions.",
+      "mutate": [{"file": "verification/verus/polygon_regions/laws.rs", "find": "let right = region_relation(side, false);", "replace": "let right = region_relation(side, true);"}],
+      "expect": [{"file": "verification/verus/polygon_regions/laws.rs", "function": "a_ring_parts_the_points", "category": "assertion failed"}]
+    },
+    "reverse_only_the_region_flag": {
+      "defect": "Reverse the region flag without requiring the point's side to reverse.",
+      "mutate": [{"file": "verification/verus/polygon_regions/laws.rs", "find": "turned.region_left == !ring.region_left, turned.left@[k] == !ring.left@[k],", "replace": "turned.region_left == !ring.region_left,"}],
+      "expect": [{"file": "verification/verus/polygon_regions/laws.rs", "function": "the_way_round_changes_nothing", "category": "postcondition not satisfied"}]
+    },
+    "stop_before_the_hole": {
+      "defect": "Stop the polygon scan just before the hole containing the point.",
+      "mutate": [{"file": "verification/verus/polygon_regions/laws.rs", "find": "let holed = polygon_relation(rings, 0, rings.len(), k, flips, false);", "replace": "let holed = polygon_relation(rings, 0, hole, k, flips, false);"}],
+      "expect": [{"file": "verification/verus/polygon_regions/laws.rs", "function": "a_hole_takes_its_points_away", "category": "assertion failed"}]
+    },
+    "separate_rings_are_nested": {
+      "defect": "Treat the first closed ring as contained in the second despite their separate starting points.",
+      "mutate": [{"file": "verification/verus/polygon_regions/laws.rs", "find": "ensures closed(a).disjoint(closed(b)),", "replace": "ensures closed(a).disjoint(closed(b)), closed(a).subset_of(closed(b)),"}],
+      "expect": [{"file": "verification/verus/polygon_regions/laws.rs", "function": "rings_that_start_apart_are_apart", "category": "postcondition not satisfied"}]
+    },
+    "hole_includes_shell_rim": {
+      "defect": "Require the hole to contain the rim of its shell.",
+      "mutate": [{"file": "verification/verus/polygon_regions/laws.rs", "find": "ensures closed(hole).subset_of(shell.region),", "replace": "ensures closed(hole).subset_of(shell.region), shell.rim.subset_of(closed(hole)),"}],
+      "expect": [{"file": "verification/verus/polygon_regions/laws.rs", "function": "a_hole_that_starts_inside_is_inside", "category": "postcondition not satisfied"}]
+    },
     "a_hole_keeps_its_inside": {
       "defect": "The inside of a hole counts as the polygon's.",
       "mutate": [

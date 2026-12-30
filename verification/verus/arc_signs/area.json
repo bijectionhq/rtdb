@@ -37,6 +37,41 @@
     "proof::laws::arcs_with_a_common_vertex_meet": "verification/verus/arc_signs/laws.rs"
   },
   "controls": {
+    "swapping_arcs_reverses_crossing": {
+      "defect": "Swapping the two arcs reverses the crossing decision.",
+      "mutate": [{"file": "verification/verus/arc_signs/laws.rs", "find": "ensures crosses(s, a, b, c, d) == crosses(s, c, d, a, b),", "replace": "ensures crosses(s, a, b, c, d) != crosses(s, c, d, a, b),"}],
+      "expect": [{"file": "verification/verus/arc_signs/laws.rs", "function": "crossing_is_symmetric", "category": "postcondition not satisfied"}]
+    },
+    "reversing_an_arc_reverses_crossing": {
+      "defect": "Reversing the first arc changes whether the arcs cross.",
+      "mutate": [{"file": "verification/verus/arc_signs/laws.rs", "find": "ensures crosses(s, a, b, c, d) == crosses(s, b, a, c, d),", "replace": "ensures crosses(s, a, b, c, d) != crosses(s, b, a, c, d),"}],
+      "expect": [{"file": "verification/verus/arc_signs/laws.rs", "function": "crossing_has_no_direction", "category": "postcondition not satisfied"}]
+    },
+    "same_side_counts_as_crossing": {
+      "defect": "An arc crosses even when both ends lie on the same side.",
+      "mutate": [{"file": "verification/verus/arc_signs/laws.rs", "find": "ensures !crosses(s, a, b, c, d),", "replace": "ensures crosses(s, a, b, c, d),"}],
+      "expect": [{"file": "verification/verus/arc_signs/laws.rs", "function": "arcs_on_one_side_do_not_cross", "category": "postcondition not satisfied"}]
+    },
+    "first_argument_always_precedes": {
+      "defect": "Require the first argument to precede the second regardless of their angular order.",
+      "mutate": [{"file": "verification/verus/arc_signs/laws.rs", "find": "ensures ordered(s, r, x, y, o) != ordered(s, r, y, x, o),", "replace": "ensures ordered(s, r, x, y, o) != ordered(s, r, y, x, o), ordered(s, r, x, y, o),"}],
+      "expect": [{"file": "verification/verus/arc_signs/laws.rs", "function": "one_of_two_comes_first", "category": "postcondition not satisfied"}]
+    },
+    "both_arcs_count_the_vertex": {
+      "defect": "Both arcs claim the crossing at their common vertex.",
+      "mutate": [{"file": "verification/verus/arc_signs/laws.rs", "find": "ensures vertex_crosses(s, v, x, v, y) != vertex_crosses(s, v, y, v, x),", "replace": "ensures vertex_crosses(s, v, x, v, y) && vertex_crosses(s, v, y, v, x),"}],
+      "expect": [{"file": "verification/verus/arc_signs/laws.rs", "function": "a_common_vertex_counts_once", "category": "postcondition not satisfied"}]
+    },
+    "second_arc_reverses_vertex_decision": {
+      "defect": "Reversing the second arc reverses the vertex decision.",
+      "mutate": [{"file": "verification/verus/arc_signs/laws.rs", "find": "vertex_crosses(s, a, b, c, d) == vertex_crosses(s, a, b, d, c),", "replace": "vertex_crosses(s, a, b, c, d) != vertex_crosses(s, a, b, d, c),"}],
+      "expect": [{"file": "verification/verus/arc_signs/laws.rs", "function": "a_common_vertex_has_no_direction", "category": "postcondition not satisfied"}]
+    },
+    "point_counts_as_vertex_crossing": {
+      "defect": "An arc reduced to a point still contributes a vertex crossing.",
+      "mutate": [{"file": "verification/verus/arc_signs/laws.rs", "find": "ensures !crosses(s, a, a, c, d), !vertex_crosses(s, a, a, c, d),", "replace": "ensures !crosses(s, a, a, c, d), vertex_crosses(s, a, a, c, d),"}],
+      "expect": [{"file": "verification/verus/arc_signs/laws.rs", "function": "a_point_crosses_nothing", "category": "postcondition not satisfied"}]
+    },
     "a_stored_vertex_loses_its_filter": {
       "defect": "A stored direction with no construction error is treated as an unfiltered construction.",
       "mutate": [

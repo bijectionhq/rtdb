@@ -149,6 +149,36 @@
     "proof::visit_cells::a_list_has_each_part": "verification/verus/compaction_step/visit_cells.rs"
   },
   "controls": {
+    "partial_merge_claims_every_file": {
+      "defect": "Require coverage of all live files even when the merge receives no horizon.",
+      "mutate": [{"file": "verification/verus/compaction_step/laws.rs", "find": "assert(out is Some ==> live.subset_of(taken));", "replace": "assert(live.subset_of(taken));"}],
+      "expect": [{"file": "verification/verus/compaction_step/laws.rs", "function": "a_merge_with_a_horizon_reads_every_file", "category": "assertion failed"}]
+    },
+    "nonempty_prefix_always_retains_rows": {
+      "defect": "Require at least one retained row for every nonempty prefix, even if all rows were dropped.",
+      "mutate": [{"file": "verification/verus/compaction_step/laws.rs", "find": "ensures net(tallies, held, n) == kept_of_first(tallies, n),", "replace": "ensures net(tallies, held, n) == kept_of_first(tallies, n),\n        n > 0 ==> net(tallies, held, n) > 0,"}],
+      "expect": [{"file": "verification/verus/compaction_step/laws.rs", "function": "the_net_is_what_was_kept", "category": "postcondition not satisfied"}]
+    },
+    "catalog_counts_one_extra_row": {
+      "defect": "The closed catalog records one more row than the net file count.",
+      "mutate": [{"file": "verification/verus/compaction_step/laws.rs", "find": "ensures recorded == net(tallies, held, tallies.len() as int),", "replace": "ensures recorded == net(tallies, held, tallies.len() as int) + 1,"}],
+      "expect": [{"file": "verification/verus/compaction_step/laws.rs", "function": "what_the_catalog_held_is_in_the_files", "category": "postcondition not satisfied"}]
+    },
+    "prune_outside_the_merge": {
+      "defect": "Apply a pruning horizon to a row held outside the merge.",
+      "mutate": [{"file": "verification/verus/compaction_step/laws.rs", "find": "let out = a_dated_output_bounds_its_rows(cells, None, marker, placed, days);", "replace": "let out = a_dated_output_bounds_its_rows(cells, Some(days), marker, placed, days);"}],
+      "expect": [{"file": "verification/verus/compaction_step/laws.rs", "function": "a_row_held_outside_loses_no_version", "category": "assertion failed"}]
+    },
+    "equal_prefixes_add_more": {
+      "defect": "Require strictly more additions even for equal answer prefixes.",
+      "mutate": [{"file": "verification/verus/compaction_step/laws.rs", "find": "ensures added_in(found, few) <= added_in(found, many),", "replace": "ensures added_in(found, few) < added_in(found, many),"}],
+      "expect": [{"file": "verification/verus/compaction_step/laws.rs", "function": "more_answers_add_no_fewer", "category": "postcondition not satisfied"}]
+    },
+    "retain_shadowed_erase_markers": {
+      "defect": "Require every erase marker to survive, including those hidden by a newer erase.",
+      "mutate": [{"file": "verification/verus/compaction_step/laws.rs", "find": "forall|i: int| 0 <= i < versions.len() && (#[trigger] versions[i]).2 && !behind(versions, i) ==> fates(i) is Kept,", "replace": "forall|i: int| 0 <= i < versions.len() && (#[trigger] versions[i]).2 ==> fates(i) is Kept,"}],
+      "expect": [{"file": "verification/verus/compaction_step/laws.rs", "function": "a_rewrite_keeps_every_row", "category": "postcondition not satisfied"}]
+    },
     "read_below_the_horizon": {
       "defect": "Read a closed cell at a system time below the horizon.",
       "mutate": [{"file": "verification/verus/compaction_step/laws.rs", "find": "system_to, horizon), horizon < system,", "replace": "system_to, horizon),"}],
