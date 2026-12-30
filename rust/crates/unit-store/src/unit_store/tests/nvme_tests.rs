@@ -72,6 +72,42 @@ async fn a_cold_pool_cannot_open_another_nodes_punctured_ciphertext_after_the_le
     assert!(cache.counters().hits() > hits);
 }
 
+#[tokio::test]
+async fn stale_nvme_objects_on_an_empty_provider_still_require_the_current_keyring() {
+    let (raw, units, clock) = store().await;
+    let (units, cache, disk) = mount(units);
+    let lineages = Arc::clone(units.keys().lineages().unwrap());
+    let mut objects = Vec::new();
+    for index in 0..8 {
+        let key = page(index);
+        let body = Bytes::from(vec![index; 4096]);
+        let stored = units.untagged_publication(LINEAGE).put_unit(&name(&key), &FIXED, body.clone()).await.unwrap();
+        let expected = ExpectedObject { sha256: stored.sha256, length: Some(stored.length) };
+        assert_eq!(units.read_object(&key, ObjectRead::Sealed(&expected)).await.unwrap(), body);
+        let sealed = raw.read_object(&key, ObjectRead::Whole).await.unwrap();
+        objects.push((key, expected, body, sealed));
+    }
+    for (key, _, _, _) in objects.iter().step_by(2) {
+        puncture_elsewhere(&units, &raw, key, &clock).await;
+    }
+    drop((units, raw));
+    clock.advance(rtdb_keys::keyrings::L_KEY);
+    let keys = Arc::new(UnitKeyrings::with_clock(lineages, clock));
+    let (_, cold) = open_at_root(keys, PlaintextTier::Off);
+    let cold = cold.with_nvme_cache(cache.clone(), ObjectKey::new("domain/a").unwrap());
+    for (index, (key, expected, body, sealed)) in objects.iter().enumerate().rev() {
+        assert!(disk.holds(sealed));
+        let hits = cache.counters().hits();
+        let read = cold.read_object(key, ObjectRead::Sealed(expected)).await;
+        assert_eq!(cache.counters().hits(), hits + 1);
+        if index % 2 == 0 {
+            assert!(matches!(read, Err(Error::KeyPunctured { .. })), "{key}");
+        } else {
+            assert_eq!(&read.unwrap(), body);
+        }
+    }
+}
+
 fn page(index: u8) -> ObjectKey {
     ObjectKey::new(format!("catalog/page-{index:02}")).unwrap()
 }

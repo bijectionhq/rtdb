@@ -5,12 +5,12 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::atomic::{AtomicI64, AtomicUsize, Ordering}, time::Duration};
 
-use rtdb_storage_encoding::coord::Lsn;
+use rtdb_storage_encoding::coord::{Cut, Lsn, TimedCut};
 use parking_lot::Mutex;
 use crate::dues::due_store::DueStore;
 use rtdb_cell_registers::records::NamedRecord;
 use rtdb_effects::manual::SharedWall;
-use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
+use rtdb_fold_persisted::{head::HeadState, persisted::{ReadKey, prefetch}};
 use rtdb_format::event::StoredOperation;
 use rtdb_history::lineage::BirthStatement;
 use rtdb_domain::storage_domain::StorageDomain;
@@ -186,9 +186,13 @@ type Rows = Vec<(Vec<u8>, Vec<(Timestamp, StoredOperation)>)>;
 /// Every row of the table, each with every version of it.
 async fn rows(cell: &HostedCell, writer: &WriterHandle) -> Rows {
     let head = writer.applied_head().await.unwrap();
+    rows_at(cell, &head, head.cut()).await
+}
+
+async fn rows_at(cell: &HostedCell, head: &HeadState, cut: TimedCut) -> Rows {
     let range = ReadKey::Range { table: docs(), lo: Vec::new(), hi: Vec::new() };
     let mut admission = rtdb_catalog::Admission::read(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
-    let read = prefetch(&head, &cell.buffers, &BTreeSet::from([range]), head.cut(), &mut admission).await.unwrap();
+    let read = prefetch(head, &cell.buffers, &BTreeSet::from([range]), cut, &mut admission).await.unwrap();
     read.range(&docs(), &[], &[]).unwrap().iter().map(|(key, versions)| {
         (key.clone(), versions.iter().map(|version| (version.system_from, version.operation.clone())).collect())
     }).collect()
@@ -273,15 +277,28 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
         holders: Arc::new(Holder(held, asked.clone())), families: witness.clone(), custody, authority,
     }).unwrap();
 
+    let mut pins = BTreeMap::new();
+    let mut history = BTreeMap::new();
     write(1).await;
     for database in DATABASES {
         let writer = seats.held.lock().get(&database).cloned().unwrap();
+        let first = writer.applied_head().await.unwrap().cut();
+        history.insert(database, vec![(first, rows(&source, &writer).await)]);
+        let base = writer.pin_time("base", first.system_time, Timestamp(800_000)).await.unwrap();
+        pins.insert(database, BTreeMap::from([("base".to_owned(), base)]));
         writer.retained_root(None).await.unwrap();
     }
     let older = shipper.ship_once(WITHIN).await.unwrap().manifest;
 
     clock.store(20, Ordering::SeqCst);
     write(2).await;
+    for database in DATABASES {
+        let writer = seats.held.lock().get(&database).cloned().unwrap();
+        let second = writer.applied_head().await.unwrap().cut();
+        history.get_mut(&database).unwrap().push((second, rows(&source, &writer).await));
+        let suffix = writer.pin_time("suffix", second.system_time, Timestamp(850_000)).await.unwrap();
+        pins.get_mut(&database).unwrap().insert("suffix".to_owned(), suffix);
+    }
     let whole = shipper.ship_once(WITHIN).await.unwrap().manifest;
     assert!(whole.behind.is_empty());
     let mut expected = Vec::new();
@@ -334,7 +351,7 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
 
     // The region is lost: from here on only the recovery region's media and the other two witness replicas answer.
     table.lose(SERVING);
-    drop((shipper, seats, source, witness));
+    drop((shipper, seats, source, witness, generations, keys.retirement, keys.lineages));
 
     let partner = hosted();
     let surviving = Surviving {
@@ -360,6 +377,7 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
         fence: Arc::new(Unwatched),
     });
     let (certificate, view) = partner_witness.latest(SOURCE_CELL).await.unwrap().unwrap();
+    assert_eq!(certificate.manifest.digest().unwrap(), fence.loss.manifest_digest);
     let point = verify_cell_cut(&certificate, SOURCE_CELL, &view).unwrap();
     for ((source, replacement), expected) in DATABASES.into_iter().zip(REPLACEMENTS).zip(expected) {
         let born = node.bear(&PartnerBirthRequest { fence: fence.clone(), source, replacement }).await.unwrap();
@@ -378,7 +396,20 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
         assert!(told(before).check(&point).is_err());
 
         let writer = partner.writer(replacement, 1).await;
-        assert_eq!(rows(&partner, &writer).await, expected, "all of its cut, and nothing that came after it");
+        let check = async |handle: &WriterHandle| {
+            let head = handle.applied_head().await.unwrap();
+            assert_eq!(rows_at(&partner, &head, head.cut()).await, expected);
+            let restored = head.meta.pins().map(|(name, pin)| (name.clone(), pin)).collect::<BTreeMap<_, _>>();
+            assert_eq!(restored, pins[&source]);
+            for (original, versions) in &history[&source] {
+                let basis = Cut::new(replacement.into_bytes(), original.basis.position());
+                let at = TimedCut { basis, system_time: original.system_time };
+                assert_eq!(&rows_at(&partner, &head, at).await, versions);
+            }
+        };
+        check(&writer).await;
+        writer.retained_root(None).await.unwrap();
+        check(&partner.reader(replacement).await).await;
         let receipt = writer.transact(put(4)).await.unwrap();
         assert!(receipt.basis.version().0 > cut.covered_version);
         assert_eq!(rows(&partner, &writer).await.len(), expected.len() + 1);

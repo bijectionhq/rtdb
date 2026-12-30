@@ -1155,56 +1155,114 @@ async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_repl
     }
 }
 
-/// P4-1 (unrun). The source flushed one row of a unit and holds another in its suffix, and nothing purged the erase of the
-/// unit. Read under no mask at all, the replacement's own files hold neither row's cells. Control: without the erase they
-/// hold both.
+fn notes_definition() -> rtdb_schema::model::TableDef {
+    use crate::test_support::typed_docs;
+    use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind};
+    use rtdb_submit::submit::Mutation;
+
+    let Mutation::Define(mut definition) = typed_docs::define() else { unreachable!() };
+    definition.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
+    definition.indexes.push(IndexDef { name: "amounts".into(), kind: IndexKind::Total {
+        group_by: vec![], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default(),
+        on_expire: Default::default(), bound: None,
+    } });
+    definition
+}
+
+fn priced_note(id: u8, text: &str, unit: Option<&[u8]>) -> rtdb_submit::submit::Mutation {
+    use rtdb_schema::model::Value as CellValue;
+    use rtdb_submit::submit::{Mutation, Term};
+
+    let Mutation::Put { table, mut row } = crate::test_support::typed_docs::put(b"left", id, text, unit) else { unreachable!() };
+    row.columns.insert("amount".into(), Term::Value(CellValue::Int64(i64::from(id) * 100)));
+    Mutation::Put { table, row }
+}
+
+async fn check_imported_notes(
+    reader: &WriterCore, definition: &rtdb_schema::model::TableDef, cut: TimedCut, expected: &[u8],
+) {
+    use rtdb_fold_persisted::{
+        index::{NoIndexes, Repair, repaired_sections_at},
+        persisted::{ReadKey, prefetch},
+    };
+    use rtdb_storage_encoding::{exact_sum::coefficient, row_key::row_key};
+    use rtdb_typed_index::index_projection::{section_key, total_group_range};
+
+    let table = definition.table.table_ref();
+    let head = reader.head().make_resident(std::slice::from_ref(&table)).await.unwrap();
+    let storage = reader.buffers();
+    let key = |id| row_key(b"left", &[id]);
+    let rows = rows_at(reader, table.clone(), cut).await;
+    assert_eq!(rows.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>(),
+        expected.iter().copied().map(key).collect::<Vec<_>>());
+    for id in 1..=3 {
+        let iid = head.snapshot().row_iid(&table, &EntityId::Binary(key(id)), None).unwrap();
+        let point = ReadKey::Point { table: table.clone(), iid };
+        let mut admission = rtdb_catalog::Admission::read(storage.read_memory()).unwrap();
+        let read = prefetch(&head, &storage, &[point].into(), cut, &mut admission).await.unwrap();
+        let versions = read.point(&table, iid).unwrap();
+        assert_eq!(versions.len(), usize::from(expected.contains(&id)), "note {id} at {cut:?}");
+        if let [version] = versions {
+            let (_, history) = rows.iter().find(|(k, _)| *k == key(id)).unwrap();
+            assert_eq!(history.as_slice(), &[(version.system_from, version.operation.clone())]);
+        }
+    }
+
+    let section = section_key(definition, "amounts", head.meta.table(&table).unwrap().generation).unwrap();
+    let range = total_group_range(b"left", &[]).unwrap();
+    let repair = Repair { memory: storage.read_memory(), derivation: &NoIndexes };
+    let sections = repaired_sections_at(head.snapshot(), &storage, &section, &range, cut.basis.position(), repair).await.unwrap();
+    let total = sections.read().summary(&range, 1);
+    assert_eq!(total.rows, expected.len() as i128);
+    assert_eq!(total.sums, [coefficient::widen(expected.iter().map(|id| i128::from(*id) * 100).sum())]);
+}
+
 #[tokio::test]
 async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
-    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName};
-    use rtdb_submit::submit::{self as adapter, Mutation, Submit};
-    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
+    use crate::test_support::typed_docs::{self, apply};
+    use rtdb_submit::submit::Mutation;
 
-    let raw = b"unit/unpurged".to_vec();
-    let table = TableName::new("app", "notes").unwrap();
-    let typed = |key: u8, op| GuardedWrite::adapter([4; 32], Submit {
-        database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
-        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
-        blinding: None, guards: vec![], ops: vec![op], within: None,
-    });
-    let definition = || Mutation::Define(TableDef {
-        table: table.clone(),
-        columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
-    });
-    let note = |key: u8, unit: &[u8]| typed(key, Mutation::Put {
-        table: table.clone(),
-        row: adapter::PutRow {
-            key: rtdb_schema::model::PrimaryKey { prefix: b"notes".to_vec(), suffix: vec![key] }, units: [unit.to_vec()].into(),
-            valid_from: None, valid_to: None, expires: None,
-            columns: [("text".into(), adapter::Term::Value(rtdb_schema::model::Value::Utf8("secret".into())))].into(),
-        },
-    });
-    for erased in [true, false] {
+    let raw = b"unit/unpurged";
+    let definition = notes_definition();
+    for erased in [false, true] {
         let source = Cell::new();
         source.create(DATABASE).await;
         let mut writer = source.writer(DATABASE, 1).await;
-        writer.apply_transaction(&typed(9, definition())).await.unwrap();
-        writer.apply_transaction(&note(1, &raw)).await.unwrap();
-        writer.apply_transaction(&note(2, b"unit/kept")).await.unwrap();
+        apply(&mut writer, DATABASE, 9, Mutation::Define(definition.clone())).await;
+        apply(&mut writer, DATABASE, 1, priced_note(1, "secret", Some(raw))).await;
+        let kept = apply(&mut writer, DATABASE, 2, priced_note(2, "kept", Some(b"unit/kept"))).await;
+        let historical = TimedCut {
+            basis: rtdb_storage_encoding::coord::Cut::new(REPLACEMENT.into_bytes(), kept.basis.position()),
+            system_time: kept.system_time,
+        };
         writer.flush_writer().flush().await.unwrap().expect("live rows are due");
-        writer.apply_transaction(&note(3, &raw)).await.unwrap();
+        apply(&mut writer, DATABASE, 3, priced_note(3, "secret", Some(raw))).await;
         let mut image = certified(&source, committed_cut(&source).await).await;
+        let unit = rtdb_storage_encoding::key_id::KeyId::of(raw).0;
         if erased {
-            let units = [rtdb_storage_encoding::key_id::KeyId::of(&raw).0].into();
-            let erase = FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units };
-            image.apply_closure(DATABASE, 7, &erase.encode().unwrap()).unwrap();
+            apply(&mut writer, DATABASE, 4, typed_docs::erase(raw)).await;
+            let position = *writer.erasure().ledger().listed().await.unwrap().last().unwrap();
+            assert!(position > image.binding([9; 32]).cut.basis.position());
+            let entry = rtdb_erase_ledger::erase_ledger::entry(
+                source.store.as_ref(), source.storage.domain_name(), DATABASE, position,
+            ).await.unwrap();
+            assert_eq!(entry.units, [unit]);
+            let erase = FamilyEraseEffect {
+                t_e: entry.t_e, erase_by: entry.erase_by, inflight_micros: entry.inflight_micros,
+                units: entry.units.into_iter().collect(),
+            };
+            image.apply_closure(DATABASE, position, &erase.encode().unwrap()).unwrap();
         }
+        drop((writer, source));
 
         let cell = partner().await;
         let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
         cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
         let replacement = cell.reader(REPLACEMENT).await;
-        assert_eq!(stored_puts(&replacement, &table.table_ref()).await, if erased { 1 } else { 3 }, "erased: {erased}");
+        assert_eq!(stored_puts(&replacement, &typed_docs::table()).await, if erased { 1 } else { 3 });
+        assert_eq!(replacement.erasure_reader.reading().unwrap().erasures().closes_in_memory(&unit), erased);
+        check_imported_notes(&replacement, &definition, historical, if erased { &[2] } else { &[1, 2] }).await;
+        check_imported_notes(&replacement, &definition, replacement.head().cut(), if erased { &[2] } else { &[1, 2, 3] }).await;
     }
 }
 
@@ -1347,7 +1405,7 @@ async fn the_boundary_root_of_a_writer_carries_the_erase_it_resolves_above_the_b
 async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_resolved() {
     use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
     use rtdb_storage_encoding::key_id::KeyId;
-    use crate::test_support::{CHILD, SIBLING, typed_docs::{self, apply, define, erase, table}};
+    use crate::test_support::{CHILD, SIBLING, typed_docs::{self, apply, erase, table}};
 
     const OWED: &[u8] = b"unit/owed";
     const LATER: &[u8] = b"unit/later";
@@ -1362,10 +1420,11 @@ async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_re
     let source_cell = Cell::new();
     source_cell.create(DATABASE).await;
     let mut writer = source_cell.writer(DATABASE, 1).await;
-    apply(&mut writer, DATABASE, 100, define()).await;
-    apply(&mut writer, DATABASE, 1, typed_docs::put(b"left", 1, "owed", Some(OWED))).await;
-    apply(&mut writer, DATABASE, 2, typed_docs::put(b"left", 2, "later", Some(LATER))).await;
-    let last = apply(&mut writer, DATABASE, 3, typed_docs::put(b"left", 3, "kept", None)).await;
+    let definition = notes_definition();
+    apply(&mut writer, DATABASE, 100, rtdb_submit::submit::Mutation::Define(definition.clone())).await;
+    apply(&mut writer, DATABASE, 1, priced_note(1, "owed", Some(OWED))).await;
+    apply(&mut writer, DATABASE, 2, priced_note(2, "later", Some(LATER))).await;
+    let last = apply(&mut writer, DATABASE, 3, priced_note(3, "kept", None)).await;
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let image = certified(&source_cell, committed_cut(&source_cell).await).await;
     let at = image.binding([9; 32]).cut.basis.position();
@@ -1376,6 +1435,7 @@ async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_re
     let mut early = cell.reader(SIBLING).await;
     assert_eq!(shown(&early, &table()).await, 2, "before its parent resolves");
 
+    check_imported_notes(&early, &definition, early.head().cut(), &[2, 3]).await;
     let mut parent = cell.writer(REPLACEMENT, 2).await;
     cell.pass_writes_of(&parent);
     parent.erasure_work().hold_family_closure().await.unwrap();
@@ -1396,6 +1456,7 @@ async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_re
         assert_eq!(shown(&reader, &table()).await, 1, "{child} from birth");
         assert_eq!(stored_puts(&reader, &table()).await, 2,
             "the import wrote no cell of the first unit, and only the mask hides the row of the second");
+        check_imported_notes(&reader, &definition, reader.head().cut(), &[3]).await;
         drop(reader);
 
         let mut writer = cell.writer(child, 1).await;
