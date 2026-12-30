@@ -161237,8 +161237,8 @@
         "read_discards_kept_basis": {
           "function": "rtdb_session::session::state::transaction_step::read_plan",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
-          "find": "read_basis_dispatch(at == ReadAt::Staged, at == ReadAt::Kept)",
-          "replace": "read_basis_dispatch(at == ReadAt::Staged, false)",
+          "find": "read_basis_dispatch(matches!(at, ReadAt::Staged), matches!(at, ReadAt::Kept))",
+          "replace": "read_basis_dispatch(matches!(at, ReadAt::Staged), false)",
           "defect": "Fetch a fresh basis for a pinned transaction."
         },
         "unopened_read_needs_confirmation": {
@@ -163407,8 +163407,8 @@
         "session_submitting_key": {
           "function": "rtdb_session::txn::Submitting::key",
           "file": "rust/crates/session/src/txn.rs",
-          "find": "#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl Submitting {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission()))]",
-          "replace": "#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl Submitting {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission(), *out is Client))]",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl<Sample> Submitting<Sample> {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission()))]",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl<Sample> Submitting<Sample> {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission(), *out is Client))]",
           "defect": "Claim that even a session-minted key belongs to a client."
         },
         "session_submitting_not_after": {
@@ -163834,8 +163834,8 @@
         "a_prepared_read_fetches_a_snapshot": {
           "function": "rtdb_session::session::state::transaction_step::snapshot_fetch",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
-          "find": "source == Rows::Newest, prepare)",
-          "replace": "source == Rows::Newest, !prepare)",
+          "find": "matches!(source, Rows::Newest), prepare)",
+          "replace": "matches!(source, Rows::Newest), !prepare)",
           "defect": "Fetch a snapshot for a preparation and only prepare a read."
         },
         "session_read_plan_a": {
@@ -163855,8 +163855,8 @@
         "only_a_passing_basis_is_retained": {
           "function": "rtdb_session::session::state::transaction_step::read_plan",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
-          "find": "at == ReadAt::Kept), at == ReadAt::Fixed)",
-          "replace": "at == ReadAt::Kept), at != ReadAt::Fixed)",
+          "find": "matches!(at, ReadAt::Kept)), matches!(at, ReadAt::Fixed))",
+          "replace": "matches!(at, ReadAt::Kept)), !matches!(at, ReadAt::Fixed))",
           "defect": "Retain each basis but the one that the read fixes."
         },
         "session_unchecked_read_a": {
@@ -163904,14 +163904,14 @@
         "session_retry_staged_a": {
           "function": "rtdb_session::session::state::transaction_step::retry_staged",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
-          "find": "should_retry_linearizable(confirmed_first, failed, cancelled, confirm(stands) == Confirm::Reopen)",
-          "replace": "should_retry_linearizable(confirmed_first, failed, false, confirm(stands) == Confirm::Reopen)",
+          "find": "should_retry_linearizable(confirmed_first, failed, cancelled, matches!(confirm(stands), Confirm::Reopen))",
+          "replace": "should_retry_linearizable(confirmed_first, failed, false, matches!(confirm(stands), Confirm::Reopen))",
           "defect": "Retries a cancelled write."
         },
         "session_retry_staged_b": {
           "function": "rtdb_session::session::state::transaction_step::retry_staged",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
-          "find": "should_retry_linearizable(confirmed_first, failed, cancelled, confirm(stands) == Confirm::Reopen)",
+          "find": "should_retry_linearizable(confirmed_first, failed, cancelled, matches!(confirm(stands), Confirm::Reopen))",
           "replace": "should_retry_linearizable(confirmed_first, failed, cancelled, true)",
           "defect": "Retries even after the basis is confirmed."
         },
@@ -163946,15 +163946,15 @@
         "session_commit_plan_a": {
           "function": "rtdb_session::session::state::transaction_step::commit_plan",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
-          "find": "hears(failure, Asks::Commit) == Reply::Overtaken",
-          "replace": "hears(failure, Asks::End) == Reply::Overtaken",
+          "find": "matches!(hears(failure, Asks::Commit), Reply::Overtaken)",
+          "replace": "matches!(hears(failure, Asks::End), Reply::Overtaken)",
           "defect": "Hides a lost snapshot at commit."
         },
         "session_commit_plan_b": {
           "function": "rtdb_session::session::state::transaction_step::commit_plan",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
-          "find": "hears(failure, Asks::Commit) == Reply::Overtaken",
-          "replace": "hears(failure, Asks::Commit) == Reply::Failed",
+          "find": "matches!(hears(failure, Asks::Commit), Reply::Overtaken)",
+          "replace": "matches!(hears(failure, Asks::Commit), Reply::Failed)",
           "defect": "Reports a statement failure as a lost snapshot."
         },
         "an_overtaken_commit_is_aborted": {

@@ -295,7 +295,7 @@ pub(super) fn read_access<T, E>(writing: Option<Option<T>>, outside: E, unopened
 ))]
 pub(super) fn snapshot_fetch(token: bool, time: bool, clock: bool, prepare: bool) -> PinFetchAction {
     let source = rows(token, time, clock);
-    pin_fetch_action(source == Rows::Token, source == Rows::Newest, prepare)
+    pin_fetch_action(matches!(source, Rows::Token), matches!(source, Rows::Newest), prepare)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -418,7 +418,7 @@ pub(super) fn preparation<D, P, W>(source: ReadSource<D, P, W>) -> Preparation<D
 ))]
 pub(super) fn read_plan(stands: Stands, auto_commit: bool) -> (ReadBasisDispatch, bool) {
     let at = read_at(stands, auto_commit);
-    (read_basis_dispatch(at == ReadAt::Staged, at == ReadAt::Kept), at == ReadAt::Fixed)
+    (read_basis_dispatch(matches!(at, ReadAt::Staged), matches!(at, ReadAt::Kept)), matches!(at, ReadAt::Fixed))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -457,7 +457,7 @@ pub(super) fn staged_application(stands: Stands, returning: bool) -> StageApplyA
     out <==> !confirmed_first && failed && !cancelled && stands == (Stands::Staged { confirmed: false }),
 ))]
 pub(super) fn retry_staged(stands: Stands, confirmed_first: bool, failed: bool, cancelled: bool) -> bool {
-    should_retry_linearizable(confirmed_first, failed, cancelled, confirm(stands) == Confirm::Reopen)
+    should_retry_linearizable(confirmed_first, failed, cancelled, matches!(confirm(stands), Confirm::Reopen))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -483,7 +483,7 @@ pub(super) fn commit_phase(stands: Stands) -> CommitPhase {
     out is FailAborted <==> stands is Failed && failure != Some(FailedBy::Snapshot),
 ))]
 pub(super) fn commit_plan(stands: Stands, failure: Option<FailedBy>) -> CommitAction {
-    let overtaken = hears(failure, Asks::Commit) == Reply::Overtaken;
+    let overtaken = matches!(hears(failure, Asks::Commit), Reply::Overtaken);
     commit_action(commit_phase(stands), overtaken)
 }
 
@@ -542,6 +542,12 @@ pub(super) fn refusal_message<T>(reason: WriteRefusal, clock: T, session: T, tra
     } else if default_ro == Some(false) { Opens::ReadWrite } else { Opens::Undeclared }),
 ))]
 pub(super) fn lone_permission(work: Lone, pinned: bool, default_ro: Option<bool>) -> Result<Opens, WriteRefusal> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Some(flag) = default_ro {
+            assert(default_ro == Some(true) || default_ro == Some(false));
+        }
+    }
     match lone_opens(work, pinned, default_ro) {
         Some(access) => Ok(access),
         None if pinned => Err(WriteRefusal::Pinned),
@@ -830,6 +836,13 @@ pub(super) fn idle_result<E, F: FnOnce() -> E>(usable: Result<(), E>, open: bool
     },
 ))]
 pub(super) fn refresh_reply<E, F: FnOnce() -> E>(refresh: Option<Result<(), E>>, cancelled: F) -> Result<(), E> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Some(Ok(unit)) = refresh {
+            assert(unit == ());
+            assert(refresh == Some(Ok::<(), E>(())));
+        }
+    }
     match super::session_state_step::refresh_result(refresh) {
         Ok(()) => Ok(()),
         Err(Some(reason)) => Err(reason),

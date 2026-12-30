@@ -426,9 +426,9 @@ impl SubmittingMachine {
 /// `Cancelled` or `DeadlineExceeded` from `Clean`, `CompletionUnknown` once any send's fate was unknown. Any other
 /// undecided end passes through [`Self::settle`].
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct Submitting {
+pub struct Submitting<Sample = Tick> {
     machine: SubmittingMachine,
-    sampled: Tick,
+    sampled: Sample,
 }
 
 impl Submitting {
@@ -440,7 +440,7 @@ impl Submitting {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-impl Submitting {
+impl<Sample> Submitting<Sample> {
     pub closed spec fn submission(&self) -> SubmissionKey { self.machine.key }
     pub closed spec fn retry_standing(&self) -> Standing { self.machine.standing }
     pub(crate) closed spec fn preserves_retry_context(&self, prior: &Self) -> bool {
@@ -453,7 +453,7 @@ impl Submitting {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Submitting {
+impl<Sample> Submitting<Sample> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission()))]
     pub fn key(&self) -> &SubmissionKey {
         self.machine.key()
@@ -496,7 +496,7 @@ impl Submitting {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Submitting {
+impl<Sample> Submitting<Sample> {
     /// Puts a client key in doubt until a lookup answers for it, because an earlier commit call can have sent the write.
     /// Answers the standing before, which [`Self::missed`] restores. A receipt leaves the doubt: status did not compare
     /// the client's intent, and only the writer does.
@@ -757,6 +757,27 @@ mod tests {
         let refused = machine.admit(Timestamp(0), false).unwrap_err();
         assert_eq!(refused.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
         assert_eq!(refused.retry_after(), Some(hint));
+    }
+
+    #[test]
+    fn a_missed_lookup_preserves_the_clock_sample_and_restores_prior_doubt() {
+        struct Sample(u64);
+        let key = SubmissionKey::Client(client_key(b"lookup", Timestamp(40_001)));
+        let mut sub = Submitting {
+            machine: SubmittingMachine::new(key.clone(), Timestamp(0), None),
+            sampled: Sample(17),
+        };
+        let clean = sub.unasked();
+        assert_eq!(clean, Standing::Clean);
+        assert_eq!(sub.standing(), Standing::InDoubt);
+        let uncertain = sub.unasked();
+        sub.missed(uncertain);
+        assert_eq!(sub.standing(), Standing::InDoubt);
+        sub.missed(clean);
+        assert_eq!(sub.standing(), Standing::Clean);
+        assert_eq!(sub.sampled.0, 17);
+        assert_eq!(sub.key(), &key);
+        assert_eq!(sub.not_after(), Timestamp(40_001));
     }
 
     #[test]

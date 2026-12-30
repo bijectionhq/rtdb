@@ -79,6 +79,5 @@ pub mod metadata;
 pub mod portable;
 pub mod restart;
 pub mod settings;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod txn;
 pub mod errors;

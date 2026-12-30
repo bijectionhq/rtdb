@@ -14069,7 +14069,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
     With those literals parenthesized in a disposable copy, Verus rejected the visibility of `terminal` in Logkeeper's `src/log/fresh_rule.rs:402`.
     Logkeeper commits `cb6bd9a25e11` and `2cc64072db88` contain the upstream fixes.
     With those fixes in the copy, the next blocker was `rust/crates/unit-store/src/nvme_cache_step.rs`, where the contracts of `accepts_fill` and `can_slice` name the private constants `MAX_FILL_BYTES` and `MAX_SLICE_SOURCE`.
-    The session run still needs the pinned dependencies to compile before it can record evidence.
+    On 2026-12-30 a diagnostic run with the Logkeeper fixes and both constants visible to the crate verified 691 functions in `rtdb-session`, including all 565 required names, after the session fixes.
+    This run used a modified dependency copy and produced no in-place stamp.
+    Rerun `python3 -B verification/in_place.py rust/crates/session --verify --num-threads 1` once the pinned dependencies compile.
+    The new retry test is `cargo test --locked -p rtdb-session a_missed_lookup_preserves_the_clock_sample_and_restores_prior_doubt`.
   - [ ] Run `lake build` in `verification/rtdb`, and then `python3 verification/rtdb/audit_axioms.py`.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/census.py` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
   Already passed on these inputs: `lean/RTDB.Log.Contract`, `lean/RTDB.Core.Bounds`, `lean/RTDB.Algebra.Replay`.

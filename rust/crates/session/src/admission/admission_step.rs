@@ -193,6 +193,13 @@ pub(super) fn catalog_answer<T, E>(answer: Result<T, E>) -> Option<T> {
     !read_only && answer is Err ==> out == Err(None),
 ))]
 pub(super) fn request_verdict<E>(answer: Result<(), Option<E>>, read_only: bool) -> Result<(), Option<E>> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Ok(unit) = answer {
+            assert(unit == ());
+            assert(answer == Ok::<(), Option<E>>(()));
+        }
+    }
     match answer {
         Ok(()) => Ok(()),
         Err(reason) => Err(told_refusal(reason, read_only)),
@@ -397,6 +404,13 @@ pub(super) fn authorized_replay<T: Copy, E, F: FnOnce(T) -> Result<(), E>>(
         Some(write) => Some((write, authorize(write))),
         None => None,
     };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Some((write, Ok(unit))) = replay {
+            assert(unit == ());
+            assert(replay == Some((write, Ok::<(), E>(()))));
+        }
+    }
     replay_check(replay)
 }
 
