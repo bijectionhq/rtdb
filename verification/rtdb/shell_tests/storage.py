@@ -333,7 +333,7 @@ class StorageShellTests(ShellCase):
         law = 'H.15.9 each member is read under its own record protection (§2.10-H.15.9)'
         for original, mutant in (
             ('self.read_settled_member(member, through).await?;', 'self.read_settled_member(issuer, through).await?;'),
-            ('member).await? != family', 'member).await? == family'),
+            ('!hold_step::same_family(lineage.as_u128(), family.as_u128())', 'hold_step::same_family(lineage.as_u128(), family.as_u128())'),
             ('RecordCodec::new(member,', 'RecordCodec::new(self.options.database,'),
             ('self.options.record_keys.protection(member, family)', 'self.options.record_keys.protection(self.options.database, family)'),
             ('self.options.record_keys.protection(member, family)', 'self.options.record_keys.protection(member, member)'),

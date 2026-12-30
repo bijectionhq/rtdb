@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "a writer opens only where its seat's cell quota backstops its U (SHARD-v2 R59, the Logkeeper backstop)": "fn require_log_quota\\(&self\\) -> Result<\\(\\)> \\{\\s+let options = &self\\.database\\.options;\\s+if let Some\\(quota\\) = options\\.log_quota_bytes \\{\\s+let unpublished = options\\.limits\\.unpublished_bytes;\\s+if quota < unpublished \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_log::errors::QUOTA_BELOW_UNPUBLISHED, format!\\(\\s+\"[^\"\\n]+\",\\s+\\)\\)\\);\\s+\\}\\s+\\}\\s+Ok\\(\\(\\)\\)\\s+\\}[\\s\\S]*?pub async fn open_writer\\(&mut self, writer: Writer\\) -> Result<Opened> \\{\\s+self\\.require_log_quota\\(\\)\\?;\\s+self\\.database\\.require_locally_clear\\(\\)\\?;"
+        "a writer opens only where its seat's cell quota backstops its U (SHARD-v2 R59, the Logkeeper backstop)": "fn require_log_quota\\(&self\\) -> Result<\\(\\)> \\{\\s+let options = &self\\.database\\.options;\\s+if let Some\\(quota\\) = options\\.log_quota_bytes \\{\\s+let unpublished = options\\.limits\\.unpublished_bytes;\\s+if !seat_step::quota_covers_unpublished\\(quota, unpublished\\) \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_log::errors::QUOTA_BELOW_UNPUBLISHED, format!\\(\\s+\"[^\"\\n]+\",\\s+\\)\\)\\);\\s+\\}\\s+\\}\\s+Ok\\(\\(\\)\\)\\s+\\}[\\s\\S]*?pub async fn open_writer\\(&mut self, writer: Writer\\) -> Result<Opened> \\{\\s+self\\.require_log_quota\\(\\)\\?;\\s+self\\.database\\.require_locally_clear\\(\\)\\?;"
       }
     },
     {

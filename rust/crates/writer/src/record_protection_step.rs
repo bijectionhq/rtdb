@@ -97,9 +97,32 @@ pub(super) fn may_puncture<E>(evidence: Evidence<E>) -> Result<bool, E> {
     }
 }
 
+/// Only absent restore fields permit an absent opening. Preserve every opening failure.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match restoration {
+        None => Ok(None),
+        Some(Ok(opening)) => Ok(Some(opening)),
+        Some(Err(error)) => Err(error),
+    },
+))]
+pub(super) fn restore_result<T, E>(restoration: Option<Result<T, E>>) -> Result<Option<T>, E> {
+    match restoration {
+        None => Ok(None),
+        Some(Ok(value)) => Ok(Some(value)),
+        Some(Err(reason)) => Err(reason),
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn absent_restore_fields_and_failed_openings_are_distinct() {
+        assert_eq!(restore_result::<u8, u8>(None), Ok(None));
+        assert_eq!(restore_result::<_, u8>(Some(Ok(7))), Ok(Some(7)));
+        assert_eq!(restore_result::<u8, _>(Some(Err(9))), Err(9));
+    }
 
     #[test]
     fn a_failed_check_neither_releases_the_opening_nor_reports_a_mismatch() {

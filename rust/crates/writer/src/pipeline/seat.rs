@@ -690,7 +690,7 @@ impl SeatLifecycle<'_> {
         let options = &self.database.options;
         if let Some(quota) = options.log_quota_bytes {
             let unpublished = options.limits.unpublished_bytes;
-            if quota < unpublished {
+            if !seat_step::quota_covers_unpublished(quota, unpublished) {
                 return Err(Anomaly::from_code(rtdb_log::errors::QUOTA_BELOW_UNPUBLISHED, format!(
                     "The per-database quota of {quota} bytes is below the bound of {unpublished} bytes on what a database holds unpublished",
                 )));

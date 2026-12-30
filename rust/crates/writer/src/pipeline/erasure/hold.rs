@@ -2,7 +2,7 @@
 
 use rtdb_value::error::public;
 use rtdb_tx::{record_codec::RecordCodec, replay::{Committed, ReplayError}};
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, ops::ControlFlow, sync::Arc, time::Duration};
 
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_erase_ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
@@ -217,7 +217,8 @@ impl WriterCore {
     /// The family shares its keys for page names, but each member follows its own repairs and erase ledger.
     async fn read_settled_member(&self, member: Uuid, through: Lsn) -> Result<()> {
         let family = self.family_lineage();
-        if rtdb_unit_store::birth_records::lineage_of(self.options.domain_objects.as_ref(), member).await? != family {
+        let lineage = rtdb_unit_store::birth_records::lineage_of(self.options.domain_objects.as_ref(), member).await?;
+        if !hold_step::same_family(lineage.as_u128(), family.as_u128()) {
             return Err(fork_fence::fenced());
         }
         let source = self.db_log.codec();
@@ -329,42 +330,56 @@ pub async fn settle_stream(
     let started = monotonic.now();
     let arm_by = started.saturating_add(hold_arm_wait(interval));
     let give_up = started.saturating_add(hold_arm_wait(interval) + hold_takeover_wait(interval));
-    let wait = async {
-        let mut pause = None;
-        let mut taken_over = false;
-        loop {
-            let lease = FenceLease::read(store, family, member).await?.map(|(lease, _)| lease);
-            let (stream, rests, covered) = match log.state(member.into()).await.map_err(StorageRefusal::anomaly)? {
-                Some(State::Parked { through, .. }) => (SettledStream::Read(through), true, false),
-                Some(State::Closed { .. } | State::Lost { .. }) => (SettledStream::Ended, true, false),
-                Some(State::Writing(_)) => {
-                    let end = log.tip(member.into()).await.map_err(StorageRefusal::anomaly)?;
-                    (SettledStream::Read(end), false, FenceLease::settles(lease.as_ref(), instance, end))
-                }
-                // The birth of the member did not reach the log yet, or never will.
-                None => return Err(fork_fence::fenced()),
-            };
-            if hold_step::stream_settles(rests, covered) { return Ok(stream); }
-            // H.19 G6: a lease that outlived `HOLD_ARM_WAIT` is never settled by its age. Its live writer brings it up to
-            // date, or a successor opens its own.
-            if !taken_over && monotonic.now() >= arm_by
-                && lease.is_some_and(|lease| matches!(lease.state, FenceLeaseState::Open { .. } | FenceLeaseState::Opening { .. }))
-            {
-                taken_over = true;
-                if let StreamTakeover::Wake(Some(reporter)) = takeover {
-                    reporter.arm_hold_takeover(member, asker).await?;
-                }
-            }
-            let next = fork_fence::fence_poll(pause);
-            pause = Some(next);
-            monotonic.sleep(next).await;
-        }
-    };
+    let wait = wait_for_stream(store, family, asker, instance, member, log, arm_by, takeover, monotonic);
     tokio::select! {
         biased;
         settled = wait => settled,
         () = monotonic.sleep_until(give_up) => Err(takeover_blocked()),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn wait_for_stream(
+    store: &UnitStore, family: Uuid, asker: Uuid, instance: &FenceInstance, member: Uuid, log: &dyn RtdbLog,
+    arm_by: bijection_effects::Tick, takeover: StreamTakeover<'_>, monotonic: &dyn bijection_effects::Monotonic,
+) -> Result<SettledStream> {
+    let mut pause = None;
+    let mut taken_over = false;
+    loop {
+        let live = match poll_stream(store, family, instance, member, log).await? {
+            ControlFlow::Break(stream) => return Ok(stream),
+            ControlFlow::Continue(live) => live,
+        };
+        if !taken_over && hold_step::takeover_due(monotonic.now() >= arm_by, live) {
+            taken_over = true;
+            if let StreamTakeover::Wake(Some(reporter)) = takeover {
+                reporter.arm_hold_takeover(member, asker).await?;
+            }
+        }
+        let next = fork_fence::fence_poll(pause);
+        pause = Some(next);
+        monotonic.sleep(next).await;
+    }
+}
+
+/// Read the lease before the log and report whether an unsettled stream has a live lease.
+async fn poll_stream(
+    store: &UnitStore, family: Uuid, instance: &FenceInstance, member: Uuid, log: &dyn RtdbLog,
+) -> Result<ControlFlow<SettledStream, bool>> {
+    let lease = FenceLease::read(store, family, member).await?.map(|(lease, _)| lease);
+    let (stream, rests, covered) = match log.state(member.into()).await.map_err(StorageRefusal::anomaly)? {
+        Some(State::Parked { through, .. }) => (SettledStream::Read(through), true, false),
+        Some(State::Closed { .. } | State::Lost { .. }) => (SettledStream::Ended, true, false),
+        Some(State::Writing(_)) => {
+            let end = log.tip(member.into()).await.map_err(StorageRefusal::anomaly)?;
+            (SettledStream::Read(end), false, FenceLease::settles(lease.as_ref(), instance, end))
+        }
+        // The birth of the member did not reach the log yet, or never will.
+        None => return Err(fork_fence::fenced()),
+    };
+    if hold_step::stream_settles(rests, covered) { return Ok(ControlFlow::Break(stream)); }
+    let live = lease.is_some_and(|lease| matches!(lease.state, FenceLeaseState::Open { .. } | FenceLeaseState::Opening { .. }));
+    Ok(ControlFlow::Continue(live))
 }
 
 #[cfg(test)]

@@ -35899,6 +35899,10 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	family_hold_mask_read	shell	copi
 rust/crates/writer/src/pipeline/erasure/hold.rs	hold_arm_wait	shell	adds the transaction bound to two leases
 rust/crates/writer/src/pipeline/erasure/hold.rs	hold_takeover_wait	shell	adds the transaction bound to two leases
 rust/crates/writer/src/pipeline/erasure/hold.rs	mark	shell	reads the masking ledger and hands its answer on
+rust/crates/writer/src/pipeline/erasure/hold.rs	poll_stream	shell	Reads the lease before the log and passes rest and coverage at the sampled tip to stream_settles.
+rust/crates/writer/src/pipeline/erasure/hold.rs	read_settled_member	shell	Checks same_family before replaying the member with its own keys and ledgers.
+rust/crates/writer/src/pipeline/erasure/hold.rs	settle_stream	shell	Races the stream wait against the takeover deadline with settlement first.
+rust/crates/writer/src/pipeline/erasure/hold.rs	wait_for_stream	shell	Polls with fence backoff and wakes the reporter once when takeover_due permits it.
 rust/crates/writer/src/pipeline/erasure/hold.rs	release	shell	orders the store calls of one hold; the fence and the lease decide
 rust/crates/writer/src/pipeline/erasure/hold.rs	settle_ended_issuer	shell	orders the store calls of one hold; the fence and the lease decide
 rust/crates/writer/src/pipeline/erasure/hold.rs	settle_family_hold_below	shell	orders the store calls of one hold; the fence and the lease decide
@@ -36360,6 +36364,7 @@ rust/crates/writer/src/pipeline/seat.rs	reoccupy	shell	thin seat-lifecycle wrapp
 rust/crates/writer/src/pipeline/seat.rs	replace_passed_root	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	replay_opening	shell	Runs archive recovery, checked replay and ledger refresh as directed by opening_step::work and repeats refresh after restoring a missing mark.
 rust/crates/writer/src/pipeline/seat.rs	restore_root_history	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	require_log_quota	shell	Reports QUOTA_BELOW_UNPUBLISHED when quota_covers_unpublished rejects the configured limit.
 rust/crates/writer/src/pipeline/seat.rs	restrict	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	resume_history	shell	Resumes witnessed time, checks epoch_admitted and restores erase obligations and root observations before retaining rolled evidence.
 rust/crates/writer/src/pipeline/seat.rs	resume_root_observations	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
@@ -37176,11 +37181,12 @@ rust/crates/writer/src/pipeline/writer/submission_time.rs	sample	shell	projects 
 rust/crates/writer/src/pipeline/writer/submission_time.rs	settled	shell	adds the time between a send and its answer to the flight time
 rust/crates/writer/src/pipeline/writer/submission_time.rs	stage	shell	adds the time of one staging to the sum and to the longest; submission_time_step::counted counts the writes
 rust/crates/writer/src/pipeline/writer/submission_time.rs	within	shell	maps the cut into the log and keeps each position that is_covered allows
+rust/crates/writer/src/record_protection.rs	decode_payload	shell	Opens the addressed payload, enforces checked_opening and propagates restore_result for section records.
 rust/crates/writer/src/record_protection.rs	invalid_opening	shell	Constructs PLAIN_COMMITMENT for a metadata mismatch detected by the caller
 rust/crates/writer/src/record_protection.rs	log_record_keys	shell	builds the value from its own arguments
 rust/crates/writer/src/record_protection.rs	malformed	shell	Builds the fixed PLAIN_COMMITMENT anomaly for a mismatched payload.
 rust/crates/writer/src/record_protection.rs	open	shell	passes the call on with its own arguments
-rust/crates/writer/src/record_protection.rs	open_payload	shell	Decodes a decrypted payload, applies checked_opening to header agreement and propagates errors before restoring control fields
+rust/crates/writer/src/record_protection.rs	open_payload	shell	Reports a plaintext commitment failure from decode_payload with the database and physical position.
 rust/crates/writer/src/record_protection.rs	open_restore_opening	shell	gives the restore opening of the opened payload
 rust/crates/writer/src/record_protection.rs	protection	shell	builds the value from its own arguments
 rust/crates/writer/src/record_protection.rs	puncture	shell	Reads a restore opening only for a named digest, classifies its failure with opening_failure_step and releases the key only on may_puncture.

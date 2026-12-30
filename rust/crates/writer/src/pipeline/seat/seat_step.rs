@@ -101,9 +101,21 @@ pub(super) fn recovered_root<R, I, E>(installed: R, older: Option<I>, damaged: E
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (unpublished <= quota)))]
+pub(super) fn quota_covers_unpublished(quota: u64, unpublished: u64) -> bool {
+    quota >= unpublished
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quota_may_equal_but_never_undershoot_the_bound() {
+        assert!(quota_covers_unpublished(7, 7));
+        assert!(quota_covers_unpublished(8, 7));
+        assert!(!quota_covers_unpublished(6, 7));
+    }
 
     #[test]
     fn missing_image_and_failed_read_are_distinct() {

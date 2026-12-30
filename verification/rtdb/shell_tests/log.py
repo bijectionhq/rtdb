@@ -307,7 +307,7 @@ class LogShellTests(ShellCase):
             (options, "limits: self.settings.limits,", ("limits: Default::default(),",)),
             (writer, "self.require_log_quota()?;", ("", "let _ = self.require_log_quota();")),
             (writer, "let unpublished = options.limits.unpublished_bytes;", ("let unpublished = 0;",)),
-            (writer, "if quota < unpublished {", ("if quota <= unpublished {", "if quota > unpublished {")),
+            (writer, "if !seat_step::quota_covers_unpublished(quota, unpublished) {", ("if seat_step::quota_covers_unpublished(quota, unpublished) {", "if !seat_step::quota_covers_unpublished(unpublished, quota) {")),
             (writer, "rtdb_log::errors::QUOTA_BELOW_UNPUBLISHED", ("crate::errors::OPEN_WRITER",)),
             (node, "covers_unpublished(settings.pool_limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;",
              ("", "let _ = covers_unpublished(settings.pool_limits.quota_bytes, opener.settings().limits.unpublished_bytes);",

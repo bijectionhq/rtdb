@@ -76,11 +76,12 @@ impl LogRecordProtection {
             |fields| payload.restore_digest(fields),
         );
         let (payload, body) = record_protection_step::checked_opening((payload, body), checked)?.ok_or_else(invalid_opening)?;
-        let restored_opening = match &body {
+        let restoration = match &body {
             OpenedBody::Sections(sections) => rtdb_tx::log_entry::restored_control_fields(at, coordinates, sections)?
-                .map(|fields| payload.restored_opening(fields)).transpose()?,
+                .map(|fields| payload.restored_opening(fields)),
             _ => None,
         };
+        let restored_opening = record_protection_step::restore_result(restoration)?;
         Ok(Some((payload, body, restored_opening)))
     }
 

@@ -196554,6 +196554,8 @@
         "rtdb_writer::pipeline::erasure::finish_run::FinishRun::step": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
         "rtdb_writer::pipeline::erasure::finish_run::begin": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
         "rtdb_writer::pipeline::erasure::finish_run::the_log_is_judged_after_the_last_append": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+        "rtdb_writer::pipeline::erasure::hold::hold_step::takeover_due": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+        "rtdb_writer::pipeline::erasure::hold::hold_step::same_family": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
         "rtdb_writer::pipeline::erasure::hold::hold_step::restore_failure": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
         "rtdb_writer::pipeline::erasure::hold::hold_step::stream_settles": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
         "rtdb_writer::pipeline::erasure::owed_run::OwedRun::step": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
@@ -196815,6 +196817,7 @@
         "rtdb_writer::pipeline::seat::phase::Phase::vacate": "rust/crates/writer/src/pipeline/seat/phase.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::without_ready": "rust/crates/writer/src/pipeline/seat/phase.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::writer": "rust/crates/writer/src/pipeline/seat/serving.rs",
+        "rtdb_writer::pipeline::seat::seat_step::quota_covers_unpublished": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
         "rtdb_writer::pipeline::seat::seat_step::birth_filter_consistent": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
         "rtdb_writer::pipeline::seat::seat_step::fork_inherited_root_matches": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
         "rtdb_writer::pipeline::seat::seat_step::preload_own_ledgers_eligible": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
@@ -197232,6 +197235,7 @@
         "rtdb_writer::pipeline::writer::writer_w32_step::bytes_due": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
         "rtdb_writer::pipeline::writer::writer_w32_step::has_epoch": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
         "rtdb_writer::pipeline::writer::writer_w32_step::is_crowded": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+        "rtdb_writer::record_protection::record_protection_step::restore_result": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::checked_opening": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::marker_fits": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::may_puncture": "rust/crates/writer/src/record_protection_step.rs",
@@ -204103,6 +204107,34 @@
           "find": "Some(image) => Ok((installed, image, Some(damaged))),",
           "replace": "Some(image) => Ok((installed, image, None)),",
           "defect": "Suppresses the damage report after recovery from an older image."
+        },
+        "writer_same_family": {
+          "function": "rtdb_writer::pipeline::erasure::hold::hold_step::same_family",
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "    observed == expected\n",
+          "replace": "    observed != expected\n",
+          "defect": "Replays a settled member under a foreign family."
+        },
+        "writer_takeover_due": {
+          "function": "rtdb_writer::pipeline::erasure::hold::hold_step::takeover_due",
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "    deadline_reached && live\n",
+          "replace": "    deadline_reached || live\n",
+          "defect": "Wakes a live writer before its lease deadline."
+        },
+        "writer_quota_covers_unpublished": {
+          "function": "rtdb_writer::pipeline::seat::seat_step::quota_covers_unpublished",
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "    quota >= unpublished",
+          "replace": "    quota > unpublished",
+          "defect": "Refuses a seat whose quota exactly covers the unpublished bound."
+        },
+        "writer_restore_result": {
+          "function": "rtdb_writer::record_protection::record_protection_step::restore_result",
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "find": "        Some(Err(reason)) => Err(reason),",
+          "replace": "        Some(Err(_)) => Ok(None),",
+          "defect": "Treats failure to open named restore fields as their absence."
         },
         "writer_birth_position": {
           "function": "rtdb_writer::pipeline::seat::seat_step::birth_position",

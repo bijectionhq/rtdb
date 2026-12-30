@@ -424,12 +424,13 @@ class WriterShellTests(ShellCase):
         seal = "the writer binds public frame metadata to the payload digest and leaf"
         read = "the read adapter releases only plaintext that agrees with the header"
         incident = "a bad opening reports the segment database and committed position"
-        split = "both signed votes are reported even when storing the split history fails"
+        address = "the record key opens the committed bytes at the physical position under the supplied header"
         for law, original, mutant in (
             (seal, "sealed_header((header, restore_opening), encoded, digest)", "sealed_header((header, None), digest, digest)"),
             (seal, "address.stream, address.version.0", "0, address.version.0"),
             (read, "checked_opening((payload, body), checked)?", "checked_opening((payload, body), Ok(true))?"),
             (read, "checked)?.ok_or_else(invalid_opening)?", "checked).ok().flatten().ok_or_else(invalid_opening)?"),
+            (read, "record_protection_step::restore_result(restoration)?", "None"),
             (read, "restored_control_fields(at, coordinates, sections)?", "restored_control_fields(at, coordinates, sections).ok().flatten()"),
             ("the write adapter seals a new payload once", "self.keys.seal(address, &payload).await?", "self.keys.seal(address, &self.keys.payload(plain)?).await?"),
             (incident, "self.decode_payload(at, opening, commit, sealed, purpose)", "self.decode_payload(Lsn(0), opening, commit, sealed, purpose)"),
@@ -437,8 +438,8 @@ class WriterShellTests(ShellCase):
             (incident, "let db = self.keys.database();", "let db = uuid::Uuid::nil();"),
             (incident, 'plaintext commitment", at.0),', 'plaintext commitment", 0),'),
             (incident, "database = %db, position = at.0", "database = %db, position = 0"),
-            (split, "kept_vote(&found.other)", "kept_vote(&found.one)"),
-            (split, "other_signed = %record.votes[1].signed", "other_signed = %record.votes[0].signed"),
+            (address, "self.keys.open(coordinates.address(at)?", "self.keys.open(coordinates.address(Lsn(0))?"),
+            (address, "&opening.header, commit, sealed).await?", "&opening.header, &[0; 32], sealed).await?"),
         ):
             self.check_rejected_replacements("frame-commitment", law, original, (mutant,))
 
@@ -863,7 +864,7 @@ class WriterShellTests(ShellCase):
             ('hold-stream-takeover', "G6 a stalled Open or Opening lease triggers one takeover request for the member (§2.10-H.19 G6)",
              'reporter.arm_hold_takeover(member, asker).await?;', ('let _ = reporter;', 'reporter.arm_hold_takeover(asker, member).await?;')),
             ('hold-stream-takeover', "G6 a stalled Open or Opening lease triggers one takeover request for the member (§2.10-H.19 G6)",
-             'if !taken_over && monotonic.now() >= arm_by', ('if monotonic.now() >= arm_by', 'if !taken_over')),
+             'if !taken_over && hold_step::takeover_due(monotonic.now() >= arm_by, live)', ('if hold_step::takeover_due(monotonic.now() >= arm_by, live)', 'if !taken_over', 'if !taken_over && hold_step::takeover_due(true, live)')),
             ('hold-stream-takeover', "G6 only a resting log or lease coverage at the member's tip settles a stream, never its age (§2.10-H.19 G6, HG3′)",
              'FenceLease::settles(lease.as_ref(), instance, end)', ('taken_over || FenceLease::settles(lease.as_ref(), instance, end)',)),
             ('hold-stream-takeover', "G6 only a resting log or lease coverage at the member's tip settles a stream, never its age (§2.10-H.19 G6, HG3′)",
