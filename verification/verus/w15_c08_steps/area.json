@@ -69,6 +69,16 @@
     "proof::columnar_step::decimal_scale": "rust/crates/submit/src/submit/columnar/columnar_step.rs"
   },
   "controls": {
+    "zero_exact_seal_admitted": {
+      "defect": "Admit every exact seal including the zero seal.",
+      "mutate": [{"file": "verification/verus/w15_c08_steps/laws.rs", "find": "assert(exact ==> form is Exact);", "replace": "assert(exact <==> form is Exact);"}],
+      "expect": [{"file": "verification/verus/w15_c08_steps/laws.rs", "function": "disjoint_seal_kinds", "category": "assertion failed"}]
+    },
+    "erase_allows_before_image": {
+      "defect": "Disclose an erased address even when a before image was requested.",
+      "mutate": [{"file": "verification/verus/w15_c08_steps/laws.rs", "find": "&& key == 0 && !before", "replace": "&& key == 0"}],
+      "expect": [{"file": "verification/verus/w15_c08_steps/laws.rs", "function": "erased_disclosure", "category": "assertion failed"}]
+    },
     "tx_arm_fields": {
       "defect": "A withheld arm accepts blinding alongside its digest.",
       "mutate": [

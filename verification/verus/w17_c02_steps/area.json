@@ -76,6 +76,36 @@
     "proof::section_step::entry_output": "rust/crates/maintenance/src/key_tables/section_step.rs"
   },
   "controls": {
+    "reverse_order_impossible": {
+      "defect": "Forbid either ordering of distinct events.",
+      "mutate": [{"file": "verification/verus/w17_c02_steps/laws.rs", "find": "!(section_step::before(one, other) && section_step::before(other, one))", "replace": "!(section_step::before(one, other) || section_step::before(other, one))"}],
+      "expect": [{"file": "verification/verus/w17_c02_steps/laws.rs", "function": "events_have_one_order", "category": "postcondition not satisfied"}]
+    },
+    "first_skips_middle": {
+      "defect": "Ignore the middle partition when choosing the first output.",
+      "mutate": [{"file": "verification/verus/w17_c02_steps/laws.rs", "find": "== section_step::first_of(a, section_step::first_of(b, c))", "replace": "== section_step::first_of(a, c)"}],
+      "expect": [{"file": "verification/verus/w17_c02_steps/laws.rs", "function": "a_split_scan_finds_the_same_first_output", "category": "postcondition not satisfied"}]
+    },
+    "last_skips_middle": {
+      "defect": "Ignore the middle partition when choosing the last output.",
+      "mutate": [{"file": "verification/verus/w17_c02_steps/laws.rs", "find": "== section_step::last_of(a, section_step::last_of(b, c))", "replace": "== section_step::last_of(a, c)"}],
+      "expect": [{"file": "verification/verus/w17_c02_steps/laws.rs", "function": "a_split_scan_finds_the_same_last_output", "category": "postcondition not satisfied"}]
+    },
+    "tree_requires_parent": {
+      "defect": "Require an extra node even for a single leaf.",
+      "mutate": [{"file": "verification/verus/w17_c02_steps/laws.rs", "find": "leaves <= tree_step::nodes_over(leaves)", "replace": "leaves < tree_step::nodes_over(leaves)"}],
+      "expect": [{"file": "verification/verus/w17_c02_steps/laws.rs", "function": "a_tree_has_at_most_two_nodes_for_each_leaf", "category": "postcondition not satisfied"}]
+    },
+    "tree_charge_wraps": {
+      "defect": "Reset the tree charge to zero at saturation.",
+      "mutate": [{"file": "verification/verus/w17_c02_steps/laws.rs", "find": "tree_step::tree_room(nodes, leaves, node, child, scratch) == usize::MAX", "replace": "tree_step::tree_room(nodes, leaves, node, child, scratch) == 0"}],
+      "expect": [{"file": "verification/verus/w17_c02_steps/laws.rs", "function": "a_tree_too_large_is_never_charged_less", "category": "postcondition not satisfied"}]
+    },
+    "zero_timeout_expires": {
+      "defect": "Expire a key immediately when the timeout is disabled.",
+      "mutate": [{"file": "verification/verus/w17_c02_steps/laws.rs", "find": "client_step::window(Some(0), usual, most) == client_step::window(None, usual, most)", "replace": "client_step::window(Some(0), usual, most) == 0"}],
+      "expect": [{"file": "verification/verus/w17_c02_steps/laws.rs", "function": "a_timeout_of_zero_is_no_timeout", "category": "postcondition not satisfied"}]
+    },
     "w17_c02_client_identity": {
       "defect": "Reject a bounded retry identity as absent.",
       "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Ok(Some(identity)) => Ok(identity),", "replace": "Ok(Some(_)) => Err(None),"}],

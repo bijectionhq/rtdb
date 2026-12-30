@@ -144,6 +144,21 @@
     "proof::index_step::section_version_hidden": "rust/crates/fold-persisted/src/live/state/index_step.rs"
   },
   "controls": {
+    "slice_needs_spare_byte": {
+      "defect": "Require spare space between the last full slice and the tail.",
+      "mutate": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "find": "(slot as int + 1) * 262144 <= size as int - tail as int", "replace": "(slot as int + 1) * 262144 < size as int - tail as int"}],
+      "expect": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "function": "schema_tail_funds_every_slice", "category": "assertion failed"}]
+    },
+    "omit_pruning_tail": {
+      "defect": "Omit the pruning tail when the frontier is implicit.",
+      "mutate": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "find": "assert(tail == (version != through || pruning));", "replace": "assert(tail == (version != through));"}],
+      "expect": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "function": "catalog_frontier_round_trip", "category": "assertion failed"}]
+    },
+    "ignore_placed_publication": {
+      "defect": "Ignore the share retained by publication in a placed database.",
+      "mutate": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "find": "(shares || (published && placed)) && (labels || owner is None)", "replace": "shares && (labels || owner is None)"}],
+      "expect": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "function": "inherited_share", "category": "assertion failed"}]
+    },
     "the_retired_roots_are_not_read": {
       "defect": "The slot of the retired places is read twice, and that of the roots never.",
       "mutate": [

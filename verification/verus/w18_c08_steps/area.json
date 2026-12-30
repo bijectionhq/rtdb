@@ -51,6 +51,26 @@
     "proof::turn_step::refresh_target": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs"
   },
   "controls": {
+    "watermark_excludes_boundary": {
+      "defect": "Exclude a receipt issued exactly at the unchanged watermark.",
+      "mutate": [{"file": "verification/verus/w18_c08_steps/laws.rs", "find": "issued <= suspension_step::forgotten_through(Some(later))", "replace": "issued < suspension_step::forgotten_through(Some(later))"}],
+      "expect": [{"file": "verification/verus/w18_c08_steps/laws.rs", "function": "a_later_watermark_forgets_no_less", "category": "postcondition not satisfied"}]
+    },
+    "repeat_other_weight": {
+      "defect": "Count the second leaf twice in the reversed order.",
+      "mutate": [{"file": "verification/verus/w18_c08_steps/laws.rs", "find": "read_step::capped(weight + other) + one", "replace": "read_step::capped(weight + other) + other"}],
+      "expect": [{"file": "verification/verus/w18_c08_steps/laws.rs", "function": "weights_ignore_the_order_of_leaves", "category": "postcondition not satisfied"}]
+    },
+    "eviction_overfills": {
+      "defect": "Make a fitting page overflow after eviction.",
+      "mutate": [{"file": "verification/verus/w18_c08_steps/laws.rs", "find": "!read_step::overfull(left, page, limit)", "replace": "read_step::overfull(left, page, limit)"}],
+      "expect": [{"file": "verification/verus/w18_c08_steps/laws.rs", "function": "an_eviction_never_costs_room", "category": "postcondition not satisfied"}]
+    },
+    "charge_share_twice": {
+      "defect": "Charge the decoded share twice before admitting the read.",
+      "mutate": [{"file": "verification/verus/w18_c08_steps/laws.rs", "find": "!read_step::overfull(share, wanted, limit)", "replace": "!read_step::overfull(2 * share, wanted, limit)"}],
+      "expect": [{"file": "verification/verus/w18_c08_steps/laws.rs", "function": "a_full_share_leaves_room_for_reads", "category": "postcondition not satisfied"}]
+    },
     "pool_watch_uses_erasure_scope": {
       "defect": "Gives a pool watch answer the domain of an erasure certificate.",
       "mutate": [

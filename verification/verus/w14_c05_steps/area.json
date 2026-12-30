@@ -96,6 +96,11 @@
     "proof::laws::a_cut_needs_one_opening_at_or_above_its_floor": "verification/verus/w14_c05_steps/laws.rs"
   },
   "controls": {
+    "exclude_cut_floor": {
+      "defect": "Discard the cut at its opening floor.",
+      "mutate": [{"file": "verification/verus/w14_c05_steps/laws.rs", "find": "assert(retained <==> floor <= version);", "replace": "assert(retained <==> floor < version);"}],
+      "expect": [{"file": "verification/verus/w14_c05_steps/laws.rs", "function": "a_cut_needs_one_opening_at_or_above_its_floor", "category": "assertion failed"}]
+    },
     "uri_reads_host_as_scheme": {
       "defect": "Read the host in place of the scheme.",
       "mutate": [

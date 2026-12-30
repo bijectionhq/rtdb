@@ -167,6 +167,16 @@
     "proof::laws::flight_service_ticket_and_closed_session_sound": "verification/verus/w10_plsx_steps/laws.rs"
   },
   "controls": {
+    "invert_coerced_truth": {
+      "defect": "Invert a known SQL truth value during coercion.",
+      "mutate": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "find": "assert(accepted && coerced == b);", "replace": "assert(accepted && coerced == !b);"}],
+      "expect": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "function": "comparison_truth_inputs", "category": "assertion failed"}]
+    },
+    "require_two_matches": {
+      "defect": "Require both comparisons to match before accepting ANY.",
+      "mutate": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "find": "first == Some(true) || second == Some(true)", "replace": "first == Some(true) && second == Some(true)"}],
+      "expect": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "function": "comparison_quantified_prefix", "category": "assertion failed"}]
+    },
     "law_allow_empty_reference_set": {
       "defect": "Treat a predicate with no column references as reading only one side.",
       "mutate": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "find": "!(ref_count > 0 && all_in_side)", "replace": "!(ref_count >= 0 && all_in_side)"}],
