@@ -1,5 +1,32 @@
 [
   {
+    "name": "the_other_side_is_extended",
+    "file": "rust/crates/plan/src/join_push.rs",
+    "find": "ensures out == null_extended(preserved, left)",
+    "replace": "ensures out == null_extended(preserved, !left)",
+    "theorem": "link_null_extends"
+  },
+  {
+    "name": "an_anti_join_loses_its_failed_rows",
+    "file": "rust/crates/plan/src/join_push.rs",
+    "find": "ensures out == condition_kept_of(kind)",
+    "replace": "ensures out == preserved_of(kind)",
+    "theorem": "link_condition_keeps"
+  },
+  {
+    "name": "a_left_join_keeps_no_side_whole",
+    "file": "rust/crates/plan/src/join_push.rs",
+    "find": "pub open spec fn preserved_of(kind: JoinKind) -> Preserved {\n    match kind {\n        JoinKind::Inner => Preserved::Neither,\n        JoinKind::Left => Preserved::Left,",
+    "replace": "pub open spec fn preserved_of(kind: JoinKind) -> Preserved {\n    match kind {\n        JoinKind::Inner => Preserved::Neither,\n        JoinKind::Left => Preserved::Neither,",
+    "theorem": "link_preserved",
+    "also_fails": [
+      "link_condition_keeps",
+      "link_extends_side",
+      "link_selection_moves",
+      "link_condition_moves"
+    ]
+  },
+  {
     "name": "a_left_join_inherits_unmatched_equalities",
     "file": "rust/crates/plan/src/join_push.rs",
     "find": "ensures out == (kind is Inner || kind is Cross),",

@@ -1,5 +1,19 @@
 [
   {
+    "name": "any_mask_covers_every_position",
+    "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "find": "ensures out == masks(masked, position)",
+    "replace": "ensures out == (masked is Some)",
+    "theorem": "link_is_masked"
+  },
+  {
+    "name": "a_walk_opens_an_unreadable_root",
+    "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "find": "ensures out == (readable && !is_opened(at, opened, same_digest))",
+    "replace": "ensures out == (!is_opened(at, opened, same_digest))",
+    "theorem": "link_opens_listed"
+  },
+  {
     "name": "shared_boundary_is_foreign",
     "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
     "find": "spec fn alike(shared: Option<u64>, version: u64) -> bool {\n    match shared { Some(through) => version <= through, None => false }",

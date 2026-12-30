@@ -1,5 +1,12 @@
 [
   {
+    "name": "only_a_missing_manifest_has_a_slot",
+    "file": "rust/crates/recovery-proof/src/verified_step.rs",
+    "find": "ensures out == selected(search)",
+    "replace": "ensures out == match search { Ok(_index) => None, Err(insertion) => Some(insertion) }",
+    "theorem": "link_found"
+  },
+  {
     "name": "duplicate_is_adjacent",
     "file": "rust/crates/recovery-proof/src/verified_step.rs",
     "find": "position == before + 1",

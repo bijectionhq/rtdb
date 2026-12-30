@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_placement_that_stays_is_free",
+    "file": "rust/crates/history/src/pin_charge.rs",
+    "find": "charged_spec(live: bool, placement: bool, releases: bool) -> bool {\n    live && !(placement && releases)\n",
+    "replace": "charged_spec(live: bool, placement: bool, releases: bool) -> bool {\n    live && !placement\n",
+    "theorem": "link_charged_spec"
+  },
+  {
     "name": "a_durable_pin_gets_the_transient_allowance",
     "file": "rust/crates/history/src/pin_charge.rs",
     "find": "fn default_slots_spec(durable: bool) -> usize {\n    if durable { 192 } else { 64 }",

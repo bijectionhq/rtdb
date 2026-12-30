@@ -1,5 +1,26 @@
 [
   {
+    "name": "ranks_compare_in_reverse",
+    "file": "rust/crates/scalar/src/key_order.rs",
+    "find": "ensures out == rank_order(left, right)",
+    "replace": "ensures out == rank_order(right, left)",
+    "theorem": "link_by_rank"
+  },
+  {
+    "name": "nulls_first_sorts_them_last",
+    "file": "rust/crates/scalar/src/key_order.rs",
+    "find": "ensures out == absence_order(nulls_first, left_absent, right_absent)",
+    "replace": "ensures out == absence_order(!nulls_first, left_absent, right_absent)",
+    "theorem": "link_by_absence"
+  },
+  {
+    "name": "ascending_is_the_reversed_order",
+    "file": "rust/crates/scalar/src/key_order.rs",
+    "find": "ensures out == directed_order(descending, order)",
+    "replace": "ensures out == directed_order(!descending, order)",
+    "theorem": "link_directed"
+  },
+  {
     "name": "descending_keeps_less",
     "file": "rust/crates/scalar/src/key_order.rs",
     "find": "spec fn reversed(order: Order) -> Order {\n    match order {\n        Order::Less => Order::Greater,",

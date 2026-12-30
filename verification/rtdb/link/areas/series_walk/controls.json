@@ -1,5 +1,19 @@
 [
   {
+    "name": "an_agreeing_span_is_checked_and_a_disputed_one_is_not",
+    "file": "rust/crates/read/src/query/series_step.rs",
+    "find": "ensures out == relevant_span(span, agrees)",
+    "replace": "ensures out == relevant_span(span, !agrees)",
+    "theorem": "link_check_extent"
+  },
+  {
+    "name": "an_irrelevant_edit_disturbs",
+    "file": "rust/crates/read/src/query/series_step.rs",
+    "find": "ensures out == (relevant && depends_on(first, last, masked))",
+    "replace": "ensures out == (depends_on(first, last, masked))",
+    "theorem": "link_disturbs"
+  },
+  {
     "name": "earlier_floor_wins",
     "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
     "find": "spec fn latest(left: u64, right: u64) -> u64 { if left < right { right } else { left }",

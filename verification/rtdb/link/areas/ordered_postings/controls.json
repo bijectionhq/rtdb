@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_lesser_key_fails_less_than",
+    "file": "rust/crates/scalar/src/truth.rs",
+    "find": "            Relation::NotEq => true,\n            Relation::Lt => true,",
+    "replace": "            Relation::NotEq => true,\n            Relation::Lt => false,",
+    "theorem": "link_leaves"
+  },
+  {
     "name": "an_unequal_bound_cuts",
     "file": "rust/crates/query/src/sections/index_seek/window.rs",
     "find": "        Relation::NotEq => true,",

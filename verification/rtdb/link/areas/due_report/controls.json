@@ -1,5 +1,12 @@
 [
   {
+    "name": "the_join_keeps_the_later_instant",
+    "file": "rust/crates/history/src/attachment/due/first_step.rs",
+    "find": "if no_later(a, b) { a } else { b }",
+    "replace": "if no_later(a, b) { b } else { a }",
+    "theorem": "link_first"
+  },
+  {
     "name": "a_cover_outranks_its_seal",
     "file": "rust/crates/history/src/attachment/due/report_step.rs",
     "find": "            Some(lsn) => lsn < other,\n            None => true,",

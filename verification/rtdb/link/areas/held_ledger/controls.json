@@ -1,4 +1,24 @@
 [
+  {
+    "name": "a_mark_misses_its_own_position",
+    "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "find": "spec fn reaches(mark: Option<nat>, at: nat) -> bool {\n    match mark { Some(mark) => at <= mark, None => false }",
+    "replace": "spec fn reaches(mark: Option<nat>, at: nat) -> bool {\n    match mark { Some(mark) => at < mark, None => false }",
+    "theorem": "link_already_holds",
+    "also_fails": [
+      "link_later"
+    ]
+  },
+  {
+    "name": "the_first_erase_cannot_be_passed",
+    "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "find": "match after { Some(after) => reaches(mark, after), None => true }",
+    "replace": "match after { Some(after) => reaches(mark, after), None => false }",
+    "theorem": "link_already_holds",
+    "also_fails": [
+      "link_later"
+    ]
+  },
  {
   "name": "held_whatever_the_mark_says",
   "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",

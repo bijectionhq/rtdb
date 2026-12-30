@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_range_starts_where_it_should_stop",
+    "file": "rust/crates/storage-encoding/src/index_key/cut.rs",
+    "find": "ensures out == lower_of(relation)",
+    "replace": "ensures out == upper_of(relation)",
+    "theorem": "link_lower_cut"
+  },
+  {
+    "name": "a_range_stops_where_it_should_start",
+    "file": "rust/crates/storage-encoding/src/index_key/cut.rs",
+    "find": "ensures out == upper_of(relation)",
+    "replace": "ensures out == lower_of(relation)",
+    "theorem": "link_upper_cut"
+  },
+  {
     "name": "a_strict_start_reads_the_bound",
     "file": "rust/crates/storage-encoding/src/index_key/cut.rs",
     "find": "pub open spec fn lower_of(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::Before,\n        Relation::Gt => RangeCut::After,",

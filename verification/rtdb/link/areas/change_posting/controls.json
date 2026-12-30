@@ -1,5 +1,12 @@
 [
   {
+    "name": "the_first_row_needs_no_entry",
+    "file": "rust/crates/typed-index/src/seek/posting.rs",
+    "find": "forall|i: int| 0 <= i < rows.len() ==> #[trigger] row_posted",
+    "replace": "forall|i: int| 1 <= i < rows.len() ==> #[trigger] row_posted",
+    "theorem": "link_every_row_posted"
+  },
+  {
     "name": "posting_can_name_another_row",
     "file": "rust/crates/typed-index/src/seek/posting.rs",
     "find": "entry.1 == key && change_of(key, position, entry.0)",

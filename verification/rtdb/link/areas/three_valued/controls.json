@@ -1,5 +1,47 @@
 [
   {
+    "name": "and_promises_a_disjunction",
+    "file": "rust/crates/scalar/src/truth.rs",
+    "find": "ensures out == conjunction(left, right)",
+    "replace": "ensures out == disjunction(left, right)",
+    "theorem": "link_and"
+  },
+  {
+    "name": "or_promises_a_conjunction",
+    "file": "rust/crates/scalar/src/truth.rs",
+    "find": "ensures out == disjunction(left, right)",
+    "replace": "ensures out == conjunction(left, right)",
+    "theorem": "link_or"
+  },
+  {
+    "name": "not_promises_its_operand",
+    "file": "rust/crates/scalar/src/truth.rs",
+    "find": "ensures out == negation(truth)",
+    "replace": "ensures out == truth",
+    "theorem": "link_not"
+  },
+  {
+    "name": "and_is_decided_by_what_decides_or",
+    "file": "rust/crates/scalar/src/truth.rs",
+    "find": "ensures out == absorbing(conjunctive, left)",
+    "replace": "ensures out == absorbing(!conjunctive, left)",
+    "theorem": "link_absorbs"
+  },
+  {
+    "name": "every_comparison_tests_equality",
+    "file": "rust/crates/scalar/src/truth.rs",
+    "find": "ensures out == comparison(relation, order)",
+    "replace": "ensures out == comparison(Relation::Eq, order)",
+    "theorem": "link_compared"
+  },
+  {
+    "name": "only_the_left_key_can_be_absent",
+    "file": "rust/crates/scalar/src/truth.rs",
+    "find": "ensures out == absent_rule(nulls, left_absent, right_absent)",
+    "replace": "ensures out == absent_rule(nulls, left_absent, left_absent)",
+    "theorem": "link_absent_equality"
+  },
+  {
     "name": "true_absorbs_a_conjunction",
     "file": "rust/crates/scalar/src/truth.rs",
     "find": "        Some(held) => held != conjunctive,\n        None => false,",

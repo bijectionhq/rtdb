@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_null_probe_key_needs_a_family",
+    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "find": "(build is Null || probe is Null || family_rank",
+    "replace": "(build is Null || family_rank",
+    "theorem": "link_shares_buckets"
+  },
+  {
     "name": "a_mark_starts_with_a_build_row",
     "file": "rust/crates/query-operators/src/join_sides.rs",
     "find": "    empty && !null",
