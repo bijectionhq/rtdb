@@ -8,7 +8,8 @@ and every control's `expect` entry names a staged file that still defines that f
 `find` string occurs exactly once both in its staged file and after earlier edits in that control.
 Expected diagnostics use the runner's file, bare function name and category.
 Each control must mutate at least one source and name at least one expected failure.
-Caller sources must resolve for the runner's input hashes but do not stage files for proof or mutation.
+Caller sources must match the repository paths used for change selection and resolve for input hashes.
+They do not stage files for proof or mutation.
 Procedural macro inputs must resolve to the package and library that the runner builds.
 The runner needs a staged proof.rs and reserves the control names baseline and mutants.
 Selected foreign contracts must name staged models defining the registered functions.
@@ -167,8 +168,14 @@ def area_problems(root, manifest):
         problems.extend(foreign_problems(root, area, config["foreign_contracts"], sources))
 
     for caller in config.get("caller_sources", []):
-        if Path(caller).is_absolute() or not (root / caller).resolve().is_relative_to(root):
+        source = root / caller
+        resolved = source.resolve()
+        if Path(caller).is_absolute() or not resolved.is_relative_to(root):
             problems.append(f"{area.name}: caller source {caller} must be relative to the repository")
+            continue
+        # affected_areas compares these paths directly with Git's changed files.
+        if source != resolved:
+            problems.append(f"{area.name}: caller source {caller} must use repository path {resolved.relative_to(root)}")
             continue
         try:
             datum_sources.read_bytes(root, caller)
@@ -381,6 +388,18 @@ class BindingTests(unittest.TestCase):
             self.assertEqual(check(root), [])
             caller.rename(caller.with_name("moved.rs"))
             self.assertEqual(check(root), [f"sample: caller source {relative} is not a file"])
+
+    def test_caller_must_match_the_path_selected_on_change(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, source = self.fixture(directory)
+            alias = source.with_name("alias.rs")
+            alias.symlink_to(source.name)
+            for path in (alias, source.parent / ".." / source.parent.name / source.name):
+                caller = path.relative_to(root).as_posix()
+                self.rewrite_manifest(area, lambda manifest: manifest.update(caller_sources=[caller]))
+                self.assertEqual(check(root), [
+                    f"sample: caller source {caller} must use repository path {self.SOURCE}",
+                ])
 
     def test_derive_inputs_are_required_but_do_not_stage_proof_sources(self):
         with tempfile.TemporaryDirectory() as directory:
