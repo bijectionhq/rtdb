@@ -16,8 +16,8 @@ use super::window_step::{WindowBounds, WindowSide, judge_window, valid_between};
 /// One non-empty witnessed history-time window `[not_before, before)`.
 ///
 /// [`HistoryWindow::between`] and [`HistoryWindow::from_bounds`] build no empty or inverted window.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub enum HistoryWindow {
     NotBefore(Timestamp),

@@ -10,8 +10,8 @@ use crate::{interval_step, timestamp::Timestamp};
 use vstd::prelude::*;
 
 /// A half-open interval in microseconds; equal bounds denote an empty range.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "IntervalParts", into = "IntervalParts"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Interval { pub(super) lower: Timestamp, pub(super) upper: Timestamp }
@@ -22,8 +22,8 @@ pub struct Interval { pub(super) lower: Timestamp, pub(super) upper: Timestamp }
 pub(super) struct IntervalParts { pub(super) lower: Timestamp, pub(super) upper: Timestamp }
 
 /// The valid and system time that a read asks for, or that one version of a row covers.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct TemporalBounds { pub valid_time: Interval, pub system_time: Interval }
 

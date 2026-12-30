@@ -38,6 +38,10 @@ mod line;
 pub mod coord { pub use crate::{database::Version, line::{Lsn, WriterEpoch}}; }
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
+#[path = "../../../rust/crates/scalar/src/lawful_keys.rs"]
+pub mod lawful_keys;
+#[path = "../../../rust/crates/scalar/src/timestamp_order.rs"]
+pub mod timestamp_order;
 #[path = "../../../rust/crates/submit/src/submit/window_step.rs"]
 mod window_step;
 

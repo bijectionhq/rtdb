@@ -6,8 +6,7 @@ use rtdb_storage_encoding::instant_text::Instant;
 use vstd::prelude::*;
 
 /// Observed time is floored at the read cut. A pinned clock supplies the exact instant.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct StatementInstant {
     instant: Instant,

@@ -69,8 +69,8 @@ pub open spec fn within_verdict(within: Option<WindowBounds>, assigned: i64) -> 
 }
 
 /// Which side of a history window an assigned history time fell outside.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 // lean-link: adapter_window
 pub enum WindowSide {
@@ -79,8 +79,7 @@ pub enum WindowSide {
 }
 
 /// Bounds of a non-empty half-open history window `[not_before, before)`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: adapter_window
 pub enum WindowBounds {
@@ -130,8 +129,7 @@ pub fn judge_window(window: WindowBounds, assigned: i64) -> Result<(), WindowSid
 }
 
 /// Result of evaluating an optional history window on an assigned history time.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: adapter_window
 pub enum WindowDecision {

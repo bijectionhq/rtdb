@@ -50,6 +50,10 @@ pub mod error {
 
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
+#[path = "../../../rust/crates/scalar/src/lawful_keys.rs"]
+pub mod lawful_keys;
+#[path = "../../../rust/crates/scalar/src/timestamp_order.rs"]
+pub mod timestamp_order;
 #[path = "../../../rust/crates/value/src/epoch_timestamp.rs"]
 pub mod epoch_timestamp;
 #[path = "../../../rust/crates/value/src/interval_step.rs"]
