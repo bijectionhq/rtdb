@@ -1050,8 +1050,8 @@
         "moved_route_lost_generation": {
           "function": "rtdb_adapter_api::status::anomaly::anomaly_step::early_step",
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "find": "        Early::Moved(pool, generation)\n",
-          "replace": "        Early::Moved(pool, 0)\n",
+          "find": "Early::Moved(pool.as_str(), *generation)",
+          "replace": "Early::Moved(pool.as_str(), 0)",
           "defect": "Replace the generation of a moved route with the initial generation."
         },
         "adapter_section_on_unpaged_shape": {
@@ -3715,9 +3715,9 @@
         "w19_c05_anomaly_early": {
           "function": "rtdb_adapter_api::status::anomaly::anomaly_step::early_step",
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "find": "    if let Some((pool, generation)) = signs.moved {\n",
-          "replace": "    if let Some((pool, generation)) = signs.moved {\n        if signs.gone { return Early::Gone; }\n",
-          "defect": "Lets a gone route go before a moved one."
+          "find": "(Kind::Route(RouteRefusal::Gone), _) => Early::Gone,",
+          "replace": "(Kind::Route(RouteRefusal::Gone), None) => Early::Gone,\n        (Kind::Route(RouteRefusal::Gone), Some(_)) => Early::ByLeaf,",
+          "defect": "Drop a gone route when the refusal carries a public detail."
         },
         "w19_c05_anomaly_limit_told": {
           "function": "rtdb_adapter_api::status::anomaly::anomaly_step::limit_told",
@@ -3725,6 +3725,13 @@
           "find": "    limit as u64\n",
           "replace": "    limit as u32 as u64\n",
           "defect": "Cuts a large limit short."
+        },
+        "adapter_qualified_writer_route": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::early_step",
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "(Kind::Route(RouteRefusal::NoWriter), None) => Early::NoWriter,",
+          "replace": "(Kind::Route(RouteRefusal::NoWriter), _) => Early::NoWriter,",
+          "defect": "Treat a detailed refusal as an unqualified missing writer."
         },
         "w19_c05_anomaly_may_repeat": {
           "function": "rtdb_adapter_api::status::anomaly::anomaly_step::conflict_retry_step",

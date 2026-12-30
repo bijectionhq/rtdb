@@ -336,7 +336,7 @@ rust/crates/adapter-api/src/status/anomaly.rs	conflict	shell	builds the wire con
 rust/crates/adapter-api/src/status/anomaly.rs	conflict_reason	shell	Renders the decision of conflict_retry_step from the original retry policy, head race, structural change and remedy.
 rust/crates/adapter-api/src/status/anomaly.rs	conflict_refusal	shell	Uses conflict_leaf to distinguish specific request conflicts from the category fallback.
 rust/crates/adapter-api/src/status/anomaly.rs	cut_undone	shell	restore_told decides both cuts; builds the refusal
-rust/crates/adapter-api/src/status/anomaly.rs	early_refusal	shell	Renders the early_step verdict with its original pool and route generation.
+rust/crates/adapter-api/src/status/anomaly.rs	early_refusal	shell	Passes the original kind and public detail to early_step and renders its route or feature payload.
 rust/crates/adapter-api/src/status/anomaly.rs	forbidden_refusal	shell	Renders forbidden_leaf and includes grant roots only for Unauthorized.
 rust/crates/adapter-api/src/status/anomaly.rs	from_anomaly	shell	Copies the diagnostic code and uses specific_step for the optional message.
 rust/crates/adapter-api/src/status/anomaly.rs	from_status	shell	Projects predicate evidence and gives the decode result and outer message to predicate_status_step.
@@ -358,7 +358,6 @@ rust/crates/adapter-api/src/status/anomaly.rs	row_conflict	shell	Renders the row
 rust/crates/adapter-api/src/status/anomaly.rs	scope_told	shell	copies the scope that the anomaly holds
 rust/crates/adapter-api/src/status/anomaly.rs	service_refusal	shell	Renders service_leaf and copies the calibration bound only for VectorUncalibrated.
 rust/crates/adapter-api/src/status/anomaly.rs	serving_scope	shell	copies a scope
-rust/crates/adapter-api/src/status/anomaly.rs	signs	shell	asks the anomaly for each sign
 rust/crates/adapter-api/src/status/anomaly.rs	suspended	shell	Renders the held scope and the database-bound fence selected by anomaly_step::suspension_cut.
 rust/crates/adapter-api/src/status/anomaly.rs	unauthorized	shell	Copies the identity, versions and pool returned together by root_fields_step.
 rust/crates/adapter-api/src/status/anomaly.rs	unknown_table	shell	Copies a valid table name when the anomaly carries one.

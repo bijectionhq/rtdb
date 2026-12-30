@@ -23,6 +23,15 @@ mod arguments_step;
 mod handle_step;
 #[path = "../../../rust/crates/value/src/outcome.rs"]
 pub mod outcome;
+#[path = "../../../rust/crates/value/src/error/kind.rs"]
+pub mod kind;
+#[path = "../../../rust/crates/value/src/error/public.rs"]
+pub mod public;
+pub mod error {
+    pub use crate::kind::{Kind, RouteRefusal};
+    pub use crate::public;
+}
+
 #[path = "../../../rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs"]
 mod anomaly_step;
 #[path = "../../../rust/crates/adapter-api/src/founder/step.rs"]

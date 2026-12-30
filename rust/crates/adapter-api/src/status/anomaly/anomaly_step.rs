@@ -3,23 +3,11 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::outcome::Retry;
+use rtdb_value::{error::{Kind, RouteRefusal, public}, outcome::Retry};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What an anomaly says of itself beside the leaf of its kind.
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct Signs<'a> {
-    pub(super) moved: Option<(&'a str, u64)>,
-    pub(super) gone: bool,
-    pub(super) not_seat: bool,
-    pub(super) no_writer: bool,
-    pub(super) reservation_disabled: bool,
-    pub(super) unsupported: bool,
-}
-
-/// The refusal that the signs of an anomaly name.
+/// A route or feature refusal that takes precedence over the request leaf.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Early<'a> {
@@ -36,43 +24,41 @@ pub(super) enum Early<'a> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The anomaly is about the route of its database.
-pub(super) open spec fn is_routed(signs: Signs<'_>) -> bool {
-    signs.moved is Some || signs.gone || signs.not_seat || signs.no_writer
-}
-
 /// A cut as the wire tells it: its position is always there, also that of the empty database.
 pub open spec fn told(position: u64, time: Option<i64>) -> (Option<u64>, Option<i64>) { (Some(position), time) }
 
 }
 
-/// The first sign that names a refusal. The route goes before what the call asked for, and a disabled reservation before
-/// the unsupported features that it is one of.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Moved <==> signs.moved is Some,
-        out matches Early::Moved(pool, generation) ==> signs.moved == Some((pool, generation)),
-        out is Gone <==> (signs.gone && signs.moved is None),
-        out is NotSeat <==> (signs.not_seat && signs.moved is None && !signs.gone),
-        out is NoWriter <==> (signs.no_writer && signs.moved is None && !signs.gone && !signs.not_seat),
-        out is ReservationDisabled <==> (signs.reservation_disabled && !is_routed(signs)),
-        out is Unsupported <==> (signs.unsupported && !signs.reservation_disabled && !is_routed(signs)),
+/// Moved and Gone apply to the route itself. NotSeat and NoWriter require an unqualified refusal.
+/// A disabled reservation takes precedence over the general unsupported feature.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match (*kind, detail) {
+        (Kind::Route(RouteRefusal::Moved { pool, generation }), _) =>
+            out matches Early::Moved(holder, at) && holder@ == pool@ && at == generation,
+        (Kind::Route(RouteRefusal::Gone), _) => out is Gone,
+        (Kind::Route(RouteRefusal::NotSeat), None) => out is NotSeat,
+        (Kind::Route(RouteRefusal::NoWriter), None) => out is NoWriter,
+        _ => if detail == Some(public::Detail::of_wire(156)) {
+            out is ReservationDisabled
+        } else if (*kind) is Unsupported {
+            out is Unsupported
+        } else {
+            out is ByLeaf
+        },
+    },
 ))]
-pub(super) fn early_step<'a>(signs: Signs<'a>) -> Early<'a> {
-    if let Some((pool, generation)) = signs.moved {
-        Early::Moved(pool, generation)
-    } else if signs.gone {
-        Early::Gone
-    } else if signs.not_seat {
-        Early::NotSeat
-    } else if signs.no_writer {
-        Early::NoWriter
-    } else if signs.reservation_disabled {
-        Early::ReservationDisabled
-    } else if signs.unsupported {
-        Early::Unsupported
-    } else {
-        Early::ByLeaf
+pub(super) fn early_step(kind: &Kind, detail: Option<public::Detail>) -> Early<'_> {
+    match (kind, detail) {
+        (Kind::Route(RouteRefusal::Moved { pool, generation }), _) => Early::Moved(pool.as_str(), *generation),
+        (Kind::Route(RouteRefusal::Gone), _) => Early::Gone,
+        (Kind::Route(RouteRefusal::NotSeat), None) => Early::NotSeat,
+        (Kind::Route(RouteRefusal::NoWriter), None) => Early::NoWriter,
+        (_, Some(public::RESERVATION_DISABLED)) => Early::ReservationDisabled,
+        (Kind::Unsupported(_), _) => Early::Unsupported,
+        (Kind::Route(RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing
+            | RouteRefusal::NotSeat | RouteRefusal::NoWriter)
+        | Kind::Incorrect(_) | Kind::NotFound(_) | Kind::Forbidden(_) | Kind::Conflict(_)
+        | Kind::Busy(_) | Kind::Unavailable(_) | Kind::Interrupted(_) | Kind::Fault(_), _) => Early::ByLeaf,
     }
 }
 

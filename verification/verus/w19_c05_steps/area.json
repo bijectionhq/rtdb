@@ -227,8 +227,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "find": "        Early::Moved(pool, generation)\n",
-          "replace": "        Early::Moved(pool, 0)\n"
+          "find": "Early::Moved(pool.as_str(), *generation)",
+          "replace": "Early::Moved(pool.as_str(), 0)"
         }
       ],
       "expect": [
@@ -1192,12 +1192,12 @@
       ]
     },
     "w19_c05_anomaly_early": {
-      "defect": "Lets a gone route go before a moved one.",
+      "defect": "Drop a gone route when the refusal carries a public detail.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "find": "    if let Some((pool, generation)) = signs.moved {\n",
-          "replace": "    if let Some((pool, generation)) = signs.moved {\n        if signs.gone { return Early::Gone; }\n"
+          "find": "(Kind::Route(RouteRefusal::Gone), _) => Early::Gone,",
+          "replace": "(Kind::Route(RouteRefusal::Gone), None) => Early::Gone,\n        (Kind::Route(RouteRefusal::Gone), Some(_)) => Early::ByLeaf,"
         }
       ],
       "expect": [

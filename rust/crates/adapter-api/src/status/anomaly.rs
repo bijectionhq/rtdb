@@ -4,8 +4,8 @@ use rtdb_value::error::public;
 use rtdb_domain::pool::need::{PoolNeed, PoolWork};
 use rtdb_history::history_pin::{earliest_until, latest_until};
 use rtdb_value::error::{
-    Anomaly, AnomalyCategory, BusyKind, ConflictKind, ForbiddenKind, HeldScope, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
-    Remedy, RouteRefusal,
+    Anomaly, BusyKind, ConflictKind, ForbiddenKind, HeldScope, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
+    Remedy,
 };
 use rtdb_wire::error_codec::table::{self, RemedyForm};
 
@@ -17,7 +17,7 @@ use proto::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod anomaly_step;
-use anomaly_step::{Early, Signs};
+use anomaly_step::Early;
 use super::{refusal_step::{self, Absence, Fallback, Limit, Missing, Pressure, QueryLeaf}, storage::class_told};
 
 impl proto::refusal::InvalidPredicateDetail {
@@ -251,7 +251,7 @@ fn service_refusal(error: &Anomaly) -> Option<Reason> {
 
 /// The refusal that an anomaly names by its route or by a feature, whatever the leaf of its kind is.
 fn early_refusal(error: &Anomaly) -> Option<Reason> {
-    match anomaly_step::early_step(signs(error)) {
+    match anomaly_step::early_step(&error.kind, error.code.detail) {
         Early::Moved(pool, route_generation) => Some(Reason::Moved(Moved { pool: pool.to_owned(), route_generation })),
         Early::Gone => Some(gone(error)),
         Early::NotSeat => Some(Reason::NotSeat(Empty {})),
@@ -259,17 +259,6 @@ fn early_refusal(error: &Anomaly) -> Option<Reason> {
         Early::ReservationDisabled => Some(Reason::ReservationDisabled(Empty {})),
         Early::Unsupported => Some(unsupported(error)),
         Early::ByLeaf => None,
-    }
-}
-
-fn signs(error: &Anomaly) -> Signs<'_> {
-    Signs {
-        moved: error.moved_to(),
-        gone: error.is_gone(),
-        not_seat: error.is(&Kind::Route(RouteRefusal::NotSeat)),
-        no_writer: error.is(&Kind::Route(RouteRefusal::NoWriter)),
-        reservation_disabled: error.has_detail(public::RESERVATION_DISABLED),
-        unsupported: error.category() == AnomalyCategory::Unsupported,
     }
 }
 
@@ -463,7 +452,7 @@ fn request_fallback(error: &Anomaly, request: refusal_step::RequestFallback) -> 
 mod tests {
     use super::*;
     use rtdb_wire::error::v1::OverloadDimension;
-    use rtdb_value::error::{Code, FaultKind, HeldSuspension, InterruptedKind, MovedHead, Overload, UnavailableKind, UnsupportedKind};
+    use rtdb_value::error::{Code, FaultKind, HeldSuspension, InterruptedKind, MovedHead, Overload, RouteRefusal, UnavailableKind, UnsupportedKind};
 
     #[test]
     fn a_refused_grant_keeps_its_identity_and_independent_observations() {
@@ -540,13 +529,24 @@ mod tests {
     }
 
     #[test]
-    fn moved_route_precedes_absence_and_preserves_its_destination() {
-        let signs = Signs {
-            moved: Some(("pool-a", u64::MAX)), gone: true, not_seat: true, no_writer: true,
-            reservation_disabled: true, unsupported: true,
-        };
-        assert!(matches!(anomaly_step::early_step(signs), Early::Moved("pool-a", u64::MAX)));
-        assert!(matches!(anomaly_step::early_step(Signs { moved: None, ..signs }), Early::Gone));
+    fn route_and_reservation_precedence_uses_the_original_kind_and_detail() {
+        use anomaly_step::early_step;
+
+        let moved = Kind::Route(RouteRefusal::Moved { pool: "pool-a".into(), generation: u64::MAX });
+        let disabled = Some(public::RESERVATION_DISABLED);
+        assert!(matches!(early_step(&moved, disabled), Early::Moved("pool-a", u64::MAX)));
+        assert!(matches!(early_step(&Kind::Route(RouteRefusal::Gone), disabled), Early::Gone));
+        let seat = Kind::Route(RouteRefusal::NotSeat);
+        let writer = Kind::Route(RouteRefusal::NoWriter);
+        assert!(matches!(early_step(&seat, None), Early::NotSeat));
+        assert!(matches!(early_step(&writer, None), Early::NoWriter));
+        for kind in [seat, writer] {
+            assert!(matches!(early_step(&kind, Some(public::TABLE)), Early::ByLeaf));
+            assert!(matches!(early_step(&kind, disabled), Early::ReservationDisabled));
+        }
+        let feature = Kind::Unsupported(UnsupportedKind::Unsupported);
+        assert!(matches!(early_step(&feature, disabled), Early::ReservationDisabled));
+        assert!(matches!(early_step(&feature, None), Early::Unsupported));
     }
 
     #[test]
