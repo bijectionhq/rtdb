@@ -74,8 +74,8 @@
       "mutate": [
         {
           "file": "rust/crates/pool-feed/src/position_step.rs",
-          "find": "    if present { 1 } else { 0 }\n}\n\n/// Whether a value follows the tag",
-          "replace": "    0\n}\n\n/// Whether a value follows the tag"
+          "find": "fn presence_tag(present: bool) -> u8 {\n    if present { 1 } else { 0 }",
+          "replace": "fn presence_tag(present: bool) -> u8 {\n    0"
         }
       ],
       "expect": [
@@ -125,8 +125,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/point_read/access_path_step.rs",
-          "find": "    if points { keyed } else { otherwise }\n}\n\n/// Whether a scan",
-          "replace": "    if points { otherwise } else { otherwise }\n}\n\n/// Whether a scan"
+          "find": "fn path_with<T>(points: bool, keyed: T, otherwise: T) -> T {\n    if points { keyed } else { otherwise }",
+          "replace": "fn path_with<T>(points: bool, keyed: T, otherwise: T) -> T {\n    if points { otherwise } else { otherwise }"
         }
       ],
       "expect": [
@@ -142,8 +142,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/point_read/access_path_step.rs",
-          "find": "    plain && !pushed && valid && system\n}\n\n/// Whether so many",
-          "replace": "    plain && valid && system\n}\n\n/// Whether so many"
+          "find": "fn reads_points(plain: bool, pushed: bool, valid: bool, system: bool) -> bool {\n    plain && !pushed && valid && system",
+          "replace": "fn reads_points(plain: bool, pushed: bool, valid: bool, system: bool) -> bool {\n    plain && valid && system"
         }
       ],
       "expect": [
@@ -210,8 +210,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/recovery_point_step.rs",
-          "find": "        Recorded::Opened(_) => 1,\n        Recorded::OpenedUntilErased(_) => 2,\n        Recorded::SealAlone => 3,\n    }\n}\n\n/// The recorded digest",
-          "replace": "        Recorded::Opened(_) => 0,\n        Recorded::OpenedUntilErased(_) => 2,\n        Recorded::SealAlone => 3,\n    }\n}\n\n/// The recorded digest"
+          "find": "fn kind_of(recorded: &Recorded) -> u8 {\n    match recorded {\n        Recorded::Stored(_) => 0,\n        Recorded::Opened(_) => 1,",
+          "replace": "fn kind_of(recorded: &Recorded) -> u8 {\n    match recorded {\n        Recorded::Stored(_) => 0,\n        Recorded::Opened(_) => 0,"
         }
       ],
       "expect": [
