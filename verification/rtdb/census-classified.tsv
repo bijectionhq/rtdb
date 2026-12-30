@@ -26590,7 +26590,7 @@ rust/crates/session/src/session/state.rs	fixed_timezone	shell	delegates pure ses
 rust/crates/session/src/session/state.rs	follow_session_zone	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	handed_context	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	handed_read_floor	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/session/state.rs	held_read	shell	Projects the held read from the pinned basis or staged writer supplied by read_source.
+rust/crates/session/src/session/state.rs	held_read	shell	Borrows the retained read from the pin or writer selected by held_source.
 rust/crates/session/src/session/state.rs	held_read_judged_until	shell	takes the time of the held read, if there is one; open callees: held_read (this file)
 rust/crates/session/src/session/state.rs	image	shell	Copies settings and preparations after image_gate and exports only the floor selected by portable_floor.
 rust/crates/session/src/session/state.rs	inspection_basis	shell	Copies the snapshot selected by pinned_basis or samples a fresh inspection snapshot.
@@ -26605,9 +26605,9 @@ rust/crates/session/src/session/state.rs	new	shell	delegates pure session transi
 rust/crates/session/src/session/state.rs	of_transaction	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	open_writing	shell	Opens the snapshot selected by first_write after clock and submission checks.
 rust/crates/session/src/session/state.rs	opened	shell	Constructs the transaction selected by opening_phase for the supplied scope.
-rust/crates/session/src/session/state.rs	opened_prepare_basis	shell	Prepares against the writer, reuses the pin or fetches a basis with the options supplied by read_source.
+rust/crates/session/src/session/state.rs	opened_prepare_basis	shell	Revalidates and runs the fetch, pin reuse or staged read selected by preparation.
 rust/crates/session/src/session/state.rs	opened_read_basis	shell	Executes read_plan using pinned_basis for reuse and declared_options for a fresh pin.
-rust/crates/session/src/session/state.rs	opened_unchecked_basis	shell	Uses unchecked_read to select a read-only basis, confirmation of staged writes or a fresh pin.
+rust/crates/session/src/session/state.rs	opened_unchecked_basis	shell	Executes unchecked_read and consults staged_writer after confirmation before fetching a fresh pin.
 rust/crates/session/src/session/state.rs	pin	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	pin_mode	shell	Places the floor selected by read_floor and passes pin_floor to snapshot admission.
 rust/crates/session/src/session/state.rs	prepare_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step

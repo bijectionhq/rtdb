@@ -772,10 +772,10 @@ impl SessionState {
         }
     }
     fn held_read(&self) -> Option<&Arc<HeldTransactionRead<Database>>> {
-        match self.txn.read_source() {
-            ReadSource::Pinned(basis) => basis.held.as_ref(),
-            ReadSource::Staged(open) => Some(open.held_read()),
-            ReadSource::Fresh | ReadSource::Declared(_) => None,
+        use transaction_step::HeldSource;
+        match transaction_step::held_source(self.txn.read_source())? {
+            HeldSource::Pinned(basis) => basis.held.as_ref(),
+            HeldSource::Staged(open) => Some(open.held_read()),
         }
     }
     /// When the read the open transaction keeps between statements must be judged again ([`Self::judge_held_read`]).
@@ -913,15 +913,12 @@ impl SessionState {
     async fn opened_prepare_basis(&self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
-        let options = match self.txn.read_source() {
-            ReadSource::Declared(options) => options.clone(),
-            ReadSource::Staged(open) => return require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.settings().search_path().to_vec(), self.effective_read_floor())?),
-            ReadSource::Pinned(basis) => {
-                return self.at_pinned(&basis.basis, self.effective_timezone().to_owned());
-            }
-            ReadSource::Fresh => ReadOptions::default(),
-        };
-        self.pin_mode(&options, true).await
+        use transaction_step::Preparation;
+        match transaction_step::preparation(self.txn.read_source()) {
+            Preparation::Fetch(options) => self.pin_mode(&options.cloned().unwrap_or_default(), true).await,
+            Preparation::PrepareStaged(open) => require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.settings().search_path().to_vec(), self.effective_read_floor())?),
+            Preparation::Reuse(basis) => self.at_pinned(&basis.basis, self.effective_timezone().to_owned()),
+        }
     }
     pub async fn unchecked_read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         let basis = self.opened_unchecked_basis().await;
@@ -937,7 +934,7 @@ impl SessionState {
             self.require_usable_transaction()?;
             if matches!(plan, UncheckedRead::ConfirmStaged) {
                 self.confirm_writing().await?;
-                if let TxnState::Writing(WriteTxn { open: Some(open), .. }) = &self.txn {
+                if let Some(open) = transaction_step::staged_writer(self.txn.read_source()) {
                     return require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.settings().search_path().to_vec(), self.effective_read_floor())?);
                 }
             }

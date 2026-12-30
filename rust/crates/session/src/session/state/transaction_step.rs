@@ -350,6 +350,65 @@ pub(super) fn pinned_basis<D, P, W>(source: ReadSource<D, P, W>) -> Option<P> {
     }
 }
 
+/// A declaration alone holds no snapshot for the watch to judge.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum HeldSource<P, W> {
+    Pinned(P),
+    Staged(W),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match source {
+        ReadSource::Fresh | ReadSource::Declared(_) => out is None,
+        ReadSource::Pinned(p) => out == Some(HeldSource::Pinned(p)),
+        ReadSource::Staged(w) => out == Some(HeldSource::Staged(w)),
+    },
+))]
+pub(super) fn held_source<D, P, W>(source: ReadSource<D, P, W>) -> Option<HeldSource<P, W>> {
+    match source {
+        ReadSource::Fresh | ReadSource::Declared(_) => None,
+        ReadSource::Pinned(p) => Some(HeldSource::Pinned(p)),
+        ReadSource::Staged(w) => Some(HeldSource::Staged(w)),
+    }
+}
+
+/// After confirmation, only an open writer can prepare an unchecked read in place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> source is Staged,
+    source matches ReadSource::Staged(writer) ==> out == Some(writer),
+))]
+pub(super) fn staged_writer<D, P, W>(source: ReadSource<D, P, W>) -> Option<W> {
+    match source {
+        ReadSource::Staged(writer) => Some(writer),
+        ReadSource::Fresh | ReadSource::Declared(_) | ReadSource::Pinned(_) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum Preparation<D, P, W> {
+    Fetch(Option<D>),
+    Reuse(P),
+    PrepareStaged(W),
+}
+
+/// A fresh or declared read needs a fetch, but only the latter supplies options.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match source {
+        ReadSource::Fresh => out == Preparation::Fetch(None),
+        ReadSource::Declared(d) => out == Preparation::Fetch(Some(d)),
+        ReadSource::Pinned(p) => out == Preparation::Reuse(p),
+        ReadSource::Staged(w) => out == Preparation::PrepareStaged(w),
+    },
+))]
+pub(super) fn preparation<D, P, W>(source: ReadSource<D, P, W>) -> Preparation<D, P, W> {
+    match source {
+        ReadSource::Fresh => Preparation::Fetch(None),
+        ReadSource::Declared(d) => Preparation::Fetch(Some(d)),
+        ReadSource::Pinned(p) => Preparation::Reuse(p),
+        ReadSource::Staged(w) => Preparation::PrepareStaged(w),
+    }
+}
+
 /// Only a fresh read that fixes the transaction's basis needs retention.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.0 is ReadStaged <==> stands is Unopened || stands is Staged,

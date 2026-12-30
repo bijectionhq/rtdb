@@ -150443,6 +150443,9 @@
       "required": {
         "rtdb_session::session::state::transaction_step::opening_phase": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::declared_options": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::held_source": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::staged_writer": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::preparation": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::pinned_basis": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::txn::SubmittingMachine::key": "rust/crates/session/src/txn.rs",
         "rtdb_session::txn::SubmittingMachine::not_after": "rust/crates/session/src/txn.rs",
@@ -150942,6 +150945,48 @@
           "find": "ReadSource::Declared(options) => Some(options),",
           "replace": "ReadSource::Declared(_) => None,",
           "defect": "Discard declared read options before the first pin."
+        },
+        "session_held_source_ignore_pin": {
+          "function": "rtdb_session::session::state::transaction_step::held_source",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ReadSource::Pinned(p) => Some(HeldSource::Pinned(p)),",
+          "replace": "ReadSource::Pinned(_) => None,",
+          "defect": "Skip judgement of a pinned read."
+        },
+        "session_held_source_ignore_writer": {
+          "function": "rtdb_session::session::state::transaction_step::held_source",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ReadSource::Staged(w) => Some(HeldSource::Staged(w)),",
+          "replace": "ReadSource::Staged(_) => None,",
+          "defect": "Lose the open writer from the held read watch."
+        },
+        "session_staged_writer_discard": {
+          "function": "rtdb_session::session::state::transaction_step::staged_writer",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ReadSource::Staged(writer) => Some(writer),",
+          "replace": "ReadSource::Staged(_) => None,",
+          "defect": "Fetch a fresh basis after confirming staged writes."
+        },
+        "session_preparation_forget_options": {
+          "function": "rtdb_session::session::state::transaction_step::preparation",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ReadSource::Declared(d) => Preparation::Fetch(Some(d)),",
+          "replace": "ReadSource::Declared(_) => Preparation::Fetch(None),",
+          "defect": "Ignore declared options while preparing a statement."
+        },
+        "session_preparation_forget_pin": {
+          "function": "rtdb_session::session::state::transaction_step::preparation",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ReadSource::Pinned(p) => Preparation::Reuse(p),",
+          "replace": "ReadSource::Pinned(_) => Preparation::Fetch(None),",
+          "defect": "Prepare against a fresh snapshot despite a retained pin."
+        },
+        "session_preparation_ignore_writes": {
+          "function": "rtdb_session::session::state::transaction_step::preparation",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ReadSource::Staged(w) => Preparation::PrepareStaged(w),",
+          "replace": "ReadSource::Staged(_) => Preparation::Fetch(None),",
+          "defect": "Bypass staged writes during statement preparation."
         },
         "session_pinned_basis": {
           "function": "rtdb_session::session::state::transaction_step::pinned_basis",
