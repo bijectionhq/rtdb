@@ -12,6 +12,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::builder_state_machine_invariants_hold": "verification/verus/w8_ffc_steps/laws.rs",
+    "proof::laws::batch_ipc_framing_and_bounds_invariants_hold": "verification/verus/w8_ffc_steps/laws.rs",
+    "proof::laws::head_state_invariants_hold": "verification/verus/w8_ffc_steps/laws.rs",
+    "proof::laws::timeseries_store_and_manifest_invariants_hold": "verification/verus/w8_ffc_steps/laws.rs",
+    "proof::laws::snapshot_overlay_and_mask_invariants_hold": "verification/verus/w8_ffc_steps/laws.rs",
     "proof::snapshot_step::usable_sketches": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::head_step::compaction_plan": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::head_step::names_every_table": "rust/crates/fold-persisted/src/head/head_step.rs",
@@ -113,6 +118,31 @@
     "proof::store_step::release_charge": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs"
   },
   "controls": {
+    "law_omit_only_null": {
+      "defect": "Drop the sole null when deciding whether to omit the bitmap.",
+      "mutate": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "find": "    let bm1 = builder_step::bitmap_null_buffer_omitted(1);\n", "replace": "    let bm1 = builder_step::bitmap_null_buffer_omitted(0);\n"}],
+      "expect": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "function": "builder_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_ignore_selected_frame": {
+      "defect": "Ignore the selection on a nonempty batch.",
+      "mutate": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "find": "    let fm2 = ipc_step::frame_range_mode(10, true);\n", "replace": "    let fm2 = ipc_step::frame_range_mode(10, false);\n"}],
+      "expect": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "function": "batch_ipc_framing_and_bounds_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_forget_restore_boundary": {
+      "defect": "Admit a cold successor that predates the restore.",
+      "mutate": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "find": "    let sv1 = head_step::cold_successor_verdict(true, true);\n", "replace": "    let sv1 = head_step::cold_successor_verdict(true, false);\n"}],
+      "expect": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "function": "head_state_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_use_table_length_for_schema": {
+      "defect": "Use the table length for the empty schema name.",
+      "mutate": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "find": "    let tn0 = store_step::table_names_nonempty(0, 1);\n", "replace": "    let tn0 = store_step::table_names_nonempty(1, 1);\n"}],
+      "expect": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "function": "timeseries_store_and_manifest_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_forget_staged_overlay": {
+      "defect": "Report an empty overlay when staged rows remain.",
+      "mutate": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "find": "    let ag0 = snapshot_step::applied_group_gate(false, true);\n", "replace": "    let ag0 = snapshot_step::applied_group_gate(true, true);\n"}],
+      "expect": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "function": "snapshot_overlay_and_mask_invariants_hold", "category": "assertion failed"}]
+    },
     "sample_omits_prefix": {
       "defect": "Omit the sample field prefix from the admission charge.",
       "mutate": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "find": "let prefix = store_step::root_add(held, 16);", "replace": "let prefix = store_step::root_add(held, 0);"}],

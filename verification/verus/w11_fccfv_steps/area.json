@@ -19,6 +19,14 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::trie_catalog_state_machine_invariants_hold": "verification/verus/w11_fccfv_steps/laws.rs",
+    "proof::laws::values_state_machine_invariants_hold": "verification/verus/w11_fccfv_steps/laws.rs",
+    "proof::laws::text_epochs_state_machine_invariants_hold": "verification/verus/w11_fccfv_steps/laws.rs",
+    "proof::laws::live_index_state_machine_invariants_hold": "verification/verus/w11_fccfv_steps/laws.rs",
+    "proof::laws::catalog_root_state_machine_invariants_hold": "verification/verus/w11_fccfv_steps/laws.rs",
+    "proof::laws::catalog_pages_state_machine_invariants_hold": "verification/verus/w11_fccfv_steps/laws.rs",
+    "proof::laws::ordered_state_machine_invariants_hold": "verification/verus/w11_fccfv_steps/laws.rs",
+    "proof::laws::canonical_ipc_state_machine_invariants_hold": "verification/verus/w11_fccfv_steps/laws.rs",
     "proof::root_step::series_memory": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
     "proof::root_step::schema_payload_step": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
     "proof::root_step::schema_extent": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
@@ -144,6 +152,46 @@
     "proof::index_step::section_version_hidden": "rust/crates/fold-persisted/src/live/state/index_step.rs"
   },
   "controls": {
+    "law_normalize_zero_unit_field": {
+      "defect": "Replace a present zero field with a valid one before validation.",
+      "mutate": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "find": "    let us_inv0 = trie_catalog_step::unit_set_fields_valid(true, Some(0));\n", "replace": "    let us_inv0 = trie_catalog_step::unit_set_fields_valid(true, Some(1));\n"}],
+      "expect": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "function": "trie_catalog_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_drop_second_union_leg": {
+      "defect": "Count only one of two non-null union legs.",
+      "mutate": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "find": "    let unl2 = values_step::union_non_null_leg_count_valid(2);\n", "replace": "    let unl2 = values_step::union_non_null_leg_count_valid(1);\n"}],
+      "expect": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "function": "values_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_advance_correction_off_floor": {
+      "defect": "Substitute the upper bound for a correction exactly at the floor.",
+      "mutate": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "find": "    let scv0 = text_epochs_step::sample_correction_valid(3, 3, 5, false);\n", "replace": "    let scv0 = text_epochs_step::sample_correction_valid(5, 3, 5, false);\n"}],
+      "expect": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "function": "text_epochs_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_skip_right_index_rows": {
+      "defect": "Ignore the right index when merging row counts.",
+      "mutate": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "find": "    if let Some(s) = index_step::merged_row_count(a, b) {\n", "replace": "    if let Some(s) = index_step::merged_row_count(a, 0) {\n"}],
+      "expect": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "function": "live_index_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_omit_root_statistics": {
+      "defect": "Leave statistics out of the retained root size.",
+      "mutate": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "find": "    let h = root_step::held_root_bytes(a, b, c);\n", "replace": "    let h = root_step::held_root_bytes(a, b, 0);\n"}],
+      "expect": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "function": "catalog_root_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_compare_frontier_with_itself": {
+      "defect": "Compare the new frontier with itself instead of the previous frontier.",
+      "mutate": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "find": "    let df1 = pages_step::distinct_frontier(5, 4);\n", "replace": "    let df1 = pages_step::distinct_frontier(5, 5);\n"}],
+      "expect": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "function": "catalog_pages_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_omit_hash_stride": {
+      "defect": "Skip the hash bytes in every ordered entry.",
+      "mutate": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "find": "    if let Some(e) = ordered_step::entry_bytes(cap, a, b) {\n", "replace": "    if let Some(e) = ordered_step::entry_bytes(cap, a, 0) {\n"}],
+      "expect": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "function": "ordered_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_trim_body_overrun": {
+      "defect": "Drop the byte that exceeds the padded body limit.",
+      "mutate": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "find": "    let pbf0 = canonical_step::padded_body_fits(17, 16);\n", "replace": "    let pbf0 = canonical_step::padded_body_fits(16, 16);\n"}],
+      "expect": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "function": "canonical_ipc_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
     "slice_needs_spare_byte": {
       "defect": "Require spare space between the last full slice and the tail.",
       "mutate": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "find": "(slot as int + 1) * 262144 <= size as int - tail as int", "replace": "(slot as int + 1) * 262144 < size as int - tail as int"}],

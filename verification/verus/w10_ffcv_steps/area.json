@@ -19,6 +19,14 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::cold_manifest_state_machine_invariants_hold": "verification/verus/w10_ffcv_steps/laws.rs",
+    "proof::laws::table_keys_state_machine_invariants_hold": "verification/verus/w10_ffcv_steps/laws.rs",
+    "proof::laws::zone_map_state_machine_invariants_hold": "verification/verus/w10_ffcv_steps/laws.rs",
+    "proof::laws::ipc_admission_state_machine_invariants_hold": "verification/verus/w10_ffcv_steps/laws.rs",
+    "proof::laws::document_batch_state_machine_invariants_hold": "verification/verus/w10_ffcv_steps/laws.rs",
+    "proof::laws::order_state_machine_invariants_hold": "verification/verus/w10_ffcv_steps/laws.rs",
+    "proof::laws::fold_meta_state_machine_invariants_hold": "verification/verus/w10_ffcv_steps/laws.rs",
+    "proof::laws::reader_state_machine_invariants_hold": "verification/verus/w10_ffcv_steps/laws.rs",
     "proof::fold_meta_step::origin_on_history": "rust/crates/fold-persisted/src/fold_meta_step.rs",
     "proof::fold_meta_step::run_start": "rust/crates/fold-persisted/src/fold_meta_step.rs",
     "proof::fold_meta_step::recorded_time": "rust/crates/fold-persisted/src/fold_meta_step.rs",
@@ -152,6 +160,46 @@
     "proof::zone_map_step::stored_events_is_empty": "rust/crates/format/src/zone_map/zone_map_step.rs"
   },
   "controls": {
+    "law_invent_manifest_entry": {
+      "defect": "Count a phantom entry in an empty manifest.",
+      "mutate": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "find": "    let ecv0 = cold_manifest_step::entry_count_valid(0, 256);\n", "replace": "    let ecv0 = cold_manifest_step::entry_count_valid(1, 256);\n"}],
+      "expect": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "function": "cold_manifest_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_forget_parquet_extension": {
+      "defect": "Discard the Parquet match when both extensions match.",
+      "mutate": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "find": "    let ffe0 = table_keys_step::format_from_ext(true, true);\n", "replace": "    let ffe0 = table_keys_step::format_from_ext(false, true);\n"}],
+      "expect": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "function": "table_keys_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_clear_overlapping_label": {
+      "defect": "Clear the shared label bit before checking coverage.",
+      "mutate": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "find": "    let clv1 = zone_map_step::covers_labels_valid(true, true, 1u32, 1u32);\n", "replace": "    let clv1 = zone_map_step::covers_labels_valid(true, true, 0u32, 1u32);\n"}],
+      "expect": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "function": "zone_map_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_reserve_empty_footer": {
+      "defect": "Size every footer reservation as if the footer were empty.",
+      "mutate": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "find": "    if let Some(r) = admission_step::footer_reserve_bound(a) {\n", "replace": "    if let Some(r) = admission_step::footer_reserve_bound(0) {\n"}],
+      "expect": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "function": "ipc_admission_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_keep_undefined_named_cell": {
+      "defect": "Treat an undefined named cell as defined.",
+      "mutate": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "find": "    let bck1 = batch_step::builder_cell_kept(true, true);\n", "replace": "    let bck1 = batch_step::builder_cell_kept(false, true);\n"}],
+      "expect": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "function": "document_batch_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_dense_uses_parent_row": {
+      "defect": "Use the parent row in place of the dense union offset.",
+      "mutate": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "find": "    let ucr0 = order_step::union_child_row(true, off, row);\n", "replace": "    let ucr0 = order_step::union_child_row(false, off, row);\n"}],
+      "expect": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "function": "order_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_forget_count_lower_bound": {
+      "defect": "Treat a lower-bounded count range as unbounded.",
+      "mutate": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "find": "    let cru1 = fold_meta_step::count_range_unbounded(true, false);\n", "replace": "    let cru1 = fold_meta_step::count_range_unbounded(false, false);\n"}],
+      "expect": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "function": "fold_meta_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_skip_ninth_entry": {
+      "defect": "Omit the ninth entry when choosing a shared pass.",
+      "mutate": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "find": "    let rusp1 = reader_step::range_uses_shared_pass(9);\n", "replace": "    let rusp1 = reader_step::range_uses_shared_pass(8);\n"}],
+      "expect": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "function": "reader_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
     "law_include_upper_neighbor": {
       "defect": "Count the adjacent instant at the exclusive slice end.",
       "mutate": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "find": "lo <= other < hi <==> other == at", "replace": "lo <= other <= hi <==> other == at"}],

@@ -15,6 +15,13 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::table_state_machine_invariants_hold": "verification/verus/w9_ffcb_steps/laws.rs",
+    "proof::laws::history_state_machine_invariants_hold": "verification/verus/w9_ffcb_steps/laws.rs",
+    "proof::laws::ipc_write_state_machine_invariants_hold": "verification/verus/w9_ffcb_steps/laws.rs",
+    "proof::laws::timeseries_state_machine_invariants_hold": "verification/verus/w9_ffcb_steps/laws.rs",
+    "proof::laws::funded_state_machine_invariants_hold": "verification/verus/w9_ffcb_steps/laws.rs",
+    "proof::laws::spaces_state_machine_invariants_hold": "verification/verus/w9_ffcb_steps/laws.rs",
+    "proof::laws::list_value_state_machine_invariants_hold": "verification/verus/w9_ffcb_steps/laws.rs",
     "proof::list_value_step::float_union_leg": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::list_value_step::admits_float_union": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::list_value_step::read_float": "rust/crates/storage-encoding/src/list_value_step.rs",
@@ -126,6 +133,41 @@
     "proof::table_step::probe_erased_key": "rust/crates/fold-persisted/src/live/state/table_step.rs"
   },
   "controls": {
+    "law_sort_one_key_short": {
+      "defect": "Count only one of two binary keys when deciding to sort.",
+      "mutate": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "find": "    let bks2 = table_step::binary_keys_should_sort(true, 2);\n", "replace": "    let bks2 = table_step::binary_keys_should_sort(true, 1);\n"}],
+      "expect": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "function": "table_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_wait_on_closed_cut": {
+      "defect": "Ignore closure while waiting for a version above the head.",
+      "mutate": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "find": "    let wcv2 = history_step::wait_cut_verdict(true, 0, 1, true);\n", "replace": "    let wcv2 = history_step::wait_cut_verdict(true, 0, 1, false);\n"}],
+      "expect": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "function": "history_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_ignore_last_write_byte": {
+      "defect": "Treat a one-byte write at the maximum position as empty.",
+      "mutate": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "find": "    let lwf1 = write_step::limited_write_fits(u64::MAX, 1, u64::MAX);\n", "replace": "    let lwf1 = write_step::limited_write_fits(u64::MAX, 0, u64::MAX);\n"}],
+      "expect": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "function": "ipc_write_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_ignore_retraction_deltas": {
+      "defect": "Reuse the empty base flag for nonempty retraction deltas.",
+      "mutate": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "find": "    let re1 = series_step::retractions_empty(true, false);\n", "replace": "    let re1 = series_step::retractions_empty(true, true);\n"}],
+      "expect": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "function": "timeseries_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_charge_only_used_capacity": {
+      "defect": "Charge one occupied slot instead of both allocated slots.",
+      "mutate": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "find": "    let prefix = funded_step::freeze_charge(1, 2, 64);\n", "replace": "    let prefix = funded_step::freeze_charge(1, 1, 64);\n"}],
+      "expect": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "function": "funded_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_list_root_for_subprefix": {
+      "defect": "Discard the requested subprefix when choosing the listing mode.",
+      "mutate": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "find": "    let lpm1 = spaces_step::list_prefix_mode(true);\n", "replace": "    let lpm1 = spaces_step::list_prefix_mode(false);\n"}],
+      "expect": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "function": "spaces_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_normalize_empty_bin": {
+      "defect": "Round a zero time-bin width up to one before validation.",
+      "mutate": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "find": "    let tbwv0 = list_value_step::time_bins_width_valid(0);\n", "replace": "    let tbwv0 = list_value_step::time_bins_width_valid(1);\n"}],
+      "expect": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "function": "list_value_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
     "annotated_float_leg": {
       "defect": "Accept a leg carrying metadata.",
       "mutate": [
