@@ -257,6 +257,7 @@ impl SubmissionKey {
 
 /// Pure decision returned by [`SubmittingMachine::on_not_decided`] and [`SubmittingMachine::on_in_doubt`].
 #[derive(Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RetryAction {
     /// Sleep for `Duration` (strictly within the remaining budget), then call [`SubmittingMachine::on_wait_completed`]
     /// if the sleep finishes or [`SubmittingMachine::on_wait_cancelled`] if cancelled.
@@ -270,6 +271,7 @@ pub enum RetryAction {
 /// Contains zero `.await` points or runtime handles: every transition takes explicit `(now, cancelled)` or reply
 /// inputs and returns a synchronous verdict. [`Submitting`] wraps this machine with thin async I/O.
 #[derive(Clone, Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SubmittingMachine {
     key: SubmissionKey,
     budget: budget::Budget,
