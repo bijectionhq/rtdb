@@ -56,12 +56,13 @@ pub(super) fn primary_text(bytes: &[u8]) -> Option<String> {
 
 /// A shared field has its usual meaning except that SQL integers use the wide tag and UUIDs have exactly sixteen bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires forall|value: f64| #[trigger] float_word.requires((value,)),
+    requires forall|value: f64| #[trigger] call_requires(float_word, (value,)),
     ensures match field {
         OrderedField::Null => out == Some(Scalar::Null),
         OrderedField::Bool(flag) => out == Some(Scalar::Bool(flag)),
         OrderedField::Int64(_) => out is None,
-        OrderedField::Float64(value) => out matches Some(Scalar::FloatOrder(word)) && float_word.ensures((value,), word),
+        OrderedField::Float64(value) =>
+            out matches Some(Scalar::FloatOrder(word)) && call_ensures(float_word, (value,), word),
         OrderedField::Utf8(text) => out == Some(Scalar::Text(text)),
         OrderedField::Binary(bytes) => out == Some(Scalar::Binary(bytes)),
         OrderedField::Timestamp(micros) => out == Some(Scalar::InstantMicros(micros)),
