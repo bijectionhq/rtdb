@@ -27828,7 +27828,7 @@ rust/crates/sql/src/expression.rs	aggregate_order	shell	Binds keys admitted by a
 rust/crates/sql/src/expression.rs	aggregate_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	allocate_symbol	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	argument_usage	shell	Projects interval syntax and renders scalar_inputs refusals before binding arguments
-rust/crates/sql/src/expression.rs	arithmetic_operands	shell	Projects REAL and integer membership and applies RealAsDouble to the sides selected by widening_step
+rust/crates/sql/src/expression.rs	arithmetic_operands	shell	Folds numeric_leg_step over scalar legs and supplies RealAsDouble to widen_operand_step for the sides selected by widening_step
 rust/crates/sql/src/expression.rs	bare_scalar_name	shell	Folds the spelling for bare_step and checks the permitted qualification with bare_name_ok
 rust/crates/sql/src/expression.rs	between	shell	Supplies the lower and upper byte-kind checks to between_order_step and builds the selected range predicate
 rust/crates/sql/src/expression.rs	binary_operator	shell	Converts the absence of a direct plan_operator into the binder's grammar diagnostic.

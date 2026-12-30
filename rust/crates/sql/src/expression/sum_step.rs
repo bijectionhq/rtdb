@@ -1,10 +1,35 @@
-//! Which SQL SUM arguments require a common exact decimal before aggregation.
+//! Scalar membership for arithmetic widening and exact decimal SUM coercion.
 
 use super::expression_step::{SumInputs, sum_widens};
 use super::lowering_step::mixes_exact;
 use rtdb_storage_encoding::logical::ScalarType;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// A union may contain both REAL and signed integer legs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <==> (seen.0 || matches!(*scalar, ScalarType::F32)),
+    out.1 <==> (seen.1 || matches!(*scalar, ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)),
+))]
+pub(super) fn numeric_leg_step(seen: (bool, bool), scalar: &ScalarType) -> (bool, bool) {
+    match scalar {
+        ScalarType::F32 => (true, seen.1),
+        ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 => (seen.0, true),
+        _ => seen,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn arithmetic_membership_retains_both_kinds_in_either_order() {
+    use ScalarType as S;
+    let empty = (false, false);
+    assert_eq!(numeric_leg_step(numeric_leg_step(empty, &S::F64), &S::U64), empty);
+    for integer in [S::I8, S::I16, S::I32, S::I64] {
+        assert_eq!(numeric_leg_step(numeric_leg_step(empty, &integer), &S::F32), (true, true));
+        assert_eq!(numeric_leg_step(numeric_leg_step(empty, &S::F32), &integer), (true, true));
+    }
+}
 
 /// A float, unsigned integer or nonnumeric leg ends exact decimal coercion.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

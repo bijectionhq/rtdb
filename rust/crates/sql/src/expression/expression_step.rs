@@ -6,6 +6,26 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires widen ==> call_requires(convert, (operand,)),
+    ensures
+        widen ==> call_ensures(convert, (operand,), out),
+        !widen ==> out == Ok::<T, E>(operand),
+))]
+pub(super) fn widen_operand_step<T, E, F: FnOnce(T) -> Result<T, E>>(
+    operand: T, widen: bool, convert: F,
+) -> Result<T, E> {
+    if widen { convert(operand) } else { Ok(operand) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_selected_operands_can_fail_conversion() {
+    assert_eq!(widen_operand_step(3, false, |_| panic!()), Ok::<_, u8>(3));
+    assert_eq!(widen_operand_step(3, true, |value| Ok::<_, u8>(value + 1)), Ok(4));
+    assert_eq!(widen_operand_step(3, true, Err), Err(3));
+}
+
 /// A call with OVER reads the window namespace even if its function is also an aggregate.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     over ==> out == window,

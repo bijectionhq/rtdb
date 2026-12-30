@@ -163641,6 +163641,7 @@
         "rtdb_sql::expression::expression_step::key_token": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::name_allowed": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::name_binding": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::widen_operand_step": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::occurrence_step": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::pattern_children": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::precision_ok": "rust/crates/sql/src/expression/expression_step.rs",
@@ -163663,6 +163664,7 @@
         "rtdb_sql::expression::lowering_step::trunc_field_step": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::zone_fits": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::sum_step::cast_shape": "rust/crates/sql/src/expression/sum_step.rs",
+        "rtdb_sql::expression::sum_step::numeric_leg_step": "rust/crates/sql/src/expression/sum_step.rs",
         "rtdb_sql::expression::sum_step::include_scalar": "rust/crates/sql/src/expression/sum_step.rs",
         "rtdb_sql::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::JsonAccess::takes_path": "rust/crates/sql/src/infix_step.rs",
@@ -164548,6 +164550,12 @@
           "find": "count == 0 || matches!(form, AggregateForm::Array)",
           "replace": "count <= 1 || matches!(form, AggregateForm::Array)"
         },
+        "sql_widens_unselected_operand": {
+          "function": "rtdb_sql::expression::expression_step::widen_operand_step",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if widen { convert(operand) } else { Ok(operand) }",
+          "replace": "if !widen { convert(operand) } else { Ok(operand) }"
+        },
         "sql_over_uses_aggregate_slot": {
           "function": "rtdb_sql::expression::expression_step::occurrence_step",
           "file": "rust/crates/sql/src/expression/expression_step.rs",
@@ -164826,6 +164834,12 @@
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "find": "(SumInputs::Decimals, SumInputs::Decimals) => SumInputs::Decimals,",
           "replace": "(_, SumInputs::Decimals) => SumInputs::Decimals,"
+        },
+        "sql_real_forgets_signed_leg": {
+          "function": "rtdb_sql::expression::sum_step::numeric_leg_step",
+          "file": "rust/crates/sql/src/expression/sum_step.rs",
+          "find": "ScalarType::F32 => (true, seen.1),",
+          "replace": "ScalarType::F32 => (true, false),"
         },
         "sql_sum_resets_after_promotion": {
           "function": "rtdb_sql::expression::sum_step::include_scalar",

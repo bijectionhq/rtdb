@@ -1401,15 +1401,15 @@ pub(crate) fn call(id: B, args: Vec<Expr>) -> Result<Expr> {
 /// The operands of SQL `+ - * / %`. A REAL that can meet an integer is computed as a DOUBLE, because a REAL cannot hold
 /// every INTEGER. The types of the two operands decide it, not the values of a row.
 fn arithmetic_operands(left: Expr, right: Expr) -> Result<(Expr, Expr)> {
-    use rtdb_storage_encoding::logical::ScalarType as S;
-    let holds = |expr: &Expr, wanted: fn(&S) -> bool| expr.data_type().legs().iter().any(|leg| matches!(leg, LogicalType::Scalar(scalar) if wanted(scalar)));
-    let is_f32: fn(&S) -> bool = |scalar| matches!(scalar, S::F32);
-    let integer: fn(&S) -> bool = |scalar| matches!(scalar, S::I8 | S::I16 | S::I32 | S::I64);
-    let (widen_left, widen_right) = sql_step::widening_step(
-        holds(&left, is_f32), holds(&left, integer), holds(&right, is_f32), holds(&right, integer),
-    );
-    let widened = |expr: Expr, widen: bool| if widen { call(B::RealAsDouble, vec![expr]) } else { Ok(expr) };
-    Ok((widened(left, widen_left)?, widened(right, widen_right)?))
+    let kinds = |expr: &Expr| expr.data_type().legs().iter().fold((false, false), |seen, leg| match leg {
+        LogicalType::Scalar(scalar) => sum_step::numeric_leg_step(seen, scalar),
+        _ => seen,
+    });
+    let (left_real, left_int) = kinds(&left);
+    let (right_real, right_int) = kinds(&right);
+    let (widen_left, widen_right) = sql_step::widening_step(left_real, left_int, right_real, right_int);
+    let convert = |expr| call(B::RealAsDouble, vec![expr]);
+    Ok((step::widen_operand_step(left, widen_left, convert)?, step::widen_operand_step(right, widen_right, convert)?))
 }
 
 fn negated(expr: Expr) -> Result<Expr> {
