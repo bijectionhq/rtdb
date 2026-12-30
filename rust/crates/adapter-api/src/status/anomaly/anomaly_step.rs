@@ -225,15 +225,28 @@ pub(super) fn limit_told(limit: usize) -> u64 {
     limit as u64
 }
 
-/// The version of a refused grant root and the one in force. Without a root neither is told.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        root is None ==> out.0 is None && out.1 is None,
-        root matches Some(versions) ==> out.0 == Some(versions.0) && out.1 == versions.1,
-))]
-pub(super) fn root_versions(root: Option<(u64, Option<u64>)>) -> (Option<u64>, Option<u64>) {
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct RootFields<'a> {
+    pub(super) id: Option<&'a str>,
+    pub(super) version: Option<u64>,
+    pub(super) current: Option<u64>,
+    pub(super) pool: Option<&'a str>,
+}
+
+/// A refusal names one grant root, including its version even when zero.
+/// The pool and current version are independent observations about that same root.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match root {
-        Some((version, current)) => (Some(version), current),
-        None => (None, None),
+        None => out.id is None && out.version is None && out.current is None && out.pool is None,
+        Some((id, version, current, pool)) =>
+            out.id == Some(id) && out.version == Some(version) && out.current == current && out.pool == pool,
+    },
+))]
+pub(super) fn root_fields_step<'a>(root: Option<(&'a str, u64, Option<u64>, Option<&'a str>)>) -> RootFields<'a> {
+    match root {
+        Some((id, version, current, pool)) => RootFields {
+            id: Some(id), version: Some(version), current, pool,
+        },
+        None => RootFields { id: None, version: None, current: None, pool: None },
     }
 }

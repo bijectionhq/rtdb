@@ -331,13 +331,14 @@ fn full_pins(error: &Anomaly) -> Reason {
 
 /// The refusal on authority. It names the grant root that was refused, if one was.
 fn unauthorized(error: &Anomaly) -> Reason {
-    let root = error.rejected_grant_root();
-    let (root_version, current_root_version) = anomaly_step::root_versions(root.map(|root| (root.version, root.current_version)));
+    let fields = anomaly_step::root_fields_step(error.rejected_grant_root().map(|root| {
+        (root.id, root.version, root.current_version, root.pool)
+    }));
     Reason::Unauthorized(Unauthorized {
-        root_id: root.map(|root| root.id.to_owned()),
-        root_version,
-        current_root_version,
-        root_pool: root.and_then(|root| root.pool).map(str::to_owned),
+        root_id: fields.id.map(str::to_owned),
+        root_version: fields.version,
+        current_root_version: fields.current,
+        root_pool: fields.pool.map(str::to_owned),
         outside_footprint_audience: false,
         outside_pool_ceiling: false,
     })
@@ -464,6 +465,25 @@ mod tests {
     use super::*;
     use rtdb_wire::error::v1::OverloadDimension;
     use rtdb_value::error::{Code, FaultKind, HeldSuspension, InterruptedKind, MovedHead, Overload, UnavailableKind, UnsupportedKind};
+
+    #[test]
+    fn a_refused_grant_keeps_its_identity_and_independent_observations() {
+        use rtdb_value::error::RejectedGrantRoot;
+
+        for current_version in [None, Some(u64::MAX)] {
+            for pool in [None, Some("source")] {
+                let root = RejectedGrantRoot { id: "reader", version: 0, current_version, pool };
+                let error = Anomaly::from_code(CAPABILITY_REFUSED, "").with_rejected_grant_root(root);
+                assert_eq!(anomaly_refusal(&error), Some(Reason::Unauthorized(Unauthorized {
+                    root_id: Some("reader".into()),
+                    root_version: Some(0),
+                    current_root_version: current_version,
+                    root_pool: pool.map(str::to_owned),
+                    ..Default::default()
+                })));
+            }
+        }
+    }
 
     #[test]
     fn terminal_publication_conflicts_keep_the_deciding_position() {

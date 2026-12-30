@@ -237,7 +237,7 @@
         "rtdb_adapter_api::status::anomaly::anomaly_step::names_pins": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::suspension_cut": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::restore_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-        "rtdb_adapter_api::status::anomaly::anomaly_step::root_versions": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+        "rtdb_adapter_api::status::anomaly::anomaly_step::root_fields_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::same_text": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::received::received_step::chosen": "rust/crates/adapter-api/src/status/received/received_step.rs",
         "rtdb_adapter_api::status::received::received_step::may_have_applied": "rust/crates/adapter-api/src/status/received/received_step.rs",
@@ -3716,17 +3716,24 @@
           "defect": "Tells the cap in the place of the marker."
         },
         "w19_c05_anomaly_root_versions": {
-          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::root_versions",
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::root_fields_step",
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "find": "=> (Some(version), current),",
-          "replace": "=> (Some(version), None),",
+          "find": "version: Some(version), current, pool,",
+          "replace": "version: Some(version), current: None, pool,",
           "defect": "Leaves the version in force out."
         },
-        "an_absent_root_has_version_zero": {
-          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::root_versions",
+        "adapter_grant_confuses_pool_and_identity": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::root_fields_step",
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "find": "None => (None, None),",
-          "replace": "None => (Some(0), None),",
+          "find": "id: Some(id), version: Some(version), current, pool,",
+          "replace": "id: pool, version: Some(version), current, pool: Some(id),",
+          "defect": "Identify the refused grant by its optional pool and report its id as the pool."
+        },
+        "an_absent_root_has_version_zero": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::root_fields_step",
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "id: None, version: None, current: None, pool: None",
+          "replace": "id: None, version: Some(0), current: None, pool: None",
           "defect": "Report version zero for a root that is not there."
         },
         "w19_c05_anomaly_same_text": {

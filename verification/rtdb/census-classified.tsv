@@ -360,7 +360,7 @@ rust/crates/adapter-api/src/status/anomaly.rs	service_refusal	shell	Renders serv
 rust/crates/adapter-api/src/status/anomaly.rs	serving_scope	shell	copies a scope
 rust/crates/adapter-api/src/status/anomaly.rs	signs	shell	asks the anomaly for each sign
 rust/crates/adapter-api/src/status/anomaly.rs	suspended	shell	Renders the held scope and the database-bound fence selected by anomaly_step::suspension_cut.
-rust/crates/adapter-api/src/status/anomaly.rs	unauthorized	shell	root_versions decides the versions; builds the refusal
+rust/crates/adapter-api/src/status/anomaly.rs	unauthorized	shell	Copies the identity, versions and pool returned together by root_fields_step.
 rust/crates/adapter-api/src/status/anomaly.rs	unknown_table	shell	Copies a valid table name when the anomaly carries one.
 rust/crates/adapter-api/src/status/anomaly.rs	unsupported	shell	Uses specific_step to preserve the feature name or fall back to the anomaly code.
 rust/crates/adapter-api/src/status/anomaly.rs	wire_cut	shell	builds a cut
