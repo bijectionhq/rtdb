@@ -185779,6 +185779,223 @@
           "replace": "found == best && expected.len() == visits.len()",
           "defect": "Accept a trace with the right length but different rows."
         },
+        "keyed_oracle_ordered_undo_stale_receipt": {
+          "function": "rtdb_storage_encoding::keyed::oracle::ordered_undo",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "Some((prior, _)) if current == installed => Some(prior),",
+          "replace": "Some((prior, _)) => Some(prior),",
+          "defect": "Restore a stale receipt after another edit has changed the slot."
+        },
+        "keyed_oracle_undo_slots_rejected_write": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_slots",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "slot_edit(original, key, current)",
+          "replace": "slot_edit(original, key, installed)",
+          "defect": "Show the installed value after a refused undo even when the slot has changed."
+        },
+        "keyed_oracle_undo_replies_ignores_acceptance": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_replies",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let applied = accepted && current == installed;",
+          "replace": "let applied = current == installed;",
+          "defect": "Expect an undo receipt for a rejected edit when its value matches."
+        },
+        "keyed_oracle_undo_displacement_phantom_change": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_displacement",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "None => displaced.is_none() && !changed,",
+          "replace": "None => displaced.is_none(),",
+          "defect": "Accept a membership change without an undo receipt."
+        },
+        "keyed_oracle_undo_map_probe_presence_only": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_map_probe",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "read_value(ordered, probe) == expected && read_value(shared, probe) == expected",
+          "replace": "read_value(ordered, probe).is_some() == expected.is_some() && read_value(shared, probe) == expected",
+          "defect": "Accept the wrong ordered payload at an occupied slot."
+        },
+        "keyed_oracle_undo_member_probe_local_presence": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_member_probe",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "local.holds(&probe) == expected.is_some() && persistent == expected.is_some()",
+          "replace": "local.holds(&probe) == slot_value(rows, probe).is_some() && persistent == expected.is_some()",
+          "defect": "Expect local membership for even payloads."
+        },
+        "keyed_oracle_undo_map_extent_filters_rows": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_map_extent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "slot_map_state(ordered, rows, sizes.0) && slot_map_state(shared, rows, sizes.1)",
+          "replace": "slot_map_state(ordered, odd_slots(rows), sizes.0) && slot_map_state(shared, rows, sizes.1)",
+          "defect": "Filter even payloads out of the expected ordered map."
+        },
+        "keyed_oracle_undo_group_extent_copies_size": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_group_extent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "index_extent(local, shared, sizes, slot_count(odd_slots(rows)))",
+          "replace": "index_extent(local, shared, (sizes.0, sizes.0), slot_count(odd_slots(rows)))",
+          "defect": "Use the local group size for both groups."
+        },
+        "keyed_oracle_undo_scan_drops_ceiling": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_scan",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "guarded_scan(indexed_first(rows, after, through), found, local)",
+          "replace": "guarded_scan(indexed_first(rows, after, None), found, local)",
+          "defect": "Let the restored scan select a key above the upper bound."
+        },
+        "keyed_oracle_undo_prefixes_unbounded_map": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_prefixes",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "edit_prefix(key, cut, prior, restored, maps)",
+          "replace": "edit_prefix(key, u32::MAX, prior, restored, maps)",
+          "defect": "Count a restored map entry even beyond the prefix cut."
+        },
+        "keyed_oracle_undo_snapshot_presence_only": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_snapshot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "same_map == (prior == restored) && same_set == (odd_payload(prior).is_some() == odd_payload(restored).is_some())",
+          "replace": "same_map == (prior.is_some() == restored.is_some()) && same_set == (odd_payload(prior).is_some() == odd_payload(restored).is_some())",
+          "defect": "Treat distinct occupied payloads as identical map snapshots."
+        },
+        "keyed_oracle_paired_index_edits_reuses_payload": {
+          "function": "rtdb_storage_encoding::keyed::oracle::paired_index_edits",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let a = indexed_edit(map, set, first.0, first.1);",
+          "replace": "let a = indexed_edit(map, set, first.0, second.1);",
+          "defect": "Install the second payload during the first edit."
+        },
+        "keyed_oracle_revert_index_edit_reinstalls_value": {
+          "function": "rtdb_storage_encoding::keyed::oracle::revert_index_edit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let _ = restore_value(map, edit.0, record.0);",
+          "replace": "let _ = restore_value(map, edit.0, edit.1);",
+          "defect": "Reinstall the edit instead of restoring the displaced payload."
+        },
+        "keyed_oracle_index_pair_round_trip_swapped_receipts": {
+          "function": "rtdb_storage_encoding::keyed::oracle::index_pair_round_trip",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "revert_index_pair(map, set, first, second, records);\n    records",
+          "replace": "revert_index_pair(map, set, first, second, records);\n    (records.1, records.0)",
+          "defect": "Return the receipts in rollback order after restoring both collections."
+        },
+        "keyed_oracle_paired_slots_loses_first": {
+          "function": "rtdb_storage_encoding::keyed::oracle::paired_slots",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "slot_edit(middle, second.0, second.1)",
+          "replace": "slot_edit(rows, second.0, second.1)",
+          "defect": "Apply the second edit to the original slots and lose a distinct first write."
+        },
+        "keyed_oracle_pair_receipts_repeated_delta": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_receipts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "records == ((prior, changes.0), (next, changes.1))",
+          "replace": "records == ((prior, changes.0), (next, changes.0))",
+          "defect": "Check the second membership delta against the first edit."
+        },
+        "keyed_oracle_pair_order_distinct_group": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_order",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "else { same_map && same_group }",
+          "replace": "else { same_map }",
+          "defect": "Allow distinct keys to produce order-dependent membership."
+        },
+        "keyed_oracle_pair_map_views_live_snapshot": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_map_views",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "&& saved == slot_value(before, probe)",
+          "replace": "&& saved == slot_value(rows, probe)",
+          "defect": "Compare the saved map against the edited rows."
+        },
+        "keyed_oracle_pair_index_views_saved_even": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_index_views",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "&& saved == odd_payload(slot_value(before, probe)).is_some()",
+          "replace": "&& saved == slot_value(before, probe).is_some()",
+          "defect": "Count a saved even payload as an index member."
+        },
+        "keyed_oracle_pair_scan_ignores_shared": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_scan",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "undo_scan(rows, after, through, found, local, shared)",
+          "replace": "undo_scan(rows, after, through, found, local, local)",
+          "defect": "Accept a shared scan key that differs from the local key."
+        },
+        "keyed_oracle_pair_replay_distinct_swapped": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_replay",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if first.0 != second.0 { return records == ((first.1, false), (second.1, false)); }",
+          "replace": "if first.0 != second.0 { return records == ((second.1, false), (first.1, false)); }",
+          "defect": "Exchange the displaced payloads when replaying distinct keys."
+        },
+        "keyed_oracle_matches_map_image_self_comparison": {
+          "function": "rtdb_storage_encoding::keyed::oracle::matches_map_image",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "ordered_map_failure(walk, model).is_none()",
+          "replace": "ordered_map_failure(walk, walk).is_none()",
+          "defect": "Check a sorted map walk against itself and overlook a different model."
+        },
+        "keyed_oracle_matches_set_image_short_walk": {
+          "function": "rtdb_storage_encoding::keyed::oracle::matches_set_image",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "walk.len() == model.len() && ordered_set_failure(walk, model).is_none()",
+          "replace": "walk.len() <= model.len() && ordered_set_failure(walk, model).is_none()",
+          "defect": "Accept a sorted subset that omits model members."
+        },
+        "keyed_oracle_snapshot_reads_returns_tree": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_reads",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(prefix_lookup(expected, tree, shared, borrowed), expected)",
+          "replace": "(prefix_lookup(expected, tree, shared, borrowed), tree)",
+          "defect": "Return the observed tree value even when it disagrees with the model."
+        },
+        "keyed_oracle_snapshot_write_deletes_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_write",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let written = put(before, key, Some(value));",
+          "replace": "let written = put(before, key, None);",
+          "defect": "Model a snapshot write as deletion."
+        },
+        "keyed_oracle_snapshot_take_rows_returns_observation": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_take_rows",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_map_image(&kept, live) && same_rows(before, saved), prior)",
+          "replace": "matches_map_image(&kept, live) && same_rows(before, saved), taken)",
+          "defect": "Return the reported removal instead of the original model value."
+        },
+        "keyed_oracle_snapshot_holds_ignores_borrow": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_holds",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "owned == present && borrowed == present && shared == present",
+          "replace": "owned == present && shared == present",
+          "defect": "Accept a borrowed lookup that disagrees with the saved membership."
+        },
+        "keyed_oracle_snapshot_enter_saved_insert": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_enter",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_set_image(&entered, live) && matches_set_image(before, saved)",
+          "replace": "matches_set_image(&entered, live) && matches_set_image(&entered, saved)",
+          "defect": "Require a new member to appear in the earlier snapshot."
+        },
+        "keyed_oracle_snapshot_leave_spurious_removal": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_leave",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "changed == contains(before, item) && matches_set_image(&remaining, live)",
+          "replace": "(changed || !contains(before, item)) && matches_set_image(&remaining, live)",
+          "defect": "Allow removal of an absent member to report a change."
+        },
+        "keyed_oracle_snapshot_empty_underreported_size": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_empty",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "size == items.len() && owned == items.is_empty()",
+          "replace": "size <= items.len() && owned == items.is_empty()",
+          "defect": "Accept an understated size for a nonempty snapshot."
+        },
+        "keyed_oracle_snapshot_scan_ignores_parity": {
+          "function": "rtdb_storage_encoding::keyed::oracle::snapshot_scan",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let best = first(rows, after, through, odd);",
+          "replace": "let best = first(rows, after, through, false);",
+          "defect": "Let an even payload stop an odd-only snapshot scan."
+        },
         "keyed_oracle_ordered_guard_reply_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
