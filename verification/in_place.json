@@ -48726,6 +48726,41 @@
           "find": "DeadlineVerdict::at(Some(self.floor_us), self",
           "replace": "DeadlineVerdict::at(None, self",
           "defect": "Never find a deadline past, because the floor is left out."
+        },
+        "unavailable_revocations_are_told_as_stopping": {
+          "function": "rtdb_domain::principal_revocation::unavailable",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "    Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), message)\n",
+          "replace": "    Anomaly::from_code(Kind::Unavailable(UnavailableKind::Stopping).code(), message)\n",
+          "defect": "Tell an unavailable list as a node that stops."
+        },
+        "admitted_cell_name_is_blank": {
+          "function": "rtdb_domain::names::CellName::admitted",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "\"A cell name requires 1 to 63 bytes of [a-z0-9-]\"));\n        }\n        Ok(Self(name))",
+          "replace": "\"A cell name requires 1 to 63 bytes of [a-z0-9-]\"));\n        }\n        { let _ = name; Ok(Self(String::new())) }",
+          "defect": "Keep no text of an admitted cell name."
+        },
+        "refused_domain_name_is_told_as_a_cell_name": {
+          "function": "rtdb_domain::names::DomainName::admitted",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "from_code(rtdb_value::errors::INVALID_DOMAIN_NAME",
+          "replace": "from_code(rtdb_value::errors::INVALID_CELL_NAME",
+          "defect": "Refuse a domain name with the code of a cell name."
+        },
+        "refused_pool_name_is_told_as_a_cell_name": {
+          "function": "rtdb_domain::names::PoolName::admitted",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "from_code(rtdb_value::errors::INVALID_POOL_NAME, \"A data pool requires",
+          "replace": "from_code(rtdb_value::errors::INVALID_CELL_NAME, \"A data pool requires",
+          "defect": "Refuse a data pool with the code of a cell name."
+        },
+        "refused_root_id_is_told_as_a_cell_name": {
+          "function": "rtdb_domain::names::RootId::admitted",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "from_code(rtdb_value::errors::INVALID_ROOT_ID",
+          "replace": "from_code(rtdb_value::errors::INVALID_CELL_NAME",
+          "defect": "Refuse a root id with the code of a cell name."
         }
       },
       "areas_only": [
@@ -74858,6 +74893,13 @@
           "find": "ensures a == b, x == y,",
           "replace": "ensures a == b, x == a,",
           "defect": "Take the framed part for what stands behind it."
+        },
+        "published_cut_is_sought_at_the_origin": {
+          "function": "rtdb_fold_persisted::durable_roots::publication::published::PublishedCut::still_published",
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/published.rs",
+          "find": "publication_query(self.cut.through.0, self.catalog, &self.cut.digest)",
+          "replace": "publication_query(0, self.catalog, &self.cut.digest)",
+          "defect": "Ask the register for a root at position zero instead of the cut."
         }
       }
     },
@@ -94253,6 +94295,13 @@
           "find": "before.0 <= settling.fence.0",
           "replace": "before.0 < settling.fence.0",
           "defect": "Refuse an attempt whose window ends exactly at the fence."
+        },
+        "history_pin_holds_only_after_its_expiry": {
+          "function": "rtdb_history::history_pin::policy::HistoryPinState::holds",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "!rtdb_domain::lapse::lapsed(self.expires, witnessed_lo)",
+          "replace": "rtdb_domain::lapse::lapsed(self.expires, witnessed_lo)",
+          "defect": "Hold a pin only once its expiry has passed."
         }
       }
     },
@@ -100387,6 +100436,13 @@
           "find": "clock::moving_boundary(self.from, self.to, expiry, valid_at, live_at)",
           "replace": "clock::moving_boundary(self.from, self.to, expiry, live_at, valid_at)",
           "defect": "Reads the valid time as the clock, and the clock as the valid time."
+        },
+        "valid_slice_ignores_the_window_start": {
+          "function": "rtdb_index_section::section::ValidSlice::within",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "slice_within_bounds(self.from, self.to, window.from, window.to)",
+          "replace": "slice_within_bounds(self.from, self.to, self.from, window.to)",
+          "defect": "Count the part of a slice before its window begins."
         }
       }
     },
@@ -153355,6 +153411,41 @@
           "find": "Some(Ok(now)) => Ok((None, now)),",
           "replace": "Some(Ok(_)) => Err(None),",
           "defect": "Refuse an instant that was sampled."
+        },
+        "failed_lookup_reports_a_settled_id": {
+          "function": "rtdb_session::session::state::transaction_step::failed_lookup",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "(unresolved, reported_id(recorded, unresolved))",
+          "replace": "(unresolved, recorded)",
+          "defect": "Report the recorded transaction after its lookup settled it."
+        },
+        "lone_read_only_refusal_blames_the_pin": {
+          "function": "rtdb_session::session::state::transaction_step::lone_permission",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        None => Err(WriteRefusal::ReadOnly),",
+          "replace": "        None => Err(WriteRefusal::Pinned),",
+          "defect": "Refuse a write of a read-only session as a pinned one."
+        },
+        "open_transaction_shows_the_session_default": {
+          "function": "rtdb_session::session::state::transaction_step::visible_read_only",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "reported_read_only(txn_open, current, matches!(next, Opens::ReadOnly))",
+          "replace": "reported_read_only(false, current, matches!(next, Opens::ReadOnly))",
+          "defect": "Show the access of the next transaction while one is open."
+        },
+        "native_reads_need_no_right": {
+          "function": "rtdb_session::admission::session_access::native_rights",
+          "file": "rust/crates/session/src/admission/session_access.rs",
+          "find": "        erases, writes, reads,\n",
+          "replace": "        erases, writes, reads: false,\n",
+          "defect": "Leave out the read right of a native write that also reads."
+        },
+        "opening_a_session_demands_erasure": {
+          "function": "rtdb_session::admission::session_access::open_session_rights",
+          "file": "rust/crates/session/src/admission/session_access.rs",
+          "find": "WriteUse::unknown()",
+          "replace": "WriteUse { erases: true, writes: true, reads: true }",
+          "defect": "Demand the right to erase before any statement erases."
         }
       }
     },
@@ -178896,6 +178987,97 @@
           "find": "Some(below) => at_or_above && below,",
           "replace": "Some(below) => below,",
           "defect": "Accept a value below the start of a bounded range."
+        },
+        "split_membership_ignores_the_right_half": {
+          "function": "rtdb_storage_encoding::id::oracle::split_membership",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "else { whole == right }",
+          "replace": "else { whole }",
+          "defect": "Accept a row of the whole that neither half holds."
+        },
+        "complementary_ranges_may_overlap": {
+          "function": "rtdb_storage_encoding::id::oracle::complementary_ranges",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "below != suffix && suffix == at_or_above",
+          "replace": "(below || suffix) && suffix == at_or_above",
+          "defect": "Accept a row that both ranges hold."
+        },
+        "endpoint_membership_forgives_a_missing_start": {
+          "function": "rtdb_storage_encoding::id::oracle::endpoint_membership",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "includes_start && (if open { includes_end } else { !includes_end })",
+          "replace": "(includes_start || open) && (if open { includes_end } else { !includes_end })",
+          "defect": "Accept an open range that leaves out its start."
+        },
+        "encoded_bounds_accept_and_refuse": {
+          "function": "rtdb_storage_encoding::id::oracle::encoded_bounds_result",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if ascending { accepted && !refused }",
+          "replace": "if ascending { accepted }",
+          "defect": "Accept ascending bounds that were refused too."
+        },
+        "typed_bounds_ignore_their_order": {
+          "function": "rtdb_storage_encoding::id::oracle::typed_bounds_result",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "valid_bounds(low == high, ascending)",
+          "replace": "valid_bounds(low == high, true)",
+          "defect": "Expect descending bounds of one type to be accepted."
+        },
+        "encoded_open_range_keeps_an_end": {
+          "function": "rtdb_storage_encoding::id::oracle::encoded_endpoints",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if open { end_matches.is_none() }",
+          "replace": "if open { true }",
+          "defect": "Accept an end on a range that has none."
+        },
+        "prefix_count_of_a_full_rank_is_empty": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_inclusive_count",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if rank == size { size } else { rank + 1 }",
+          "replace": "if rank == size { 0 } else { rank + 1 }",
+          "defect": "Count no row below a rank past the last one."
+        },
+        "prefix_split_tail_outlives_its_suffix": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_split_tail",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if next.is_some() { observed == last } else { observed.is_none() }",
+          "replace": "if next.is_some() { observed == last } else { observed == last }",
+          "defect": "Expect the last row of the prefix in an empty suffix."
+        },
+        "prefix_split_max_skips_its_pivot": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_split_max",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "Some(_) => pivot == observed, None => last == observed",
+          "replace": "Some(_) => last == observed, None => last == observed",
+          "defect": "Expect the last row of the prefix where the pivot is the greatest."
+        },
+        "prefix_split_lower_count_may_exceed": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_split_counts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "lower == used && upper == size - used",
+          "replace": "lower >= used && upper == size - used",
+          "defect": "Accept a lower half that counts more rows than it has."
+        },
+        "prefix_split_prior_is_the_penultimate": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_split_penultimate",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    else { observed == prior }",
+          "replace": "    else { observed == penultimate }",
+          "defect": "Expect the penultimate row of the whole prefix before a present pivot."
+        },
+        "prefix_split_order_forgives_an_empty_lower_half": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_split_order",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "upper.is_none() || prefix_precedes(lower, upper)",
+          "replace": "lower.is_none() || upper.is_none() || prefix_precedes(lower, upper)",
+          "defect": "Accept an upper hit without a lower one."
+        },
+        "prefix_split_scan_ignores_its_first_hit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_split_scan",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "clipped == first && next == suffix && prefix_join(lower, suffix) == first",
+          "replace": "clipped == next && next == suffix && prefix_join(lower, suffix) == first",
+          "defect": "Compare the clipped hit with the next one instead of the first."
         }
       }
     },
@@ -199407,6 +199589,20 @@
           "find": "&& self.busy_code is None),",
           "replace": "&& self.busy_code is Some),",
           "defect": "Call diagnostics blank only where they have a busy code."
+        },
+        "decimal_column_loses_its_scale": {
+          "function": "rtdb_value::model::ColumnType::decimal",
+          "file": "rust/crates/value/src/model.rs",
+          "find": "Some(Self::Decimal { precision, scale })",
+          "replace": "{ let _ = scale; Some(Self::Decimal { precision, scale: 0 }) }",
+          "defect": "Declare every decimal column without a fraction."
+        },
+        "decimal_value_loses_its_scale": {
+          "function": "rtdb_value::model::Value::decimal",
+          "file": "rust/crates/value/src/model.rs",
+          "find": "Some(Self::Decimal { scale: decimal_scale(unscaled, scale)?, unscaled })",
+          "replace": "{ let _ = decimal_scale(unscaled, scale)?; Some(Self::Decimal { scale: 0, unscaled }) }",
+          "defect": "Read the unscaled digits of a decimal as a whole number."
         }
       }
     },

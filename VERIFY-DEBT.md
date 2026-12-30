@@ -14612,6 +14612,11 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover 5 crates: `domain`, `frame-evidence`, `reclaim-ledger`, `session` and `storage-encoding`.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 5 crates.
+- **test(in-place): 28 planted errors in `in_place.json`, one in each of 28 executable functions that one control had challenged (2026-12-30, by reading).** A text search over `in_place.json`, `verification/verus/`, `verification/rtdb/dependencies/` and the Link markers found no function with a body, outside test code, that lacks a control.
+  So each edit goes to a function whose only control in these registers was one planted error, and breaks its contract in another way.
+  They cover 7 crates: `domain`, `fold-persisted`, `history`, `index-section`, `session`, `storage-encoding` and `value`.
+  A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 7 crates.
 - **fix(preflight): the law of `hold-private-rewind` on a restore that stays unfinished goes with the due of a restore (2026-12-30, by reading).** `78767b8ebc` removed that due, the mark that it settled and the metric `rtdb_restore_unfinished_total`. `spec/history.allium` says that no restore is pending across a stop of its writer and that no due of its own waits for it. `SHELL-LAWS.md` names what holds the rest.
   The alert `RtdbRestoreUnfinished`, its row in `contracts/telemetry.json`, its runbook and the CLI help on it are gone too, since nothing could raise it. Nothing was compiled, tested or proved, and no gate ran.
   Not changed: the CLI help on `declare_loss` still speaks of a pending restore that lost its keepers and of a restore due.
