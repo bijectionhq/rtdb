@@ -11736,3 +11736,105 @@ pub(super) fn borrowed_tag_column(one: bool, two: bool, alien: bool, size: usize
         _ => size != 0,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if lo >= hi { None } else if back { Some((hi - 1) as usize) } else { Some(lo) }),
+))]
+pub(super) fn sparse_rank(lo: usize, hi: usize, back: bool) -> Option<usize> {
+    if lo < hi { Some(if back { hi - 1 } else { lo }) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if lo >= hi { (lo, hi) } else if back { (lo, (hi - 1) as usize) } else { ((lo + 1) as usize, hi) }),
+))]
+pub(super) fn sparse_bounds(lo: usize, hi: usize, back: bool) -> (usize, usize) {
+    if hi <= lo { return (lo, hi); }
+    if back { (lo, hi - 1) } else { (lo + 1, hi) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank == Some(0usize) { page.0 } else if rank == Some(1usize) { page.1 }
+        else if rank == Some(2usize) { page.2 } else { None }),
+))]
+pub(super) fn sparse_at(page: SlotHits, rank: Option<usize>) -> SlotHit {
+    match rank {
+        Some(0) => page.0,
+        Some(1) => page.1,
+        Some(2) => page.2,
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hi <= size && lo + remaining == hi),
+))]
+pub(super) fn sparse_span(lo: usize, hi: usize, size: usize, remaining: usize) -> bool {
+    lo <= hi && hi <= size && hi - lo == remaining
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if back { high } else { low }),
+))]
+pub(super) fn sparse_prior(low: SlotHit, high: SlotHit, back: bool) -> SlotHit {
+    match back { true => high, false => low }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank < usize::MAX && hint.0 <= rank + 1 && (hint.1 is Some ==> rank + 1 <= hint.1->Some_0)),
+))]
+pub(super) fn adjacent_upper_hint(rank: usize, hint: (usize, Option<usize>)) -> bool {
+    rank != usize::MAX && sparse_hint(rank + 1, hint)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (count == (if skip + skip < size { size - skip - skip } else { 0int })),
+))]
+pub(super) fn middle_count(size: usize, skip: usize, count: usize) -> bool {
+    let after_front = suffix_length(size, skip);
+    count == suffix_length(after_front, skip)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == reverse_last && last == reverse_first),
+))]
+pub(super) fn middle_mirror(first: Option<u32>, last: Option<u32>, reverse_first: Option<u32>, reverse_last: Option<u32>) -> bool {
+    (reverse_last, reverse_first) == (first, last)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lower <= through && through <= lower + 1 && through + above == size),
+))]
+pub(super) fn probe_partition(size: usize, lower: usize, through: usize, above: usize) -> bool {
+    through >= lower && through - lower <= 1 && size >= through && size - through == above
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank <= size && hint.0 <= (if rank == size { size as int } else { rank + 1 })
+        && (hint.1 is Some ==> (if rank == size { size as int } else { rank + 1 }) <= hint.1->Some_0)),
+))]
+pub(super) fn prefix_lower_hint(size: usize, rank: usize, hint: (usize, Option<usize>)) -> bool {
+    rank <= size && sparse_hint(prefix_inclusive_count(size, rank), hint)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank <= size && hint.0 <= (if rank < size { size - rank - 1 } else { 0int })
+        && (hint.1 is Some ==> (if rank < size { size - rank - 1 } else { 0int }) <= hint.1->Some_0)),
+))]
+pub(super) fn prefix_upper_hint(size: usize, rank: usize, hint: (usize, Option<usize>)) -> bool {
+    rank <= size && sparse_hint(size - prefix_inclusive_count(size, rank), hint)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank <= size && remaining == (if size > rank + 2 { size - rank - 2 } else { 0int })),
+))]
+pub(super) fn prefix_after_max(size: usize, rank: usize, remaining: usize) -> bool {
+    rank <= size && remaining == suffix_length(suffix_length(size, rank), 2)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (original == alias && (original ==> size >= 1) && (sibling ==> size >= 1)
+        && (original && sibling ==> size >= 2)),
+))]
+pub(super) fn borrowed_tag_row(original: bool, alias: bool, sibling: bool, size: usize) -> bool {
+    original == alias && borrowed_tag_column(alias, sibling, false, size)
+}

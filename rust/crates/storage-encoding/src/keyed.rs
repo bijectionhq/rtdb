@@ -705,20 +705,27 @@ mod tests {
         rows: oracle::Slots,
         iter: impl Fn() -> I,
     ) {
+        let page = oracle::slot_page(oracle::eligible_slots(rows, None, None, false));
+        let size = oracle::slot_count(rows);
         for plan in 0..8 {
+            let (mut start, mut end) = (0, size);
             let (a, b, c) = oracle::sparse_turns(plan);
             let mut cursor = iter();
             let mut rest = rows;
             let (mut low, mut high) = (None, None);
             for back in [a, b, c] {
+                let ranked = oracle::sparse_at(page, oracle::sparse_rank(start, end, back));
+                (start, end) = oracle::sparse_bounds(start, end, back);
                 let before = oracle::slot_count(rest);
                 assert!(oracle::sparse_hint(before, cursor.size_hint()));
                 let expected = oracle::sparse_pick(rest, back);
                 let observed = if back { cursor.next_back() } else { cursor.next() };
-                assert!(oracle::sparse_draw(expected, observed, if back { high } else { low }, back));
+                assert_eq!(observed, ranked);
+                assert!(oracle::sparse_draw(expected, observed, oracle::sparse_prior(low, high, back), back));
                 assert!(oracle::sparse_inside(observed, low, high));
                 (low, high) = oracle::sparse_edges(low, high, observed, back);
                 rest = oracle::sparse_rest(rest, expected);
+                assert!(oracle::sparse_span(start, end, size, oracle::slot_count(rest)));
                 assert!(oracle::sparse_remainder(rest, low, high));
                 assert!(oracle::sparse_step(before, oracle::slot_count(rest), observed));
             }
@@ -727,11 +734,16 @@ mod tests {
     }
 
     fn check_sparse_members(rows: oracle::Slots, local: &BTreeSet<u32>, shared: &imbl::OrdSet<u32>) {
+        let page = oracle::slot_page(oracle::eligible_slots(rows, None, None, false));
+        let size = oracle::slot_count(rows);
         for plan in 0..8 {
+            let (mut start, mut end) = (0, size);
             let (a, b, c) = oracle::sparse_turns(plan);
             let (mut left, mut right) = (local.iter().copied(), shared.iter().copied());
             let mut rest = rows;
             for back in [a, b, c] {
+                let ranked = oracle::sparse_at(page, oracle::sparse_rank(start, end, back));
+                (start, end) = oracle::sparse_bounds(start, end, back);
                 assert!(oracle::sparse_member_hints(rest, left.size_hint(), right.size_hint()));
                 let hit = oracle::sparse_pick(rest, back);
                 let (native, persistent) = if back {
@@ -739,8 +751,10 @@ mod tests {
                 } else {
                     (left.next(), right.next())
                 };
+                assert_eq!(hit, ranked);
                 assert!(oracle::sparse_member(hit, native, persistent));
                 rest = oracle::sparse_rest(rest, hit);
+                assert!(oracle::sparse_span(start, end, size, oracle::slot_count(rest)));
             }
             assert!(oracle::sparse_member(None, left.next(), right.next()));
             assert!(oracle::sparse_member(None, left.next_back(), right.next_back()));
@@ -749,7 +763,9 @@ mod tests {
 
     fn reverse_pair<T>(mut rows: impl DoubleEndedIterator<Item = T>, size: usize, rank: usize) -> (Option<T>, Option<T>) {
         let upper = rows.nth_back(oracle::adjacent_back_skip(size, rank));
+        assert!(oracle::adjacent_upper_hint(rank, rows.size_hint()));
         let lower = rows.next_back();
+        assert!(oracle::sparse_hint(rank, rows.size_hint()));
         assert!(oracle::adjacent_presence(size, rank, upper.is_some(), lower.is_some()));
         let mut prefix = rows.rev().peekable();
         let has_prior = prefix.peek().is_some();
@@ -825,6 +841,8 @@ mod tests {
                             .filter(|(_, value)| oracle::passes_filter(**value, odd));
                         let mut lower_rows = window(start, ceiling);
                         let mut upper_rows = window(ceiling, end);
+                        assert!(oracle::prefix_lower_hint(size, rank, lower_rows.size_hint()));
+                        assert!(oracle::prefix_upper_hint(size, rank, upper_rows.size_hint()));
                         assert!(oracle::prefix_split_counts(size, rank, lower_rows.clone().count(), upper_rows.clone().count()));
                         assert!(oracle::prefix_split_scan(
                             first_hit, scan(start, ceiling), oracle::copy_prefix_hit(lower_rows.clone().next()), suffix, next,
@@ -838,6 +856,7 @@ mod tests {
                             rank, found, prior, penultimate, oracle::copy_prefix_hit(lower_rows.next_back()),
                         ));
                         assert!(oracle::prefix_split_tail(next, maximum, oracle::copy_prefix_hit(upper_rows.next_back())));
+                        assert!(oracle::prefix_after_max(size, rank, upper_rows.count()));
                         let (valid, resume) = oracle::prefix_advance(size, rank, found, remaining);
                         assert!(valid);
                         let Some(key) = resume else { break };
@@ -997,6 +1016,12 @@ mod tests {
                 front.len(), skip, oracle::hit_key(suffix().next()), oracle::hit_key(suffix().last()),
             ));
             let middle = || map.into_iter().take(oracle::suffix_length(front.len(), skip)).skip(skip);
+            let mirrored = || map.into_iter().rev().take(oracle::suffix_length(front.len(), skip)).skip(skip);
+            assert!(oracle::middle_count(front.len(), skip, middle().count()));
+            assert!(oracle::middle_mirror(
+                oracle::hit_key(middle().next()), oracle::hit_key(middle().last()),
+                oracle::hit_key(mirrored().next()), oracle::hit_key(mirrored().last()),
+            ));
             assert!(oracle::cursor_middle(
                 front.len(), skip, oracle::hit_key(middle().next()), oracle::hit_key(middle().last()),
             ));
@@ -1127,6 +1152,8 @@ mod tests {
             let mut reverse = map.into_iter();
             let floor = oracle::copy_hit(reverse.nth_back(oracle::suffix_length(plain.len(), through)));
             assert!(oracle::probe_span(key, plain.len(), lower, through, oracle::copy_hit(hit)));
+            let above = map.into_iter().rev().take_while(|(k, _)| oracle::rank_prefix(key, **k, false)).count();
+            assert!(oracle::probe_partition(plain.len(), lower, through, above));
             assert!(oracle::probe_neighbors(key, floor, at, oracle::copy_hit(hit)));
             let mut reverse = reverse.rev().peekable();
             assert!(oracle::before_floor(key, through, floor, oracle::copy_hit(reverse.peek().copied())));
@@ -3400,6 +3427,12 @@ mod tests {
                     front.len(), skip, suffix().next().copied(), suffix().last().copied(),
                 ));
                 let middle = || set.into_iter().take(oracle::suffix_length(front.len(), skip)).skip(skip);
+                let mirrored = || set.into_iter().rev().take(oracle::suffix_length(front.len(), skip)).skip(skip);
+                assert!(oracle::middle_count(front.len(), skip, middle().count()));
+                assert!(oracle::middle_mirror(
+                    middle().next().copied(), middle().last().copied(),
+                    mirrored().next().copied(), mirrored().last().copied(),
+                ));
                 assert!(oracle::cursor_middle(
                     front.len(), skip, middle().next().copied(), middle().last().copied(),
                 ));
@@ -3605,6 +3638,10 @@ mod tests {
             let first = pair_holds(pairs, 1, &equal);
             let second = pair_holds(pairs, 2, &equal);
             let sibling = pair_holds(pairs, 1, &other);
+            assert!(oracle::borrowed_tag_row(pair_holds(pairs, 1, &one), first, sibling, pair_size(pairs)));
+            assert!(oracle::borrowed_tag_row(
+                pair_holds(pairs, 2, &one), second, pair_holds(pairs, 2, &other), pair_size(pairs),
+            ));
             assert!(oracle::borrowed_tag_column(first, second, pair_holds(pairs, 3, &equal), pair_size(pairs)));
             assert!(oracle::borrowed_tag_column(
                 sibling, pair_holds(pairs, 2, &other), pair_holds(pairs, 3, &other), pair_size(pairs),

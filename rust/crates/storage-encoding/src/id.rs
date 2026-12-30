@@ -520,7 +520,13 @@ mod typed_range_tests {
         }
         let count = |tag| ids.iter().filter(|id| oracle::entity_tag(id) == tag).count();
         assert!(oracle::boundary_counts(count(0), count(1), count(2), count(3), count(4)));
-        assert!(ids.iter().enumerate().all(|(index, id)| oracle::corpus_tag(index, oracle::entity_tag(id))));
+        for (index, id) in ids.iter().enumerate() {
+            let mut scratch = [0; 8];
+            let (tag, payload) = id.handle_parts(&mut scratch);
+            assert!(oracle::corpus_tag(index, oracle::entity_tag(id)));
+            assert_eq!(tag, oracle::entity_tag(id));
+            assert!(oracle::boundary_width(index, payload.len()));
+        }
         ids
     }
 
@@ -546,6 +552,16 @@ mod typed_range_tests {
             let mut scratch = [0; 8];
             let (tag, payload) = id.handle_parts(&mut scratch);
             assert!(oracle::draw_shape(word, first, tag, payload.len()));
+            for (index, byte) in payload.iter().enumerate() {
+                let expected = match oracle::draw_kind(word) {
+                    Kind::Text => oracle::draw_short_octet(first, index, true),
+                    Kind::Keyword => oracle::draw_keyword_byte(first, payload.len(), index),
+                    Kind::Integer => oracle::draw_integer_octet(first, second, index),
+                    Kind::Uuid => oracle::draw_uuid_octet(first, second, index),
+                    Kind::Binary => oracle::draw_short_octet(first, index, false),
+                };
+                assert_eq!(*byte, expected, "{id:?} at byte {index}");
+            }
             id
         }).collect()
     }
@@ -553,7 +569,13 @@ mod typed_range_tests {
     fn corpus() -> Vec<EntityId> {
         let mut ids = boundaries();
         let fixed = ids.len();
-        ids.extend(drawn(400));
+        let generated = drawn(400);
+        let count = |rows: &[EntityId], tag| rows.iter().filter(|id| oracle::entity_tag(id) == tag).count();
+        let draws = std::array::from_fn::<_, 5, _>(|tag| count(&generated, tag as u8));
+        ids.extend(generated);
+        for (tag, drawn) in (0u8..5).zip(draws) {
+            assert!(oracle::corpus_count(tag, drawn, count(&ids, tag)));
+        }
         assert!(oracle::corpus_extent(fixed, 400, ids.len()));
         ids
     }

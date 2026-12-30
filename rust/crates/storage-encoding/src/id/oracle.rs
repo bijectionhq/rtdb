@@ -485,3 +485,75 @@ pub(super) fn draw_keyword_width(word: u64) -> usize {
     let suffix = keyword_suffix(word);
     if suffix >= 100 { 4 } else if suffix >= 10 { 3 } else { 2 }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 4,
+    ensures out == {
+        let byte = (word >> ((8 * index) as u64)) as u8;
+        if text { (byte % 128) as u8 } else { byte }
+    },
+))]
+pub(super) fn draw_short_octet(word: u64, index: usize, text: bool) -> u8 {
+    let raw = short_byte(word, index as u64);
+    if text { ascii_byte(raw) } else { raw }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 16,
+    ensures out == (if index < 8 { (first >> ((56 - 8 * index) as usize)) as u8 }
+        else { (second >> ((120 - 8 * index) as usize)) as u8 }),
+))]
+pub(super) fn draw_uuid_octet(first: u64, second: u64, index: usize) -> u8 {
+    if index < 8 { network_octet(first, index) } else { network_octet(second, index - 8) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 8,
+    ensures out == {
+        let number = (first as i64) >> ((second % 64) as u64);
+        let rank = (number as int + 9223372036854775808) as u64;
+        (rank >> ((56 - 8 * index) as usize)) as u8
+    },
+))]
+pub(super) fn draw_integer_octet(first: u64, second: u64, index: usize) -> u8 {
+    network_octet(integer_rank(draw_integer(first, second)), index)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires offset < 3,
+    ensures out == 48 + (if offset == 0 { word % 10 } else if offset == 1 { (word / 10) % 10 }
+        else { (word / 100) % 10 }),
+))]
+pub(super) fn draw_keyword_octet(word: u64, offset: usize) -> u8 {
+    let divisor = match offset { 0 => 1, 1 => 10, _ => 100 };
+    48 + ((word / divisor) % 10) as u8
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < width, width <= 4,
+    ensures out == (if index == 0 { 107int } else if index + 1 == width { 48 + word % 10 }
+        else if index + 2 == width { 48 + (word / 10) % 10 } else { 48 + (word / 100) % 10 }),
+))]
+pub(super) fn draw_keyword_byte(word: u64, width: usize, index: usize) -> u8 {
+    if index == 0 { b'k' } else { draw_keyword_octet(word, width - index - 1) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (index < 63 && (index < 21 ==> width == 8) && (21 <= index && index < 50 ==> width <= 4)
+        && (50 <= index && index < 54 ==> width == 16) && (54 <= index ==> width <= 2)),
+))]
+pub(super) fn boundary_width(index: usize, width: usize) -> bool {
+    if index < 21 { width == 8 }
+    else if index < 50 { width <= 4 }
+    else if index < 54 { width == 16 }
+    else { index < 63 && width <= 2 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (tag <= 4 && total == draws + (if tag == 0 { 15int } else if tag == 1 { 14int }
+        else if tag == 2 { 21int } else if tag == 3 { 4int } else { 9int })),
+))]
+pub(super) fn corpus_count(tag: u8, draws: usize, total: usize) -> bool {
+    let fixed = match tag { 0 => 15, 1 => 14, 2 => 21, 3 => 4, 4 => 9, _ => return false };
+    total >= draws && total - draws == fixed
+}
