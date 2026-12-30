@@ -66,6 +66,10 @@
     "proof::admission_step::lookup_access": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::catalog_result": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::page_capability": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::request_result": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::context_result": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::advance_scope": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::replay_check": "rust/crates/session/src/admission/admission_step.rs",
     "proof::family_step::named_once": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i8_of": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i16_of": "rust/crates/tx-derive/src/family/family_step.rs",
@@ -178,7 +182,7 @@
     },
     "admission_reject_configured": {
       "defect": "Require a replica capability even for configured access.",
-      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "None => Ok(None),", "replace": "None => Err(()),"}],
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "None => Ok(None),\n        Some((capability, true))", "replace": "None => Err(()),\n        Some((capability, true))"}],
       "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "replica_capability", "category": "postcondition not satisfied"}]
     },
     "admission_drop_capability": {
@@ -1571,8 +1575,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/admission/admission_step.rs",
-          "find": "Err(Some(reason)) => Err(reason),",
-          "replace": "Err(Some(_)) => Ok(()),"
+          "find": "match lookup_gate(open, cancelled) {\n        Ok(()) => Ok(()),\n        Err(Some(reason)) => Err(reason),",
+          "replace": "match lookup_gate(open, cancelled) {\n        Ok(()) => Ok(()),\n        Err(Some(_)) => Ok(()),"
         }
       ],
       "expect": [
@@ -1647,6 +1651,142 @@
         {
           "file": "rust/crates/session/src/admission/admission_step.rs",
           "function": "page_capability",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "request_result_passes_a_told_refusal": {
+      "defect": "A request whose refusal is told is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "match request_verdict(answer, read_only) {\n        Ok(()) => Ok(()),\n        Err(Some(reason)) => Err(reason),",
+          "replace": "match request_verdict(answer, read_only) {\n        Ok(()) => Ok(()),\n        Err(Some(_)) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "request_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "request_result_refuses_an_admitted_request": {
+      "defect": "The contract claims that an admitted request is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Ok(()) => out is Ok,",
+          "replace": "Ok(()) => out is Err,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "request_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "context_result_admits_every_finished_wait": {
+      "defect": "The contract claims that a finished wait always succeeds.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Some(result) => out == result,\n        None => out matches",
+          "replace": "Some(_) => out is Ok,\n        None => out matches"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "context_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "context_result_admits_a_cancelled_wait": {
+      "defect": "The contract claims that a cancelled wait has a context.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "None => out matches Err(reason) && call_ensures(interrupted, (), reason),",
+          "replace": "None => out is Ok,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "context_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_scope_needs_no_scope": {
+      "defect": "The contract claims that a capability alone is enough to move on.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "out is Ok <==> capability is Some && scope is Some,",
+          "replace": "out is Ok <==> capability is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "advance_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_scope_never_refuses": {
+      "defect": "The contract claims that a missing half is never refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "out matches Err(reason) ==> call_ensures(denied, (), reason),",
+          "replace": "out is Ok,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "advance_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_check_forgets_the_write": {
+      "defect": "A repeated write that was authorized is taken for a receipt lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Some((write, Ok(()))) => Ok(Some(write)),",
+          "replace": "Some((_, Ok(()))) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "replay_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_check_refuses_a_receipt_lookup": {
+      "defect": "The contract claims that a lookup without a replay is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "None => out == Ok(None),\n        Some((write, Ok(())))",
+          "replace": "None => out is Err,\n        Some((write, Ok(())))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "replay_check",
           "category": "postcondition not satisfied"
         }
       ]

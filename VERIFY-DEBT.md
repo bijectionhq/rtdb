@@ -890,6 +890,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **fix(bindings): bind two admission controls to one function each and require four admission answers (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w14_c09_steps`.
+  Confirm that `admission_reject_configured` and `lookup_access_passes_a_closed_node` match once each, and that they still fail only `replica_capability` and `lookup_access`.
+  Confirm solver evidence for `request_result`, `context_result`, `advance_scope` and `replay_check`, and the named postcondition failures for their eight new controls.
+  Six of the eight falsify the contract, because the matching edit of the code would lack a value to return or would call a refusal closure outside its precondition.
+
 - [ ] **test(bindings): challenge 39 unreached arms in the fold, site, journal and feed steps (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `embedded_fold`, `seat_ownership`, `w32_c03_steps`, `w32_c05_steps`, `w32_c10_steps`, `w37_c04_steps`, `w37_c07_steps`, `w37_c09_steps`, `w40_c03_steps` and `w47_a09_steps`.
   Each of the 39 functions had a control already, since no required function lacks one. Each new control breaks an arm or condition of its function that is not broken in the same way elsewhere.
   Confirm that each new control compiles and fails only the postcondition of the function that it names.
