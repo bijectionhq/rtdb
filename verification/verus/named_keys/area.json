@@ -54,6 +54,36 @@
     "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
   },
   "controls": {
+    "table_lookup_loses_value": {
+      "defect": "Store zero in place of the table value.",
+      "mutate": [{"file": "verification/verus/named_keys/laws.rs", "find": "let mut map: BTreeMap<TableName, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, value);", "replace": "let mut map: BTreeMap<TableName, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, 0);"}],
+      "expect": [{"file": "verification/verus/named_keys/laws.rs", "function": "one_table_is_found_and_no_other", "category": "postcondition not satisfied"}]
+    },
+    "bound_lookup_loses_value": {
+      "defect": "Store a unit charge regardless of the amount under the bound.",
+      "mutate": [{"file": "verification/verus/named_keys/laws.rs", "find": "let mut map: BTreeMap<BoundKey, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, value);", "replace": "let mut map: BTreeMap<BoundKey, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, 1);"}],
+      "expect": [{"file": "verification/verus/named_keys/laws.rs", "function": "one_bound_is_found_and_no_other", "category": "postcondition not satisfied"}]
+    },
+    "instant_lookup_loses_value": {
+      "defect": "Discard the change recorded at the bound instant.",
+      "mutate": [{"file": "verification/verus/named_keys/laws.rs", "find": "let mut map: BTreeMap<At, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, value);", "replace": "let mut map: BTreeMap<At, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, 0);"}],
+      "expect": [{"file": "verification/verus/named_keys/laws.rs", "function": "one_instant_is_found_and_no_other", "category": "postcondition not satisfied"}]
+    },
+    "time_lookup_loses_value": {
+      "defect": "Replace the timestamp entry with the maximum value.",
+      "mutate": [{"file": "verification/verus/named_keys/laws.rs", "find": "let mut map: BTreeMap<Timestamp, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, value);", "replace": "let mut map: BTreeMap<Timestamp, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, u64::MAX);"}],
+      "expect": [{"file": "verification/verus/named_keys/laws.rs", "function": "one_time_is_found_and_no_other", "category": "postcondition not satisfied"}]
+    },
+    "cap_ignores_right": {
+      "defect": "Ignore the right cap even when it expires first.",
+      "mutate": [{"file": "verification/verus/named_keys/laws.rs", "find": "tighter_limit(left, right)", "replace": "tighter_limit(left, None)"}],
+      "expect": [{"file": "verification/verus/named_keys/laws.rs", "function": "the_earlier_of_two_caps_holds", "category": "postcondition not satisfied"}]
+    },
+    "member_uses_refresh_deadline": {
+      "defect": "Evaluate every lookup at the refresh deadline, making fresh views unknown.",
+      "mutate": [{"file": "verification/verus/named_keys/laws.rs", "find": "let out = lookup_by_node(Some(view), &node, now);", "replace": "let out = lookup_by_node(Some(view), &node, refresh_by);"}],
+      "expect": [{"file": "verification/verus/named_keys/laws.rs", "function": "a_member_is_found_by_its_node", "category": "postcondition not satisfied"}]
+    },
     "any_two_times_are_one": {
       "defect": "Claim that two timestamps that are compared are equal.",
       "mutate": [{"file": "rust/crates/scalar/src/timestamp_order.rs", "find": "        a.cmp_spec(&b) == time_order(a, b),", "replace": "        a.cmp_spec(&b) == time_order(a, b), a == b,"}],

@@ -28,6 +28,21 @@
     "proof::laws::an_ended_birth_gives_its_name_back": "verification/verus/bind_run/laws.rs"
   },
   "controls": {
+    "stopped_caller_reports_birth": {
+      "defect": "Report a birth for a stopped caller even on an unpublished head.",
+      "mutate": [{"file": "verification/verus/bind_run/laws.rs", "find": "        other => other,", "replace": "        Caller::Stopped => Caller::Told { born: true },\n        other => other,"}],
+      "expect": [{"file": "verification/verus/bind_run/laws.rs", "function": "goes_on", "category": "postcondition not satisfied"}]
+    },
+    "lost_publish_acknowledged": {
+      "defect": "Acknowledge publication despite losing the answer.",
+      "mutate": [{"file": "verification/verus/bind_run/laws.rs", "find": "run.on(Told::Failed(why))", "replace": "run.on(Told::Published)"}],
+      "expect": [{"file": "verification/verus/bind_run/laws.rs", "function": "a_publication_without_an_answer_is_told_as_such", "category": "postcondition not satisfied"}]
+    },
+    "ended_head_reports_publication": {
+      "defect": "Report an ended head as published and skip returning its name.",
+      "mutate": [{"file": "verification/verus/bind_run/laws.rs", "find": "looks.on(Told::Found(Found::Over(head)))", "replace": "looks.on(Told::Found(Found::Published))"}],
+      "expect": [{"file": "verification/verus/bind_run/laws.rs", "function": "an_ended_birth_gives_its_name_back", "category": "postcondition not satisfied"}]
+    },
     "bind_run_repeats_without_progress": {
       "defect": "Binding rereads the head without consuming the answer or advancing its stage.",
       "mutate": [

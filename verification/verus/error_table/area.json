@@ -79,6 +79,46 @@
     "proof::refusal_step::missing_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs"
   },
   "controls": {
+    "effect_field_omitted": {
+      "defect": "Lose a definite nonapplication by dropping the effect field.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "effect_told(Some(effect_number(effect)))", "replace": "effect_told(None)"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "an_effect_crosses", "category": "postcondition not satisfied"}]
+    },
+    "remedy_defaults_to_settled": {
+      "defect": "Encode every remedy as a settled pin.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "remedy_told(remedy_form(remedy))", "replace": "remedy_told(remedy_form(Remedy::PinSettled))"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "a_remedy_crosses", "category": "postcondition not satisfied"}]
+    },
+    "unknown_remedy_preserved": {
+      "defect": "Reissue a rejected remedy form unchanged.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "Some(remedy) => Some(remedy_form(remedy)),\n        None => None,", "replace": "Some(remedy) => Some(remedy_form(remedy)),\n        None => Some(form),"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "remedy_reencodes", "category": "postcondition not satisfied"}]
+    },
+    "zero_names_limit": {
+      "defect": "Require a missing limit number to identify a limit.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "        limit_of(number) is None,", "replace": "        limit_of(number) is Some,"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "a_missing_number_names_nothing", "category": "postcondition not satisfied"}]
+    },
+    "refusal_uses_error_numbers": {
+      "defect": "Decode a refusal tag with the ordinary error table.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "refused_limit_of(refused_limit_number(limit))", "replace": "limit_of(refused_limit_number(limit))"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "a_refused_limit_crosses", "category": "postcondition not satisfied"}]
+    },
+    "duration_drops_seconds": {
+      "defect": "Preserve only the fractional part of a retry delay.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "duration_from_wire(wire_secs, wire_nanos)", "replace": "duration_from_wire(0, wire_nanos)"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "a_duration_crosses", "category": "postcondition not satisfied"}]
+    },
+    "invalid_delay_becomes_zero": {
+      "defect": "Re-encode a malformed delay as an immediate retry.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "match duration_from_wire(seconds, nanos) {\n        None => None,", "replace": "match duration_from_wire(seconds, nanos) {\n        None => Some((0, 0)),"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "a_read_duration_reencodes", "category": "postcondition not satisfied"}]
+    },
+    "clamp_discards_fraction": {
+      "defect": "Round a saturated delay down to a whole second.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "match duration_from_wire(seconds, fraction) {", "replace": "match duration_from_wire(seconds, 0) {"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "an_oversized_duration_stabilizes", "category": "postcondition not satisfied"}]
+    },
     "plain_pressure_is_an_overload": {
       "defect": "Ordinary pressure is told as an overload, and the code of its producer is lost.",
       "mutate": [

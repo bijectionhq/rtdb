@@ -20,6 +20,21 @@
     "proof::laws::a_running_import_is_left_alone": "verification/verus/import_end/laws.rs"
   },
   "controls": {
+    "watch_assumes_publication": {
+      "defect": "End the watch even when the replacement is unfinished.",
+      "mutate": [{"file": "verification/verus/import_end/laws.rs", "find": "watch(stands, images_ended)", "replace": "watch(Stands::Published, images_ended)"}],
+      "expect": [{"file": "verification/verus/import_end/laws.rs", "function": "no_import_is_forgotten", "category": "postcondition not satisfied"}]
+    },
+    "reserved_route_serves": {
+      "defect": "Treat a recorded but reserved route as published.",
+      "mutate": [{"file": "verification/verus/import_end/laws.rs", "find": "watch(standing(false, if recorded { Some(true) } else { None }), true)", "replace": "watch(standing(false, if recorded { Some(false) } else { None }), true)"}],
+      "expect": [{"file": "verification/verus/import_end/laws.rs", "function": "an_unpublished_import_is_told", "category": "postcondition not satisfied"}]
+    },
+    "running_import_loses_images": {
+      "defect": "Act as if the images have expired while a repeat can still finish.",
+      "mutate": [{"file": "verification/verus/import_end/laws.rs", "find": "watch(stands, false)", "replace": "watch(stands, true)"}],
+      "expect": [{"file": "verification/verus/import_end/laws.rs", "function": "a_running_import_is_left_alone", "category": "postcondition not satisfied"}]
+    },
     "cell_release_unrecorded_import": {
       "defect": "Releases an import route before checking the head when there is no other birth record.",
       "mutate": [

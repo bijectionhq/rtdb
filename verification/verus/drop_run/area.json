@@ -22,6 +22,21 @@
     "proof::laws::a_seal_without_an_answer_is_told_as_such": "verification/verus/drop_run/laws.rs"
   },
   "controls": {
+    "repeat_stops_before_finish": {
+      "defect": "Return the pending finish request without collecting the recorded outcome.",
+      "mutate": [{"file": "verification/verus/drop_run/laws.rs", "find": "match turn { Next::Ask(_, run) => run.on(Told::Finished(outcome)), other => other }", "replace": "turn"}],
+      "expect": [{"file": "verification/verus/drop_run/laws.rs", "function": "a_repeat_is_told_the_drop", "category": "postcondition not satisfied"}]
+    },
+    "stale_drop_order_observed": {
+      "defect": "Proceed as if the order observed the current standing.",
+      "mutate": [{"file": "verification/verus/drop_run/laws.rs", "find": "run.on(Told::Derived { found: Found::Open { observed: false }, due })", "replace": "run.on(Told::Derived { found: Found::Open { observed: true }, due })"}],
+      "expect": [{"file": "verification/verus/drop_run/laws.rs", "function": "an_order_over_another_standing_ends_nothing", "category": "postcondition not satisfied"}]
+    },
+    "seal_failure_blames_order": {
+      "defect": "Report an unobserved order in place of the seal failure.",
+      "mutate": [{"file": "verification/verus/drop_run/laws.rs", "find": "let run = DropRun { stage: Stage::Sealing };\n    run.on(Told::Failed(why))", "replace": "Next::Done(Err(Unfinished::Unobserved))"}],
+      "expect": [{"file": "verification/verus/drop_run/laws.rs", "function": "a_seal_without_an_answer_is_told_as_such", "category": "postcondition not satisfied"}]
+    },
     "drop_run_repeats_without_progress": {
       "defect": "Drop rereads the head without advancing the pending drop.",
       "mutate": [

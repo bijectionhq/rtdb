@@ -26,6 +26,41 @@
     "proof::laws::another_attempt_is_told": "verification/verus/import_run/laws.rs"
   },
   "controls": {
+    "unreserved_import_binds": {
+      "defect": "Request binding when the answers run out, even before reservation.",
+      "mutate": [{"file": "verification/verus/import_run/laws.rs", "find": "None => return (Some(act), Ghost(heard)),", "replace": "None => return (Some(Act::Bind), Ghost(heard)),"}],
+      "expect": [{"file": "verification/verus/import_run/laws.rs", "function": "a_source_is_bound_only_to_a_free_id", "category": "postcondition not satisfied"}]
+    },
+    "bound_import_checks_again": {
+      "defect": "Treat a bound source as absent and restart the id check.",
+      "mutate": [{"file": "verification/verus/import_run/laws.rs", "find": "let run: ImportRun<F> = ImportRun { stage: Stage::Looking };\n    run.on(Told::Found(Found::Bound(record)))", "replace": "let run: ImportRun<F> = ImportRun { stage: Stage::Looking };\n    run.on(Told::Found(Found::Nothing))"}],
+      "expect": [{"file": "verification/verus/import_run/laws.rs", "function": "a_bound_import_goes_on", "category": "postcondition not satisfied"}]
+    },
+    "installed_import_loses_receipt": {
+      "defect": "Restart an installed import instead of returning its receipt.",
+      "mutate": [{"file": "verification/verus/import_run/laws.rs", "find": "run.on(Told::Found(Found::Installed(receipt)))", "replace": "run.on(Told::Found(Found::Nothing))"}],
+      "expect": [{"file": "verification/verus/import_run/laws.rs", "function": "a_repeat_gets_the_receipt", "category": "postcondition not satisfied"}]
+    },
+    "other_fence_releases_claim": {
+      "defect": "Give back the claim when the same replacement has different terms.",
+      "mutate": [{"file": "verification/verus/import_run/laws.rs", "find": "run.on(Told::Found(Found::Otherwise))", "replace": "run.on(Told::Found(Found::Elsewhere))"}],
+      "expect": [{"file": "verification/verus/import_run/laws.rs", "function": "another_fence_gives_nothing_back", "category": "postcondition not satisfied"}]
+    },
+    "vouched_claim_returns_route": {
+      "defect": "Release a route still claimed by a concurrent attempt.",
+      "mutate": [{"file": "verification/verus/import_run/laws.rs", "find": "run.on(Told::Given(Given::Vouched))", "replace": "run.on(Told::Given(Given::Back))"}],
+      "expect": [{"file": "verification/verus/import_run/laws.rs", "function": "another_attempt_is_told", "category": "postcondition not satisfied"}]
+    },
+    "uncertain_birth_skips_lookup": {
+      "defect": "Handle a birth failure as a settlement failure and skip the receipt lookup.",
+      "mutate": [{"file": "verification/verus/import_run/laws.rs", "find": "let run: ImportRun<F> = ImportRun { stage: Stage::Bearing };", "replace": "let run: ImportRun<F> = ImportRun { stage: Stage::Settling };"}],
+      "expect": [{"file": "verification/verus/import_run/laws.rs", "function": "a_birth_in_doubt_is_looked_for", "category": "postcondition not satisfied"}]
+    },
+    "failed_lookup_restarts_birth": {
+      "defect": "Repeat the birth when the follow-up read finds only a binding.",
+      "mutate": [{"file": "verification/verus/import_run/laws.rs", "find": "let run: ImportRun<F> = ImportRun { stage: Stage::Doubting(why) };", "replace": "let run: ImportRun<F> = ImportRun { stage: Stage::Looking };"}],
+      "expect": [{"file": "verification/verus/import_run/laws.rs", "function": "a_doubt_that_finds_no_receipt_is_told", "category": "postcondition not satisfied"}]
+    },
     "import_run_repeats_without_progress": {
       "defect": "The import repeats its lookup without advancing the plan.",
       "mutate": [
