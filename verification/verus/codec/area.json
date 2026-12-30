@@ -27,6 +27,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::record_frame::last_row": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
+    "proof::record_frame::field": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
+    "proof::big_endian::heads": "rust/crates/scalar/src/big_endian.rs",
+    "proof::record_frame::keep_prefix": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
     "proof::placement::open_receipt": "rust/crates/frame-evidence/src/frame_header/placement.rs",
     "proof::placement::position": "rust/crates/frame-evidence/src/frame_header/placement.rs",
     "proof::version_line::position": "rust/crates/frame-evidence/src/frame_header/version_line.rs",

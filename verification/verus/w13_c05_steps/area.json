@@ -17,6 +17,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::every_published_page_has_a_map": "verification/verus/w13_c05_steps/laws.rs",
+    "proof::laws::admitted_history_has_complete_headers": "verification/verus/w13_c05_steps/laws.rs",
+    "proof::laws::only_branches_can_parent_pages": "verification/verus/w13_c05_steps/laws.rs",
+    "proof::laws::reuse_preserves_header_count": "verification/verus/w13_c05_steps/laws.rs",
     "proof::bloom_step::bitmap_complete": "rust/crates/format/src/bloom/bloom_step.rs",
     "proof::bloom_step::use_radix": "rust/crates/format/src/bloom/bloom_step.rs",
     "proof::bloom_step::cell_probes": "rust/crates/format/src/bloom/bloom_step.rs",

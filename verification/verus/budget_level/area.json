@@ -10,6 +10,13 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::levels::one_step": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::same_above": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::others_below_do_not_matter": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::then_watched": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::seen_from_below": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::at_rest_covers": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::ahead_covers": "rust/crates/budget/src/memory/levels.rs",
     "proof::budget::Budget::burn": "rust/crates/storage-encoding/src/budget/limits.rs",
     "proof::budget::Budget::new": "rust/crates/storage-encoding/src/budget/limits.rs",
     "proof::budget::Budget::spent": "rust/crates/storage-encoding/src/budget/limits.rs",

@@ -11,6 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::window_rows::total_key_projects": "rust/crates/query/src/sections/read/window_rows.rs",
     "proof::window_rows::in_walk": "rust/crates/query/src/sections/read/window_rows.rs",
     "proof::window_rows::split_staged": "rust/crates/query/src/sections/read/window_rows.rs",
     "proof::window_rows::before_the_next": "rust/crates/query/src/sections/read/window_rows.rs",

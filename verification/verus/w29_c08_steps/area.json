@@ -14,6 +14,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::decimal_text_w29_step::a_refusal_stays": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
     "proof::laws::an_interval_with_an_instant_starts_with_one": "verification/verus/w29_c08_steps/laws.rs",
     "proof::laws::the_parts_of_a_spelling_are_distinct": "verification/verus/w29_c08_steps/laws.rs",
     "proof::laws::a_marker_inside_a_coefficient_is_refused": "verification/verus/w29_c08_steps/laws.rs",

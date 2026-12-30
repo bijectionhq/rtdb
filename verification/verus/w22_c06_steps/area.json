@@ -33,6 +33,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::moved::owners_walk": "rust/crates/query/src/judge/bounds/moved.rs",
     "proof::envelope_step::records_fit": "rust/crates/submit/src/submit/envelope_step.rs",
     "proof::envelope_step::admission": "rust/crates/submit/src/submit/envelope_step.rs",
     "proof::envelope_step::admits_fresh": "rust/crates/submit/src/submit/envelope_step.rs",

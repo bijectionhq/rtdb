@@ -13,6 +13,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::set::joined": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::shared": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::taken": "rust/crates/trust/src/rights/set.rs",
     "proof::set::WriteUse::unknown": "rust/crates/trust/src/rights/set.rs",
     "proof::set::RightSet::of_write": "rust/crates/trust/src/rights/set.rs",
     "proof::set::RightSet::grant": "rust/crates/trust/src/rights/set.rs",

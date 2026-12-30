@@ -20,6 +20,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::lineage_ceilings_commute": "verification/verus/w14_c06_steps/laws.rs",
+    "proof::laws::a_counted_window_lies_in_the_range": "verification/verus/w14_c06_steps/laws.rs",
+    "proof::laws::a_charge_is_one_number": "verification/verus/w14_c06_steps/laws.rs",
+    "proof::laws::a_new_token_takes_every_character": "verification/verus/w14_c06_steps/laws.rs",
+    "proof::laws::only_empty_words_are_silent_without_a_filter": "verification/verus/w14_c06_steps/laws.rs",
     "proof::opener_step::placed_sizes": "rust/crates/writer/src/opener/opener_step.rs",
     "proof::opener_step::raises_skew": "rust/crates/writer/src/opener/opener_step.rs",
     "proof::opener_step::answers_receipts": "rust/crates/writer/src/opener/opener_step.rs",

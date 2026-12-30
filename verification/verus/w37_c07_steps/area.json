@@ -13,6 +13,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::rows::index_order::index_obeys_cmp": "rust/crates/served/src/served/ledger/rows.rs",
+    "proof::rows::index_order::index_obeys_cmp_concrete_eq": "rust/crates/served/src/served/ledger/rows.rs",
     "proof::answers_step::fits": "rust/crates/client/src/answers/answers_step.rs",
     "proof::answers_step::is_whole": "rust/crates/client/src/answers/answers_step.rs",
     "proof::answers_step::observed": "rust/crates/client/src/answers/answers_step.rs",

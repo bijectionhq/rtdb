@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::page_skip::constant_tests": "rust/crates/query-scan/src/page_skip.rs",
+    "proof::page_skip::a_joined_test_holds": "rust/crates/query-scan/src/page_skip.rs",
     "proof::page_skip::may_match": "rust/crates/query-scan/src/page_skip.rs",
     "proof::laws::a_refuted_test_fails": "verification/verus/page_skip/laws.rs",
     "proof::laws::a_skipped_page_has_no_match": "verification/verus/page_skip/laws.rs",

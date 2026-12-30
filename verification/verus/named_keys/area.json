@@ -10,6 +10,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::timestamp_order::time_cmp_is_order": "rust/crates/scalar/src/timestamp_order.rs",
+    "proof::table_name::table_name_specs": "rust/crates/domain/src/typed_tables/table_name.rs",
     "proof::sweep_page::a_lawful_order_compares_three": "rust/crates/query/src/judge/sweep_page.rs",
     "proof::sweep_page::a_row_has_one_run": "rust/crates/query/src/judge/sweep_page.rs",
     "proof::sweep_page::distinct_runs": "rust/crates/query/src/judge/sweep_page.rs",

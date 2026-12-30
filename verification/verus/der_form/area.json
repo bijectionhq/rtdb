@@ -10,6 +10,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::der_step::has_version": "rust/crates/crypto/src/der_step.rs",
     "proof::der_step::a_length_shows_itself": "rust/crates/crypto/src/der_step.rs",
     "proof::der_step::one_length": "rust/crates/crypto/src/der_step.rs",
     "proof::der_step::behind_the_tag": "rust/crates/crypto/src/der_step.rs",

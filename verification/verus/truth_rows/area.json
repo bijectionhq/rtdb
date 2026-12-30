@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::truth_rows::every_row_is_known": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::moved_up": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::moved_over": "rust/crates/query-operators/src/truth_rows.rs",
     "proof::truth_rows::words_for": "rust/crates/query-operators/src/truth_rows.rs",
     "proof::truth_rows::filled": "rust/crates/query-operators/src/truth_rows.rs",
     "proof::truth_rows::decided_words": "rust/crates/query-operators/src/truth_rows.rs",

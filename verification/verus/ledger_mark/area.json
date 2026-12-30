@@ -14,6 +14,7 @@
     "rust/crates/writer/src/pipeline/restore.rs"
   ],
   "required_functions": {
+    "proof::ledger_mark::a_line_stands": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
     "proof::ledger_mark::LedgerMark::has_erase": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
     "proof::laws::no_current_erase_without_a_planned_entry": "verification/verus/ledger_mark/laws.rs",
     "proof::ledger_mark::older_of": "rust/crates/fold-core/src/erasure/ledger_mark.rs",

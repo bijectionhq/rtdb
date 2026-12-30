@@ -12,6 +12,15 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::a_typed_change_is_signed_or_refused": "verification/verus/effect_kind/laws.rs",
+    "proof::laws::a_placed_delete_is_a_row_write": "verification/verus/effect_kind/laws.rs",
+    "proof::laws::an_erase_passes_a_suspension": "verification/verus/effect_kind/laws.rs",
+    "proof::laws::an_erase_names_its_rows_or_leaves_them": "verification/verus/effect_kind/laws.rs",
+    "proof::laws::an_unheard_effect_changes_no_row": "verification/verus/effect_kind/laws.rs",
+    "proof::laws::a_staged_row_is_a_change_or_a_count": "verification/verus/effect_kind/laws.rs",
+    "proof::laws::a_changed_row_is_told": "verification/verus/effect_kind/laws.rs",
+    "proof::laws::a_ledger_change_is_told": "verification/verus/effect_kind/laws.rs",
+    "proof::laws::an_unnamed_end_is_told": "verification/verus/effect_kind/laws.rs",
     "proof::effect_kind::EffectKind::row_change": "rust/crates/tx-derive/src/record_effect/kind.rs",
     "proof::effect_kind::EffectKind::stages_row": "rust/crates/tx-derive/src/record_effect/kind.rs",
     "proof::effect_kind::EffectKind::erases": "rust/crates/tx-derive/src/record_effect/kind.rs",

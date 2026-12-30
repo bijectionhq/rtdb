@@ -11,6 +11,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::bits::nothing_meets_no_bit": "rust/crates/trust/src/access/bits.rs",
+    "proof::set::single": "rust/crates/trust/src/rights/set.rs",
     "proof::laws::a_held_act_still_requires_database_coverage": "verification/verus/leaf_rights/laws.rs",
     "proof::access_step::admits": "rust/crates/trust/src/access_step.rs",
     "proof::access_step::is_act": "rust/crates/trust/src/access_step.rs",

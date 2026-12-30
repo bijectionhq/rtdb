@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::blocks::prefixes_step_push": "rust/crates/index-section/src/section/blocks.rs",
+    "proof::blocks::prefixes_step_skip": "rust/crates/index-section/src/section/blocks.rs",
     "proof::blocks::Reach::nothing": "rust/crates/index-section/src/section/blocks.rs",
     "proof::blocks::covering": "rust/crates/index-section/src/section/blocks.rs",
     "proof::blocks::clip": "rust/crates/index-section/src/section/blocks.rs",

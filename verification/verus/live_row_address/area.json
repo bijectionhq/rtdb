@@ -8,6 +8,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::production::starts_ordered_between": "rust/crates/fold-persisted/src/row_address.rs",
     "proof::production::last_started_chunk": "rust/crates/fold-persisted/src/row_address.rs",
     "proof::laws::in_range_row_has_one_owner": "verification/verus/live_row_address/laws.rs"
   },

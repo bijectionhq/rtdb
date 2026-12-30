@@ -15,6 +15,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::the_missing_bytes_are_enough": "verification/verus/w23_c02_steps/laws.rs",
+    "proof::laws::a_posting_has_one_width": "verification/verus/w23_c02_steps/laws.rs",
+    "proof::laws::overlays_never_ask_a_router": "verification/verus/w23_c02_steps/laws.rs",
+    "proof::laws::enough_stays_enough": "verification/verus/w23_c02_steps/laws.rs",
     "proof::interval::RestoreLink::span": "rust/crates/storage-encoding/src/restore_interval.rs",
     "proof::interval::UndoneSpan::contains": "rust/crates/storage-encoding/src/restore_interval.rs",
     "proof::request_step::whole_key": "rust/crates/adapter-api/src/evidence/request/request_step.rs",

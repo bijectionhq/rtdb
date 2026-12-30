@@ -11,6 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::message_frame::least_multiple": "rust/crates/columnar/src/ipc/message_frame.rs",
     "proof::message_frame::MessageFrame::of": "rust/crates/columnar/src/ipc/message_frame.rs",
     "proof::message_frame::MessageFrame::metadata_length": "rust/crates/columnar/src/ipc/message_frame.rs",
     "proof::message_frame::MessageFrame::padding": "rust/crates/columnar/src/ipc/message_frame.rs",

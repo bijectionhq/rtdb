@@ -17,6 +17,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_tag_names_one_kind": "verification/verus/w15_c09_steps/laws.rs",
+    "proof::laws::an_activation_moves_readers": "verification/verus/w15_c09_steps/laws.rs",
+    "proof::laws::a_deeper_path_ends_later": "verification/verus/w15_c09_steps/laws.rs",
+    "proof::laws::a_code_has_one_size": "verification/verus/w15_c09_steps/laws.rs",
+    "proof::laws::an_exact_request_is_exact_or_refused": "verification/verus/w15_c09_steps/laws.rs",
+    "proof::laws::a_doubt_is_always_told": "verification/verus/w15_c09_steps/laws.rs",
     "proof::routers_step::carried_bytes": "rust/crates/tx/src/typed/routers/routers_step.rs",
     "proof::routers_step::request_tag": "rust/crates/tx/src/typed/routers/routers_step.rs",
     "proof::routers_step::router_erases": "rust/crates/tx/src/typed/routers/routers_step.rs",

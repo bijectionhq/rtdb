@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::aggregate_inputs::tens_rise": "rust/crates/lang/src/aggregate_inputs.rs",
     "proof::aggregate_inputs::sum_digits": "rust/crates/lang/src/aggregate_inputs.rs",
     "proof::aggregate_inputs::mixes_clocks": "rust/crates/lang/src/aggregate_inputs.rs"
   },

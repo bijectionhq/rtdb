@@ -11,6 +11,13 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::filter_step::marks_first_at": "rust/crates/format-keys/src/trie/filter_step.rs",
+    "proof::filter_step::marks_first_step": "rust/crates/format-keys/src/trie/filter_step.rs",
+    "proof::filter_step::marks_first_init": "rust/crates/format-keys/src/trie/filter_step.rs",
+    "proof::filter_step::marks_first_mono": "rust/crates/format-keys/src/trie/filter_step.rs",
+    "proof::packed_bits::PackedBits::its_words_are_the_one_form": "rust/crates/scalar/src/packed_bits.rs",
+    "proof::packed_bits::empty_tail": "rust/crates/scalar/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::its_bits_stand_in_its_words": "rust/crates/scalar/src/packed_bits.rs",
     "proof::packed_bits::words_for": "rust/crates/scalar/src/packed_bits.rs",
     "proof::packed_bits::PackedBits::new": "rust/crates/scalar/src/packed_bits.rs",
     "proof::packed_bits::PackedBits::masked": "rust/crates/scalar/src/packed_bits.rs",

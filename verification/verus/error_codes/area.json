@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::public::Detail::of_wire_injective": "rust/crates/value/src/error/public.rs",
     "proof::coercion::Refusal::code": "rust/crates/storage-encoding/src/coercion_refusal.rs",
     "proof::coercion::Refusal::message": "rust/crates/storage-encoding/src/coercion_refusal.rs",
     "proof::coercion::Refusal::anomaly": "rust/crates/storage-encoding/src/coercion_refusal.rs",

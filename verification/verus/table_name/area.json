@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::table_name::read_members_done": "rust/crates/format-keys/src/table_name.rs",
+    "proof::table_name::artefact_assembled": "rust/crates/format-keys/src/table_name.rs",
     "proof::key_number::a_numeral_is_plain": "rust/crates/format-keys/src/key_number.rs",
     "proof::key_number::a_plain_text_is_the_numeral": "rust/crates/format-keys/src/key_number.rs",
     "proof::key_number::no_numeral": "rust/crates/format-keys/src/key_number.rs",

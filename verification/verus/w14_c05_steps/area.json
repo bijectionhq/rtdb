@@ -16,6 +16,14 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::an_escaped_byte_reads_back": "verification/verus/w14_c05_steps/laws.rs",
+    "proof::laws::a_folded_escape_keeps_its_byte": "verification/verus/w14_c05_steps/laws.rs",
+    "proof::laws::a_server_authority_admits_its_parts": "verification/verus/w14_c05_steps/laws.rs",
+    "proof::laws::an_admitted_offset_is_written_as_it_was_read": "verification/verus/w14_c05_steps/laws.rs",
+    "proof::laws::a_whole_prefix_grants_no_database": "verification/verus/w14_c05_steps/laws.rs",
+    "proof::laws::a_new_image_is_settled": "verification/verus/w14_c05_steps/laws.rs",
+    "proof::laws::a_recorded_loss_is_admitted_once": "verification/verus/w14_c05_steps/laws.rs",
+    "proof::laws::a_stored_range_keeps_its_place": "verification/verus/w14_c05_steps/laws.rs",
     "proof::uri_step::UriParts::scheme": "rust/crates/storage-encoding/src/uri/uri_step.rs",
     "proof::uri_step::UriParts::host": "rust/crates/storage-encoding/src/uri/uri_step.rs",
     "proof::uri_step::UriParts::port": "rust/crates/storage-encoding/src/uri/uri_step.rs",

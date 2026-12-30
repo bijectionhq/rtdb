@@ -39,6 +39,9 @@
     "rust/crates/read/src/filter/tuple_expr.rs"
   ],
   "required_functions": {
+    "proof::meaning::or_rejects_id": "rust/crates/read/src/filter/meaning.rs",
+    "proof::meaning::and_holds": "rust/crates/read/src/filter/meaning.rs",
+    "proof::meaning::and_rejects_id": "rust/crates/read/src/filter/meaning.rs",
     "proof::cells::units": "verification/verus/filter_meaning/cells.rs",
     "proof::cells::matches_span": "verification/verus/filter_meaning/cells.rs",
     "proof::cells::valid": "verification/verus/filter_meaning/cells.rs",

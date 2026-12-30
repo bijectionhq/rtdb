@@ -20,6 +20,11 @@
     "standing_slot"
   ],
   "required_functions": {
+    "proof::retraction_cut::inserted_at": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_cut::hides": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_cut::an_inserted_delta_hides": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_cut::a_merged_delta_hides": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_cut::hidden_by": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::row_masks::gathered": "rust/crates/format/src/timeseries/row_masks.rs",
     "proof::row_masks::joined_rows": "rust/crates/format/src/timeseries/row_masks.rs",
     "proof::row_masks::one_more_step": "rust/crates/format/src/timeseries/row_masks.rs",

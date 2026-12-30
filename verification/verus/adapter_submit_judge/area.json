@@ -29,6 +29,16 @@
     "silent"
   ],
   "required_functions": {
+    "proof::verdict::answers_are_the_asked": "rust/crates/query/src/judge/bounds/verdict.rs",
+    "proof::debits::reaches": "rust/crates/query/src/judge/bounds/debits.rs",
+    "proof::debits::joined": "rust/crates/query/src/judge/bounds/debits.rs",
+    "proof::scope::word_injects": "rust/crates/bounds/src/bound/scope.rs",
+    "proof::scope::list_push": "rust/crates/bounds/src/bound/scope.rs",
+    "proof::debits::level_prefix": "rust/crates/query/src/judge/bounds/debits.rs",
+    "proof::debits::unreached": "rust/crates/query/src/judge/bounds/debits.rs",
+    "proof::scope::word_split": "rust/crates/bounds/src/bound/scope.rs",
+    "proof::scope::sized_split": "rust/crates/bounds/src/bound/scope.rs",
+    "proof::scope::list_injects": "rust/crates/bounds/src/bound/scope.rs",
     "proof::algebra_fold::parts_join": "rust/crates/storage-encoding/src/algebra/fold.rs",
     "proof::algebra_fold::adding_is_lawful": "rust/crates/storage-encoding/src/algebra/fold.rs",
     "proof::algebra_fold::a_sum_folds": "rust/crates/storage-encoding/src/algebra/fold.rs",

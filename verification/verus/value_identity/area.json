@@ -8,6 +8,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::same_value::codes_join": "rust/crates/storage-encoding/src/same_value.rs",
+    "proof::same_value::heads_name_a_tree": "rust/crates/storage-encoding/src/same_value.rs",
+    "proof::same_value::heads_name_members": "rust/crates/storage-encoding/src/same_value.rs",
+    "proof::same_value::all_heads_fit": "rust/crates/storage-encoding/src/same_value.rs",
+    "proof::same_value::member_heads_fit": "rust/crates/storage-encoding/src/same_value.rs",
+    "proof::tree::members_reverse": "rust/crates/storage-encoding/src/tree.rs",
     "proof::identity::Identity::default": "rust/crates/storage-encoding/src/identity.rs",
     "proof::canonical::is_encoding": "rust/crates/value/src/canonical.rs",
     "proof::identity::parts": "rust/crates/storage-encoding/src/identity.rs",

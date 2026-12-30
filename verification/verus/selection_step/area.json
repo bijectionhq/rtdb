@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::selection_step::a_step_keeps_the_answer": "rust/crates/plan/src/selection_step.rs",
     "proof::selection_step::moves_below": "rust/crates/plan/src/selection_step.rs"
   },
   "controls": {

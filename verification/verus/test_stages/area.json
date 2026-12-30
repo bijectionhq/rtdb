@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::test_stages::written_at_most_squared": "rust/crates/plan/src/test_stages.rs",
     "proof::test_stages::by_stage": "rust/crates/plan/src/test_stages.rs",
     "proof::test_stages::held_before": "rust/crates/plan/src/test_stages.rs",
     "proof::test_stages::in_order": "rust/crates/plan/src/test_stages.rs",

@@ -13,6 +13,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::alike_row_names_hold": "verification/verus/value_bytes/laws.rs",
+    "proof::laws::one_row_entry_writing": "verification/verus/value_bytes/laws.rs",
+    "proof::value_bytes::names_listed": "rust/crates/read/src/count_contributors/value_bytes.rs",
     "proof::value_bytes::field_present": "rust/crates/read/src/count_contributors/value_bytes.rs",
     "proof::value_bytes::column_is_sound": "rust/crates/read/src/count_contributors/value_bytes.rs",
     "proof::value_bytes::columns_map_inv": "rust/crates/read/src/count_contributors/value_bytes.rs",

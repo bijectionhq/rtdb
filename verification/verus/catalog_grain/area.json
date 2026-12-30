@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::grain::between_multiples": "rust/crates/format/src/catalog_time/grain.rs",
+    "proof::grain::no_multiple_between": "rust/crates/format/src/catalog_time/grain.rs",
     "proof::time_bounds::Extremes::default": "rust/crates/format/src/time_bounds.rs",
     "proof::time_bounds::RowTimes::default": "rust/crates/format/src/time_bounds.rs",
     "proof::time_bounds::merged": "rust/crates/format/src/time_bounds.rs",

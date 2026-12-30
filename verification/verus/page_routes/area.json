@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::page_routes::rows_grow": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
     "proof::page_routes::Routes::for_reader": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
     "proof::page_routes::Routes::for_erase": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
     "proof::page_routes::every_page": "rust/crates/fold-persisted/src/persisted/page_routes.rs",

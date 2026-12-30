@@ -10,6 +10,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::director::one_place": "rust/crates/cell/src/dues/due_runner/director.rs",
+    "proof::director::tally_of_push": "rust/crates/cell/src/dues/due_runner/director.rs",
+    "proof::director::tally_of_none": "rust/crates/cell/src/dues/due_runner/director.rs",
+    "proof::director::tally_of_sum": "rust/crates/cell/src/dues/due_runner/director.rs",
+    "proof::director::tally_without": "rust/crates/cell/src/dues/due_runner/director.rs",
     "proof::director::Director::new": "rust/crates/cell/src/dues/due_runner/director.rs",
     "proof::director::nothing_runs_at_first": "rust/crates/cell/src/dues/due_runner/director.rs",
     "proof::director::one_of_each": "rust/crates/cell/src/dues/due_runner/director.rs",

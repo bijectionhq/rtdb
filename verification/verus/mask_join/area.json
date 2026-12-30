@@ -11,6 +11,7 @@
     "rust/crates/fold-core/src/erasure/mask.rs"
   ],
   "required_functions": {
+    "proof::join_step::one_more_is_met": "rust/crates/fold-core/src/erasure/join_step.rs",
     "proof::join_step::sooner": "rust/crates/fold-core/src/erasure/join_step.rs",
     "proof::join_step::later": "rust/crates/fold-core/src/erasure/join_step.rs",
     "proof::join_step::further": "rust/crates/fold-core/src/erasure/join_step.rs",

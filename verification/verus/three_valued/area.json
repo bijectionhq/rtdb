@@ -21,6 +21,8 @@
     "production"
   ],
   "required_functions": {
+    "proof::production::a_decided_chain_stays": "rust/crates/scalar/src/truth.rs",
+    "proof::production::a_short_chain": "rust/crates/scalar/src/truth.rs",
     "proof::production::joined": "rust/crates/scalar/src/truth.rs",
     "proof::production::connected": "rust/crates/scalar/src/truth.rs",
     "proof::production::and": "rust/crates/scalar/src/truth.rs",

@@ -12,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::prefix::four_more_bits": "rust/crates/history/src/change_positions/prefix.rs",
     "proof::prefix::Prefix::widest": "rust/crates/history/src/change_positions/prefix.rs",
     "proof::prefix::prefix_step::widens": "rust/crates/history/src/change_positions/prefix_step.rs",
     "proof::prefix::prefix_step::widened": "rust/crates/history/src/change_positions/prefix_step.rs",

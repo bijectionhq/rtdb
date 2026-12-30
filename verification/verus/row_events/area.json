@@ -13,6 +13,9 @@
     "rust/crates/fold-core/src/temporal/repr/point_cell.rs"
   ],
   "required_functions": {
+    "proof::row_ceiling::a_cell_covers": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+    "proof::row_ceiling::its_cell_tells": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+    "proof::row_ceiling::laid_over": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
     "proof::row_step::meet": "rust/crates/fold-core/src/temporal/row_step.rs",
     "proof::row_ceiling::RowCeiling::new": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
     "proof::row_ceiling::RowCeiling::begin": "rust/crates/fold-core/src/temporal/row_ceiling.rs",

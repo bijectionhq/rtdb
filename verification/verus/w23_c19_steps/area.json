@@ -16,6 +16,14 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::retaining_a_page_cannot_make_an_overfull_cache_fit": "verification/verus/w23_c19_steps/laws.rs",
+    "proof::laws::a_subpath_stays_inside_the_page": "verification/verus/w23_c19_steps/laws.rs",
+    "proof::laws::a_second_projection_replaces_the_first": "verification/verus/w23_c19_steps/laws.rs",
+    "proof::laws::refusal_evidence_and_outcome_agree": "verification/verus/w23_c19_steps/laws.rs",
+    "proof::laws::a_whole_unlisted_point_contributes_its_root": "verification/verus/w23_c19_steps/laws.rs",
+    "proof::laws::a_present_object_cannot_be_lost_to_missing_error_handling": "verification/verus/w23_c19_steps/laws.rs",
+    "proof::laws::a_millisecond_is_already_whole_at_microsecond_precision": "verification/verus/w23_c19_steps/laws.rs",
+    "proof::laws::an_unsupported_bound_takes_precedence_over_a_null": "verification/verus/w23_c19_steps/laws.rs",
     "proof::laws::confirmation_sets_the_loss_byte": "verification/verus/w23_c19_steps/laws.rs",
     "proof::source_step::batch_done": "rust/crates/query-scan/src/source_step.rs",
     "proof::source_step::drain_reads": "rust/crates/query-scan/src/source_step.rs",

@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::store_admission_step::a_live_observation_is_within_its_term": "rust/crates/cell/src/store_admission_step.rs",
     "proof::submit_refusal_step::report": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
     "proof::dispatch_step::is_spent": "rust/crates/cell-membership/src/dispatch_step.rs",
     "proof::submit_refusal_step::ordinal": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",

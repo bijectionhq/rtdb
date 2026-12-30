@@ -13,6 +13,7 @@
     "90"
   ],
   "required_functions": {
+    "proof::reach::stamp_is_word": "rust/crates/typed-index/src/seek/reach.rs",
     "proof::laws::posted_entry_recovers_row": "verification/verus/change_reach/laws.rs",
     "proof::primary_key::encode_row_key": "rust/crates/schema/src/model/primary_key.rs",
     "proof::addresses::block_key_of": "rust/crates/bounds/src/bound/addresses.rs",

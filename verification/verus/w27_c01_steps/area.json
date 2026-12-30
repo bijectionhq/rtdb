@@ -15,6 +15,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::opening::joins": "rust/crates/storage-encoding/src/merkle/opening.rs",
+    "proof::opening::cut_is": "rust/crates/storage-encoding/src/merkle/opening.rs",
+    "proof::opening::doubles": "rust/crates/storage-encoding/src/merkle/opening.rs",
     "proof::opening::subtree": "rust/crates/storage-encoding/src/merkle/opening.rs",
     "proof::supervision::supervision_step::is_running": "rust/crates/host/src/driver/supervision_step.rs",
     "proof::supervision::supervision_step::awaits_addresses": "rust/crates/host/src/driver/supervision_step.rs",

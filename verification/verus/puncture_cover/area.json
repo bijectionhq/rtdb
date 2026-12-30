@@ -8,6 +8,10 @@
     "rust/crates/keys/src/keyrings/keyring/format.rs"
   ],
   "required_functions": {
+    "proof::cut::a_leaf_has_one_subtree_at_each_depth": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+    "proof::cut::one_more_node": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+    "proof::cut::one_more_step": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+    "proof::cut::one_more_part": "rust/crates/keys/src/keyrings/ggm/cut.rs",
     "proof::production::apart": "rust/crates/keys/src/keyrings/ggm/apart.rs",
     "proof::an_accepted_cover_derives_no_punctured_leaf": "verification/verus/puncture_cover/proof.rs",
     "proof::path::leaf_index": "rust/crates/keys/src/keyrings/ggm/path.rs",

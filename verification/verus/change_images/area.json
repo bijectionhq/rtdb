@@ -12,6 +12,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::row_changes::on_top_of_the_basis": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::moves::pushed": "rust/crates/index/src/derive/moves.rs",
+    "proof::moves::kept": "rust/crates/index/src/derive/moves.rs",
     "proof::moves::record": "rust/crates/index/src/derive/moves.rs",
     "proof::moves::apply": "rust/crates/index/src/derive/moves.rs",
     "proof::moves::moved": "rust/crates/index/src/derive/moves.rs",

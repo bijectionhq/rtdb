@@ -15,6 +15,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_binding_is_read_back": "verification/verus/w26_c09_steps/laws.rs",
+    "proof::laws::two_reads_never_redate_each_other": "verification/verus/w26_c09_steps/laws.rs",
+    "proof::laws::a_read_redates_once": "verification/verus/w26_c09_steps/laws.rs",
+    "proof::laws::a_taken_record_closes_its_past": "verification/verus/w26_c09_steps/laws.rs",
+    "proof::laws::a_negative_image_agrees_as_its_positive": "verification/verus/w26_c09_steps/laws.rs",
     "proof::plaintext_hold_step::counted_after": "rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs",
     "proof::plaintext_hold_step::redates": "rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs",
     "proof::plaintext_hold_step::looks_at_end": "rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs",

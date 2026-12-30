@@ -10,6 +10,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::stored_values::names_walk": "rust/crates/tx-derive/src/family/stored_values.rs",
     "proof::stored_values::value": "rust/crates/tx-derive/src/family/stored_values.rs",
     "proof::stored_values::copied": "rust/crates/tx-derive/src/family/stored_values.rs",
     "proof::stored_values::words": "rust/crates/tx-derive/src/family/stored_values.rs",

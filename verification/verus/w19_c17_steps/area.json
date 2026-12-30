@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::attachment_step::ext::array32_eq_ext": "rust/crates/fold-core/src/erasure/attachment_step.rs",
     "proof::laws::funded_stream_covers_every_field": "verification/verus/w19_c17_steps/laws.rs",
     "proof::laws::a_wait_kept_for_its_owner_still_has_a_live_entry": "verification/verus/w19_c17_steps/laws.rs",
     "proof::laws::a_successful_retry_clears_the_alarm": "verification/verus/w19_c17_steps/laws.rs",

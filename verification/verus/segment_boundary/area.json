@@ -31,6 +31,7 @@
     "rust/crates/fold-persisted/src/head.rs"
   ],
   "required_functions": {
+    "proof::diagnostics::Diagnostics::blank_fields": "rust/crates/value/src/error/diagnostics.rs",
     "proof::database::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
     "proof::replay_order::admits_entry": "rust/crates/tx/src/replay/replay_order.rs",
     "proof::replay_order::following": "rust/crates/tx/src/replay/replay_order.rs",

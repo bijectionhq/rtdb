@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::word_bits::kept_below": "rust/crates/scalar/src/word_bits.rs",
     "proof::number_set::NumberSet::empty": "rust/crates/gc/src/root_names/number_set.rs",
     "proof::number_set::NumberSet::add": "rust/crates/gc/src/root_names/number_set.rs",
     "proof::number_set::NumberSet::holds": "rust/crates/gc/src/root_names/number_set.rs",

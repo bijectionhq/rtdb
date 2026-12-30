@@ -12,6 +12,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::book::sequences_are_ordered": "rust/crates/tx/src/reservation/book.rs",
+    "proof::book::turns_walk": "rust/crates/tx/src/reservation/book.rs",
     "proof::book::same": "rust/crates/tx/src/reservation/book.rs",
     "proof::book::Ended::ends": "rust/crates/tx/src/reservation/book.rs",
     "proof::ticket::AfterConflict::new": "rust/crates/tx-contract/src/reservation/ticket.rs",

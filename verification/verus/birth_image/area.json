@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::birth_image::forked_decode_ok": "rust/crates/history/src/identity/birth_image.rs",
     "proof::birth_image::digest_reads": "rust/crates/history/src/identity/birth_image.rs",
     "proof::birth_image::terms_read": "rust/crates/history/src/identity/birth_image.rs",
     "proof::birth_image::continues_by_name": "rust/crates/history/src/identity/birth_image.rs",

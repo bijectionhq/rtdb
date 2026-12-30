@@ -11,6 +11,8 @@
     "rust/crates/erase-ledger/src/purge_archive.rs"
   ],
   "required_functions": {
+    "proof::log_census::one_more": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+    "proof::log_census::pushed": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
     "proof::step::publishing": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
     "proof::log_census::is_ascending": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
     "proof::log_census::names": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",

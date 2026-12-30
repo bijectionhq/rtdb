@@ -14,6 +14,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::number::integers_go_by_height": "rust/crates/storage-encoding/src/order/number.rs",
     "proof::join_step::build_side": "rust/crates/query/src/join_step.rs",
     "proof::join_step::left_has_fewer": "rust/crates/query/src/join_step.rs",
     "proof::join_step::literal_rows": "rust/crates/query/src/join_step.rs",

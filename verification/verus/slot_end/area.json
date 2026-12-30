@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::slot_end::sealed_grows": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+    "proof::slot_end::later_grows": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
     "proof::laws::only_a_standing_sample_settles_displacement": "verification/verus/slot_end/laws.rs",
     "proof::admitted_cut::admit": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs",
     "proof::admitted_cut::AdmittedCut::version": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs",

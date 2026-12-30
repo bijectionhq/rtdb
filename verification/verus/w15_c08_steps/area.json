@@ -15,6 +15,14 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_kept_replica_still_follows": "verification/verus/w15_c08_steps/laws.rs",
+    "proof::laws::a_cleared_region_holds_the_file": "verification/verus/w15_c08_steps/laws.rs",
+    "proof::laws::a_mapping_has_one_extent": "verification/verus/w15_c08_steps/laws.rs",
+    "proof::laws::an_ended_lease_serves_nobody": "verification/verus/w15_c08_steps/laws.rs",
+    "proof::laws::a_cut_has_one_origin": "verification/verus/w15_c08_steps/laws.rs",
+    "proof::laws::a_feed_name_is_one_component": "verification/verus/w15_c08_steps/laws.rs",
+    "proof::laws::batches_sum_in_turn": "verification/verus/w15_c08_steps/laws.rs",
+    "proof::plaintext_cache_step::next_page_is_whole": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
     "proof::followers_step::seats": "rust/crates/cell/src/followers/followers_step.rs",
     "proof::followers_step::follows": "rust/crates/cell/src/followers/followers_step.rs",
     "proof::followers_step::counted": "rust/crates/cell/src/followers/followers_step.rs",

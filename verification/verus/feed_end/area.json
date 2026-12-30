@@ -12,6 +12,7 @@
     "erase_marks"
   ],
   "required_functions": {
+    "proof::erase_marks::spanned_by_one_more": "rust/crates/changes/src/changes/erase_marks.rs",
     "proof::feed_end::FeedEnd::at": "rust/crates/changes/src/changes/feed_end.rs",
     "proof::feed_end::feed_end": "rust/crates/changes/src/changes/feed_end.rs",
     "proof::laws::lost_history_is_said_only_below_the_floor": "verification/verus/feed_end/laws.rs",

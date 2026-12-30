@@ -24,6 +24,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::deadline::a_deadline_grows_with_its_bound": "rust/crates/domain/src/lapse/deadline.rs",
     "proof::clock_bounds::ClockBounds::new": "rust/crates/domain/src/lapse/clock_bounds.rs",
     "proof::clock_bounds::ClockBounds::is_valid": "rust/crates/domain/src/lapse/clock_bounds.rs",
     "proof::clock_bounds::ClockBounds::covers": "rust/crates/domain/src/lapse/clock_bounds.rs",

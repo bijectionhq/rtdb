@@ -13,6 +13,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::node_walk::the_stack_holds_the_inputs": "rust/crates/plan/src/node_walk.rs",
+    "proof::node_walk::within_head": "rust/crates/plan/src/node_walk.rs",
     "proof::relation_node::RelationNode::empty_values": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::relation_node::RelationNode::unit_values": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::relation_node::RelationNode::pushdown_barrier": "rust/crates/plan/src/relation/relation_node.rs",

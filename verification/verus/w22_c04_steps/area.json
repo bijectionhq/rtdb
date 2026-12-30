@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::charge::distinct_step": "rust/crates/schema/src/model/charge.rs",
     "proof::schema_step::redeclaration": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
     "proof::schema_step::key_leg": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
     "proof::wire_charge::plus": "rust/crates/value/src/model/charge.rs",

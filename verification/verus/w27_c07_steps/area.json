@@ -13,6 +13,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::matching::a_group_is_reflexive": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::a_group_is_symmetric": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::a_group_is_transitive": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::tree::member_decreases": "rust/crates/storage-encoding/src/tree.rs",
+    "proof::tree::members_are_transitive": "rust/crates/storage-encoding/src/tree.rs",
     "proof::delivery::coverage_end": "rust/crates/changes/src/changes/delivery.rs",
     "proof::delivery::would_truncate": "rust/crates/changes/src/changes/delivery.rs",
     "proof::tree::walk": "rust/crates/storage-encoding/src/tree.rs",

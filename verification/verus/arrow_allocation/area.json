@@ -13,6 +13,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::validity::halved": "rust/crates/ipc/src/validity.rs",
+    "proof::validity::a_byte_counts_its_bits": "rust/crates/ipc/src/validity.rs",
+    "proof::validity::a_masked_byte_counts_its_front": "rust/crates/ipc/src/validity.rs",
+    "proof::validity::one_byte_more": "rust/crates/ipc/src/validity.rs",
     "proof::allocation::addressed": "rust/crates/ipc/src/allocation.rs",
     "proof::allocation::buffer_allocation": "rust/crates/ipc/src/allocation.rs",
     "proof::allocation::copy_aligned": "rust/crates/ipc/src/allocation.rs",

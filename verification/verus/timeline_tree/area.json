@@ -15,6 +15,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::tree::scan_step_take": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::scan_step_child": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::place::one_digit_less": "rust/crates/bounds/src/bound/timeline/place.rs",
+    "proof::place::next_digit": "rust/crates/bounds/src/bound/timeline/place.rs",
+    "proof::place::range_of": "rust/crates/bounds/src/bound/timeline/place.rs",
+    "proof::place::agree_before": "rust/crates/bounds/src/bound/timeline/place.rs",
     "proof::scan::At::digit": "rust/crates/bounds/src/bound/timeline/place.rs",
     "proof::place::Place::free": "rust/crates/bounds/src/bound/timeline/place.rs",
     "proof::place::Place::of": "rust/crates/bounds/src/bound/timeline/place.rs",

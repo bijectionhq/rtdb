@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::page_step::shorter": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+    "proof::page_step::no_earlier": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
     "proof::page_step::names_in_order": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
     "proof::page_step::sweeps": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
     "proof::laws::a_deleted_row_ends_every_posting": "verification/verus/page_step/laws.rs",

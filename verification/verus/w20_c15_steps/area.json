@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::regex_step::percent_unfold": "rust/crates/lang/src/regex_step.rs",
     "proof::authentication_step::membership_edit": "rust/crates/host-config/src/config/authentication_step.rs",
     "proof::decimal_patch::write": "rust/crates/ipc/src/decimal/patch.rs",
     "proof::ipc_decimal_step::write_root": "rust/crates/ipc/src/decimal_step.rs",

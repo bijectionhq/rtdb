@@ -17,6 +17,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::binding::one_key_names_one_row": "rust/crates/read/src/query/binding.rs",
+    "proof::binding::a_joined_text_gives_its_parts": "rust/crates/read/src/query/binding.rs",
     "proof::binding::before_request": "rust/crates/read/src/query/binding.rs",
     "proof::binding::joined": "rust/crates/read/src/query/binding.rs",
     "proof::binding::same_digest": "rust/crates/read/src/query/binding.rs",
