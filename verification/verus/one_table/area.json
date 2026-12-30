@@ -10,6 +10,8 @@
     "proof::laws::persistent_get": "verification/verus/one_table/laws.rs",
     "proof::laws::persistent_edit": "verification/verus/one_table/laws.rs",
     "proof::keyed::first_in_bounds": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::accept_entry": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::first_in_window": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::first_passing": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::laws::ordered_search": "verification/verus/one_table/laws.rs",
     "proof::keyed::alter": "rust/crates/storage-encoding/src/keyed.rs",
@@ -56,6 +58,74 @@
         {
           "file": "verification/verus/one_table/laws.rs",
           "function": "persistent_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_window_rejects_all": {
+      "defect": "Rejects every entry in an unfiltered scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "fn accept_entry<K, V>(_key: &K, _value: &V) -> bool { true }",
+          "replace": "fn accept_entry<K, V>(_key: &K, _value: &V) -> bool { false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "accept_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_window_drops_hit": {
+      "defect": "Reports an empty window even when a key lies within both cuts.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    map.first_where(after, through, accept_entry::<K, V>)",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "first_in_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_window_skips_earlier_key": {
+      "defect": "Allows the scan to skip an earlier eligible entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "between(after, through, other) && other.below(key)",
+          "replace": "between(after, through, other) && other.below(key) && other == *key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "first_in_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_window_misses_last_key": {
+      "defect": "Allows a miss when the inclusive upper endpoint is the only entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "None => forall|other: K| #[trigger] self.held(other) is Some && between(after, through, other)",
+          "replace": "None => forall|other: K| #[trigger] self.held(other) is Some && between(after, through, other) && through != Some(&other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "first_in_window",
           "category": "postcondition not satisfied"
         }
       ]

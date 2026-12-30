@@ -165398,6 +165398,8 @@
         "rtdb_storage_encoding::keyed::conversion::impl&%2::T::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
         "rtdb_storage_encoding::keyed::conversion::impl&%2::T::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
         "rtdb_storage_encoding::keyed::first_in_bounds": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::accept_entry": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::first_in_window": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::first_passing": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::keyed_step::bound": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::keyed_step::bounds": "rust/crates/storage-encoding/src/keyed_step.rs",
@@ -172355,6 +172357,62 @@
           "find": "{ T::clone(key) }",
           "replace": "{ T::clone(&T::clone(key)) }"
         },
+        "keyed_contract_get_misses_live_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::read_value",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "owned(out) == self.held(*key)",
+          "replace": "out is Some ==> owned(out) == self.held(*key)",
+          "defect": "Allows either map to report a miss for a live key."
+        },
+        "keyed_contract_set_forgets_neighbors": {
+          "function": "rtdb_storage_encoding::keyed::change_one",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "ensures forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(key, other, old(self).held(other), Some(made))",
+          "replace": "ensures final(self).held(key) == Some(made)",
+          "defect": "Allows a successful write to erase unrelated entries."
+        },
+        "keyed_contract_take_retains_entry": {
+          "function": "rtdb_storage_encoding::keyed::alter",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "== defined_entry(*key, other, old(self).held(other), None)",
+          "replace": "== old(self).held(other)",
+          "defect": "Returns the previous value without removing it when the callback declines to replace it."
+        },
+        "keyed_contract_holds_misses_member": {
+          "function": "rtdb_storage_encoding::keyed::oracle::held_slots",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "out == self.has(*item)",
+          "replace": "out ==> self.has(*item)",
+          "defect": "Allows membership probes to miss stored items."
+        },
+        "keyed_contract_enter_drops_peer": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_enter_pair",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "== edited_member(other == item, old(self).has(other), false)",
+          "replace": "== (other == item)",
+          "defect": "Allows either set to lose every other member on insertion."
+        },
+        "keyed_contract_leave_drops_peer": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_leave_pair",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "== edited_member(other == *item, old(self).has(other), true)",
+          "replace": "== (other != *item && !old(self).has(other))",
+          "defect": "Flips membership at unrelated keys during removal."
+        },
+        "keyed_contract_none_contains_item": {
+          "function": "rtdb_storage_encoding::keyed::oracle::singleton_cycle",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "forall|item: T| !#[trigger] out.has(item)",
+          "replace": "exists|item: T| #[trigger] out.has(item)",
+          "defect": "Creates a populated group before the first insertion."
+        },
+        "keyed_contract_is_none_misses_empty": {
+          "function": "rtdb_storage_encoding::keyed::oracle::compare_empty",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "!out ==> exists|item: T| self.has(item)",
+          "replace": "!out ==> exists|item: T| !self.has(item)",
+          "defect": "Allows an absent member to justify reporting a nonempty group."
+        },
         "keyed_change_loses_write": {
           "function": "rtdb_storage_encoding::keyed::change_one",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
@@ -172396,6 +172454,34 @@
           "find": "old(set)@.contains(other) && other != *key",
           "replace": "old(set)@.contains(other)",
           "defect": "Claims removal preserves the requested member."
+        },
+        "keyed_window_rejects_all": {
+          "function": "rtdb_storage_encoding::keyed::accept_entry",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "fn accept_entry<K, V>(_key: &K, _value: &V) -> bool { true }",
+          "replace": "fn accept_entry<K, V>(_key: &K, _value: &V) -> bool { false }",
+          "defect": "Rejects every entry in an unfiltered scan."
+        },
+        "keyed_window_drops_hit": {
+          "function": "rtdb_storage_encoding::keyed::first_in_window",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    map.first_where(after, through, accept_entry::<K, V>)",
+          "replace": "    None",
+          "defect": "Reports an empty window even when a key lies within both cuts."
+        },
+        "keyed_window_skips_earlier_key": {
+          "function": "rtdb_storage_encoding::keyed::first_in_window",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "between(after, through, other) && other.below(key)",
+          "replace": "between(after, through, other) && other.below(key) && other == *key",
+          "defect": "Allows the scan to skip an earlier eligible entry."
+        },
+        "keyed_window_misses_last_key": {
+          "function": "rtdb_storage_encoding::keyed::first_in_window",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "None => forall|other: K| #[trigger] self.held(other) is Some && between(after, through, other)",
+          "replace": "None => forall|other: K| #[trigger] self.held(other) is Some && between(after, through, other) && through != Some(&other)",
+          "defect": "Allows a miss when the inclusive upper endpoint is the only entry."
         },
         "keyed_range_discards_first_match": {
           "function": "rtdb_storage_encoding::keyed::first_in_bounds",

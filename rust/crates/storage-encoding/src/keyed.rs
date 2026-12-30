@@ -250,6 +250,29 @@ pub trait Ascending<K: Ordered, V>: Tables<K, V> {
     fn first_where<'a, T: Fn(&K, &V) -> bool>(&'a self, after: Option<&K>, through: Option<&K>, test: T) -> Option<(&'a K, &'a V)>;
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "Only the ordered collection tests use unfiltered scans."))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out))]
+fn accept_entry<K, V>(_key: &K, _value: &V) -> bool { true }
+
+/// An unfiltered scan witnesses the least entry in the window, or that the window is empty.
+#[cfg_attr(not(test), expect(dead_code, reason = "Only the ordered collection tests use unfiltered scans."))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some((key, value)) => {
+            &&& map.held(*key) == Some(*value)
+            &&& between(after, through, *key)
+            &&& forall|other: K| #[trigger] map.held(other) is Some && between(after, through, other)
+                ==> !other.below(key)
+        },
+        None => forall|other: K| #[trigger] map.held(other) is Some ==> !between(after, through, other),
+    },
+))]
+fn first_in_window<'a, K: Ordered, V, M: Ascending<K, V>>(
+    map: &'a M, after: Option<&K>, through: Option<&K>,
+) -> Option<(&'a K, &'a V)> {
+    map.first_where(after, through, accept_entry::<K, V>)
+}
+
 /// A set that says what it holds. One that is only changed makes no promise about a question.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub trait Asked<T>: Contained<T> {
@@ -1175,7 +1198,7 @@ mod tests {
         agrees_table(map, plain);
         for key in oracle::map_probes() {
             let after = oracle::singleton_start(key);
-            let hit = map.first_where(after.as_ref(), Some(&key), |_, _| true);
+            let hit = first_in_window(map, after.as_ref(), Some(&key));
             let lower = map.into_iter().take_while(|(k, _)| oracle::rank_prefix(**k, key, false)).count();
             let through = map.into_iter().take_while(|(k, _)| oracle::rank_prefix(**k, key, true)).count();
             let mut cursor = map.into_iter();
@@ -1237,9 +1260,9 @@ mod tests {
             let hit = map.first_where(after.as_ref(), through.as_ref(), accepts);
             let first_odd = map.first_where(after.as_ref(), through.as_ref(), |_, v| oracle::accepts_value(*v, true));
             let first_even = map.first_where(after.as_ref(), through.as_ref(), |_, v| oracle::accepts_even(*v));
-            let all = map.first_where(after.as_ref(), through.as_ref(), |_, _| true);
+            let all = first_in_window(map, after.as_ref(), through.as_ref());
             let cut = oracle::resume_key(after, oracle::copy_hit(all));
-            let following = map.first_where(cut.as_ref(), through.as_ref(), |_, _| true);
+            let following = first_in_window(map, cut.as_ref(), through.as_ref());
             assert!(oracle::neighbor_keys(oracle::hit_key(all), oracle::hit_key(following), true));
             assert!(oracle::parity_separation(
                 oracle::hit_key(first_odd), oracle::hit_key(first_even), oracle::hit_key(following),
