@@ -11374,6 +11374,7 @@ rust/crates/scalar/src/lawful_keys.rs	clock_policy	verus	keep	r-w1-core	Lift the
 rust/crates/scalar/src/lawful_keys.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/scalar/src/lawful_keys.rs	cold_skip	verus	keep	r-w2-fold	Lift signed microsecond ordering to timestamps for inherited file caps	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	decided_once	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for retry decisions	inferred	active
+rust/crates/scalar/src/lawful_keys.rs	due_report	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps used in due report keys	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	event_time	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for event time projection	design	active
 rust/crates/scalar/src/lawful_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 rust/crates/scalar/src/lawful_keys.rs	family_end	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for family retirement.	design	active
@@ -11958,6 +11959,7 @@ rust/crates/scalar/src/timestamp_order.rs	clock_policy	verus	keep	r-w1-core	Comp
 rust/crates/scalar/src/timestamp_order.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/scalar/src/timestamp_order.rs	cold_skip	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for inherited file caps	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	decided_once	verus	keep	r-w1-core	Compare timestamps by signed microseconds for retry decisions	inferred	active
+rust/crates/scalar/src/timestamp_order.rs	due_report	verus	keep	r-w1-core	Compare deadlines by signed microseconds when ordering due report keys	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	event_time	verus	keep	r-w1-core	Compare timestamps by signed microseconds for event time projection	design	active
 rust/crates/scalar/src/timestamp_order.rs	family_end	verus	keep	r-w1-core	Compare timestamps by signed microseconds for family retirement.	design	active
 rust/crates/scalar/src/timestamp_order.rs	header_image	verus	keep	r-w1-core	Compare timestamps by signed microseconds for continuing frame headers	inferred	active
