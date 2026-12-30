@@ -8,6 +8,8 @@ and every control's `expect` entry names a staged file that still defines that f
 Expected diagnostics use the runner's file, bare function name and category.
 Each control must mutate at least one source and name at least one expected failure.
 Caller sources must resolve for the runner's input hashes but do not stage files for proof or mutation.
+The runner needs a staged proof.rs and reserves the control names baseline and mutants.
+Selected foreign contracts must name staged models defining the registered functions.
 """
 
 import argparse
@@ -41,6 +43,7 @@ def harness_sources(root, area):
     problems = []
     pending = sorted(area.glob("*.rs"))
     sources = {}
+    local_modules = []
     while pending:
         source = pending.pop()
         relative = source.relative_to(root).as_posix()
@@ -59,9 +62,14 @@ def harness_sources(root, area):
                 pending.append(target)
         if source.parent == area:
             stripped = PATH_MOD.sub("", text)
-            for name in PLAIN_MOD.findall(stripped):
-                if not (area / f"{name}.rs").is_file() and not (area / name / "mod.rs").is_file():
-                    problems.append(f"{area.name}: {relative} declares `mod {name};` with no file")
+            local_modules.extend((relative, name) for name in PLAIN_MOD.findall(stripped))
+    folder = area.relative_to(root)
+    if (folder / "proof.rs").as_posix() not in sources:
+        problems.append(f"{area.name}: missing runner entry point proof.rs")
+    for relative, name in local_modules:
+        candidates = (folder / f"{name}.rs", folder / name / "mod.rs")
+        if not any(path.as_posix() in sources for path in candidates):
+            problems.append(f"{area.name}: {relative} declares `mod {name};` with no file staged by the harness")
     return sources, problems
 
 
@@ -70,11 +78,47 @@ def harness_problems(root, area):
     return problems
 
 
+def foreign_problems(root, area, names, sources):
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        return [f"{area.name}: foreign_contracts must be a list of names"]
+    registry = root / "verification/verus/foreign_contracts/leaves.json"
+    try:
+        leaves = json.loads(registry.read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        return [f"{area.name}: cannot read foreign contract registry: {error}"]
+    if not isinstance(leaves, dict):
+        return [f"{area.name}: foreign contract registry must be an object"]
+    problems = []
+    for name in names:
+        context = f"{area.name}: foreign contract {name}"
+        if name not in leaves:
+            problems.append(f"{context} is not registered")
+            continue
+        leaf = leaves[name]
+        if not isinstance(leaf, dict) or not isinstance(leaf.get("model"), str):
+            problems.append(f"{context} has no valid model path")
+            continue
+        model = leaf["model"]
+        if model not in sources:
+            problems.append(f"{context} model {model} is not staged by the harness")
+            continue
+        functions = leaf.get("functions")
+        if not isinstance(functions, list) or not functions or not all(isinstance(f, str) and f.strip() for f in functions):
+            problems.append(f"{context} requires a nonempty list of model function names")
+            continue
+        for function in functions:
+            if not defines_function(sources[model], function):
+                problems.append(f"{context} function {function} is not defined in {model}")
+    return problems
+
+
 def area_problems(root, manifest):
     root = root.resolve()
     area = manifest.parent
     config = json.loads(manifest.read_text())
     sources, problems = harness_sources(root, area)
+    if config.get("foreign_contracts"):
+        problems.extend(foreign_problems(root, area, config["foreign_contracts"], sources))
 
     for caller in config.get("caller_sources", []):
         if Path(caller).is_absolute() or not (root / caller).resolve().is_relative_to(root):
@@ -118,6 +162,8 @@ def area_problems(root, manifest):
         return True
 
     for control, spec in config.get("controls", {}).items():
+        if control in ("baseline", "mutants"):
+            problems.append(f"{area.name}: control name {control} is reserved by the runner")
         mutations = spec.get("mutate")
         expectations = spec.get("expect")
         if not mutations:
@@ -339,6 +385,40 @@ class BindingTests(unittest.TestCase):
             self.rewrite_manifest(area, lambda manifest: manifest.update(controls={}))
             self.assertTrue(any("has no mutation control" in p for p in check(root)))
 
+    def test_control_cannot_replace_a_runner_case(self):
+        for reserved in ("baseline", "mutants"):
+            with self.subTest(reserved=reserved), tempfile.TemporaryDirectory() as directory:
+                root, area, _ = self.fixture(directory)
+                self.rewrite_manifest(area, lambda manifest: manifest["controls"].update(
+                    {reserved: manifest["controls"]["flip"]},
+                ))
+                self.assertEqual(check(root), [f"sample: control name {reserved} is reserved by the runner"])
+
+    def test_foreign_contract_resolves_each_function_in_its_staged_model(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, source = self.fixture(directory)
+            self.rewrite_manifest(area, lambda manifest: manifest.update(foreign_contracts=["decision"]))
+            registry = area.parent / "foreign_contracts" / "leaves.json"
+            registry.parent.mkdir()
+            self.assertTrue(any("cannot read foreign contract registry" in p for p in check(root)))
+            registry.write_text("{}")
+            self.assertEqual(check(root), ["sample: foreign contract decision is not registered"])
+            leaf = {"model": self.SOURCE, "functions": ["decide"]}
+            registry.write_text(json.dumps({"decision": leaf}))
+            self.assertEqual(check(root), [])
+            leaf["functions"].append("decide_law")
+            registry.write_text(json.dumps({"decision": leaf}))
+            self.assertEqual(check(root), [
+                f"sample: foreign contract decision function decide_law is not defined in {self.SOURCE}",
+            ])
+            other = source.with_name("other.rs")
+            other.write_text(source.read_text())
+            leaf["model"] = other.relative_to(root).as_posix()
+            registry.write_text(json.dumps({"decision": leaf}))
+            self.assertEqual(check(root), [
+                f"sample: foreign contract decision model {leaf['model']} is not staged by the harness",
+            ])
+
     def test_empty_control_fails_even_alongside_a_bound_control(self):
         with tempfile.TemporaryDirectory() as directory:
             root, area, _ = self.fixture(directory)
@@ -430,6 +510,25 @@ class BindingTests(unittest.TestCase):
             root, area, _ = self.fixture(directory)
             (area / "laws.rs").unlink()
             self.assertTrue(any("`mod laws;` with no file" in p for p in check(root)))
+
+    def test_renamed_entry_point_still_stages_sources_but_cannot_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(directory)
+            (area / "proof.rs").rename(area / "other.rs")
+            self.assertEqual(check(root), ["sample: missing runner entry point proof.rs"])
+
+    def test_nested_module_must_be_staged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(directory)
+            (area / "nested").mkdir()
+            (area / "nested/mod.rs").write_text("fn helper() {}")
+            harness = area / "proof.rs"
+            harness.write_text(harness.read_text() + "mod nested;\n")
+            self.assertEqual(check(root), [
+                "sample: verification/verus/sample/proof.rs declares `mod nested;` with no file staged by the harness",
+            ])
+            harness.write_text(harness.read_text().replace("mod nested;", '#[path = "nested/mod.rs"]\nmod nested;'))
+            self.assertEqual(check(root), [])
 
 
 def main():
