@@ -936,6 +936,184 @@ pub use core::option::Option as AmbientAlias;
         self.assertEqual(rec[CRATE], (frozenset({(FILE, 3)}), 0))
         self.assertEqual(rec[sibling], (frozenset({(sib_file, 1)}), 0))
 
+    def test_vir_cache_opt_in_and_preserves_rustc_wrapper(self):
+        tools = {
+            "verus-vir-cache": "/usr/local/bin/verus-vir-cache",
+            "verus-z3-cache": "/usr/local/bin/verus-z3-cache",
+            "z3": "/usr/local/bin/z3",
+        }
+        with patch.object(in_place.shutil, "which", side_effect=tools.get):
+            with patch.dict(in_place.os.environ, {"RUSTC_WRAPPER": "sccache"}, clear=True):
+                env = in_place.verus_env()
+                self.assertEqual(env["RUSTC_WRAPPER"], "sccache")
+                self.assertNotIn("VERUS_VIR_CACHE_BIN", env)
+                self.assertNotIn("VERUS_RUST_VERIFY_WRAPPER", env)
+            with patch.dict(in_place.os.environ, {
+                "RUSTC_WRAPPER": "sccache",
+                "BIJECTION_VIR_CACHE_ENABLE": "1",
+                "BIJECTION_Z3_CACHE_DISABLE": "1",
+            }, clear=True):
+                env = in_place.verus_env()
+                self.assertEqual(env["RUSTC_WRAPPER"], "sccache")
+                self.assertEqual(env["VERUS_VIR_CACHE_BIN"], "/usr/local/bin/verus-vir-cache")
+                self.assertEqual(env["VERUS_RUST_VERIFY_WRAPPER"], "/usr/local/bin/verus-vir-cache")
+                self.assertNotIn("VERUS_Z3_PATH", env)
+            with patch.dict(in_place.os.environ, {
+                "BIJECTION_VIR_CACHE_ENABLE": "1",
+                "BIJECTION_VIR_CACHE_DISABLE": "1",
+            }, clear=True):
+                env = in_place.verus_env()
+                self.assertNotIn("VERUS_VIR_CACHE_BIN", env)
+
+    def test_schema_v7_alpha_canonical_invariance_and_invalidation(self):
+        self.assertEqual(in_place.SCHEMA, 6)
+        with patch.dict(in_place.os.environ, {}, clear=False):
+            in_place.os.environ.pop("BIJECTION_VERUS_SCHEMA", None)
+            self.assertEqual(in_place.write_schema(), 6)
+        with patch.dict(in_place.os.environ, {"BIJECTION_VERUS_SCHEMA": "7"}):
+            self.assertEqual(in_place.write_schema(), 7)
+
+        base_src = """#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (n < 8)))]
+pub fn small(n: u8) -> bool {
+    let mut tmp: u8 = n;
+    for i in 0..1 {
+        tmp = tmp + i;
+    }
+    tmp < 8
+}
+
+pub fn helper(a: u8) -> u8 {
+    let x = a + 1;
+    x
+}
+
+#[cfg(test)]
+mod unit_tests {
+    fn t() { assert_eq!(1, 1); }
+}
+
+#[cfg(not(verus_keep_ghost))]
+pub fn host_only() -> u8 { 42 }
+"""
+        (self.root / FILE).write_text(base_src)
+        snap0 = in_place.Snapshot(self.root, CRATE, schema=7)
+
+        # (a) Local & parameter rename preserves v7 digests.
+        renamed = base_src.replace("(n < 8)", "(count < 8)").replace("small(n: u8)", "small(count: u8)").replace(
+            "let mut tmp: u8 = n;\n    for i in 0..1 {\n        tmp = tmp + i;\n    }\n    tmp < 8",
+            "let mut cur: u8 = count;\n    for step in 0..1 {\n        cur = cur + step;\n    }\n    cur < 8",
+        ).replace(
+            "helper(a: u8) -> u8 {\n    let x = a + 1;\n    x\n}",
+            "helper(val: u8) -> u8 {\n    let res = val + 1;\n    res\n}",
+        )
+        (self.root / FILE).write_text(renamed)
+        snap_a = in_place.Snapshot(self.root, CRATE, schema=7)
+        self.assertEqual(snap_a.modules["rule"], snap0.modules["rule"])
+        self.assertEqual(snap_a.interface, snap0.interface)
+        self.assertEqual(snap_a.source, snap0.source)
+        self.assertEqual(snap_a.indexes["rule"].bodies, snap0.indexes["rule"].bodies)
+
+        # (b) Reordering two independent functions preserves v7 digests.
+        reordered = """pub fn helper(a: u8) -> u8 {
+    let x = a + 1;
+    x
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (n < 8)))]
+pub fn small(n: u8) -> bool {
+    let mut tmp: u8 = n;
+    for i in 0..1 {
+        tmp = tmp + i;
+    }
+    tmp < 8
+}
+
+#[cfg(test)]
+mod unit_tests {
+    fn t() { assert_eq!(1, 1); }
+}
+
+#[cfg(not(verus_keep_ghost))]
+pub fn host_only() -> u8 { 42 }
+"""
+        (self.root / FILE).write_text(reordered)
+        snap_b = in_place.Snapshot(self.root, CRATE, schema=7)
+        self.assertEqual(snap_b.modules["rule"], snap0.modules["rule"])
+        self.assertEqual(snap_b.interface, snap0.interface)
+        self.assertEqual(snap_b.source, snap0.source)
+
+        # (c) Editing #[cfg(test)] and #[cfg(not(verus_keep_ghost))] preserves v7 digests.
+        (self.root / FILE).write_text(base_src.replace("assert_eq!(1, 1);", "assert_eq!(2, 2);").replace("42", "99"))
+        snap_c = in_place.Snapshot(self.root, CRATE, schema=7)
+        self.assertEqual(snap_c.modules["rule"], snap0.modules["rule"])
+        self.assertEqual(snap_c.interface, snap0.interface)
+        self.assertEqual(snap_c.source, snap0.source)
+
+        # (d) Real logic change invalidates v7 digests.
+        (self.root / FILE).write_text(base_src.replace("tmp < 8", "tmp < 9"))
+        snap_d = in_place.Snapshot(self.root, CRATE, schema=7)
+        self.assertNotEqual(snap_d.modules["rule"], snap0.modules["rule"])
+        self.assertNotEqual(snap_d.source, snap0.source)
+        self.assertNotEqual(snap_d.indexes["rule"].bodies, snap0.indexes["rule"].bodies)
+
+        # Opt-in write at schema 7 and seamless read when BIJECTION_VERUS_SCHEMA is unset.
+        (self.root / FILE).write_text(base_src)
+        with patch.dict(in_place.os.environ, {"BIJECTION_VERUS_SCHEMA": "7"}):
+            self.stamp()
+        doc = in_place.json.loads(self.kept.read_text())
+        self.assertEqual(doc["schema"], 7)
+        with patch.dict(in_place.os.environ, {}, clear=False):
+            in_place.os.environ.pop("BIJECTION_VERUS_SCHEMA", None)
+            (self.root / FILE).write_text(renamed)
+            self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE][1], 0)
+            (self.root / FILE).write_text(base_src.replace("tmp < 8", "tmp < 9"))
+            self.assertGreater(in_place.recorded(self.root, self.kept)[CRATE][1], 0)
+
+    def test_smt_controls_dispatch_and_fallback(self):
+        c_lit = {"function": "rtdb_small::rule::small", "file": FILE, "find": "n < 8", "replace": "n < 9"}
+        c_struct = {"function": "rtdb_small::rule::small", "file": FILE, "find": "n < 8", "replace": "if n == 0 { false } else { n < 8 }"}
+        self.assertEqual(in_place.classify_smt_control(c_lit), "smt-eligible")
+        self.assertEqual(in_place.classify_smt_control(c_struct), "requires-verus")
+
+        smt_dir = self.root / "smt-dump"
+        smt_dir.mkdir()
+        self.entry["controls"] = {"lit": c_lit, "struct": c_struct}
+
+        fake_report = in_place.json.dumps({"smt_checked": 1, "smt_killed": ["lit"], "smt_survived": [], "fallback_verus": []})
+        verus_called = []
+
+        def fake_control(root, crate, entry, name, *, solver, target=None):
+            verus_called.append(name)
+            return True
+
+        with patch.object(in_place, "smt_control_tool", return_value="/bin/verus-control-smt"), \
+                patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, fake_report, "")), \
+                patch.object(in_place, "control", side_effect=fake_control):
+            passed = in_place.run_controls(
+                self.root, CRATE, self.entry, ["lit", "struct"],
+                in_place.Solver(smt_controls=True), 1, smt_dir=smt_dir,
+            )
+        self.assertEqual(passed, {"lit", "struct"})
+        self.assertEqual(verus_called, ["struct"])
+
+        # execute() passes --log smt and BIJECTION_Z3_DUMP_SMT_DIR when smt_dump_dir is set.
+        calls = []
+
+        def fake_exec(cmd, **kwargs):
+            calls.append((list(cmd), kwargs.get("env", {})))
+            return subprocess.CompletedProcess(cmd, 0, "ok\n", "")
+
+        with patch.dict(in_place.os.environ, {"BIJECTION_Z3_CACHE_DISABLE": "1", "BIJECTION_VERUS_ONLINE": "1"}, clear=True), \
+                patch.object(subprocess, "run", side_effect=fake_exec):
+            in_place.execute(
+                self.root, CRATE, self.entry, "--verify-root",
+                solver=in_place.Solver(smt_controls=True, smt_dump_dir=str(smt_dir)),
+            )
+        cmd, env = calls[-1]
+        self.assertIn("--log", cmd)
+        self.assertEqual(cmd[cmd.index("--log") + 1], "smt")
+        self.assertEqual(env["BIJECTION_Z3_DUMP_SMT_DIR"], str(smt_dir))
+
 
 if __name__ == "__main__":
     unittest.main()

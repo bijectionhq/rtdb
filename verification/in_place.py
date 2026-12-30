@@ -156,19 +156,33 @@ def require_one_commit() -> str:
     return re.search(r"^\s*Version: (\S+)", version, re.M)[1]
 
 
+def vir_cache_wrapper(env: dict[str, str] | None = None) -> str | None:
+    """Locate `verus-vir-cache` when opted in via BIJECTION_VIR_CACHE_ENABLE=1 and not disabled."""
+    active = os.environ if env is None else env
+    if active.get("BIJECTION_VIR_CACHE_DISABLE") == "1" or active.get("BIJECTION_VIR_CACHE_ENABLE") != "1":
+        return None
+    if explicit := active.get("VERUS_VIR_CACHE_BIN"):
+        return explicit
+    found = shutil.which("verus-vir-cache") or shutil.which(str(Path.home() / ".local/bin/verus-vir-cache"))
+    return str(Path(found).absolute()) if found else None
+
+
 def verus_env() -> dict[str, str]:
     env = os.environ.copy()
-    if env.get("BIJECTION_Z3_CACHE_DISABLE") == "1" or "VERUS_Z3_PATH" in env:
-        return env
-    wrapper = shutil.which("verus-z3-cache") or shutil.which(str(Path.home() / ".local/bin/verus-z3-cache"))
-    if wrapper:
-        env["VERUS_Z3_PATH"] = str(Path(wrapper).absolute())
-        if "VERUS_REAL_Z3_PATH" not in env:
-            tool = shutil.which("cargo-verus") or shutil.which("verus")
-            sibling = shutil.which(str(Path(tool).resolve().with_name("z3"))) if tool else None
-            real = sibling or shutil.which("z3")
-            if real and Path(real).resolve() != Path(wrapper).resolve():
-                env["VERUS_REAL_Z3_PATH"] = str(Path(real).absolute())
+    if env.get("BIJECTION_Z3_CACHE_DISABLE") != "1" and "VERUS_Z3_PATH" not in env:
+        wrapper = shutil.which("verus-z3-cache") or shutil.which(str(Path.home() / ".local/bin/verus-z3-cache"))
+        if wrapper:
+            env["VERUS_Z3_PATH"] = str(Path(wrapper).absolute())
+            if "VERUS_REAL_Z3_PATH" not in env:
+                tool = shutil.which("cargo-verus") or shutil.which("verus")
+                sibling = shutil.which(str(Path(tool).resolve().with_name("z3"))) if tool else None
+                real = sibling or shutil.which("z3")
+                if real and Path(real).resolve() != Path(wrapper).resolve():
+                    env["VERUS_REAL_Z3_PATH"] = str(Path(real).absolute())
+    if vir := vir_cache_wrapper(env):
+        # Configure VIR cache wrapper hooks without touching cargo-verus's own RUSTC_WRAPPER.
+        env.setdefault("VERUS_VIR_CACHE_BIN", vir)
+        env.setdefault("VERUS_RUST_VERIFY_WRAPPER", vir)
     return env
 
 
@@ -176,6 +190,8 @@ def verus_env() -> dict[str, str]:
 class Solver:
     spinoff_all: bool | None = None
     num_threads: int | None = None
+    smt_controls: bool | None = None
+    smt_dump_dir: str | None = None
 
     def flags(self, env: dict[str, str]) -> list[str]:
         isolate = self.spinoff_all
@@ -220,6 +236,9 @@ def execute(root: Path, crate: str, entry: dict, *arguments: str, solver: Solver
     env = verus_env()
     target = target_dir(root, crate)
     flags = [] if "--no-verify" in arguments else solver.flags(env)
+    if "--no-verify" not in arguments and solver.smt_dump_dir:
+        env["BIJECTION_Z3_DUMP_SMT_DIR"] = solver.smt_dump_dir
+        flags = [*flags, "--log", "smt"]
     use_offline = verus_workspace.offline_enabled(env)
     clean_cmd = ["cargo", f"+{RUST}", "clean", "--locked", "--package", name, "--target-dir",
                  f"{target}/verus-partial"]  # where `focus` puts what it builds
@@ -518,7 +537,15 @@ def verify(root: Path, crate: str, entry: dict, required: dict, *flags: str, sol
 
 
 SCHEMA = 6
-SUPPORTED_SCHEMAS = (0, 2, 3, 4, 5, 6)
+SUPPORTED_SCHEMAS = (0, 2, 3, 4, 5, 6, 7)
+
+
+def write_schema(env: dict[str, str] | None = None) -> int:
+    """Return the active write schema: 7 when BIJECTION_VERUS_SCHEMA=7, else default SCHEMA (6)."""
+    source = os.environ if env is None else env
+    return 7 if source.get("BIJECTION_VERUS_SCHEMA") == "7" else SCHEMA
+
+
 WORD = re.compile(r"[A-Za-z0-9_]+")
 IDENT_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 RUST_KEYWORDS = frozenset({
@@ -533,6 +560,7 @@ RAW = re.compile(r'(?<![A-Za-z0-9_])[bc]?r(#*)"')
 QUOTE = re.compile(r'''(?<![A-Za-z0-9_])(?:[bc]"|b')|"|'(?=\\|[^']')''')
 CLOSE = {"(": ")", "[": "]", "{": "}"}
 TEST = ["#", "[", "cfg", "(", "test", ")", "]"]
+NOT_VERUS_CFG = ["#", "[", "cfg", "(", "not", "(", "verus_keep_ghost", ")", ")", "]"]
 
 
 def rust_tokens(source: str) -> list[str]:
@@ -681,7 +709,39 @@ def normalize_private_uses(tokens: list[str]) -> list[str]:
     return result
 
 
-def live_tokens(source: str, *, schema=SCHEMA) -> list[str]:
+def strip_non_verus_cfg_items(tokens: list[str]) -> list[str]:
+    """Drop items gated by #[cfg(test)] or #[cfg(not(verus_keep_ghost))]."""
+    if "cfg" not in tokens:
+        return tokens
+    pairs = brackets(tokens)
+    if not pairs:
+        return tokens
+    kept, i = [], 0
+    while i < len(tokens):
+        if tokens[i] == "#":
+            if tokens[i:i + 7] == TEST:
+                i += 7
+            elif tokens[i:i + 10] == NOT_VERUS_CFG:
+                i += 10
+            else:
+                kept.append(tokens[i])
+                i += 1
+                continue
+            while tokens[i:i + 2] == ["#", "["] and (i + 1) in pairs:
+                i = pairs[i + 1] + 1
+            while i < len(tokens) and tokens[i] not in (";", "{", "}"):
+                i = pairs[i] + 1 if tokens[i] in ("(", "[") and i in pairs else i + 1
+            if i < len(tokens) and tokens[i] in (";", "{"):
+                i = pairs[i] + 1 if tokens[i] == "{" and i in pairs else i + 1
+            continue
+        kept.append(tokens[i])
+        i += 1
+    return kept
+
+
+def live_tokens(source: str, *, schema=None) -> list[str]:
+    if schema is None:
+        schema = write_schema()
     tokens = rust_tokens(source)
     pairs = brackets(tokens)
     live = []
@@ -702,6 +762,8 @@ def live_tokens(source: str, *, schema=SCHEMA) -> list[str]:
         else:
             i = pairs[i] + 1 if tokens[i] == "{" else i + 1
     # Outer attributes separate import runs even when the attribute itself is ignored.
+    if schema >= 7:
+        return normalize_private_uses(strip_non_verus_cfg_items(strip_ignored_rust_attrs(live)))
     return strip_ignored_rust_attrs(normalize_private_uses(live)) if schema >= 5 else live
 
 
@@ -1198,8 +1260,332 @@ def referenced_dep_digests(root: Path, own_tokens: dict[Path, list[str]], dep_li
     return deps_hash_input, used_deps
 
 
-def index_module(mod: str, files: dict[str, list[str]], *, schema=SCHEMA) -> ModuleIndex:
-    version = 5 if schema >= 5 else max(4, schema)
+_ALPHA_EXCLUDED = frozenset({
+    "self", "Self", "_",
+    "bool", "char", "str",
+    "u8", "u16", "u32", "u64", "u128", "usize",
+    "i8", "i16", "i32", "i64", "i128", "isize",
+    "f32", "f64", "int", "nat",
+}) | RUST_KEYWORDS
+
+_FN_LEADING_QUALIFIERS = frozenset({
+    "async", "unsafe", "const", "default", "open", "closed", "spec", "proof",
+    "exec", "broadcast", "uninterp", "tracked", "ghost", "axiom", "safe",
+})
+
+
+def _is_bindable_local(tok: str) -> bool:
+    return bool(IDENT_WORD.fullmatch(tok)) and tok not in _ALPHA_EXCLUDED and not tok[0].isupper()
+
+
+def _skip_generics(tokens: list[str], pairs: dict[int, int], idx: int) -> int:
+    if idx >= len(tokens) or tokens[idx] != "<":
+        return idx
+    depth = 0
+    i = idx
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in ("(", "[", "{") and i in pairs:
+            i = pairs[i] + 1
+            continue
+        if tok == "<":
+            depth += 1
+        elif tok == ">":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return idx
+
+
+def alpha_normalize_fn_tokens(tokens: list[str]) -> list[str]:
+    """Schema v7 alpha-normalization of parameter and simple local variable names -> $v0, $v1, ..."""
+    n = len(tokens)
+    if n < 4 or "fn" not in tokens:
+        return list(tokens)
+    pairs = brackets(tokens)
+    if not pairs:
+        return list(tokens)
+
+    i = 0
+    while i < n:
+        if tokens[i:i + 2] == ["#", "["] and (i + 1) in pairs:
+            i = pairs[i + 1] + 1
+        elif tokens[i] == "pub":
+            i += 1
+            if i < n and tokens[i] == "(" and i in pairs:
+                i = pairs[i] + 1
+        elif tokens[i] == "extern":
+            i += 1
+            if i < n and tokens[i].startswith('"'):
+                i += 1
+        elif tokens[i] in _FN_LEADING_QUALIFIERS:
+            i += 1
+        else:
+            break
+    if i >= n or tokens[i] != "fn" or i + 1 >= n or not IDENT_WORD.fullmatch(tokens[i + 1]):
+        return list(tokens)
+
+    fn_idx = i
+    fn_name = tokens[fn_idx + 1]
+    j = _skip_generics(tokens, pairs, fn_idx + 2)
+    if j >= n or tokens[j] != "(" or j not in pairs:
+        return list(tokens)
+    param_open, param_close = j, pairs[j]
+    body_open = body_start(tokens, pairs, fn_idx)
+    body_close = pairs[body_open] if body_open is not None and body_open in pairs else None
+
+    bound_order: list[str] = []
+    seen_bound: set[str] = set()
+    param_ident_positions: set[int] = set()
+
+    def record_binding(name: str) -> None:
+        if name not in seen_bound:
+            seen_bound.add(name)
+            bound_order.append(name)
+
+    seg_start = param_open + 1
+    p = seg_start
+    while p <= param_close:
+        if p == param_close or tokens[p] == ",":
+            k = seg_start
+            while k < p and tokens[k:k + 2] == ["#", "["] and (k + 1) in pairs:
+                k = pairs[k + 1] + 1
+            while k < p and tokens[k] in ("mut", "ref", "ghost", "tracked"):
+                k += 1
+            if (k + 1 < p and _is_bindable_local(tokens[k]) and tokens[k] != fn_name
+                    and tokens[k + 1] == ":" and tokens[k + 1:k + 3] != [":", ":"]):
+                record_binding(tokens[k])
+                param_ident_positions.add(k)
+            seg_start = p + 1
+            p += 1
+        elif tokens[p] in CLOSE and p in pairs:
+            p = pairs[p] + 1
+        else:
+            p += 1
+
+    if body_open is not None and body_close is not None:
+        k = body_open + 1
+        while k < body_close:
+            tok = tokens[k]
+            if tok == "let":
+                m = k + 1
+                while m < body_close and tokens[m] in ("mut", "ghost", "tracked", "ref"):
+                    m += 1
+                if (m < body_close and _is_bindable_local(tokens[m]) and tokens[m] != fn_name
+                        and m + 1 < body_close and tokens[m + 1] in ("=", ":", ";")):
+                    record_binding(tokens[m])
+            elif tok == "for":
+                if (k + 2 < body_close and tokens[k + 2] == "in"
+                        and _is_bindable_local(tokens[k + 1]) and tokens[k + 1] != fn_name):
+                    record_binding(tokens[k + 1])
+            k += 1
+
+    if not bound_order:
+        return list(tokens)
+
+    colliding: set[str] = {fn_name}
+    for k, tok in enumerate(tokens):
+        if not IDENT_WORD.fullmatch(tok):
+            continue
+        if k >= 2 and tokens[k - 2:k] == [":", ":"]:
+            colliding.add(tok)
+        elif k >= 1 and tokens[k - 1] == "." and not (k >= 2 and tokens[k - 2] == "."):
+            colliding.add(tok)
+
+    if body_open is not None and body_close is not None:
+        bstack = ["{"]
+        for k in range(body_open + 1, body_close):
+            tok = tokens[k]
+            if tok in CLOSE:
+                bstack.append(tok)
+            elif tok in (")", "]", "}"):
+                if bstack:
+                    bstack.pop()
+            elif (bstack and bstack[-1] == "{" and IDENT_WORD.fullmatch(tok)
+                    and k + 1 < body_close and tokens[k + 1] == ":"
+                    and tokens[k + 1:k + 3] != [":", ":"]
+                    and tokens[k - 1] in ("{", ",")):
+                colliding.add(tok)
+
+    mapping: dict[str, str] = {}
+    for name in bound_order:
+        if name not in colliding:
+            mapping[name] = f"$v{len(mapping)}"
+    if not mapping:
+        return list(tokens)
+
+    out = list(tokens)
+
+    def can_replace(idx: int) -> bool:
+        tok = tokens[idx]
+        if tok not in mapping:
+            return False
+        if idx > 0 and tokens[idx - 1] == "." and not (idx >= 2 and tokens[idx - 2] == "."):
+            return False
+        if idx >= 2 and tokens[idx - 2:idx] == [":", ":"]:
+            return False
+        if idx + 2 < n and tokens[idx + 1:idx + 3] == [":", ":"]:
+            return False
+        if idx + 1 < n and tokens[idx + 1] in ("(", "!"):
+            return False
+        if (body_open is not None and body_close is not None and body_open < idx < body_close
+                and idx + 1 < body_close and tokens[idx + 1] == ":"
+                and tokens[idx + 1:idx + 3] != [":", ":"]
+                and tokens[idx - 1] in ("{", ",")):
+            return False
+        return True
+
+    for idx in param_ident_positions:
+        if tokens[idx] in mapping:
+            out[idx] = mapping[tokens[idx]]
+
+    a = 0
+    while a < fn_idx:
+        if tokens[a] == "verus_spec" and a + 1 < fn_idx and tokens[a + 1] == "(" and (a + 1) in pairs:
+            end_spec = pairs[a + 1]
+            for s in range(a + 2, end_spec):
+                if can_replace(s):
+                    out[s] = mapping[tokens[s]]
+            a = end_spec + 1
+            continue
+        a += 1
+
+    for idx in range(param_close + 1, n):
+        if can_replace(idx):
+            out[idx] = mapping[tokens[idx]]
+    return out
+
+
+def _has_dropped_cfg_attr(tokens: list[str], pairs: dict[int, int]) -> bool:
+    i = 0
+    while i < len(tokens) and tokens[i:i + 2] == ["#", "["] and (i + 1) in pairs:
+        end = pairs[i + 1] + 1
+        attr = tokens[i:end]
+        if attr == TEST or attr == NOT_VERUS_CFG:
+            return True
+        i = end
+    return False
+
+
+def _alpha_normalize_ambient_item(tokens: list[str]) -> list[str]:
+    if "fn" not in tokens:
+        return list(tokens)
+    pairs = brackets(tokens)
+    if not pairs:
+        return list(tokens)
+    i = 0
+    while i < len(tokens):
+        if tokens[i:i + 2] == ["#", "["] and (i + 1) in pairs:
+            i = pairs[i + 1] + 1
+        elif tokens[i] == "pub":
+            i += 1
+            if i < len(tokens) and tokens[i] == "(" and i in pairs:
+                i = pairs[i] + 1
+        elif tokens[i] == "extern":
+            i += 1
+            if i < len(tokens) and tokens[i].startswith('"'):
+                i += 1
+        elif tokens[i] in _FN_LEADING_QUALIFIERS:
+            i += 1
+        else:
+            break
+    if i < len(tokens) and tokens[i] == "fn":
+        return alpha_normalize_fn_tokens(tokens)
+    if i < len(tokens) and tokens[i] == "impl":
+        m = i + 1
+        while m < len(tokens) and tokens[m] not in ("{", ";"):
+            m = pairs[m] + 1 if tokens[m] in ("(", "[") and m in pairs else m + 1
+        if m < len(tokens) and tokens[m] == "{" and m in pairs:
+            close_brace = pairs[m]
+            out = list(tokens[:m + 1])
+            k = m + 1
+            while k < close_brace:
+                item_start = k
+                while k < close_brace and tokens[k:k + 2] == ["#", "["] and (k + 1) in pairs:
+                    k = pairs[k + 1] + 1
+                q = k
+                while q < close_brace:
+                    if tokens[q] == "pub":
+                        q += 1
+                        if q < close_brace and tokens[q] == "(" and q in pairs:
+                            q = pairs[q] + 1
+                    elif tokens[q] == "extern":
+                        q += 1
+                        if q < close_brace and tokens[q].startswith('"'):
+                            q += 1
+                    elif tokens[q] in _FN_LEADING_QUALIFIERS:
+                        q += 1
+                    else:
+                        break
+                if q < close_brace and tokens[q] == "fn":
+                    body = body_start(tokens, pairs, q)
+                    if body is not None and body < close_brace and body in pairs:
+                        end = pairs[body] + 1
+                    else:
+                        end = q + 1
+                        while end < close_brace and tokens[end] != ";":
+                            end = pairs[end] + 1 if tokens[end] in CLOSE and end in pairs else end + 1
+                        end = min(close_brace, end + 1)
+                    out.extend(alpha_normalize_fn_tokens(tokens[item_start:end]))
+                    k = max(end, k + 1)
+                else:
+                    step = pairs[k] + 1 if k < close_brace and tokens[k] in CLOSE and k in pairs else k + 1
+                    out.extend(tokens[item_start:min(step, close_brace)])
+                    k = max(step, k + 1)
+            out.extend(tokens[close_brace:])
+            return out
+    return list(tokens)
+
+
+def canonical_module_items_v7(tokens: list[str]) -> list[tuple[str, str, str]]:
+    """Partition v5/v7 tokens into canonical sorted (item_kind, item_name, item_sha256) tuples."""
+    cleaned = strip_non_verus_cfg_items(tokens)
+    ambient, named = dep_file_items(cleaned)
+    items: list[tuple[str, str, str]] = []
+    for item_key, item_toks in ambient:
+        item_pairs = brackets(item_toks)
+        if item_pairs and _has_dropped_cfg_attr(item_toks, item_pairs):
+            continue
+        prefix, _, _ = item_key.rpartition("ambient#")
+        norm_toks = _alpha_normalize_ambient_item(item_toks)
+        items.append((f"{prefix}ambient", "", sha("\x1f".join(norm_toks).encode())))
+    for item_key, _syms, item_toks in named:
+        item_pairs = brackets(item_toks)
+        if item_pairs and _has_dropped_cfg_attr(item_toks, item_pairs):
+            continue
+        item_kind, _, name_part = item_key.rpartition(":")
+        item_name = re.sub(r"#\d+$", "", name_part)
+        if item_kind == "fn" or item_kind.endswith("::fn"):
+            norm_toks = alpha_normalize_fn_tokens(item_toks)
+        else:
+            norm_toks = item_toks
+        items.append((item_kind, item_name, sha("\x1f".join(norm_toks).encode())))
+    items.sort()
+    return items
+
+
+def canonical_module_body_digest_v7(tokens_or_files) -> str:
+    """Schema v7 canonical module body digest: compact([7, sorted_item_shas])."""
+    if isinstance(tokens_or_files, list) and (not tokens_or_files or isinstance(tokens_or_files[0], str)):
+        items = canonical_module_items_v7(tokens_or_files)
+    else:
+        items = []
+        for file_tokens in tokens_or_files:
+            items.extend(canonical_module_items_v7(file_tokens))
+        items.sort()
+    return compact([7, [item_sha for _, _, item_sha in items]])
+
+
+def canonical_interface_digest_v7(tokens: list[str]) -> str:
+    """Schema v7 canonical own-file interface digest."""
+    return canonical_module_body_digest_v7(interface_tokens(tokens))
+
+
+def index_module(mod: str, files: dict[str, list[str]], *, schema=None) -> ModuleIndex:
+    if schema is None:
+        schema = write_schema()
+    version = 7 if schema >= 7 else (5 if schema >= 5 else max(4, schema))
     interfaces, bodies, safe, kinds, counts = [], {}, set(), {}, Counter()
     for file, tokens in sorted(files.items()):
         pairs = brackets(tokens)
@@ -1222,21 +1608,29 @@ def index_module(mod: str, files: dict[str, list[str]], *, schema=SCHEMA) -> Mod
                     kind = "exec"
                 kinds[key] = kind
                 closing = pairs[opening]
-                body = tokens[opening:closing + 1]
+                if schema >= 7:
+                    norm_fn = alpha_normalize_fn_tokens(tokens[fn:closing + 1])
+                    body = norm_fn[opening - fn:]
+                else:
+                    body = tokens[opening:closing + 1]
                 bodies[key] = item_digest([version, kind, body])
                 if modes | attrs <= {"proof"}:
                     safe.add(key)
                     kept.extend(tokens[start:opening + 1])
                     start = closing
-        interfaces.append([file, sha("\x1f".join(kept + tokens[start:]).encode())])
+        iface_toks = kept + tokens[start:]
+        iface_sha = canonical_module_body_digest_v7(iface_toks) if schema >= 7 else sha("\x1f".join(iface_toks).encode())
+        interfaces.append([file, iface_sha])
     return ModuleIndex(item_digest([version, mod, interfaces]), bodies, safe, kinds, any(n > 1 for n in counts.values()))
 
 
-def module_index(root: Path, crate: str, mod: str, files: list[str] | None = None) -> ModuleIndex:
+def module_index(root: Path, crate: str, mod: str, files: list[str] | None = None, *, schema=None) -> ModuleIndex:
+    if schema is None:
+        schema = write_schema()
     if files is None:
         files = [file for file in visible_files(root, crate)
                  if file.startswith((Path(crate) / "src").as_posix() + "/") and module_path_of(crate, file) == mod]
-    return index_module(mod, {file: live_tokens((root / file).read_bytes().decode()) for file in files})
+    return index_module(mod, {file: live_tokens((root / file).read_bytes().decode(), schema=schema) for file in files}, schema=schema)
 
 
 def module_interface_digest(root: Path, crate: str, mod: str, files: list[str] | None = None) -> str:
@@ -1249,14 +1643,21 @@ def module_fn_bodies(root: Path, crate: str, mod: str, files: list[str] | None =
     return index.bodies, index.kinds, index.ambiguous
 
 
-def file_digests(file: Path, *, tokens=None, schema=SCHEMA) -> tuple[str, str, str]:
+def file_digests(file: Path, *, tokens=None, schema=None) -> tuple[str, str, str]:
     """Body, defining crate interface and downstream interface, from one read."""
+    if schema is None:
+        schema = write_schema()
     data = file.read_bytes().replace(b"\r\n", b"\n")
     if file.name == "Cargo.toml" or (file.name == "build.rs" and (file.parent / "Cargo.toml").is_file()):
         return (sha(data),) * 3
     live = live_tokens(data.decode(), schema=schema)
     if tokens is not None:
         tokens[file] = live
+    if schema >= 7:
+        body = canonical_module_body_digest_v7(live)
+        own = canonical_interface_digest_v7(live)
+        dep = sha("\x1f".join(interface_tokens(live, dependency=True)).encode()) if "closed" in live else sha("\x1f".join(interface_tokens(live)).encode())
+        return body, own, dep
     own = sha("\x1f".join(interface_tokens(live)).encode())
     dep = sha("\x1f".join(interface_tokens(live, dependency=True)).encode()) if "closed" in live else own
     return sha("\x1f".join(live).encode()), own, dep
@@ -1319,16 +1720,31 @@ def dependencies(root: Path, crate: str) -> list[str]:
     return sorted(seen - {crate})
 
 
-def module_body_digest(root: Path, crate: str, mod: str, files: list[str], *, bodies=None, schema=SCHEMA) -> str:
+def module_body_digest(root: Path, crate: str, mod: str, files: list[str], *, bodies=None, schema=None,
+                       tokens=None) -> str:
+    if schema is None:
+        schema = write_schema()
+    sorted_files = sorted(files)
+    if schema >= 7:
+        if len(sorted_files) == 1 and bodies is not None:
+            return bodies[sorted_files[0]]
+        if tokens is not None:
+            return canonical_module_body_digest_v7([tokens[root / file] for file in sorted_files])
+        return canonical_module_body_digest_v7(
+            [live_tokens((root / file).read_bytes().decode(), schema=schema) for file in sorted_files]
+        )
     if bodies is None:
-        bodies = {file: file_digests(root / file, schema=schema)[0] for file in files}
-    return compact([5 if schema >= 5 else 2, mod, [[file, bodies[file]] for file in sorted(files)]])
+        bodies = {file: file_digests(root / file, schema=schema)[0] for file in sorted_files}
+    return compact([5 if schema >= 5 else 2, mod, [[file, bodies[file]] for file in sorted_files]])
 
 
 class Snapshot:
     """One checkout read, sharing file digests across the census's overlapping dependency closures."""
 
-    def __init__(self, root: Path, crate: str, cache=None, *, schema=SCHEMA):
+    def __init__(self, root: Path, crate: str, cache=None, *, schema=None):
+        if schema is None:
+            schema = write_schema()
+        self.schema = schema
         cache = {} if cache is None else cache
 
         tokens = {}
@@ -1359,9 +1775,10 @@ class Snapshot:
         inputs = [[file, digest] for file, digest in interfaces if root / file not in tokens]
         module_interfaces = [[mod, idx.interface] for mod, idx in self.indexes.items()]
         self.proof_interface = item_digest([schema, inputs, module_interfaces, deps])
-        self.modules = {mod: module_body_digest(root, crate, mod, files, bodies=self.bodies, schema=schema)
+        self.modules = {mod: module_body_digest(root, crate, mod, files, bodies=self.bodies, schema=schema, tokens=tokens)
                         for mod, files in sorted(groups.items())}
-        self.source = compact([5 if schema >= 5 else 2, self.interface, list(self.modules.items())])
+        src_tag = 7 if schema >= 7 else (5 if schema >= 5 else 2)
+        self.source = compact([src_tag, self.interface, list(self.modules.items())])
 
 
 def crate_interface_digest(root: Path, crate: str) -> str:
@@ -1461,7 +1878,7 @@ def recorded(root: Path, path: Path) -> dict[str, tuple[frozenset[tuple[str, int
         fresh = set()
         modules = run.get("modules")
         crate_schema = run.get("_legacy_schema", doc_schema)
-        if crate_schema in (2, 3, 4, 5, 6) and modules and (root / crate / "Cargo.toml").is_file():
+        if crate_schema in (2, 3, 4, 5, 6, 7) and modules and (root / crate / "Cargo.toml").is_file():
             current = Snapshot(root, crate, cache, schema=crate_schema)
             if run.get("interface") == current.interface or (crate_schema >= 4 and matching_interface(current, run)):
                 for mod, item in modules.items():
@@ -1482,12 +1899,13 @@ def recorded(root: Path, path: Path) -> dict[str, tuple[frozenset[tuple[str, int
 
 
 def records(path: Path) -> dict:
+    target_schema = write_schema()
     if path.is_file():
         document = json.loads(path.read_text())
         doc_schema = document.get("schema", 0)
         if doc_schema in SUPPORTED_SCHEMAS:
             crates = document.get("crates", {})
-            if doc_schema < SCHEMA:
+            if doc_schema != target_schema:
                 preserved = {}
                 for crate, run in crates.items():
                     if isinstance(run, dict):
@@ -1511,7 +1929,7 @@ def control_key(edit: dict, current: Snapshot, version: str) -> dict:
 
 def record(root: Path, crate: str, current: Snapshot, version: str, modules: dict, controls: dict,
            path: Path) -> None:
-    if crate_source_digest(root, crate) != current.source:
+    if Snapshot(root, crate, schema=current.schema).source != current.source:
         raise SystemExit(f"{crate} changed during the run, so nothing is recorded")
     revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, text=True,
                               capture_output=True, check=True).stdout.strip()
@@ -1526,7 +1944,7 @@ def record(root: Path, crate: str, current: Snapshot, version: str, modules: dic
     crates[crate] = entry_record
     document = {
         "$comment": "Written by in_place.py after a run whose report named each of these functions. Never edit it.",
-        "schema": SCHEMA, "crates": dict(sorted(crates.items()))}
+        "schema": current.schema, "crates": dict(sorted(crates.items()))}
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as out:
         json.dump(document, out, indent=2, ensure_ascii=False)
         out.write("\n")
@@ -1697,12 +2115,21 @@ def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, contro
     if not dirty and not pending:
         return 0
     library = manifest(root, crate)["package"]["name"].replace("-", "_")
-    with verus_workspace.workspace(root, RUST) as tree:
-        if crate_source_digest(root, crate) != current.source:
+    use_smt = bool(pending) and smt_controls_enabled(solver.smt_controls)
+    with ExitStack() as stack:
+        tree = stack.enter_context(verus_workspace.workspace(root, RUST))
+        smt_dir: Path | None = None
+        verify_solver = solver
+        if use_smt:
+            smt_dir = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="rtdb-smt-controls-")))
+            verify_solver = Solver(solver.spinoff_all, solver.num_threads, solver.smt_controls, str(smt_dir))
+            if not dirty:
+                whole_crate = True
+        if Snapshot(root, crate, schema=current.schema).source != current.source:
             raise SystemExit(f"{crate} changed while copying the workspace")
         if whole_crate:
             try:
-                verify(tree, crate, entry, entry["required"], solver=solver, adaptive_rlimit=adaptive_rlimit)
+                verify(tree, crate, entry, entry["required"], solver=verify_solver, adaptive_rlimit=adaptive_rlimit)
             except _VerifyFailed as failure:
                 if keep_passing_modules:
                     passed_mods = passing_modules_from_report(failure.report, required, failure.output, library)
@@ -1733,7 +2160,7 @@ def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, contro
                 mod_ok = True
                 for flags, contracts in by_home.items():
                     try:
-                        verify(tree, crate, entry, contracts, *flags, solver=solver, adaptive_rlimit=adaptive_rlimit)
+                        verify(tree, crate, entry, contracts, *flags, solver=verify_solver, adaptive_rlimit=adaptive_rlimit)
                     except _VerifyFailed as failure:
                         mod_ok = False
                         if first_failure is None:
@@ -1753,7 +2180,7 @@ def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, contro
                     return 1
                 raise first_failure
         modules = _build_module_records(root, crate, entry, current, required)
-        passed = run_controls(tree, crate, entry, pending, solver, batch_size)
+        passed = run_controls(tree, crate, entry, pending, solver, batch_size, smt_dir=smt_dir)
         cached.update({name: keys[name] for name in passed})
         record(root, crate, current, version, modules, cached, path)
         return 0 if passed == set(pending) else 1
@@ -1930,11 +2357,177 @@ def control(root: Path, crate: str, entry: dict, name: str, *, solver: Solver, t
     return bool(passed)
 
 
-def run_controls(root, crate, entry, names, solver, batch_size):
+_SMT_OP_PAIRS = frozenset({
+    (">=", ">"), (">", ">="),
+    ("<=", "<"), ("<", "<="),
+    ("==", "!="), ("!=", "=="),
+    ("&&", "||"), ("||", "&&"),
+    ("true", "false"), ("false", "true"),
+    ("+ 1", "+ 0"), ("+ 0", "+ 1"),
+    ("- 1", "+ 0"), ("+ 0", "- 1"),
+    ("+1", "+0"), ("+0", "+1"),
+    ("-1", "+0"), ("+0", "-1"),
+})
+_SMT_INT_LITERAL = re.compile(r"^\d+(?:_[iu](?:8|16|32|64|128|size))?$")
+
+
+def _str_difference(source: str, mutated: str) -> tuple[int, int, str]:
+    start = 0
+    limit = min(len(source), len(mutated))
+    while start < limit and source[start] == mutated[start]:
+        start += 1
+    end_s, end_m = len(source), len(mutated)
+    while end_s > start and end_m > start and source[end_s - 1] == mutated[end_m - 1]:
+        end_s -= 1
+        end_m -= 1
+    return start, end_s, mutated[start:end_m]
+
+
+def smt_controls_enabled(flag: bool | None = None, env: dict[str, str] | None = None) -> bool:
+    if flag is not None:
+        return bool(flag)
+    setting = (os.environ if env is None else env).get("BIJECTION_VERUS_SMT_CONTROLS")
+    if setting in (None, "", "0"):
+        return False
+    if setting == "1":
+        return True
+    raise SystemExit("BIJECTION_VERUS_SMT_CONTROLS must be 0 or 1")
+
+
+def smt_control_tool() -> str | None:
+    found = shutil.which("verus-control-smt") or shutil.which(str(Path.home() / ".local/bin/verus-control-smt"))
+    return str(Path(found).absolute()) if found else None
+
+
+def classify_smt_control(control: dict) -> str:
+    """Classify a negative control as `smt-eligible` or `requires-verus`."""
+    if control.get("also") or control.get("with") or control.get("scope") == "whole_method":
+        return "requires-verus"
+    find = control.get("find", "")
+    replace = control.get("replace", "")
+    if not isinstance(find, str) or not isinstance(replace, str) or not find or find == replace:
+        return "requires-verus"
+    start, end, new_mid = _str_difference(find, replace)
+    old_mid = find[start:end]
+    if "\n" in old_mid or "\n" in new_mid:
+        return "requires-verus"
+    s, e = start, end
+    while s > 0 and (find[s - 1].isalnum() or find[s - 1] in "_+-=!<>|&"):
+        s -= 1
+    while e < len(find) and (find[e].isalnum() or find[e] in "_+-=!<>|&"):
+        e += 1
+    old_tok = find[s:e].strip()
+    new_tok = (find[s:start] + new_mid + find[end:e]).strip()
+    if (old_tok, new_tok) in _SMT_OP_PAIRS or (old_mid.strip(), new_mid.strip()) in _SMT_OP_PAIRS:
+        return "smt-eligible"
+    if _SMT_INT_LITERAL.fullmatch(old_tok) and _SMT_INT_LITERAL.fullmatch(new_tok) and old_tok != new_tok:
+        return "smt-eligible"
+    return "requires-verus"
+
+
+def dispatch_smt_controls(smt_dir: Path, controls: dict[str, dict], *,
+                          tool: str | None = None) -> tuple[set[str], set[str], list[str]]:
+    """Run `verus-control-smt` on smt-eligible controls; return (killed, survived, fallback_verus)."""
+    eligible: dict[str, dict] = {}
+    fallback: list[str] = []
+    for name, ctrl in controls.items():
+        if classify_smt_control(ctrl) == "smt-eligible":
+            eligible[name] = ctrl
+        else:
+            fallback.append(name)
+    if not eligible:
+        return set(), set(), sorted(fallback)
+    binary = tool or smt_control_tool()
+    if not binary or not smt_dir.is_dir():
+        return set(), set(), sorted(controls)
+    payload = {
+        "controls": [
+            {
+                "control_id": name,
+                "file": ctrl["file"],
+                "find": ctrl["find"],
+                "replace": ctrl["replace"],
+                "function": ctrl.get("function") or ctrl.get("declaration") or "",
+            }
+            for name, ctrl in sorted(eligible.items())
+        ]
+    }
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as spec_file:
+        json.dump(payload, spec_file)
+        spec_path = Path(spec_file.name)
+    try:
+        proc = subprocess.run(
+            [binary, "--smt-dir", str(smt_dir), "--controls", str(spec_path), "--json"],
+            text=True, capture_output=True, check=False,
+        )
+    except OSError:
+        return set(), set(), sorted(controls)
+    finally:
+        spec_path.unlink(missing_ok=True)
+    if proc.returncode != 0:
+        return set(), set(), sorted(controls)
+    try:
+        report = json.loads(proc.stdout)
+    except ValueError:
+        return set(), set(), sorted(controls)
+    if not isinstance(report, dict):
+        return set(), set(), sorted(controls)
+
+    killed: set[str] = set()
+    survived: set[str] = set()
+    explicit_fallback: set[str] = set()
+    if isinstance(report.get("smt_killed"), list):
+        killed.update(name for name in report["smt_killed"] if name in eligible)
+    if isinstance(report.get("smt_survived"), list):
+        survived.update(name for name in report["smt_survived"] if name in eligible)
+    if isinstance(report.get("fallback_verus"), list):
+        explicit_fallback.update(name for name in report["fallback_verus"] if name in eligible)
+    results = report.get("results")
+    if isinstance(results, list):
+        for row in results:
+            if not isinstance(row, dict):
+                continue
+            cid = row.get("control_id")
+            status = row.get("status")
+            if cid not in eligible:
+                continue
+            if status in ("killed", "smt_killed"):
+                killed.add(cid)
+            elif status in ("survived", "smt_survived"):
+                survived.add(cid)
+            else:
+                explicit_fallback.add(cid)
+    elif isinstance(results, dict):
+        for cid, status in results.items():
+            if cid not in eligible:
+                continue
+            if status in ("killed", "smt_killed"):
+                killed.add(cid)
+            elif status in ("survived", "smt_survived"):
+                survived.add(cid)
+            else:
+                explicit_fallback.add(cid)
+    unresolved = (set(eligible) - killed - survived) | explicit_fallback
+    return killed, survived, sorted(set(fallback) | unresolved)
+
+
+def run_controls(root, crate, entry, names, solver, batch_size, *, smt_dir: Path | None = None):
     passed = set()
     if not names:
         return passed
-    targets = control_targets(root, crate, entry, dict.fromkeys(names))
+    remaining = list(dict.fromkeys(names))
+    if smt_dir is not None and smt_controls_enabled(solver.smt_controls):
+        selected = {name: entry["controls"][name] for name in remaining}
+        killed, survived, fallback = dispatch_smt_controls(smt_dir, selected)
+        for name in sorted(killed):
+            passed.add(name)
+            print(f"control {name}: broke {selected[name]['function']} via verus-control-smt")
+        for name in sorted(survived):
+            print(f"control {name}: survived SMT negative-control check for {selected[name]['function']}")
+        remaining = fallback
+    if not remaining:
+        return passed
+    targets = control_targets(root, crate, entry, remaining)
     for group in control_batches(targets, batch_size):
         if len(group) > 1:
             confirmed, _ = attempt_controls(root, crate, entry, group, solver)
@@ -2020,6 +2613,8 @@ def main() -> int:
                         help="retry rlimit-only function failures with stepped --rlimit (default on, BIJECTION_VERUS_ADAPTIVE_RLIMIT=0 to disable)")
     parser.add_argument("--keep-passing-modules", action=argparse.BooleanOptionalAction, default=True,
                         help="persist 100%%-passing modules even when other modules fail (default on)")
+    parser.add_argument("--smt-controls", action=argparse.BooleanOptionalAction, default=None,
+                        help="dump SMT queries and check smt-eligible controls with verus-control-smt (BIJECTION_VERUS_SMT_CONTROLS=1)")
     args = parser.parse_args()
     if args.batch_size < 1:
         parser.error("--batch-size must be a positive integer")
@@ -2066,7 +2661,8 @@ def main() -> int:
             return check_names(tree, args.crate, entry)
     selected = None if args.verify else args.controls or list(entry["controls"])
     return prove(ROOT, args.crate, entry, full=args.full, controls=selected,
-                 solver=Solver(args.spinoff_all, args.num_threads), batch_size=args.batch_size if args.batch_controls else 1,
+                 solver=Solver(args.spinoff_all, args.num_threads, args.smt_controls),
+                 batch_size=args.batch_size if args.batch_controls else 1,
                  adaptive_rlimit=args.adaptive_rlimit, keep_passing_modules=args.keep_passing_modules)
 
 
