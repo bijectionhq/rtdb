@@ -36,7 +36,7 @@ pub mod reach;
 pub mod table;
 
 pub mod messages;
-pub use messages::{admin, submit, v1};
+pub use messages::{peer, submit, v1};
 /// The transaction family imports its own schema alongside the persisted schema at the crate root.
 mod family {
     pub(crate) use crate::messages::kept as proto;
