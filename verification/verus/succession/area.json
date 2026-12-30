@@ -18,6 +18,57 @@
     "proof::laws::every_newborn_has_its_timers": "verification/verus/succession/laws.rs"
   },
   "controls": {
+    "a_passing_debt_counts_as_final": {
+      "defect": "The law speaks of debts that are not final.",
+      "mutate": [
+        {
+          "file": "verification/verus/succession/laws.rs",
+          "find": "requires is_final(owed),",
+          "replace": "requires !is_final(owed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/succession/laws.rs",
+          "function": "what_is_final_holds_as_at_the_head",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_debt_inside_counts_as_outside": {
+      "defect": "The law speaks of debts that do not lead outside.",
+      "mutate": [
+        {
+          "file": "verification/verus/succession/laws.rs",
+          "find": "requires leads_outside(owed),",
+          "replace": "requires !leads_outside(owed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/succession/laws.rs",
+          "function": "work_outside_has_one_owner",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_living_parent_counts_as_ended": {
+      "defect": "The law speaks of a parent that lives.",
+      "mutate": [
+        {
+          "file": "verification/verus/succession/laws.rs",
+          "find": "requires !parent_lives(succession),",
+          "replace": "requires parent_lives(succession),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/succession/laws.rs",
+          "function": "the_end_of_a_database_leaves_nothing_silent",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_first_expiry_has_no_timer": {
       "defect": "A newborn takes over rows that expire and nobody asks for the first one.",
       "mutate": [

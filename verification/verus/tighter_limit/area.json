@@ -17,6 +17,23 @@
     "proof::laws::integer_limits_are_ordered": "verification/verus/tighter_limit/laws.rs"
   },
   "controls": {
+    "the_right_limit_is_lost": {
+      "defect": "The left limit is combined with itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/tighter_limit/laws.rs",
+          "find": "let out = tighter_limit(left, right);",
+          "replace": "let out = tighter_limit(left, left);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tighter_limit/laws.rs",
+          "function": "a_present_limit_holds",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "one_absent_limit_removes_the_other": {
       "defect": "Claim that no limit is left where one of the two is absent.",
       "mutate": [

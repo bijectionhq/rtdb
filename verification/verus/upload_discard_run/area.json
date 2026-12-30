@@ -21,6 +21,23 @@
     "proof::laws::an_unknown_swap_keeps_its_uploads": "verification/verus/upload_discard_run/laws.rs"
   },
   "controls": {
+    "an_unanswered_removal_ends_the_run": {
+      "defect": "The driver reads every answer as a finished removal.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        { let _ = answer; self.on(Told::Removed) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unknown_swap_counts_as_known": {
       "defect": "The outcome of the swap of the law is known.",
       "mutate": [

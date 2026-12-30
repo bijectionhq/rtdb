@@ -16,6 +16,23 @@
     "proof::laws::the_first_statement_stays": "verification/verus/member_end/laws.rs"
   },
   "controls": {
+    "the_first_statement_is_lost": {
+      "defect": "The member that is stated again has no end yet.",
+      "mutate": [
+        {
+          "file": "verification/verus/member_end/laws.rs",
+          "find": "ended: true,",
+          "replace": "ended: false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/member_end/laws.rs",
+          "function": "the_first_statement_stays",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_running_member_is_ended": {
       "defect": "A member whose lease still runs is told as ended.",
       "mutate": [

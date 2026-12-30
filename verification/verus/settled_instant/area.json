@@ -16,6 +16,23 @@
     "proof::laws::a_fence_settles_a_time_that_has_passed": "verification/verus/settled_instant/laws.rs"
   },
   "controls": {
+    "a_later_commit_ignores_the_floor": {
+      "defect": "A later commit may have a time below the floor of its head.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_instant/laws.rs",
+          "find": "        later >= floor,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_instant/laws.rs",
+          "function": "no_later_commit_has_a_time_up_to_the_one_asked",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "history_reaches_the_asked_time": {
       "defect": "Let the history end at the asked time instead of before it.",
       "mutate": [{"file": "verification/verus/settled_instant/laws.rs", "find": "instant_settled(Some(last), asked, asked)", "replace": "instant_settled(Some(asked), asked, asked)"}],

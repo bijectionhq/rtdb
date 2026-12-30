@@ -24,6 +24,23 @@
     "proof::laws::a_late_erase_is_pressed": "verification/verus/member_due/laws.rs"
   },
   "controls": {
+    "the_wake_of_the_work_is_ignored": {
+      "defect": "The review does not know when the work starts.",
+      "mutate": [
+        {
+          "file": "verification/verus/member_due/laws.rs",
+          "find": "review(times, upper, regular)",
+          "replace": "review(due(erase_by, i64::MAX), upper, regular)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/member_due/laws.rs",
+          "function": "no_review_skips_a_time",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "erase_skip_lapsed_turn": {
       "defect": "Leaves a quiet writer asleep after an image turn lapsed.",
       "mutate": [

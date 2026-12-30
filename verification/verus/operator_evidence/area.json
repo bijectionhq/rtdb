@@ -13,6 +13,40 @@
     "proof::laws::a_repeated_keeper_is_refused": "verification/verus/operator_evidence/laws.rs"
   },
   "controls": {
+    "two_keepers_are_named": {
+      "defect": "The operator named two different keepers.",
+      "mutate": [
+        {
+          "file": "verification/verus/operator_evidence/laws.rs",
+          "find": "keepers@[0] == keepers@[1],",
+          "replace": "keepers@[0] != keepers@[1],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/operator_evidence/laws.rs",
+          "function": "a_repeated_keeper_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "silence_counts_as_confirmed": {
+      "defect": "The operator confirmed the end.",
+      "mutate": [
+        {
+          "file": "verification/verus/operator_evidence/laws.rs",
+          "find": "Stated { confirmed: false,",
+          "replace": "Stated { confirmed: true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/operator_evidence/laws.rs",
+          "function": "silence_is_no_loss",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_unconfirmed_loss_is_complete": {
       "defect": "Keepers that only fell silent are declared lost, and their log ends.",
       "mutate": [

@@ -17,6 +17,40 @@
     "proof::laws::no_audience_makes_up_for_the_capability": "verification/verus/pool_reach/laws.rs"
   },
   "controls": {
+    "the_capability_covers_the_database": {
+      "defect": "The capability of the law covers the database.",
+      "mutate": [
+        {
+          "file": "verification/verus/pool_reach/laws.rs",
+          "find": "may_hear(hidden, admitted, Some(false))",
+          "replace": "may_hear(hidden, admitted, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pool_reach/laws.rs",
+          "function": "no_audience_makes_up_for_the_capability",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "one_database_is_named_twice": {
+      "defect": "Both databases of the law are the same one.",
+      "mutate": [
+        {
+          "file": "verification/verus/pool_reach/laws.rs",
+          "find": "requires first != second,",
+          "replace": "requires first == second,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pool_reach/laws.rs",
+          "function": "one_name_reads_one_database",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_name_that_serves_another_database_is_enough": {
       "defect": "A database is read here because its old name serves another one.",
       "mutate": [

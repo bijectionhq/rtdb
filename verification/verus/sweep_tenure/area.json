@@ -20,6 +20,23 @@
     "proof::laws::a_higher_watermark_is_work": "verification/verus/sweep_tenure/laws.rs"
   },
   "controls": {
+    "a_claim_forgets_the_held_number": {
+      "defect": "The claim is numbered as if no sweeper held the tenure.",
+      "mutate": [
+        {
+          "file": "verification/verus/sweep_tenure/laws.rs",
+          "find": "next_tenure(Some(held), same_authority)",
+          "replace": "next_tenure(None, same_authority)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sweep_tenure/laws.rs",
+          "function": "a_claim_replaces_the_one_before",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_old_watermark_is_asked_again": {
       "defect": "The finished sweep is compared with its own watermark in place of the higher one.",
       "mutate": [

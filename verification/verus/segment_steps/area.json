@@ -12,6 +12,40 @@
     "proof::laws::an_ended_segment_frees_its_place": "verification/verus/segment_steps/laws.rs"
   },
   "controls": {
+    "a_segment_never_ends": {
+      "defect": "The segment is counted without an end.",
+      "mutate": [
+        {
+          "file": "verification/verus/segment_steps/laws.rs",
+          "find": "steps(start, end, now)",
+          "replace": "steps(start, i64::MAX, now)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_steps/laws.rs",
+          "function": "an_ended_segment_frees_its_place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_moved_row_stays_in_its_group": {
+      "defect": "The second group counts the row from its first start.",
+      "mutate": [
+        {
+          "file": "verification/verus/segment_steps/laws.rs",
+          "find": "steps(middle, end, now)",
+          "replace": "steps(start, end, now)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_steps/laws.rs",
+          "function": "a_row_that_moves_counts_in_one_group",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_ended_segment_still_counts": {
       "defect": "A segment never steps the count down, so a row that ended still takes capacity.",
       "mutate": [

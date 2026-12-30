@@ -20,6 +20,40 @@
     "proof::follow_step::writer_may_remain": "rust/crates/database/src/replica/follow_step.rs"
   },
   "controls": {
+    "a_notice_of_another_log": {
+      "defect": "The notice is of another log.",
+      "mutate": [
+        {
+          "file": "verification/verus/replica_turn/laws.rs",
+          "find": "notice(true, lsn, applied)",
+          "replace": "notice(false, lsn, applied)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replica_turn/laws.rs",
+          "function": "a_notice_of_a_missing_batch_is_followed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "somebody_still_writes_the_log": {
+      "defect": "The log of the replica still has a writer.",
+      "mutate": [
+        {
+          "file": "verification/verus/replica_turn/laws.rs",
+          "find": "turn_end(false, failed, regressed)",
+          "replace": "turn_end(true, failed, regressed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replica_turn/laws.rs",
+          "function": "a_replica_without_a_writer_claims_nothing_new",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_last_pause_is_forgotten": {
       "defect": "The last pause is forgotten, so the next one starts over from the first.",
       "mutate": [

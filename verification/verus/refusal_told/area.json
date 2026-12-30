@@ -18,6 +18,40 @@
     "proof::laws::a_lasting_trouble_is_told": "verification/verus/refusal_told/laws.rs"
   },
   "controls": {
+    "a_trouble_was_told_before": {
+      "defect": "The trouble may have been told a moment ago.",
+      "mutate": [
+        {
+          "file": "verification/verus/refusal_told/laws.rs",
+          "find": "        standing.told is None,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_told/laws.rs",
+          "function": "a_lasting_trouble_is_told",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_telling_is_forgotten": {
+      "defect": "The second refusal does not see that the first was told.",
+      "mutate": [
+        {
+          "file": "verification/verus/refusal_told/laws.rs",
+          "find": "Refused::again(Some(first), later)",
+          "replace": "Refused::again(standing, later)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_told/laws.rs",
+          "function": "an_hour_lies_between_two_tellings",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "it_is_told_at_every_refusal": {
       "defect": "Once told, every further refusal is told again.",
       "mutate": [

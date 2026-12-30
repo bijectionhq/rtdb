@@ -17,6 +17,40 @@
     "proof::park_step::deferred_until": "rust/crates/writer/src/pipeline/writer/park_step.rs"
   },
   "controls": {
+    "the_rounds_end_early": {
+      "defect": "The rounds end at the number already taken.",
+      "mutate": [
+        {
+          "file": "verification/verus/park_step/laws.rs",
+          "find": "next_round(taken, most)",
+          "replace": "next_round(taken, taken)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/park_step/laws.rs",
+          "function": "probes_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_clock_goes_back": {
+      "defect": "The later look reads an earlier time.",
+      "mutate": [
+        {
+          "file": "verification/verus/park_step/laws.rs",
+          "find": "requires now <= later <= end,",
+          "replace": "requires later <= now <= end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/park_step/laws.rs",
+          "function": "a_later_look_leaves_no_more_time",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_passed_deadline_is_kept": {
       "defect": "Claim that a wait begun after the deadline ends by it.",
       "mutate": [

@@ -17,6 +17,23 @@
     "proof::laws::an_order_without_a_marker_reaches_the_head": "verification/verus/restore_order/laws.rs"
   },
   "controls": {
+    "a_restore_without_a_root": {
+      "defect": "The history has no root, so no marker is ordered.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_order/laws.rs",
+          "find": "    let told = ordered(cut, head, true);\n    if let",
+          "replace": "    let told = ordered(cut, head, false);\n    if let"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_order/laws.rs",
+          "function": "a_marker_undoes_the_head_and_keeps_the_cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "code_and_contract_keep_the_first_version": {
       "defect": "A rewind to zero keeps version one when it lies strictly below the head.",
       "mutate": [

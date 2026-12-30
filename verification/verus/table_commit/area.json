@@ -14,6 +14,40 @@
     "proof::laws::a_root_is_committed_only_where_it_stands": "verification/verus/table_commit/laws.rs"
   },
   "controls": {
+    "a_waiting_file_is_forgotten": {
+      "defect": "The group is judged as if no file waited for its append.",
+      "mutate": [
+        {
+          "file": "verification/verus/table_commit/laws.rs",
+          "find": "table_step(stands, unmoved, empty)",
+          "replace": "table_step(stands, unmoved, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_commit/laws.rs",
+          "function": "a_settled_group_has_no_file",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_root_ignores_a_moved_state": {
+      "defect": "The root is judged as if its catalog and erase mark had not moved.",
+      "mutate": [
+        {
+          "file": "verification/verus/table_commit/laws.rs",
+          "find": "standing(stands, unmoved)",
+          "replace": "standing(stands, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_commit/laws.rs",
+          "function": "a_root_is_committed_only_where_it_stands",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "overtaken_cut_appended": {
       "defect": "Append for a cut that another one overtook.",
       "mutate": [{"file": "verification/verus/table_commit/laws.rs", "find": "== TableStep::Append", "replace": "!= TableStep::Stale"}],

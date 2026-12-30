@@ -15,6 +15,40 @@
     "proof::laws::a_retry_passes_the_closed_generation": "verification/verus/swap_floor/laws.rs"
   },
   "controls": {
+    "a_refused_raise_is_leased": {
+      "defect": "The law leases where the floor was not raised.",
+      "mutate": [
+        {
+          "file": "verification/verus/swap_floor/laws.rs",
+          "find": "if floor.raise(closed, retries) {",
+          "replace": "if !floor.raise(closed, retries) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/swap_floor/laws.rs",
+          "function": "a_retry_passes_the_closed_generation",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_landed_generation_is_not_observed": {
+      "defect": "The job does not observe the generation that landed.",
+      "mutate": [
+        {
+          "file": "verification/verus/swap_floor/laws.rs",
+          "find": "    floor.observe_landed(landed);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/swap_floor/laws.rs",
+          "function": "no_swap_falls_at_a_landed_generation",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "default_swap_skips_generation": {
       "defect": "A fresh swap job skips the first lease before a ring closes it.",
       "mutate": [

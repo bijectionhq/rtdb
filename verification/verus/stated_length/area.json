@@ -21,6 +21,23 @@
     "proof::laws::a_count_that_fits_is_not_refused": "verification/verus/stated_length/laws.rs"
   },
   "controls": {
+    "a_count_lacks_one_byte": {
+      "defect": "The stated items may need one byte more than there is.",
+      "mutate": [
+        {
+          "file": "verification/verus/stated_length/laws.rs",
+          "find": "stated * least <= bytes@.len(),",
+          "replace": "stated * least <= bytes@.len() + 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stated_length/laws.rs",
+          "function": "a_count_that_fits_is_not_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_later_chunk_overwrites_the_first": {
       "defect": "The reader restarts at byte zero on a later room grant.",
       "mutate": [{"file":"verification/verus/stated_length/laws.rs","find":"let chunk = through.split_at(next.start).1;","replace":"let chunk = through.split_at(0).1;"}],

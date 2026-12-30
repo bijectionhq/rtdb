@@ -17,6 +17,57 @@
     "proof::laws::a_known_place_is_the_only_one": "verification/verus/placed_address/laws.rs"
   },
   "controls": {
+    "the_other_place_is_known": {
+      "defect": "The place that is known is the one of the address.",
+      "mutate": [
+        {
+          "file": "verification/verus/placed_address/laws.rs",
+          "find": "let accepted = addresses(Some(place), &home, &put);",
+          "replace": "let accepted = addresses(Some(other), &home, &put);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/placed_address/laws.rs",
+          "function": "a_known_place_is_the_only_one",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_address_is_asked_of_its_own_row": {
+      "defect": "The address is judged for the row that it was made for.",
+      "mutate": [
+        {
+          "file": "verification/verus/placed_address/laws.rs",
+          "find": "addresses(known, &other, &put)",
+          "replace": "addresses(known, &home, &put)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/placed_address/laws.rs",
+          "function": "no_address_serves_two_rows",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unknown_place_is_taken_as_zero": {
+      "defect": "An unknown place is taken for the place zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/placed_address/laws.rs",
+          "find": "addresses(None, &home, &put)",
+          "replace": "addresses(Some([0u8; 4]), &home, &put)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/placed_address/laws.rs",
+          "function": "the_address_of_a_put_is_accepted",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "any_address_accepted": {
       "defect": "A delete or an erase reaches the row that its record's address names, whatever row the record means.",
       "mutate": [

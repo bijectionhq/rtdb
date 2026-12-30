@@ -19,6 +19,40 @@
     "proof::laws::evidence_is_kept": "verification/verus/standing_carried/laws.rs"
   },
   "controls": {
+    "a_withdrawal_stays_in_the_resume": {
+      "defect": "The withdrawn resume does not return to the suspension.",
+      "mutate": [
+        {
+          "file": "verification/verus/standing_carried/laws.rs",
+          "find": "Act::WithdrawResume, Place::Suspended, withdrawn",
+          "replace": "Act::WithdrawResume, Place::Resuming, withdrawn"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/standing_carried/laws.rs",
+          "function": "a_withdrawn_resume_gives_the_fence_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "nobody_relied_on_the_suspension": {
+      "defect": "Nobody has to go on from the suspension.",
+      "mutate": [
+        {
+          "file": "verification/verus/standing_carried/laws.rs",
+          "find": "after.place is Suspended, both.relied_before, !(act is End),",
+          "replace": "after.place is Suspended, !(act is End),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/standing_carried/laws.rs",
+          "function": "who_relies_is_kept",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "kept_evidence_refused": {
       "defect": "Refuse an act that keeps the evidence of the quarantine.",
       "mutate": [{"file": "verification/verus/standing_carried/laws.rs", "find": "!(act is End), !both.same_evidence", "replace": "!(act is End), both.same_evidence"}],

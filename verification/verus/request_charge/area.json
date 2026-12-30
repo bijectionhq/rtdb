@@ -13,6 +13,23 @@
     "proof::laws::a_charge_grows_with_its_request": "verification/verus/request_charge/laws.rs"
   },
   "controls": {
+    "a_request_is_charged_unexpanded": {
+      "defect": "The request is charged as if it expanded to nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/request_charge/laws.rs",
+          "find": "    let out = request_charge(bytes, expansion);\n    assert(bytes * expansion >= bytes)",
+          "replace": "    let out = request_charge(bytes, 0);\n    assert(bytes * expansion >= bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/request_charge/laws.rs",
+          "function": "a_request_is_never_undercharged",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "larger_request_charged_as_empty": {
       "defect": "Charge the larger request as an empty one.",
       "mutate": [{"file": "verification/verus/request_charge/laws.rs", "find": "request_charge(larger, expansion)", "replace": "request_charge(0, expansion)"}],

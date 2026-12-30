@@ -18,6 +18,40 @@
     "proof::visit_step::crowded_pause": "rust/crates/cell/src/residency/visit_step.rs"
   },
   "controls": {
+    "a_seat_may_be_due_to_park": {
+      "defect": "The seat may be due to park at once.",
+      "mutate": [
+        {
+          "file": "verification/verus/visit_step/laws.rs",
+          "find": "requires 0 < pauses.least, owed.park is None,",
+          "replace": "requires 0 < pauses.least,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visit_step/laws.rs",
+          "function": "a_seat_that_does_not_park_does_not_spin",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_head_was_just_read": {
+      "defect": "The standing was read a moment after the time that the law measures from.",
+      "mutate": [
+        {
+          "file": "verification/verus/visit_step/laws.rs",
+          "find": "owed.standing_read <= 0,",
+          "replace": "owed.standing_read <= 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visit_step/laws.rs",
+          "function": "a_head_is_read_within_the_longest_pause",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_seat_in_use_is_taken_as_idle": {
       "defect": "A seat with a running request is judged as idle.",
       "mutate": [

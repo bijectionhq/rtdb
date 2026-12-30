@@ -19,6 +19,74 @@
     "proof::laws::what_is_counted_was_read": "verification/verus/text_place_step/laws.rs"
   },
   "controls": {
+    "rows_are_asked_for_another_head": {
+      "defect": "The rows are asked for as if the head held them already.",
+      "mutate": [
+        {
+          "file": "verification/verus/text_place_step/laws.rs",
+          "find": "needs_every_row(at.held, due)",
+          "replace": "needs_every_row(Held::Rows, due)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/text_place_step/laws.rs",
+          "function": "a_count_has_every_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_told_record_is_not_read": {
+      "defect": "The record tells its rows, so the prefetch does not read them.",
+      "mutate": [
+        {
+          "file": "verification/verus/text_place_step/laws.rs",
+          "find": "requires !asked.told, asked.retiring",
+          "replace": "requires asked.retiring"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/text_place_step/laws.rs",
+          "function": "what_is_counted_was_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "one_change_is_asked_twice": {
+      "defect": "The law asks for the same change twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/text_place_step/laws.rs",
+          "find": "let counted = fits(Edit::Count, held);",
+          "replace": "let counted = fits(Edit::Advance, held);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/text_place_step/laws.rs",
+          "function": "no_head_takes_both_changes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_advance_is_replayed_as_a_count": {
+      "defect": "The replay counts a place that its author advanced.",
+      "mutate": [
+        {
+          "file": "verification/verus/text_place_step/laws.rs",
+          "find": "let taken = fits(Edit::Advance, at.held);",
+          "replace": "let taken = fits(Edit::Count, at.held);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/text_place_step/laws.rs",
+          "function": "a_replay_takes_what_the_author_recorded",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "held_sums_are_counted_again": {
       "defect": "A place whose sums name no row is counted again, and a replay that holds the sums refuses the record.",
       "mutate": [

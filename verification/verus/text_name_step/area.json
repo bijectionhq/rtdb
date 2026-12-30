@@ -14,6 +14,57 @@
     "proof::laws::a_missing_own_count_needs_another_name": "verification/verus/text_name_step/laws.rs"
   },
   "controls": {
+    "another_name_is_taken_for_the_own": {
+      "defect": "The missing count stands under another build's name.",
+      "mutate": [
+        {
+          "file": "verification/verus/text_name_step/laws.rs",
+          "find": "Unheld::Own",
+          "replace": "Unheld::Other"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/text_name_step/laws.rs",
+          "function": "a_missing_own_count_needs_another_name",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unsaid_name_goes_on": {
+      "defect": "The record neither moves nor corrects the name that should be kept.",
+      "mutate": [
+        {
+          "file": "verification/verus/text_name_step/laws.rs",
+          "find": "requires said.moves || said.corrects,",
+          "replace": "requires said.moves || !said.corrects,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/text_name_step/laws.rs",
+          "function": "a_name_that_goes_on_is_kept",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_forgotten_name_is_corrected": {
+      "defect": "The record corrects counts under a name that its author forgot.",
+      "mutate": [
+        {
+          "file": "verification/verus/text_name_step/laws.rs",
+          "find": "left_behind ==> !said.moves && !said.corrects,",
+          "replace": "left_behind ==> !said.moves,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/text_name_step/laws.rs",
+          "function": "a_replay_forgets_what_its_author_forgot",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_corrected_name_is_forgotten": {
       "defect": "A replay forgets counts that the record corrects, and refuses the correction.",
       "mutate": [

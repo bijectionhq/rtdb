@@ -13,6 +13,40 @@
     "proof::laws::a_held_slot_is_no_floor": "verification/verus/swap_answer/laws.rs"
   },
   "controls": {
+    "an_unanswered_close_counts_as_a_held_slot": {
+      "defect": "The law takes a home that did not answer for a held slot.",
+      "mutate": [
+        {
+          "file": "verification/verus/swap_answer/laws.rs",
+          "find": "requires refusal is Busy,",
+          "replace": "requires refusal is Unanswered,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/swap_answer/laws.rs",
+          "function": "a_held_slot_is_no_floor",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_missing_home_counts_as_unknown": {
+      "defect": "The law takes a missing home for one that did not answer.",
+      "mutate": [
+        {
+          "file": "verification/verus/swap_answer/laws.rs",
+          "find": "refusal is Other || refusal is Unanswered",
+          "replace": "refusal is Other || refusal is Missing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/swap_answer/laws.rs",
+          "function": "an_unknown_answer_is_told",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_busy_home_has_no_floor": {
       "defect": "A key home that is busy is read as one without a floor, so a closed swap generation is used.",
       "mutate": [
