@@ -14207,6 +14207,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   At 58d112d56ce on 2026-12-30 Verus verified all 364 required functions of `rtdb-history`, including seven `read_back` proofs on distinct record types.
   At 58d112d56ce on 2026-12-30 Verus verified all 483 required functions of `rtdb-domain` and all 133 of `rtdb-index-section`.
   The recorder at b33b3c0af3b mapped both reports to unchanged source digests.
+  On 2026-12-30 at `7ced38c7715`, the in-place record covered all 486 required domain functions in 74 modules.
+  Verus rejected 103 planted errors in 59 functions, including every control in `cell.rs`, `cell_account.rs`, `names.rs` and `retry_identity.rs`.
+  The `receipt-namespace-encoding` shell and its mutation test also passed.
   Owes the areas `w19_c02_steps`, `w23_c10_steps`, `plan_driver`, `reply_inputs`, `codec`, `birth_image`, `header_image` and `signed_header`, the seven areas of `rtdb_writer::restore_plan` whose harness now stands for `rtdb_run_plan` (`attempt_run`, `expose_run`, `give_up_run`, `mark_run`, `rewind_run`, `show_run`, `word_run`), and each other area that mounts `run-plan/src/contract.rs` or `outcome.rs`, with their controls.
   Owes `python3 verification/rtdb/shell_gate.py --selftest`, `python3 verification/rtdb/census.py` and `python3 verification/rtdb/proof_index.py`. The rows of the moved files in `census.tsv` and `TRACE.md` were written by script, and `census-units.tsv` has no row for `rtdb-run-plan` yet.
   Still open: `rtdb-dr-export -> rtdb-fold-persisted` stays. The export opens a `ColdRoot` over a `BoundedCatalog` and replays through `ReplayStorage`, so it needs that crate and no thin type of it. `MAX_RECORD_BYTES` of `rtdb-s3` is a constant of its tests, and that of `rtdb-dr-recovery` bounds another record, so they stay apart.
