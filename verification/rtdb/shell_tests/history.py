@@ -70,10 +70,10 @@ class HistoryShellTests(ShellCase):
     def test_collection_and_certification_use_the_same_two_floors(self):
         law = "collection wakes and certifies at the same bounded position"
         for original, mutant in (
-            ("let Some(at) = history_floor_step::collection_target(raised.position, history.in_force.position, history.collected_before)",
+            ("let Some(at) = history_floor_step::collection_target(raised.position, seen.floor().position, seen.standing.collected_before.0)",
              "let Some(at) = Some(raised.position)"),
-            ("let Some(required) = history_floor_step::collection_target(raised.position, history.in_force.position, history.collected_before)",
-             "let Some(required) = Some(history.in_force.position)"),
+            ("let Some(required) = history_floor_step::collection_target(raised.position, seen.floor().position, seen.standing.collected_before.0)",
+             "let Some(required) = Some(seen.floor().position)"),
             ("let root = RaisedRoot { newest, catalog, meta, raised, required };",
              "let root = RaisedRoot { newest, catalog, meta, raised, required: u64::MAX };"),
         ):

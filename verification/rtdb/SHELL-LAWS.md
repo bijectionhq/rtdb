@@ -439,6 +439,14 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## History collection under a standing revision
+
+`restorable-floor` checks that writer selection and certification bound the raised position by the observed floor and the standing's collection progress.
+The certificate uses the first retained position and the standing's floor frame, rechecks the root register and records the lease deadline against the observed revision.
+`staging-disposal` follows that same database through the retirement and fork checks.
+`reclaim-wiring` requires a matching parked root and a witnessed lower bound before collection can raise the floor.
+The cell routes pruning by the observed stage, and `erase-follow-up-dues` checks the parked stage before waking a suspended database.
+
 ## Scoped pool watch progress
 
 After `78767b8ebc7`, a keeper hint prompts a fresh read of the database under one standing revision.

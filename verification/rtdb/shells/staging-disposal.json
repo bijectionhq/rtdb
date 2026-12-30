@@ -83,7 +83,7 @@
         "rust/crates/erasure/src/passes/collection/history_floor.rs"
       ],
       "require": {
-        "history collection waits for pending retirements and a fork edge to clear": "(?s)let\\s+retirements_pending\\s+=\\s+pass\\.retirements_pending;\\s*let\\s+db\\s+=\\s+pass\\.log\\.database\\(\\);\\s*if\\s+!history_floor_step::can_review_history\\(retirements_pending,\\s+meta\\.fork_edge\\(\\)\\.is_some\\(\\)\\)\\s*\\|\\|\\s+!archive\\.retired\\(archive\\.evidence_bound\\(archive_bound,\\s+self\\.witnessed_lower\\(db\\)\\.await\\)\\.await\\?\\.before\\)\\.await\\?\\.is_empty\\(\\)\\s*\\|\\|\\s+!root_serves_pruned_floor\\(newest,\\s+&catalog,\\s+required,\\s+raised\\.time\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}\\s*if\\s+self\\.other_roots_block\\(db,\\s+inventory,\\s+newest,\\s+required,\\s+raised\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(true\\);\\s+\\}"
+        "history collection waits for pending retirements and a fork edge to clear": "(?s)let\\s+retirements_pending\\s+=\\s+pass\\.retirements_pending;\\s*let\\s+db\\s+=\\s+pass\\.seen\\.database;\\s*if\\s+!history_floor_step::can_review_history\\(retirements_pending,\\s+meta\\.fork_edge\\(\\)\\.is_some\\(\\)\\)\\s*\\|\\|\\s+!archive\\.retired\\(archive\\.evidence_bound\\(archive_bound,\\s+self\\.witnessed_lower\\(db\\)\\.await\\)\\.await\\?\\.before\\)\\.await\\?\\.is_empty\\(\\)\\s*\\|\\|\\s+!root_serves_pruned_floor\\(newest,\\s+&catalog,\\s+required,\\s+raised\\.time\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}\\s*if\\s+self\\.other_roots_block\\(db,\\s+inventory,\\s+newest,\\s+required,\\s+raised\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(true\\);\\s+\\}\\s*self\\.record_history\\(pass, required, archive_bound\\.0\\)\\.await"
       }
     },
     {

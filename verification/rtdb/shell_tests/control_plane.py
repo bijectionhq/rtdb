@@ -3181,7 +3181,12 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "history collection waits for pending retirements and a fork edge to clear",
-            "can_review_history(retirements_pending, meta.fork_edge().is_some())", ("can_review_history(retirements_pending, false)",),
+            "can_review_history(retirements_pending, meta.fork_edge().is_some())",
+            ("can_review_history(retirements_pending, false)", "can_review_history(0, meta.fork_edge().is_some())"),
+        )
+        self.check_rejected_replacements(
+            shell, "history collection waits for pending retirements and a fork edge to clear",
+            "self.record_history(pass, required, archive_bound.0).await", ("self.record_history(pass, required, 0).await",),
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
@@ -4395,6 +4400,11 @@ class ControlPlaneShellTests(ShellCase):
              "&& self.database.erasure_reader.reading().is_some_and(|read| !read.erasures().has_unresolved()))", (")",)),
             ("a parked database answers the due of an erase as a seated one does",
              "if finishes { handle.writer().finish_erases().await } else { Ok(true) }", ("Ok(true)",)),
+            ("a suspended database is woken for the due of an erase and gives its answer",
+             "collection_step::parked_head(observed.stage())", ("true",)),
+            ("a suspended database is woken for the due of an erase and gives its answer",
+             "(self.parked(db).await?, &self.family_peers) else { return Ok(false) };",
+             ("(self.observed(db).await?, &self.family_peers) else { return Ok(false) };",)),
             ("a suspended database is woken for the due of an erase and gives its answer",
              "if self.work.wake_suspended_for_finish_erase(db).await? { FireOutcome::Done } else { FireOutcome::NotYet }",
              ("FireOutcome::Done",)),
