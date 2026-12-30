@@ -67,6 +67,51 @@
     "proof::laws::a_selection_reopens_at_the_same_named_cut": "verification/verus/w22_c09_steps/laws.rs"
   },
   "controls": {
+    "seal_counts_a_fifth_item": {
+      "defect": "Frame a seal with one item more than it carries.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/seal_step.rs", "find": "    4\n}", "replace": "    5\n}"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/seal_step.rs", "function": "seal_items", "category": "postcondition not satisfied"}]
+    },
+    "seal_with_extra_items_is_read": {
+      "defect": "Read a longer array as a seal.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/seal_step.rs", "find": "    items == 4\n", "replace": "    items >= 4\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/seal_step.rs", "function": "is_seal", "category": "postcondition not satisfied"}]
+    },
+    "unfinished_seal_is_returned": {
+      "defect": "Return a seal although bytes follow it.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/seal_step.rs", "find": "    if finished { Some(seal) } else { None }\n", "replace": "    Some(seal)\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/seal_step.rs", "function": "finish_seal", "category": "postcondition not satisfied"}]
+    },
+    "later_activation_accepts_old_signer": {
+      "defect": "Accept a signer of an earlier activation.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "    cell && pool && activation == selected\n", "replace": "    cell && pool && activation <= selected\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "in_scope", "category": "postcondition not satisfied"}]
+    },
+    "named_cut_of_any_width": {
+      "defect": "Accept a position under a database name of the wrong width.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "    width == 16 && Some(version) == position\n", "replace": "    Some(version) == position\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "selection_cut", "category": "postcondition not satisfied"}]
+    },
+    "bound_evidence_is_sealed_again": {
+      "defect": "Seal evidence that is bound already.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "    bindings != 0 && !already_bound\n", "replace": "    bindings != 0\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "can_seal", "category": "postcondition not satisfied"}]
+    },
+    "no_query_is_bound": {
+      "defect": "Accept a selection that covers no query.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "    queries != 0 && queries == bindings\n", "replace": "    queries == bindings\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "bound_queries", "category": "postcondition not satisfied"}]
+    },
+    "touching_windows_are_refused": {
+      "defect": "Refuse a window that starts where the one before it ends.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "ordered && end <= start as u128", "replace": "ordered && end < start as u128"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "ordered_windows", "category": "postcondition not satisfied"}]
+    },
+    "partial_scan_window_is_certified": {
+      "defect": "Accept a certified window that is not the whole request.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "Some(exact) => exact && certified && queries == 1,", "replace": "Some(_) => certified && queries == 1,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "scan_window", "category": "postcondition not satisfied"}]
+    },
     "charge_borrowed_capacity": {
       "defect": "Charge borrowed capacity as owned memory.",
       "mutate": [{"file": "verification/verus/w22_c09_steps/laws.rs", "find": "assert(!lent ==> before + capacity <= total);", "replace": "assert(before + capacity <= total);"}],

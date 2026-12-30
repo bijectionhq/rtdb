@@ -64,6 +64,46 @@
     "proof::laws::a_new_slot_cannot_alias_an_apply_binding": "verification/verus/w20_c11_steps/laws.rs"
   },
   "controls": {
+    "growth_passes_the_list_limit": {
+      "defect": "Grow a list past its limit.",
+      "mutate": [{"file": "rust/crates/lang/src/series_members.rs", "find": "    if wanted < left { wanted } else { left }\n", "replace": "    wanted\n"}],
+      "expect": [{"file": "rust/crates/lang/src/series_members.rs", "function": "growth", "category": "postcondition not satisfied"}]
+    },
+    "unsigned_stride_is_admitted": {
+      "defect": "Do not look at the type of the stride.",
+      "mutate": [{"file": "rust/crates/lang/src/series_step.rs", "find": "    start_signed && end_signed && stride_signed\n", "replace": "    start_signed && end_signed\n"}],
+      "expect": [{"file": "rust/crates/lang/src/series_step.rs", "function": "signed_series", "category": "postcondition not satisfied"}]
+    },
+    "local_series_is_moved_to_utc": {
+      "defect": "Send a series of local times to UTC.",
+      "mutate": [{"file": "rust/crates/lang/src/series_step.rs", "find": "else if start_zoned && !same {", "replace": "else if !same {"}],
+      "expect": [{"file": "rust/crates/lang/src/series_step.rs", "function": "series_zone", "category": "postcondition not satisfied"}]
+    },
+    "milliseconds_count_as_microseconds": {
+      "defect": "Scale milliseconds by a thousand.",
+      "mutate": [{"file": "rust/crates/lang/src/series_step.rs", "find": "    millis as i64 * 1_000_000\n", "replace": "    millis as i64 * 1_000\n"}],
+      "expect": [{"file": "rust/crates/lang/src/series_step.rs", "function": "millis_to_nanos", "category": "postcondition not satisfied"}]
+    },
+    "days_need_no_calendar": {
+      "defect": "Pass over a stride of days alone.",
+      "mutate": [{"file": "rust/crates/lang/src/series_step.rs", "find": "    months != 0 || days != 0\n", "replace": "    months != 0\n"}],
+      "expect": [{"file": "rust/crates/lang/src/series_step.rs", "function": "move_calendar", "category": "postcondition not satisfied"}]
+    },
+    "first_append_is_not_polled": {
+      "defect": "Append the first block without a poll.",
+      "mutate": [{"file": "rust/crates/lang/src/series_step.rs", "find": "    appended % 1024 == 0\n", "replace": "    appended != 0 && appended % 1024 == 0\n"}],
+      "expect": [{"file": "rust/crates/lang/src/series_step.rs", "function": "check_due", "category": "postcondition not satisfied"}]
+    },
+    "full_list_asks_for_no_slots": {
+      "defect": "Reserve nothing for a full list.",
+      "mutate": [{"file": "rust/crates/lang/src/series_step.rs", "find": "if used == capacity { growth(used) } else { 0 }", "replace": "0"}],
+      "expect": [{"file": "rust/crates/lang/src/series_step.rs", "function": "additional_slots", "category": "postcondition not satisfied"}]
+    },
+    "fine_stride_loses_precision": {
+      "defect": "Leave the stride out of the precision of the series.",
+      "mutate": [{"file": "rust/crates/lang/src/date_shift.rs", "find": "    if tick_nanos(stride) < tick_nanos(finer) { stride } else { finer }\n", "replace": "    finer\n"}],
+      "expect": [{"file": "rust/crates/lang/src/date_shift.rs", "function": "series_unit", "category": "postcondition not satisfied"}]
+    },
     "w20_c11_omit_start_unit": {
       "defect": "Ignore the start unit in the reversed comparison.",
       "mutate": [{"file": "verification/verus/w20_c11_steps/laws.rs", "find": "series_unit(stride, end, start)", "replace": "series_unit(stride, end, end)"}],

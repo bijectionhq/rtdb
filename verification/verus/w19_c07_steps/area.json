@@ -104,6 +104,61 @@
     "proof::ranges_step::after_acquisition": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs"
   },
   "controls": {
+    "timeout_wraps_to_zero": {
+      "defect": "Let a SQL timeout past the range wrap around.",
+      "mutate": [{"file": "rust/crates/session/src/settings/timeout_step.rs", "find": "    number.checked_mul(scale)\n", "replace": "    Some(number.wrapping_mul(scale))\n"}],
+      "expect": [{"file": "rust/crates/session/src/settings/timeout_step.rs", "function": "scaled_micros", "category": "postcondition not satisfied"}]
+    },
+    "short_timeout_shows_as_disabled": {
+      "defect": "Round a shown timeout down.",
+      "mutate": [{"file": "rust/crates/session/src/settings/timeout_step.rs", "find": "    if nanos % 1_000 == 0 { whole } else { whole + 1 }\n", "replace": "    whole\n"}],
+      "expect": [{"file": "rust/crates/session/src/settings/timeout_step.rs", "function": "shown_micros", "category": "postcondition not satisfied"}]
+    },
+    "wire_timeout_carries_a_whole_second": {
+      "defect": "Accept a whole second in the nanoseconds.",
+      "mutate": [{"file": "rust/crates/session/src/settings/timeout_step.rs", "find": "nanos >= 1_000_000_000", "replace": "nanos > 1_000_000_000"}],
+      "expect": [{"file": "rust/crates/session/src/settings/timeout_step.rs", "function": "wire_timeout", "category": "postcondition not satisfied"}]
+    },
+    "full_selection_is_refused": {
+      "defect": "Refuse the selection that just fits.",
+      "mutate": [{"file": "rust/crates/plan/src/access_step.rs", "find": "existing.saturating_add(incoming) <= SELECTION_LIMIT", "replace": "existing.saturating_add(incoming) < SELECTION_LIMIT"}],
+      "expect": [{"file": "rust/crates/plan/src/access_step.rs", "function": "selection_fits", "category": "postcondition not satisfied"}]
+    },
+    "full_expansion_is_refused": {
+      "defect": "Refuse the expansion that just fits.",
+      "mutate": [{"file": "rust/crates/plan/src/access_step.rs", "find": "ids.saturating_mul(places) <= SELECTION_LIMIT", "replace": "ids.saturating_mul(places) < SELECTION_LIMIT"}],
+      "expect": [{"file": "rust/crates/plan/src/access_step.rs", "function": "expansion_fits", "category": "postcondition not satisfied"}]
+    },
+    "empty_disjunction_fits": {
+      "defect": "Accept a disjunction without rows.",
+      "mutate": [{"file": "rust/crates/plan/src/access_step.rs", "find": "    rows != 0 && selection_fits(0, rows)\n", "replace": "    selection_fits(0, rows)\n"}],
+      "expect": [{"file": "rust/crates/plan/src/access_step.rs", "function": "disjunction_fits", "category": "postcondition not satisfied"}]
+    },
+    "too_many_rows_lose_their_places": {
+      "defect": "Drop the place restriction with the row keys.",
+      "mutate": [{"file": "rust/crates/plan/src/access_step.rs", "find": "{ Coverage::Rows(keys) } else { Coverage::Places }", "replace": "{ Coverage::Rows(keys) } else { Coverage::Unbounded }"}],
+      "expect": [{"file": "rust/crates/plan/src/access_step.rs", "function": "coverage", "category": "postcondition not satisfied"}]
+    },
+    "explicit_time_hides_ended_rows": {
+      "defect": "Ignore that the statement names its time.",
+      "mutate": [{"file": "rust/crates/plan/src/access_step.rs", "find": "    !default_time || includes_expired\n", "replace": "    includes_expired\n"}],
+      "expect": [{"file": "rust/crates/plan/src/access_step.rs", "function": "reads_ended", "category": "postcondition not satisfied"}]
+    },
+    "ended_versions_keep_a_standing_claim": {
+      "defect": "Let a scan of ended versions claim standing rows.",
+      "mutate": [{"file": "rust/crates/plan/src/access_step.rs", "find": "    at_cut && !reads_ended_versions\n", "replace": "    at_cut\n"}],
+      "expect": [{"file": "rust/crates/plan/src/access_step.rs", "function": "standing_claim", "category": "postcondition not satisfied"}]
+    },
+    "annotated_child_is_a_plain_run": {
+      "defect": "Ignore the metadata of the child.",
+      "mutate": [{"file": "rust/crates/plan/src/access_step.rs", "find": "    utf8 && outer_metadata == 0 && child_metadata == 0\n", "replace": "    utf8 && outer_metadata == 0\n"}],
+      "expect": [{"file": "rust/crates/plan/src/access_step.rs", "function": "plain_run", "category": "postcondition not satisfied"}]
+    },
+    "plain_number_is_read_as_text": {
+      "defect": "Read an untagged column as text whatever its type.",
+      "mutate": [{"file": "rust/crates/plan/src/access_step.rs", "find": "IdentityTag::Plain if utf8 => IdentityRead::Text,", "replace": "IdentityTag::Plain => IdentityRead::Text,"}],
+      "expect": [{"file": "rust/crates/plan/src/access_step.rs", "function": "identity_read", "category": "postcondition not satisfied"}]
+    },
     "feed_restarts_at_new_head": {
       "defect": "Replace the original cursor with the new head when checking a bounded interval.",
       "mutate": [{"file": "verification/verus/w19_c07_steps/laws.rs", "find": "page_bound(after, until, later)", "replace": "page_bound(later, until, later)"}],
