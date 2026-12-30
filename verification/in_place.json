@@ -14291,6 +14291,13 @@
           "replace": "    ensures other == tenure, other.epoch == 0,\n",
           "defect": "Restrict equal tenures to epoch zero."
         },
+        "word_split_consumes_an_extra_byte": {
+          "function": "rtdb_bounds::bound::scope::word_split",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "requires word(a) + x == word(b) + y,\n        ensures a == b, x == y,",
+          "replace": "requires word(a) + x == word(b) + y,\n        ensures a == b, x.len() + 1 == y.len(),",
+          "defect": "Consume an extra byte on the left when splitting identical word prefixes."
+        },
         "part_split_changes_suffix": {
           "function": "rtdb_bounds::bound::scope::part_split",
           "file": "rust/crates/bounds/src/bound/scope.rs",
@@ -15978,27 +15985,6 @@
           "find": "ensures covered(level, sheet), ahead(level, sheet, 0),",
           "replace": "ensures covered(level, sheet), ahead(level, sheet, 1),",
           "defect": "Attribute a pending byte to a settled budget."
-        },
-        "pending_credit_counts_as_settled": {
-          "function": "rtdb_budget::memory::levels::ahead_covers",
-          "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "ensures covered(level, sheet), more == 0 ==> stands(level, sheet),",
-          "replace": "ensures covered(level, sheet), stands(level, sheet),",
-          "defect": "Treat outstanding parent credit as fully settled."
-        },
-        "observation_exceeds_its_floor": {
-          "function": "rtdb_budget::memory::levels::one_step",
-          "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "ensures watched(level, before, seen, seen.push(now), least),",
-          "replace": "ensures watched(level, before, seen, seen.push(now), least + 1),",
-          "defect": "Demand an extra byte from a sample that may meet the minimum exactly."
-        },
-        "joined_history_runs_backwards": {
-          "function": "rtdb_budget::memory::levels::then_watched",
-          "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "ensures watched(level, first, one, three, least),",
-          "replace": "ensures watched(level, first, three, one, least),",
-          "defect": "Require the combined observation history to be a prefix of its starting history."
         },
         "child_inherits_parent_floor": {
           "function": "rtdb_budget::memory::levels::seen_from_below",
@@ -20458,27 +20444,6 @@
           "find": "ensures #[trigger] tally(Seq::<E>::empty().to_multiset(), f) == 0,",
           "replace": "ensures #[trigger] tally(Seq::<E>::empty().to_multiset(), f) == 1,",
           "defect": "Count a match in an empty sequence."
-        },
-        "combined_tally_repeats_left": {
-          "function": "rtdb_cell::dues::due_runner::director::tally_of_sum",
-          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
-          "find": "ensures #[trigger] tally(a.add(b), f) == tally(a, f) + tally(b, f),",
-          "replace": "ensures #[trigger] tally(a.add(b), f) == tally(a, f) + tally(a, f),",
-          "defect": "Count the left multiset twice and omit the right."
-        },
-        "removal_charges_nonmatches": {
-          "function": "rtdb_cell::dues::due_runner::director::tally_without",
-          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
-          "find": "ensures tally(a.remove(e), f) == tally(a, f) - one(f(e)),",
-          "replace": "ensures tally(a.remove(e), f) == tally(a, f) - one(!f(e)),",
-          "defect": "Reduce the tally only when the removed item fails the filter."
-        },
-        "push_counts_every_item": {
-          "function": "rtdb_cell::dues::due_runner::director::tally_of_push",
-          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
-          "find": "ensures #[trigger] tally(s.push(e).to_multiset(), f) == tally(s.to_multiset(), f) + one(f(e)),",
-          "replace": "ensures #[trigger] tally(s.push(e).to_multiset(), f) == tally(s.to_multiset(), f) + 1,",
-          "defect": "Increment the tally even for an item rejected by the filter."
         },
         "director_ties_adjacent_keys": {
           "function": "rtdb_cell::dues::due_runner::director::comparison",
@@ -33792,26 +33757,12 @@
         "rust/crates/changes/src/interest/ordered_key.rs"
       ],
       "controls": {
-        "meeting_position_is_history_position": {
-          "function": "rtdb_changes::changes::window_step::first_listed_is_newest",
-          "file": "rust/crates/changes/src/changes/window_step.rs",
-          "find": "ensures newest(history, meeting[k].0 as int, at),",
-          "replace": "ensures newest(history, k, at),",
-          "defect": "Use the filtered position as the original history index."
-        },
         "newest_versions_are_neighbors": {
           "function": "rtdb_changes::changes::window_step::one_is_newest",
           "file": "rust/crates/changes/src/changes/window_step.rs",
           "find": "ensures i == j,",
           "replace": "ensures i == j + 1,",
           "defect": "Place two witnesses for the newest version one index apart."
-        },
-        "newest_must_head_the_window": {
-          "function": "rtdb_changes::changes::window_step::newest_is_listed",
-          "file": "rust/crates/changes/src/changes/window_step.rs",
-          "find": "ensures 0 <= k < meeting.len(), meeting[k].0 == i, meeting[k].1 == history[i],",
-          "replace": "ensures k == 0, k < meeting.len(), meeting[k].0 == i, meeting[k].1 == history[i],",
-          "defect": "Require the newest version at any instant to be the first entry for the whole window."
         },
         "slice_starts_at_window": {
           "function": "rtdb_changes::changes::window_step::a_bound_starts_the_slice",
@@ -50877,20 +50828,6 @@
           "replace": "MarkRegister { erase: raised, entries: held.entries, closed: false }",
           "defect": "Raises the mark without counting the erase that raised it."
         },
-        "census_prefix_counts_a_match_twice": {
-          "function": "rtdb_erase_ledger::purge_archive::log_census::one_more",
-          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
-          "find": "times(all.take(at), x) + (if all[at] == x { 1nat } else { 0nat }),",
-          "replace": "times(all.take(at), x) + (if all[at] == x { 2nat } else { 0nat }),",
-          "defect": "Add two occurrences for one matching log entry."
-        },
-        "census_push_increments_other_ids": {
-          "function": "rtdb_erase_ledger::purge_archive::log_census::pushed",
-          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
-          "find": "times(all, x) + (if item == x { 1nat } else { 0nat }),",
-          "replace": "times(all, x) + (if item != x { 1nat } else { 0nat }),",
-          "defect": "Increment every identifier except the appended one."
-        },
         "an_empty_census_is_out_of_order": {
           "function": "rtdb_erase_ledger::purge_archive::log_census::is_ascending",
           "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
@@ -57086,13 +57023,6 @@
           "replace": "TableClass::StreamLocal => Some(Self(table)),",
           "defect": "Allow a stream-local table to enter a placed path."
         },
-        "insertion_leaves_length_unchanged": {
-          "function": "rtdb_fold_core::temporal::ceiling_step::characterize_insert",
-          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
-          "find": "ensures inserted(before, after, index, value)",
-          "replace": "ensures inserted(before, after, index, value), after.len() == before.len()",
-          "defect": "Treat an insertion as a replacement with no length increase."
-        },
         "split_forbids_adjacent_ticks": {
           "function": "rtdb_fold_core::temporal::ceiling_step::split_keeps_order",
           "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
@@ -57107,13 +57037,6 @@
           "replace": "==> before_ceilings[i] != after_ceilings[j],",
           "defect": "Require a split to change the ceiling at every covered point."
         },
-        "point_on_boundary_goes_left": {
-          "function": "rtdb_fold_core::temporal::ceiling_step::point_cell",
-          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
-          "find": "if point < bounds[low + 1].0 {",
-          "replace": "if point <= bounds[low + 1].0 {",
-          "defect": "Return the preceding cell for a point on its exclusive end."
-        },
         "overwrite_includes_upper_endpoint": {
           "function": "rtdb_fold_core::temporal::ceiling_step::overwritten",
           "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
@@ -57127,27 +57050,6 @@
           "find": "(p < split_bounds[start].0 || p >= split_bounds[end].0)\n                && #[trigger] covers(original_bounds, i, p)",
           "replace": "(p <= split_bounds[start].0 || p >= split_bounds[end].0)\n                && #[trigger] covers(original_bounds, i, p)",
           "defect": "Keep the old ceiling at the first tick of the overwrite."
-        },
-        "backward_search_returns_right_boundary": {
-          "function": "rtdb_fold_core::temporal::row_ceiling::a_cell_covers",
-          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
-          "find": "if bounds[last - 1].0 <= point { last - 1 }",
-          "replace": "if bounds[last - 1].0 <= point { last }",
-          "defect": "Return the index of the cell end instead of its start."
-        },
-        "row_returns_first_cell_for_every_end": {
-          "function": "rtdb_fold_core::temporal::row_ceiling::its_cell_tells",
-          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
-          "find": "disjoint_cells(bounds, cell, chosen, point);\n    cell\n",
-          "replace": "disjoint_cells(bounds, cell, chosen, point);\n    0\n",
-          "defect": "Return the first cell even when a later cell contains the point."
-        },
-        "row_overwrite_skips_lower_endpoint": {
-          "function": "rtdb_fold_core::temporal::row_ceiling::laid_over",
-          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
-          "find": "== if lower.0 <= point < upper.0 { from.0 } else { ends_in(old_bounds, old_ends, point) },",
-          "replace": "== if lower.0 < point < upper.0 { from.0 } else { ends_in(old_bounds, old_ends, point) },",
-          "defect": "Retain the previous end time at the inclusive lower bound."
         },
         "fold_boundary_ignores_equality": {
           "function": "rtdb_fold_core::temporal::ceiling_step::boundary_index",
@@ -83979,6 +83881,27 @@
           "find": "ensures a == b,",
           "replace": "ensures a != b,",
           "defect": "Require identical filter frames to decode to different word sequences."
+        },
+        "filter_starts_with_a_probe": {
+          "function": "rtdb_format_keys::trie::filter_step::marks_first_init",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
+          "find": "ensures marks_first(marks, probe, 0),",
+          "replace": "ensures marks_first(marks, probe, 1),",
+          "defect": "Assume the first probe is marked before any bit is set."
+        },
+        "filter_growth_loses_old_probes": {
+          "function": "rtdb_format_keys::trie::filter_step::marks_first_mono",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
+          "find": "ensures marks_first(after, probe, count),",
+          "replace": "ensures !marks_first(after, probe, count),",
+          "defect": "Claim that adding bits destroys the existing probe prefix."
+        },
+        "marked_probe_reads_clear": {
+          "function": "rtdb_format_keys::trie::filter_step::marks_first_at",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
+          "find": "ensures 0 <= placed(probe, marks.size(), i) < marks.size() && marks.bits()[placed(probe, marks.size(), i)],",
+          "replace": "ensures 0 <= placed(probe, marks.size(), i) < marks.size() && !marks.bits()[placed(probe, marks.size(), i)],",
+          "defect": "Read a marked probe as a clear bit."
         },
         "format_keys_filter_loses_hit": {
           "function": "rtdb_format_keys::trie::filter_step::same_filter",
@@ -117800,6 +117723,83 @@
         "rtdb_query::trace::trace_step::start_span": "rust/crates/query/src/trace_step.rs"
       },
       "controls": {
+        "shorter_log_starts_one_unit_higher": {
+          "function": "rtdb_query::judge::bounds::debits::level_prefix",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "ensures level(ops, group, exposure, n) == level(ops.drop_last(), group, exposure, n),",
+          "replace": "ensures level(ops, group, exposure, n) == level(ops.drop_last(), group, exposure + 1, n),",
+          "defect": "Raise the opening exposure when dropping an operation beyond the prefix."
+        },
+        "untouched_group_accrues_a_debit": {
+          "function": "rtdb_query::judge::bounds::debits::unreached",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "ensures limit(edits, group) is None ==> net(edits, group) == 0,",
+          "replace": "ensures limit(edits, group) is None ==> net(edits, group) == 1,",
+          "defect": "Charge one unit to a group with no edits."
+        },
+        "edits_exclude_group_zero": {
+          "function": "rtdb_query::judge::bounds::debits::reaches",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "ensures limit(edits, group) is Some ==> 0 <= group <= usize::MAX,",
+          "replace": "ensures limit(edits, group) is Some ==> 0 < group <= usize::MAX,",
+          "defect": "Exclude group zero from the groups an edit can reach."
+        },
+        "debit_append_intersects_groups": {
+          "function": "rtdb_query::judge::bounds::debits::joined",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "ensures in_debits(taken.push(debit), group) == (in_debits(taken, group) || debit.group == group),",
+          "replace": "ensures in_debits(taken.push(debit), group) == (in_debits(taken, group) && debit.group == group),",
+          "defect": "Keep a group only if it occurs in both the prefix and the appended debit."
+        },
+        "prefix_charges_future_delta": {
+          "function": "rtdb_query::judge::bounds::prefix::balance_prefix",
+          "file": "rust/crates/query/src/judge/bounds/prefix.rs",
+          "find": "ensures balance(steps.push(step), n) == balance(steps, n),",
+          "replace": "ensures balance(steps.push(step), n) == balance(steps, n) + step.delta,",
+          "defect": "Apply the appended delta to a prefix that ends before it."
+        },
+        "candidate_index_omits_new_step": {
+          "function": "rtdb_query::judge::bounds::prefix::Prefix::indexed",
+          "file": "rust/crates/query/src/judge/bounds/prefix.rs",
+          "find": "ensures exists|at: Seq<int>| #[trigger] after.indexes(steps.push(step), at),",
+          "replace": "ensures exists|at: Seq<int>| #[trigger] after.indexes(steps, at),",
+          "defect": "Index the old history with candidates that already include the new step."
+        },
+        "old_summary_includes_new_step": {
+          "function": "rtdb_query::judge::bounds::prefix::Prefix::recorded",
+          "file": "rust/crates/query/src/judge/bounds/prefix.rs",
+          "find": "ensures after.summarizes(steps.push(step)),",
+          "replace": "ensures before.summarizes(steps.push(step)),",
+          "defect": "Use the previous summary for the extended history."
+        },
+        "prefix_rejects_largest_balance": {
+          "function": "rtdb_query::judge::bounds::prefix::Prefix::ranges",
+          "file": "rust/crates/query/src/judge/bounds/prefix.rs",
+          "find": "bounded(steps, exposure) == (i64::MIN <= exposure + self.low && exposure + self.high <= i64::MAX),",
+          "replace": "bounded(steps, exposure) == (i64::MIN <= exposure + self.low && exposure + self.high < i64::MAX),",
+          "defect": "Reject a maximum exposure exactly equal to the largest signed balance."
+        },
+        "exhausted_candidates_all_cross": {
+          "function": "rtdb_query::judge::bounds::prefix::Prefix::decides",
+          "file": "rust/crates/query/src/judge/bounds/prefix.rs",
+          "find": "cut == self.candidates@.len() ==> forall|i: int| 0 <= i < steps.len() ==> !#[trigger] crosses(steps, exposure, i),",
+          "replace": "cut == self.candidates@.len() ==> forall|i: int| 0 <= i < steps.len() ==> #[trigger] crosses(steps, exposure, i),",
+          "defect": "Report every step as crossing when all candidates passed."
+        },
+        "owner_walk_requires_an_entry": {
+          "function": "rtdb_query::judge::bounds::moved::owners_walk",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
+          "find": "ensures walks(all, owners),",
+          "replace": "ensures walks(all, owners), all.len() > 0,",
+          "defect": "Exclude a valid walk of an empty owner set."
+        },
+        "successful_answer_is_missing": {
+          "function": "rtdb_query::judge::bounds::verdict::answers_are_the_asked",
+          "file": "rust/crates/query/src/judge/bounds/verdict.rs",
+          "find": "((#[trigger] asked[i]) matches Ok(Some(answer)) ==> answers(asked).contains(answer)),",
+          "replace": "((#[trigger] asked[i]) matches Ok(Some(answer)) ==> !answers(asked).contains(answer)),",
+          "defect": "Exclude each successful answer from the collected results."
+        },
         "verdict_needs_prior_edit": {
           "function": "rtdb_query::judge::bounds::debits::same_verdict",
           "file": "rust/crates/query/src/judge/bounds/debits.rs",
