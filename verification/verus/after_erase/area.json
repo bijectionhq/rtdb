@@ -17,6 +17,16 @@
     "proof::laws::a_version_under_a_whole_erase_is_gone": "verification/verus/after_erase/laws.rs"
   },
   "controls": {
+    "a_delete_is_put_as_an_image": {
+      "defect": "The feed puts a delete as if it had a readable image.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/after_erase.rs", "find": "{ None } else { Some(put && !masked) }\n}", "replace": "{ None } else { Some(!masked) }\n}"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/after_erase.rs", "function": "after_erase", "category": "postcondition not satisfied"}]
+    },
+    "a_wholly_erased_version_covers_its_slice": {
+      "defect": "A version under the erase of its whole key still hides the older ones.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/after_erase.rs", "find": "    if gone { None } else { Some(put", "replace": "    if gone { Some(false) } else { Some(put"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/after_erase.rs", "function": "after_erase", "category": "postcondition not satisfied"}]
+    },
     "erased_image_put_again": {
       "defect": "The feed puts the erased image again after its erase marker.",
       "mutate": [

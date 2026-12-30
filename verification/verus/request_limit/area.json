@@ -29,6 +29,26 @@
     "proof::laws::an_admitted_list_leaves_out_nothing_it_had_room_for": "verification/verus/request_limit/laws.rs"
   },
   "controls": {
+    "a_request_of_the_bound_is_refused": {
+      "defect": "A request for exactly the page bound is refused.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/request_limit.rs", "find": "    if requested > most {\n        None\n", "replace": "    if requested >= most {\n        None\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/request_limit.rs", "function": "admitted_limit", "category": "postcondition not satisfied"}]
+    },
+    "a_window_keeps_no_lookahead": {
+      "defect": "A ranked window keeps only the limit and drops the lookahead.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/request_limit.rs", "find": "        let kept = limit + lookahead;\n", "replace": "        let kept = limit;\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/request_limit.rs", "function": "ranked_window", "category": "postcondition not satisfied"}]
+    },
+    "a_whole_short_list_is_refused": {
+      "defect": "A list that ends before its limit is refused although no hit follows.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/request_limit.rs", "find": "-> bool { !more || rows >= limit }", "replace": "-> bool { rows >= limit }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/request_limit.rs", "function": "is_whole_list", "category": "postcondition not satisfied"}]
+    },
+    "a_full_list_is_refused": {
+      "defect": "A full list that names more hits is refused.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/request_limit.rs", "find": "-> bool { !more || rows >= limit }", "replace": "-> bool { !more || rows > limit }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/request_limit.rs", "function": "is_whole_list", "category": "postcondition not satisfied"}]
+    },
     "request_becomes_page_bound": {
       "defect": "Use the requested size as the page ceiling.",
       "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "    let limit = request_limit(requested, most);\n    assert(limit <= most);", "replace": "    let limit = request_limit(requested, requested as usize);\n    assert(limit <= most);"}],

@@ -24,6 +24,26 @@
     "proof::cold_target::ColdTableProfile::rows": "rust/crates/maintenance/src/compact/cold_target.rs"
   },
   "controls": {
+    "another_arrow_version_reads_as_arrow": {
+      "defect": "Arrow IPC is recognised by five bytes, so `ARROW2` is read as Arrow.",
+      "mutate": [{"file": "rust/crates/format/src/magic.rs", "find": "        && lead[4] == 0x57\n        && lead[5] == 0x31\n", "replace": "        && lead[4] == 0x57\n"}],
+      "expect": [{"file": "rust/crates/format/src/magic.rs", "function": "detect_format", "category": "postcondition not satisfied"}]
+    },
+    "a_cold_target_uses_arrow": {
+      "defect": "A cold group is written as Arrow IPC.",
+      "mutate": [{"file": "rust/crates/maintenance/src/compact/cold_target.rs", "find": "format: DataFormat::Parquet,", "replace": "format: DataFormat::ArrowIpc,"}],
+      "expect": [{"file": "rust/crates/maintenance/src/compact/cold_target.rs", "function": "parquet", "category": "postcondition not satisfied"}]
+    },
+    "a_warm_page_ignores_its_size": {
+      "defect": "A warm page takes 64 rows whatever page size is asked.",
+      "mutate": [{"file": "rust/crates/maintenance/src/compact/cold_target.rs", "find": "row_group_rows: page_size,", "replace": "row_group_rows: 64,"}],
+      "expect": [{"file": "rust/crates/maintenance/src/compact/cold_target.rs", "function": "arrow", "category": "postcondition not satisfied"}]
+    },
+    "an_indexed_table_uses_the_archive_group_size": {
+      "defect": "The archive row count replaces the configured indexed count.",
+      "mutate": [{"file": "rust/crates/maintenance/src/compact/cold_target.rs", "find": "Self::Indexed => indexed,", "replace": "Self::Indexed => archive,"}],
+      "expect": [{"file": "rust/crates/maintenance/src/compact/cold_target.rs", "function": "rows", "category": "postcondition not satisfied"}]
+    },
     "unknown_read_as_arrow": {
       "defect": "Bytes that name no format are read as Arrow IPC, the guess detect_format made before the one rule.",
       "mutate": [

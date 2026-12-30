@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): challenge 27 untested branches and bounds in nine Verus areas (2026-12-30)** Run `python3 verification/rtdb/run_area.py <area>` for `after_erase`, `data_format`, `due_backoff`, `due_bucket`, `due_pacing`, `format_tag`, `interval_cut`, `readable_window` and `request_limit`.
+  Confirm that each of the 27 new controls fails with its named diagnostic; the expected categories come from reading the contracts.
+  Run `python3 -B verification/rtdb/check_verus_bindings.py`.
+
 - [ ] **test(bindings): challenge 42 unexercised decisions in 13 Verus areas (2026-12-30)** Run `python3 verification/rtdb/run_area.py <area>` for `declared_name`, `ended_page`, `departure`, `widening`, `exact_ticks`, `apply_push`, `age`, `junction`, `limit_bounds`, `nearest_integer`, `closing_step`, `label_projection` and `raised_time`.
   Confirm that each of the 42 new controls fails with its named diagnostic; the expected categories come from reading the contracts.
   Run `python3 -B verification/rtdb/check_verus_bindings.py`.

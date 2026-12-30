@@ -23,6 +23,31 @@
     "proof::laws::escalation_is_final": "verification/verus/due_backoff/laws.rs"
   },
   "controls": {
+    "a_kept_attempt_restarts_the_count": {
+      "defect": "An attempt that is claimed or still waits clears the count of failures.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/backoff.rs", "find": "        FailureStep::Kept => prior,\n        FailureStep::Succeeded", "replace": "        FailureStep::Kept => 0,\n        FailureStep::Succeeded"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/backoff.rs", "function": "failures_after", "category": "postcondition not satisfied"}]
+    },
+    "a_success_keeps_the_count": {
+      "defect": "A completed fire leaves the count of failures as it was.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/backoff.rs", "find": "        FailureStep::Succeeded => 0,\n        FailureStep::Failed", "replace": "        FailureStep::Succeeded => prior,\n        FailureStep::Failed"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/backoff.rs", "function": "failures_after", "category": "postcondition not satisfied"}]
+    },
+    "an_overdue_failure_counts_as_capped": {
+      "defect": "A failure that an operator is told of counts in the capped phase.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/backoff.rs", "find": "        OVERDUE_PHASE\n    } else if", "replace": "        CAPPED_PHASE\n    } else if"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/backoff.rs", "function": "failure_phase", "category": "postcondition not satisfied"}]
+    },
+    "an_escalated_item_retries_at_the_initial_backoff": {
+      "defect": "An item that has failed max_attempts times gets the initial backoff again.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/backoff.rs", "find": "        return None;\n", "replace": "        return Some(1);\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/backoff.rs", "function": "backoff_factor", "category": "postcondition not satisfied"}]
+    },
+    "an_item_without_failures_waits_twice": {
+      "defect": "An item that has not failed waits twice the initial backoff.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/backoff.rs", "find": "    let doublings = if attempts == 0 {\n        0\n", "replace": "    let doublings = if attempts == 0 {\n        1\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/backoff.rs", "function": "backoff_factor", "category": "postcondition not satisfied"}]
+    },
     "escalation_uses_old_count": {
       "defect": "The retry decision uses the earlier failure count after escalation.",
       "mutate": [

@@ -20,6 +20,11 @@
     "proof::laws::the_depths_nest": "verification/verus/due_bucket/laws.rs"
   },
   "controls": {
+    "a_depth_past_the_deepest_names_a_bucket": {
+      "defect": "A depth past the deepest bucket names one.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/bucket_bits.rs", "find": "ROOT_BITS <= depth && depth <= MAX_BUCKET_BITS", "replace": "ROOT_BITS <= depth"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/bucket_bits.rs", "function": "is_bucket_depth", "category": "postcondition not satisfied"}]
+    },
     "child_inherits_parent_depth": {
       "defect": "The child checks for a parent at the depth of the bucket being split.",
       "mutate": [

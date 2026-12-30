@@ -16,6 +16,11 @@
     "proof::laws::the_floor_trails_every_root": "verification/verus/readable_window/laws.rs"
   },
   "controls": {
+    "a_short_window_is_raised_to_the_default": {
+      "defect": "A folded window shorter than the default reads as the default.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/retention/readable_window.rs", "find": "    if window_micros == 0 { DEFAULT", "replace": "    if window_micros < DEFAULT_WINDOW_MICROS { DEFAULT"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/retention/readable_window.rs", "function": "readable_window_micros", "category": "postcondition not satisfied"}]
+    },
     "unset_window_read_as_zero": {
       "defect": "An unset window reads as zero, so the floor sits at the published root.",
       "mutate": [

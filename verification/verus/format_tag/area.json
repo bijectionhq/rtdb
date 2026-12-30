@@ -17,6 +17,16 @@
     "proof::format_tag::check": "rust/crates/storage-encoding/src/format_tag.rs"
   },
   "controls": {
+    "an_early_nul_is_accepted": {
+      "defect": "A tag with a NUL before its last byte passes the declaration check.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/format_tag.rs", "find": "return Err(TagIssue::EarlyNul);", "replace": "return Ok(());"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/format_tag.rs", "function": "check", "category": "postcondition not satisfied"}]
+    },
+    "an_empty_tag_only_misses_its_nul": {
+      "defect": "An empty tag is refused as one that has a name and no terminal NUL.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/format_tag.rs", "find": "return Err(TagIssue::Empty);", "replace": "return Err(TagIssue::MissingNul);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/format_tag.rs", "function": "check", "category": "postcondition not satisfied"}]
+    },
     "any_version_is_read": {
       "defect": "An object is read without its tag being compared, so one of another version is decoded.",
       "mutate": [

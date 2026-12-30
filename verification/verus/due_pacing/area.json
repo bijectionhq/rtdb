@@ -18,6 +18,31 @@
     "proof::laws::a_whole_millisecond_is_paced_at_itself": "verification/verus/due_pacing/laws.rs"
   },
   "controls": {
+    "a_past_deadline_is_paced_before_the_epoch": {
+      "defect": "A deadline before the epoch is paced at a negative time.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/pacing.rs", "find": "        return 0;\n", "replace": "        return at_micros;\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/pacing.rs", "function": "pacing_millis", "category": "postcondition not satisfied"}]
+    },
+    "a_due_time_that_has_just_come_waits": {
+      "defect": "A summary whose next due time is now is not due.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/pacing.rs", "find": "    let next = match next_due {\n        Some(at) => at <= now,", "replace": "    let next = match next_due {\n        Some(at) => at < now,"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/pacing.rs", "function": "summary_due", "category": "postcondition not satisfied"}]
+    },
+    "a_summary_without_a_due_time_is_due": {
+      "defect": "A summary that has no next due time is always due.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/pacing.rs", "find": "        None => false,\n    };\n", "replace": "        None => true,\n    };\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/pacing.rs", "function": "summary_due", "category": "postcondition not satisfied"}]
+    },
+    "an_invitation_that_has_just_come_waits": {
+      "defect": "A summary whose earliest invitation is for now is not due.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/pacing.rs", "find": "    next || match first_published {\n        Some(at) => at <= now,", "replace": "    next || match first_published {\n        Some(at) => at < now,"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/pacing.rs", "function": "summary_due", "category": "postcondition not satisfied"}]
+    },
+    "a_summary_without_an_invitation_is_due": {
+      "defect": "A summary that publishes no invitation is always due.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/pacing.rs", "find": "        None => false,\n    }\n}", "replace": "        None => true,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/pacing.rs", "function": "summary_due", "category": "postcondition not satisfied"}]
+    },
     "published_invitation_ignored": {
       "defect": "A shard whose only due work is an invitation still being published never reads as due.",
       "mutate": [

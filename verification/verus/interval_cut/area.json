@@ -16,6 +16,21 @@
     "proof::day_carry::carried": "rust/crates/storage-encoding/src/day_carry.rs"
   },
   "controls": {
+    "the_most_days_are_refused": {
+      "defect": "An interval of the most days that fit is refused.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/day_carry.rs", "find": "all > i32::MAX as i64", "replace": "all >= i32::MAX as i64"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/day_carry.rs", "function": "carried", "category": "postcondition not satisfied"}]
+    },
+    "the_least_days_are_refused": {
+      "defect": "An interval of the least days that fit is refused.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/day_carry.rs", "find": "all < i32::MIN as i64", "replace": "all <= i32::MIN as i64"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/day_carry.rs", "function": "carried", "category": "postcondition not satisfied"}]
+    },
+    "the_step_leaves_full_days_in_the_rest": {
+      "defect": "The step adds the full days to the days and leaves them in the nanoseconds.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/day_carry.rs", "find": "Some((all as i32, cut - full * DAY))", "replace": "Some((all as i32, cut))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/day_carry.rs", "function": "carried", "category": "postcondition not satisfied"}]
+    },
     "a_negative_interval_is_cut_downward": {
       "defect": "A cut toward zero of a negative value goes to the tick before it.",
       "mutate": [
