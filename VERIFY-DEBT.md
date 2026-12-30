@@ -13799,6 +13799,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Verus also proved all ten requirements of `writer_opening` and rejected all twelve controls.
   The mounted proof checks the shipped `WriterRoots::opened` against arbitrary log identities and positions, including a zero floor and an installed position equal to the floor predecessor.
   It checks the RTDB cursor accessors, set insertion and floor arithmetic, and uses the history contracts for `checkpoint`, `overtaken_by` and `withheld`.
+  Lean checked `RTDB.Reclaim.WriterOpening` and `RTDB.Reclaim.RecoveryCopy`.
+  Both links passed the equivalence and axiom checks and rejected all ten controls.
   Cargo Verus stopped before checking `rtdb-reclaim-ledger` at `df4cb821981` because Logkeeper `7adab900279a` has unparenthesized struct literals in `src/refusal_rule.rs:180` and `src/handles/reader_w1_step.rs:225`.
   Once the pin includes the fixes, run `python3 -B verification/in_place.py rust/crates/reclaim-ledger --controls --num-threads 1` for the whole-crate proof and controls.
 - **fix(verification): two functions that `segment_collection` requires are bound to where they are now, and `Selected::into_root` has a contract (2026-12-28, by reading).** `DatabaseId::same` moved to `value/src/database/identity.rs`. `cc5583dffe` replaced `Selected::basis` with `into_root` and gave it no contract, so nothing said that a trim takes the checkpoint that the register selected. One control in place covers it.

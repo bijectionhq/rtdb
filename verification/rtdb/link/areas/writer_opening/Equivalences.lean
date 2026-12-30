@@ -7,9 +7,8 @@ theorem link_opening_requires (floor : Nat) (installed : Option Nat) (position :
     opening_requires floor installed position ↔
       RTDB.Reclaim.WriterOpening.required floor installed position := by
   unfold opening_requires RTDB.Reclaim.WriterOpening.required
-  by_cases zero : floor = 0
-  · simp [zero]
-  · simp [zero] <;> omega
+  apply or_congr _ Iff.rfl
+  split <;> omega
 
 #print axioms link_opening_requires
 #print axioms RTDB.Reclaim.WriterOpening.both_bases
