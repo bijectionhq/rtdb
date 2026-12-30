@@ -890,6 +890,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): challenge 48 certificate page decisions in w14_c07_steps (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w14_c07_steps`.
+  Confirm each mutation compiles and fails the named postcondition, including the cursor and birth decisions with multiple guarantees.
+
 - [ ] **test(bindings): challenge 50 text epoch decisions in protocol_parser_steps (2026-12-30)** Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py protocol_parser_steps --full-controls`.
   Confirm each mutation fails the named postcondition, including the additions that reach zero or `i128::MAX`.
   The expected diagnostics come from reading the contracts.

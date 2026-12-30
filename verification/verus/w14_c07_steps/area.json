@@ -136,6 +136,246 @@
     "proof::process_step::owns_domain": "rust/crates/host/src/process/process_step.rs"
   },
   "controls": {
+    "certificate_empty_registry_gap": {
+      "defect": "Enlarge the registry window when the first row immediately follows the cursor.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "first > 0 && first - 1 > after", "replace": "first > 0 && first - 1 >= after"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "registry_base", "category": "postcondition not satisfied"}]
+    },
+    "certificate_discard_birth_opening": {
+      "defect": "Discard a complete birth opening even without a competing certificate.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "(false, Some(seal), Some(opening)) => Some((seal, opening)),", "replace": "(false, Some(_), Some(_)) => None,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "birth_inputs", "category": "postcondition not satisfied"}]
+    },
+    "certificate_erase_genesis_root": {
+      "defect": "Drop the root supplied at genesis.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "match source {\n        BirthRoot::Genesis(root) => Some(root),\n        BirthRoot::Imported { root, opened: true }", "replace": "match source {\n        BirthRoot::Genesis(_) => Some(None),\n        BirthRoot::Imported { root, opened: true }"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "birth_root", "category": "postcondition not satisfied"}]
+    },
+    "certificate_past_birth": {
+      "defect": "Allow positions beyond the inherited endpoint when the times agree.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "position < through || (position == through && stated == signed)", "replace": "position < through || stated == signed"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "inherited_end", "category": "postcondition not satisfied"}]
+    },
+    "certificate_time_on_prefix": {
+      "defect": "Require the endpoint time on a strict prefix.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "position < through || (position == through && stated == signed)", "replace": "position <= through && stated == signed"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "inherited_end", "category": "postcondition not satisfied"}]
+    },
+    "certificate_birth_at_origin": {
+      "defect": "Accept the origin as an exact birth position.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "real_position(position) && position == through && inherited_end(position, stated, through, signed)", "replace": "position == through && inherited_end(position, stated, through, signed)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "birth_end", "category": "postcondition not satisfied"}]
+    },
+    "certificate_birth_without_time_match": {
+      "defect": "Accept a birth endpoint with a different signed time.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "real_position(position) && position == through && inherited_end(position, stated, through, signed)", "replace": "real_position(position) && position == through"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "birth_end", "category": "postcondition not satisfied"}]
+    },
+    "certificate_inexact_seal": {
+      "defect": "Open an inexact seal when both byte strings are present.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    exact && genesis > 0 && seal > 0\n", "replace": "    genesis > 0 && seal > 0\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "seal_inlined", "category": "postcondition not satisfied"}]
+    },
+    "certificate_empty_seal": {
+      "defect": "Open a frame with no seal bytes.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    exact && genesis > 0 && seal > 0\n", "replace": "    exact && genesis > 0\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "seal_inlined", "category": "postcondition not satisfied"}]
+    },
+    "certificate_short_digest": {
+      "defect": "Accept a truncated batch digest.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    length == 32\n", "replace": "    length <= 32\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "digest_sized", "category": "postcondition not satisfied"}]
+    },
+    "certificate_origin_with_frame": {
+      "defect": "Allow a frame at the empty cut.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    position == 0 && !frame && !sealed\n", "replace": "    position == 0 && !sealed\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "origin_stands_alone", "category": "postcondition not satisfied"}]
+    },
+    "certificate_positive_origin": {
+      "defect": "Treat a positive position without evidence as the origin.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    position == 0 && !frame && !sealed\n", "replace": "    !frame && !sealed\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "origin_stands_alone", "category": "postcondition not satisfied"}]
+    },
+    "certificate_later_stated_time": {
+      "defect": "Accept a stated time later than the signed time.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "(Some(signed), Some(stated)) => signed == stated,", "replace": "(Some(signed), Some(stated)) => signed <= stated,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "signed_time_stands", "category": "postcondition not satisfied"}]
+    },
+    "certificate_scan_with_anchor": {
+      "defect": "Allow an extra anchor on a scan page.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    !anchor && !frame && !sealed\n", "replace": "    !frame && !sealed\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "scan_evidence_bare", "category": "postcondition not satisfied"}]
+    },
+    "certificate_scan_with_seal": {
+      "defect": "Allow an extra seal on a scan page.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    !anchor && !frame && !sealed\n", "replace": "    !anchor && !frame\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "scan_evidence_bare", "category": "postcondition not satisfied"}]
+    },
+    "certificate_past_window_end": {
+      "defect": "Count a page that overshoots its requested endpoint as complete.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "(Some(ends_at), Some(requested)) => ends_at == requested,", "replace": "(Some(ends_at), Some(requested)) => ends_at >= requested,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "completes_window", "category": "postcondition not satisfied"}]
+    },
+    "certificate_missing_window_bound": {
+      "defect": "Count a bounded and an unbounded endpoint as equal.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "(None, Some(_)) | (Some(_), None) => false,", "replace": "(None, Some(_)) | (Some(_), None) => true,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "completes_window", "category": "postcondition not satisfied"}]
+    },
+    "certificate_earlier_version": {
+      "defect": "Accept a certificate for an earlier version.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    stated == requested\n", "replace": "    stated <= requested\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "version_agrees", "category": "postcondition not satisfied"}]
+    },
+    "certificate_owner_with_scan_window": {
+      "defect": "Allow a scan window on an owner opening.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    !window && !selection\n", "replace": "    !selection\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "owner_opening_bare", "category": "postcondition not satisfied"}]
+    },
+    "certificate_change_without_resume": {
+      "defect": "Accept a change page that does not resume the request.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    resumes && position >= after && !owner && !inherited", "replace": "    position >= after && !owner && !inherited"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "change_page_admitted", "category": "postcondition not satisfied"}]
+    },
+    "certificate_change_before_cursor": {
+      "defect": "Allow a change page to go backwards.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    resumes && position >= after && !owner && !inherited", "replace": "    resumes && !owner && !inherited"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "change_page_admitted", "category": "postcondition not satisfied"}]
+    },
+    "certificate_change_with_owner": {
+      "defect": "Accept owner evidence on a change page.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    resumes && position >= after && !owner && !inherited", "replace": "    resumes && position >= after && !inherited"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "change_page_admitted", "category": "postcondition not satisfied"}]
+    },
+    "certificate_inherited_without_resume": {
+      "defect": "Allow an inherited page to resume a different request.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    resumes && position >= after && position != 0", "replace": "    position >= after && position != 0"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "inherited_page_admitted", "category": "postcondition not satisfied"}]
+    },
+    "certificate_inherited_before_cursor": {
+      "defect": "Allow an inherited page to regress to an earlier positive position.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    resumes && position >= after && position != 0", "replace": "    resumes && position != 0"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "inherited_page_admitted", "category": "postcondition not satisfied"}]
+    },
+    "certificate_owner_without_resume": {
+      "defect": "Accept an owner page with a mismatched resume position.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    resumes && position >= after && position <= complete", "replace": "    position >= after && position <= complete"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "owner_page_bounds", "category": "postcondition not satisfied"}]
+    },
+    "certificate_owner_before_cursor": {
+      "defect": "Permit an owner page below the requested position.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    resumes && position >= after && position <= complete", "replace": "    resumes && position <= complete"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "owner_page_bounds", "category": "postcondition not satisfied"}]
+    },
+    "certificate_owner_excludes_complete": {
+      "defect": "Reject the last position covered by the owner.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    resumes && position >= after && position <= complete", "replace": "    resumes && position >= after && position < complete"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "owner_page_bounds", "category": "postcondition not satisfied"}]
+    },
+    "certificate_inherited_page_with_sealed": {
+      "defect": "Allow inherited pages to carry an extra seal.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    !sealed && !frame && !certificate && !owner\n", "replace": "    !frame && !certificate && !owner\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "inherited_evidence_bare", "category": "postcondition not satisfied"}]
+    },
+    "certificate_inherited_page_with_frame": {
+      "defect": "Allow inherited pages to carry an extra frame.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    !sealed && !frame && !certificate && !owner\n", "replace": "    !sealed && !certificate && !owner\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "inherited_evidence_bare", "category": "postcondition not satisfied"}]
+    },
+    "certificate_inherited_page_with_certificate": {
+      "defect": "Allow inherited pages to carry an extra certificate.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    !sealed && !frame && !certificate && !owner\n", "replace": "    !sealed && !frame && !owner\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "inherited_evidence_bare", "category": "postcondition not satisfied"}]
+    },
+    "certificate_owner_page_with_sealed": {
+      "defect": "Allow owner pages to carry an extra seal.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    same_owner && !sealed && !frame && !certificate && !inherited\n", "replace": "    same_owner && !frame && !certificate && !inherited\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "owner_evidence_bare", "category": "postcondition not satisfied"}]
+    },
+    "certificate_owner_page_with_frame": {
+      "defect": "Allow owner pages to carry an extra frame.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    same_owner && !sealed && !frame && !certificate && !inherited\n", "replace": "    same_owner && !sealed && !certificate && !inherited\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "owner_evidence_bare", "category": "postcondition not satisfied"}]
+    },
+    "certificate_owner_page_with_certificate": {
+      "defect": "Allow owner pages to carry an extra certificate.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    same_owner && !sealed && !frame && !certificate && !inherited\n", "replace": "    same_owner && !sealed && !frame && !inherited\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "owner_evidence_bare", "category": "postcondition not satisfied"}]
+    },
+    "certificate_owner_page_with_inherited": {
+      "defect": "Allow owner pages to carry inherited evidence.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    same_owner && !sealed && !frame && !certificate && !inherited\n", "replace": "    same_owner && !sealed && !frame && !certificate\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "owner_evidence_bare", "category": "postcondition not satisfied"}]
+    },
+    "certificate_short_event_start": {
+      "defect": "Accept a truncated start key for a bounded event window.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "(Some(start), Some(end)) => start == 32 && end == 32 && later,", "replace": "(Some(start), Some(end)) => start <= 32 && end == 32 && later,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "event_window_admitted", "category": "postcondition not satisfied"}]
+    },
+    "certificate_short_event_end": {
+      "defect": "Accept a truncated end key for a bounded event window.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "(Some(start), Some(end)) => start == 32 && end == 32 && later,", "replace": "(Some(start), Some(end)) => start == 32 && end <= 32 && later,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "event_window_admitted", "category": "postcondition not satisfied"}]
+    },
+    "certificate_missing_event_start": {
+      "defect": "Admit an event window with no start key.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "        (None, _) => false,", "replace": "        (None, _) => true,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "event_window_admitted", "category": "postcondition not satisfied"}]
+    },
+    "certificate_route_with_extra_evidence": {
+      "defect": "Route an owner page even when it carries unrelated evidence.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "if !bare_page || !owner_page_bounds(resumed == after, position, after, complete) {", "replace": "if !owner_page_bounds(resumed == after, position, after, complete) {"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "owner_route", "category": "postcondition not satisfied"}]
+    },
+    "certificate_route_from_earlier_resume": {
+      "defect": "Allow a resume position earlier than the requested cursor.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "!owner_page_bounds(resumed == after, position, after, complete)", "replace": "!owner_page_bounds(resumed <= after, position, after, complete)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "owner_route", "category": "postcondition not satisfied"}]
+    },
+    "certificate_reverse_event_order": {
+      "defect": "Allow an earlier event key when the interest increases.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "Ordering::Greater => false,", "replace": "Ordering::Greater => previous < next,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "event_follows", "category": "postcondition not satisfied"}]
+    },
+    "certificate_history_with_later_time": {
+      "defect": "Release history with a stated time beyond the signed time.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "(Some(signed), Some(stated)) if signed == stated => Some(candidate),", "replace": "(Some(signed), Some(stated)) if signed <= stated => Some(candidate),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "owner_history", "category": "postcondition not satisfied"}]
+    },
+    "certificate_reject_untimed_history": {
+      "defect": "Discard matching history when both times are absent.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "(None, None) => Some(candidate),", "replace": "(None, None) => None,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "owner_history", "category": "postcondition not satisfied"}]
+    },
+    "certificate_scan_with_keyset": {
+      "defect": "Allow a row keyset alongside a scan cursor.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "if keyset || ranked || metadata { Err(()) } else { Ok(next) }", "replace": "if ranked || metadata { Err(()) } else { Ok(next) }"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "scan_next", "category": "postcondition not satisfied"}]
+    },
+    "certificate_scan_with_metadata": {
+      "defect": "Allow metadata alongside a scan cursor.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "if keyset || ranked || metadata { Err(()) } else { Ok(next) }", "replace": "if keyset || ranked { Err(()) } else { Ok(next) }"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "scan_next", "category": "postcondition not satisfied"}]
+    },
+    "certificate_drop_scan_continuation": {
+      "defect": "Drop the continuation of an ordinary scan.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "if keyset || ranked || metadata { Err(()) } else { Ok(next) }", "replace": "if keyset || ranked || metadata { Err(()) } else { Ok(None) }"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "scan_next", "category": "postcondition not satisfied"}]
+    },
+    "certificate_ignore_foreign_successor": {
+      "defect": "Treat a successor bound to another cut as absent.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "let successor = match after {\n        Some((false, _)) => return None,", "replace": "let successor = match after {\n        Some((false, _)) => None,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "scan_tokens", "category": "postcondition not satisfied"}]
+    },
+    "certificate_discard_predecessor": {
+      "defect": "Drop a predecessor bound to the page cut.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    Some((predecessor, successor))", "replace": "    Some((None, successor))"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "scan_tokens", "category": "postcondition not satisfied"}]
+    },
+    "certificate_discard_successor": {
+      "defect": "Drop a successor bound to the page cut.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "find": "    Some((predecessor, successor))", "replace": "    Some((predecessor, None))"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/certificate_step.rs", "function": "scan_tokens", "category": "postcondition not satisfied"}]
+    },
     "w14_c07_exact_prefix": {
       "defect": "Allow an inherited prefix to count as an exact birth read.",
       "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "&& position == through\n        ),", "replace": "&& position <= through\n        ),"}],
