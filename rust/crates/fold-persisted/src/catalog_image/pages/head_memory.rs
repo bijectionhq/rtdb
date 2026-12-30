@@ -1,5 +1,10 @@
 //! What an opened head takes of the node's execution memory.
 
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use std::sync::Arc;
 
 use parking_lot::Mutex;
@@ -8,6 +13,13 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::RootSection;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if 2 * encoded > usize::MAX { usize::MAX as int } else { 2 * encoded },
+))]
+fn sketch_charge(encoded: usize) -> usize {
+    encoded.saturating_mul(2)
+}
 
 /// Passive: the charge for the registers, the schema page and the statistics page of one opened root. Every catalog derived
 /// from the opened one shares it, and it ends with the last of them. Series reserve their decoded indexes, other sections their stored bytes.
@@ -28,7 +40,7 @@ impl HeadMemory {
     /// The active schema keeps decoded registers alongside their encoded sketch for publication.
     /// Each page owns its charge independently of the root so replacing one releases only that page.
     pub(super) fn retain_sketch(&self, bytes: bytes::Bytes) -> Result<bytes::Bytes> {
-        let reservation = self.node.reserve(bytes.len().saturating_mul(2))?;
+        let reservation = self.node.reserve(sketch_charge(bytes.len()))?;
         Ok(crate::series_pages::Buffered::hold(bytes, reservation))
     }
 
@@ -55,6 +67,25 @@ impl HeadMemory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sketch_charge_saturates_at_the_first_unrepresentable_double() {
+        assert_eq!(sketch_charge(usize::MAX / 2), usize::MAX - 1);
+        assert_eq!(sketch_charge(usize::MAX / 2 + 1), usize::MAX);
+    }
+
+    #[test]
+    fn sketch_bytes_keep_both_charges_until_the_last_copy_drops() {
+        let node = MemoryBudget::new(6);
+        let memory = HeadMemory::new(Uuid::from_u128(7), Arc::clone(&node));
+        let sketch = memory.retain_sketch(bytes::Bytes::from_static(b"abc")).unwrap();
+        let copy = sketch.clone();
+        drop(sketch);
+        drop(memory);
+        assert_eq!(node.used_bytes(), 6);
+        drop(copy);
+        assert_eq!(node.used_bytes(), 0);
+    }
 
     #[test]
     fn a_charge_follows_the_root_and_ends_with_it() {

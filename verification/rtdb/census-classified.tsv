@@ -13240,6 +13240,7 @@ rust/crates/fold-persisted/src/catalog_image/pages/extension.rs	retired_layout	s
 rust/crates/fold-persisted/src/catalog_image/pages/head_memory.rs	hold	shell	locks the shared reservation, obtains a unique mutable handle and passes the exact requested size to settle_to
 rust/crates/fold-persisted/src/catalog_image/pages/head_memory.rs	new	shell	wraps the database and node budget in a shared handle with an empty reservation slot
 rust/crates/fold-persisted/src/catalog_image/pages/head_memory.rs	require	shell	maps a failed hold to the memory budget anomaly with the database and largest section
+rust/crates/fold-persisted/src/catalog_image/pages/head_memory.rs	retain_sketch	shell	reserves the size computed by sketch_charge and attaches the reservation to the bytes through Buffered::hold
 rust/crates/fold-persisted/src/catalog_image/pages/publication_view.rs	check_bounds	shell	maps publication bounds and the witnessed retry check to catalog anomalies
 rust/crates/fold-persisted/src/catalog_image/pages/publication_view.rs	decide	shell	orders bound, catalog, drop and grant checks and propagates publication refusals
 rust/crates/fold-persisted/src/catalog_image/pages/publication_view.rs	drops_only_dead	shell	looks up the published table only for a claimed drop and passes its horizon evidence to permits_drop
