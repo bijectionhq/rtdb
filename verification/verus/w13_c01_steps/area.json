@@ -51,6 +51,7 @@
     "proof::birth_records_step::recovery_format": "rust/crates/unit-store/src/birth_records_step.rs",
     "proof::birth_records_step::release_lease": "rust/crates/unit-store/src/birth_records_step.rs",
     "proof::birth_records_step::commission_matches": "rust/crates/unit-store/src/birth_records_step.rs",
+    "proof::optimize_step::preparation_step": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::join_evidence": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::build_reason": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::input_rank": "rust/crates/plan/src/optimize_step.rs",
@@ -816,6 +817,23 @@
         {
           "file": "rust/crates/unit-store/src/birth_records_step.rs",
           "function": "commission_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conditions_preempt_apply": {
+      "defect": "Processes join conditions before a pending apply when both passes are requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "else if apply { Preparation::Applies }",
+          "replace": "else if apply && !condition { Preparation::Applies }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "preparation_step",
           "category": "postcondition not satisfied"
         }
       ]

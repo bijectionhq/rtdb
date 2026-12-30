@@ -26,6 +26,7 @@
     "proof::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::seal_step::finish_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
+    "proof::literals_step::plain_cell_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::prepared_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_row": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::probe_rows_step": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -148,6 +149,23 @@
       "defect": "Look up the cap in place of the restore marker at the upper endpoint.",
       "mutate": [{"file": "verification/verus/w21_c18_steps/laws.rs", "find": "hidden(cap, marker, marker), marker)", "replace": "hidden(cap, marker, marker), cap)"}],
       "expect": [{"file": "verification/verus/w21_c18_steps/laws.rs", "function": "both_restore_endpoints_still_consult_the_ancestor", "category": "postcondition not satisfied"}]
+    },
+    "unsupported_layout_becomes_null": {
+      "defect": "Reports a null cell for an unsupported layout instead of declining the read.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if plain { Some(valid()) } else { None }",
+          "replace": "if plain { Some(valid()) } else { Some(false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "plain_cell_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "values_gather_swallows_size_error": {
       "defect": "An overflow is treated as a recoverable gather decline.",
