@@ -34,6 +34,23 @@
     "proof::route::receipt_matches": "verification/verus/adapter_pool_evidence/route.rs"
   },
   "controls": {
+    "reservation_assumes_database": {
+      "defect": "Route an exact pool reservation even without a database.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_pool_evidence/laws.rs",
+          "find": "route::destination(database, reply)",
+          "replace": "route::destination(true, reply)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_pool_evidence/laws.rs",
+          "function": "reservation_destination",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "fork_replay_identity": {
       "defect": "Accept an order as an authorized ended-child replay.",
       "mutate": [

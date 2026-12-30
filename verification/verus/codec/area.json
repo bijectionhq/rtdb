@@ -94,6 +94,57 @@
     "proof::codec_step::payload_plan": "rust/crates/tx-derive/src/record_codec/codec_step.rs"
   },
   "controls": {
+    "previous_as_current": {
+      "defect": "Check the current codec against the previous version’s window.",
+      "mutate": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "find": "supported_codec(current, current - 1)",
+          "replace": "supported_codec(current - 1, current)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "window_includes_current_and_previous",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "future_compared_with_itself": {
+      "defect": "Accept a future codec by taking it as the current version.",
+      "mutate": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "find": "supported_codec(current, observed)",
+          "replace": "supported_codec(observed, observed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "future_codec_refuses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "fork_checks_own_audience": {
+      "defect": "Check the child audience against itself instead of the supplied binding.",
+      "mutate": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "find": "child.audience.admits(bound)",
+          "replace": "child.audience.admits(child.audience)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "fork_terms",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "opened_sections_are_none": {
       "defect": "The sections that were read are told as none.",
       "mutate": [

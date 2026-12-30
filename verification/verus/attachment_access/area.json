@@ -28,6 +28,23 @@
     "proof::laws::a_hidden_attachment_admits_nobody": "verification/verus/attachment_access/laws.rs"
   },
   "controls": {
+    "visible_marked_hidden": {
+      "defect": "Classify an open attachment as hidden while it admits callers.",
+      "mutate": [
+        {
+          "file": "verification/verus/attachment_access/laws.rs",
+          "find": "let hidden = access.is_hidden();",
+          "replace": "let hidden = !access.is_hidden();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/attachment_access/laws.rs",
+          "function": "a_hidden_attachment_admits_nobody",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "serving_default_is_analytical": {
       "defect": "The default serving role refuses writes as a stateless reader.",
       "mutate": [{"file": "rust/crates/database/src/serving/role.rs", "find": "fn default() -> Self { Self::ReadWrite }", "replace": "fn default() -> Self { Self::StatelessAnalytical }"}],

@@ -22,6 +22,40 @@
     "proof::pass_step::failed_pass": "rust/crates/cell/src/agent/pass_step.rs"
   },
   "controls": {
+    "stopped_pass_finishes": {
+      "defect": "Ignore a stop when deciding whether the pass finished.",
+      "mutate": [
+        {
+          "file": "verification/verus/asked_pass/laws.rs",
+          "find": "left_when(left_after(more, next), stopped)",
+          "replace": "left_when(left_after(more, next), false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/asked_pass/laws.rs",
+          "function": "a_due_goes_on_a_whole_pass_only",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "receipt_ends_now": {
+      "defect": "Replace the receipt deadline with the current time.",
+      "mutate": [
+        {
+          "file": "verification/verus/asked_pass/laws.rs",
+          "find": "NextEnd::Ahead(ends)",
+          "replace": "NextEnd::Ahead(now)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/asked_pass/laws.rs",
+          "function": "a_receipt_is_waited_for",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_second_pass_begins": {
       "defect": "A second pass begins and cancels the jobs of the first.",
       "mutate": [

@@ -207,6 +207,57 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "settle_first_group": {
+      "defect": "Charge every group the settled change of group zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "histories.settled(group)",
+          "replace": "histories.settled(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "settled_change",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "scope_uses_other_input": {
+      "defect": "Decide whether the left scope is groupable from the right scope.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "let a = crate::scope::bytes(left, bits);",
+          "replace": "let a = crate::scope::bytes(right, bits);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "scope_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "float_repeats_left_key": {
+      "defect": "Give distinct floating values the same left-hand key.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "crate::float_bits::key(right)",
+          "replace": "crate::float_bits::key(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "float_identity",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "omit_canceling_change": {
       "defect": "Drop the offsetting change at the same instant.",
       "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let ok = changes.over((at, amount), Some((at, -amount)));", "replace": "let ok = changes.over((at, amount), None);"}],

@@ -63,6 +63,74 @@
     "proof::ring_step::probe_lost_name": "rust/crates/gc/src/ring_step.rs"
   },
   "controls": {
+    "format_checks_itself": {
+      "defect": "Accept a foreign wire format by comparing it with itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/collection_steps/laws.rs",
+          "find": "format_matches(found, expected)",
+          "replace": "format_matches(found, found)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/collection_steps/laws.rs",
+          "function": "ledger_key_and_format_guards",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "incompatible_retirement_retries": {
+      "defect": "Treat an incompatible retirement as a lost race.",
+      "mutate": [
+        {
+          "file": "verification/verus/collection_steps/laws.rs",
+          "find": "retirement_cas_step(RecordAttempt::Incompatible)",
+          "replace": "retirement_cas_step(RecordAttempt::LostRace)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/collection_steps/laws.rs",
+          "function": "retirement_write_laws",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "candidate_bytes_counted_twice": {
+      "defect": "Count the candidate twice and discard the running total.",
+      "mutate": [
+        {
+          "file": "verification/verus/collection_steps/laws.rs",
+          "find": "accumulate_candidate_bytes(total, bytes)",
+          "replace": "accumulate_candidate_bytes(bytes, bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/collection_steps/laws.rs",
+          "function": "ring_budget_and_seal_laws",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "disposal_skips_children": {
+      "defect": "Report disposal complete while children remain.",
+      "mutate": [
+        {
+          "file": "verification/verus/collection_steps/laws.rs",
+          "find": "let jdp1 = judge_disposed_progress(true, true);",
+          "replace": "let jdp1 = judge_disposed_progress(true, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/collection_steps/laws.rs",
+          "function": "disposal_and_audit_laws",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "reservation_accepts_stale_tag": {
       "defect": "An older settlement can reserve objects against a replacement retirement record.",
       "mutate": [

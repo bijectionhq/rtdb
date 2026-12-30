@@ -14,6 +14,40 @@
     "proof::laws::a_line_is_not_dated_before_its_last_audit": "verification/verus/cold_line/laws.rs"
   },
   "controls": {
+    "unjudged_file_omitted": {
+      "defect": "Omit the unjudged file when reporting audit coverage.",
+      "mutate": [
+        {
+          "file": "verification/verus/cold_line/laws.rs",
+          "find": "let judged: [Option<i64>; 1] = [None];\n    let told = asked_at(Some(passed), true, false, &judged);",
+          "replace": "let judged: [Option<i64>; 1] = [None];\n    let told = asked_at(Some(passed), true, false, &[]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cold_line/laws.rs",
+          "function": "a_file_that_was_only_in_the_log_is_not_told",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "covered_pass_loses_date": {
+      "defect": "Discard the passing audit date for a fully covered database.",
+      "mutate": [
+        {
+          "file": "verification/verus/cold_line/laws.rs",
+          "find": "let judged: [Option<i64>; 0] = [];\n    let told = asked_at(Some(passed), true, false, &judged);",
+          "replace": "let judged: [Option<i64>; 0] = [];\n    let told = asked_at(None, true, false, &judged);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cold_line/laws.rs",
+          "function": "a_covered_database_without_a_debt_is_told",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_file_only_in_the_log_is_told_as_asked": {
       "defect": "An audit of the root from before a logged file counts for that file.",
       "mutate": [

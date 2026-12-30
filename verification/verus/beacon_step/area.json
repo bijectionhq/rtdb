@@ -18,6 +18,23 @@
     "proof::beacon_step::idle_mark": "rust/crates/writer/src/pipeline/writer/beacon_step.rs"
   },
   "controls": {
+    "beacon_records_old_floor": {
+      "defect": "Use the old floor as the bound recorded by the beacon.",
+      "mutate": [
+        {
+          "file": "verification/verus/beacon_step/laws.rs",
+          "find": "reaches_horizon(Some(lower), horizon)",
+          "replace": "reaches_horizon(Some(floor), horizon)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/beacon_step/laws.rs",
+          "function": "the_recorded_bound_reaches_the_horizon",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_beacon_repeats_the_bound": {
       "defect": "A Beacon is appended that witnesses nothing new.",
       "mutate": [

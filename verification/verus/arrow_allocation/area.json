@@ -66,6 +66,23 @@
     "proof::laws::bits_behind_the_rows_say_nothing": "verification/verus/arrow_allocation/laws.rs"
   },
   "controls": {
+    "second_bitmap_has_no_rows": {
+      "defect": "Ignore every row when counting nulls in the second bitmap.",
+      "mutate": [
+        {
+          "file": "verification/verus/arrow_allocation/laws.rs",
+          "find": "null_rows(other, rows)",
+          "replace": "null_rows(other, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arrow_allocation/laws.rs",
+          "function": "bits_behind_the_rows_say_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "last_count_decides_patch": {
       "defect": "A known count clears a previous request for a bitmap, making the result depend on node order.",
       "mutate": [

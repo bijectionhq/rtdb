@@ -103,6 +103,23 @@
     "proof::service_step::stream_witness": "rust/crates/adapter-services/src/data/service/service_step.rs"
   },
   "controls": {
+    "reader_keeps_witness": {
+      "defect": "Forward the witness across the final reader boundary.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_idx_engine_steps/laws.rs",
+          "find": "frame_delivery(FrameSource::Unrouted, last)",
+          "replace": "frame_delivery(FrameSource::Forward, last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_idx_engine_steps/laws.rs",
+          "function": "routed_frame",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "wrong_fence_digest": {
       "defect": "Returns the retained fence only when its digest does not match.",
       "mutate": [

@@ -21,6 +21,40 @@
     "proof::laws::each_act_is_ordered_with_its_own_bit": "verification/verus/cell_call_access/laws.rs"
   },
   "controls": {
+    "reader_gets_suspend": {
+      "defect": "Add the suspend bit to read and write access.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "find": "lifecycle_admits(reach, rights, 3, access)",
+          "replace": "lifecycle_admits(reach, rights, 0x43, access)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "a_reader_and_writer_orders_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "pool_retirement_gets_database_right": {
+      "defect": "Grant a database right alongside pool retirement.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "find": "lifecycle_admits(reach, 0x40, bits, access)",
+          "replace": "lifecycle_admits(reach, 0x41, bits, access)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "who_only_retires_pools_orders_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "drop_and_its_contract_take_resume": {
       "defect": "The mapping and its contract agree on the wrong act for Drop.",
       "mutate": [

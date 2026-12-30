@@ -22,6 +22,40 @@
     "proof::laws::the_last_covering_write_reports": "verification/verus/batch_order/laws.rs"
   },
   "controls": {
+    "withheld_image_requested": {
+      "defect": "Request disclosure of a withheld predecessor.",
+      "mutate": [
+        {
+          "file": "verification/verus/batch_order/laws.rs",
+          "find": "close_plan(Some(previous), current, false)",
+          "replace": "close_plan(Some(previous), current, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/batch_order/laws.rs",
+          "function": "a_withheld_image_still_clears_the_mirror",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "absent_row_always_removed": {
+      "defect": "Clear the mirror even when a new row has no predecessor.",
+      "mutate": [
+        {
+          "file": "verification/verus/batch_order/laws.rs",
+          "find": "close_plan(None::<u64>, current, requested)",
+          "replace": "close_plan(None::<u64>, false, requested)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/batch_order/laws.rs",
+          "function": "an_absent_predecessor_cannot_be_disclosed",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "feed_consults_hidden_image": {
       "defect": "The feed consults an image the caller never asked for.",
       "mutate": [{

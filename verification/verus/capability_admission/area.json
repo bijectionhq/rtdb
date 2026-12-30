@@ -53,6 +53,23 @@
     "proof::laws::a_new_revision_is_current_only_for_its_own_digest": "verification/verus/capability_admission/laws.rs"
   },
   "controls": {
+    "restricted_export_unscoped": {
+      "defect": "Present restricted access as unrestricted for copy export.",
+      "mutate": [
+        {
+          "file": "verification/verus/capability_admission/laws.rs",
+          "find": "copy_actor_bound(rights, false, &actor, verified)",
+          "replace": "copy_actor_bound(rights, true, &actor, verified)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/capability_admission/laws.rs",
+          "function": "copy_export_requires_exact_rights_unrestricted_scope_and_member_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "default_invents_cell_revision": {
       "defect": "An empty observation advances the cell version.",
       "mutate": [{"file": "rust/crates/trust/src/policy/decision.rs", "find": "Self::observed(0, None)", "replace": "Self::observed(1, None)"}],

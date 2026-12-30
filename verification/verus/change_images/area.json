@@ -52,6 +52,23 @@
     "proof::row_history::sought_rows": "rust/crates/query/src/judge/row_history.rs"
   },
   "controls": {
+    "late_witness_uses_early_clock": {
+      "defect": "Keep an expired witness by reusing the earlier clock.",
+      "mutate": [
+        {
+          "file": "verification/verus/change_images/laws.rs",
+          "find": "witness_held(Some(last), expiry)",
+          "replace": "witness_held(Some(first), expiry)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/change_images/laws.rs",
+          "function": "a_later_clock_cannot_add_a_withdrawal",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "masked_row_grows_the_history": {
       "defect": "Counts every appended version as retained, even a version removed by a mask.",
       "mutate": [{"file": "rust/crates/query/src/judge/row_history.rs", "find": "kept(before).len() == pasts(before, clock).len(),", "replace": "kept(before).len() == pasts(before, clock).len(), kept(before.push(next)).len() == kept(before).len() + 1,"}],

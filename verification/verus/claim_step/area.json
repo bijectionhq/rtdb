@@ -30,6 +30,40 @@
     "proof::laws::a_claim_that_moves_with_its_decision_holds_at_the_new_time": "verification/verus/claim_step/laws.rs"
   },
   "controls": {
+    "quiet_span_ends_at_start": {
+      "defect": "Miss every boundary between the read and commit times.",
+      "mutate": [
+        {
+          "file": "verification/verus/claim_step/laws.rs",
+          "find": "crosses_boundary(start, end, lower, upper)",
+          "replace": "crosses_boundary(start, start, lower, upper)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/claim_step/laws.rs",
+          "function": "a_quiet_span_shows_the_same_version",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "changed_claim_passes": {
+      "defect": "Treat a changed claim as evidence that both reads agree.",
+      "mutate": [
+        {
+          "file": "verification/verus/claim_step/laws.rs",
+          "find": "if unchanged(claim, versions) {",
+          "replace": "if !unchanged(claim, versions) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/claim_step/laws.rs",
+          "function": "a_claim_that_holds_reads_the_same_rows",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_negative_transaction_becomes_a_position": {
       "defect": "A signed sentinel is converted to version zero instead of using the event time.",
       "mutate": [{"file":"rust/crates/tx-derive/src/claim_step.rs","find":"if transaction >= 0 { Some(transaction as u64) } else { None }","replace":"if transaction >= 0 { Some(transaction as u64) } else { Some(0) }"}],

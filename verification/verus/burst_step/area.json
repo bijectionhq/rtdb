@@ -42,6 +42,23 @@
     "proof::burst_step::has_room": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs"
   },
   "controls": {
+    "uncertain_group_reported_absent": {
+      "defect": "Report a possibly held group as unwritten.",
+      "mutate": [
+        {
+          "file": "verification/verus/burst_step/laws.rs",
+          "find": "write_state(end).effect()",
+          "replace": "write_state(Ended::Absent).effect()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/burst_step/laws.rs",
+          "function": "a_group_told_as_unwritten_is_held_nowhere",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "roll_contract_replenishes_retry": {
       "defect": "The retry contract and implementation both grant a second ordinary resend after a roll.",
       "mutate": [
