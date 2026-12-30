@@ -9,6 +9,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::checkpoint::admits_checkpoint": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::checkpoint::folds": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::checkpoint::contributes": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::checkpoint::boundary": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::checkpoint::write_coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::checkpoint::coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::checkpoint::fold_run": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::laws::grouped_run": "verification/verus/kept_ending/laws.rs",
     "proof::checkpoint::included": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
@@ -27,6 +33,91 @@
     "proof::laws::a_row_without_a_deadline_never_expires": "verification/verus/kept_ending/laws.rs"
   },
   "controls": {
+    "admit_future_checkpoint": {
+      "defect": "Accept a nonempty checkpoint containing an admission beyond the cut.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "    nonempty && all_included\n", "replace": "    nonempty\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "admits_checkpoint", "category": "postcondition not satisfied"}]
+    },
+    "compact_at_floor": {
+      "defect": "Compact an admission exactly at the floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "    !live_erase && admitted < floor\n", "replace": "    !live_erase && admitted <= floor\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "folds", "category": "postcondition not satisfied"}]
+    },
+    "skip_two_key_run": {
+      "defect": "Leave a pair of foldable admissions separate.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "if keys.len() < 2 { return None; }", "replace": "if keys.len() <= 2 { return None; }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "fold_run", "category": "postcondition not satisfied"}]
+    },
+    "keep_newest_in_prefix": {
+      "defect": "Count the newest key in the prefix as well as retaining it.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "Some((&keys[..last], &keys[last]))", "replace": "Some((keys, &keys[last]))"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "fold_run", "category": "postcondition not satisfied"}]
+    },
+    "ignore_log_version": {
+      "defect": "Include later log versions at the same system time.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "{ at.1 <= cut.1 }", "replace": "{ true }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "included", "category": "postcondition not satisfied"}]
+    },
+    "omit_last_valid_instant": {
+      "defect": "Exclude the last instant before the valid end.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "    admitted < valid_until\n", "replace": "    (admitted as i128) + 1 < valid_until as i128\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "contributes", "category": "postcondition not satisfied"}]
+    },
+    "forget_first_boundary": {
+      "defect": "Use zero for the first pending boundary.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "        _ => next,", "replace": "        None => 0,\n        _ => next,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "boundary", "category": "postcondition not satisfied"}]
+    },
+    "pad_coefficient": {
+      "defect": "Prefix a fixed-width coefficient with an extra zero byte.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "    out.extend_from_slice(&bytes);", "replace": "    out.push(0);\n    out.extend_from_slice(&bytes);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "write_coefficient", "category": "postcondition not satisfied"}]
+    },
+    "allow_coefficient_underflow": {
+      "defect": "Accept a coefficient below the minimum for its row count.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "    if below || above { None } else { Some(value) }\n", "replace": "    if above { None } else { Some(value) }\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "coefficient", "category": "postcondition not satisfied"}]
+    },
+    "misreport_width": {
+      "defect": "Blame the origin when the section width changes.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "return Err(SlotFault::Width);", "replace": "return Err(SlotFault::Origin);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "read_slot", "category": "postcondition not satisfied"}]
+    },
+    "misreport_origin": {
+      "defect": "Blame the width when only one origin coordinate is present.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "Err(()) => return Err(SlotFault::Origin),", "replace": "Err(()) => return Err(SlotFault::Width),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "read_slot", "category": "postcondition not satisfied"}]
+    },
+    "discard_partial_origin": {
+      "defect": "Restore a partial origin as a local contribution.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "Err(()) => return Err(SlotFault::Origin),", "replace": "Err(()) => None,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "read_slot", "category": "postcondition not satisfied"}]
+    },
+    "zero_place_is_local": {
+      "defect": "Treat a complete origin with Place version zero as local.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "(Some(giver), Some(version)) => Ok(Some((giver, version))),", "replace": "(Some(_), Some(0)) => Ok(None),\n        (Some(giver), Some(version)) => Ok(Some((giver, version))),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "read_origin", "category": "postcondition not satisfied"}]
+    },
+    "invent_local_origin": {
+      "defect": "Give a local contribution an explicit zero origin.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "match origin {\n        None => (None, None),\n        Some((shard, place))", "replace": "match origin {\n        None => (Some(0), Some(0)),\n        Some((shard, place))"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "write_origin", "category": "postcondition not satisfied"}]
+    },
+    "end_version_at_cut": {
+      "defect": "End a version at its own coordinate.",
+      "mutate": [{"file": "rust/crates/index/src/kept_total/ending.rs", "find": "version.1 < cut.1);", "replace": "version.1 <= cut.1);"}],
+      "expect": [{"file": "rust/crates/index/src/kept_total/ending.rs", "function": "ends", "category": "postcondition not satisfied"}]
+    },
+    "expire_without_deadline": {
+      "defect": "Expire a preceding row that has no deadline.",
+      "mutate": [{"file": "rust/crates/index/src/kept_total/ending.rs", "find": "None => Ending::Erase,", "replace": "None => Ending::Expiry,"}],
+      "expect": [{"file": "rust/crates/index/src/kept_total/ending.rs", "function": "ends", "category": "postcondition not satisfied"}]
+    },
+    "erase_after_cut": {
+      "defect": "Erase a version that does not precede the cut.",
+      "mutate": [{"file": "rust/crates/index/src/kept_total/ending.rs", "find": "if !precedes { return Ending::Later; }", "replace": "if !precedes { return Ending::Erase; }"}],
+      "expect": [{"file": "rust/crates/index/src/kept_total/ending.rs", "function": "ends", "category": "postcondition not satisfied"}]
+    },
     "one_key_is_a_run": {
       "defect": "Take a single key for no key.",
       "mutate": [{"file": "verification/verus/kept_ending/laws.rs", "find": "assert(keys@.len() <= 1);", "replace": "assert(keys@.len() == 0);"}],

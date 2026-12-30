@@ -1192,7 +1192,7 @@ The table says what is registered. A run record says what passed.
 | [`kek_rotation`](../verus/kek_rotation/area.json) | 6 | 7 | `rust/crates/cell/src/control/kek_rotation.rs` |
 | [`kek_run`](../verus/kek_run/area.json) | 3 | 6 | `rust/crates/keys/src/kek_run.rs` |
 | [`kept_arm`](../verus/kept_arm/area.json) | 4 | 4 | `rust/crates/tx-derive/src/family/request/kept_arm.rs` |
-| [`kept_ending`](../verus/kept_ending/area.json) | 16 | 17 | `rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs`, `rust/crates/index/src/kept_total/ending.rs` |
+| [`kept_ending`](../verus/kept_ending/area.json) | 22 | 34 | `rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs`, `rust/crates/index/src/kept_total/ending.rs` |
 | [`kept_page`](../verus/kept_page/area.json) | 1 | 2 | `rust/crates/fold-persisted/src/catalog_image/pages/kept_page.rs` |
 | [`kept_run`](../verus/kept_run/area.json) | 23 | 29 | `rust/crates/writer/src/speculation/conflict_window/kept_run.rs`, `rust/crates/writer/src/speculation/conflict_window/window_step.rs` |
 | [`kept_stock`](../verus/kept_stock/area.json) | 10 | 11 | `rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs` |

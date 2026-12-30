@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require six checkpoint helpers and add 17 controls in kept_ending (2026-12-30, unverified).**
+  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py kept_ending --full-controls` centrally.
+  Each new mutation should fail the named function's postcondition.
+
 - [ ] **test(bindings) Require writer and replay agreement for loss successors without ancestors (2026-12-30, unverified).**
   Run the bindings gate and full controls for `restore_floor` centrally.
   The two new laws and ten controls cover certified imports, empty histories and the checks on loss evidence.
