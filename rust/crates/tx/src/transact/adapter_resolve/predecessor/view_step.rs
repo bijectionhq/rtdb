@@ -41,6 +41,61 @@ pub fn open_ancestor_flag(ancestors_empty: bool, closed_ancestors: bool) -> bool
     !ancestors_empty && !closed_ancestors
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub enum ChangeRead<T> {
+    Reuse,
+    Places,
+    Predicate(Option<T>),
+}
+
+/// A staged prefix belongs only to its predicate.
+/// Without one, reuse an exact place hit before deciding where to store a fresh read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(cached, ()), call_requires(share, ()),
+    ensures
+        prefix is Some ==> out == ChangeRead::<T>::Predicate(prefix),
+        prefix is None ==> match out {
+            ChangeRead::Reuse => call_ensures(cached, (), true),
+            ChangeRead::Places => !expires && call_ensures(cached, (), false) && call_ensures(share, (), true),
+            ChangeRead::Predicate(held) => held is None && call_ensures(cached, (), false)
+                && (expires || call_ensures(share, (), false)),
+        },
+))]
+pub fn change_read_step<T, C: FnOnce() -> bool, S: FnOnce() -> bool>(
+    prefix: Option<T>, expires: bool, cached: C, share: S,
+) -> ChangeRead<T> {
+    if prefix.is_some() { return ChangeRead::Predicate(prefix); }
+    if cached() { return ChangeRead::Reuse; }
+    if !expires && share() { ChangeRead::Places } else { ChangeRead::Predicate(None) }
+}
+
+/// Both the explicit places and the prefixes of a cached change set must match.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires same_places ==> call_requires(same_prefixes, ()),
+    ensures out ==> same_places, same_places ==> call_ensures(same_prefixes, (), out),
+))]
+pub fn place_match_step<F: FnOnce() -> bool>(same_places: bool, same_prefixes: F) -> bool {
+    same_places && same_prefixes()
+}
+
+/// Only a successful report of no erased rows permits sharing.
+/// A mask left in the ledger is unresolved evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(named, ()),
+    ensures
+        out ==> !masked,
+        !masked ==> exists|rows: Result<Option<T>, E>| #[trigger] call_ensures(named, (), rows)
+            && out == (rows == Ok::<Option<T>, E>(None)),
+))]
+pub fn share_changes_step<T, E, F: FnOnce() -> Result<Option<T>, E>>(masked: bool, named: F) -> bool {
+    if masked { return false; }
+    let rows = named();
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(call_ensures(named, (), rows)); }
+    matches!(rows, Ok(None))
+}
+
 /// Whether an `Unchanged` guard's `since` version lies at or below the predecessor head `through`.
 #[cfg_attr(verus_keep_ghost, verus_spec(avail =>
     ensures

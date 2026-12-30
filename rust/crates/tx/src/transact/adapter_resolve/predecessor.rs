@@ -233,6 +233,29 @@ fn still_unread<K: Ord, R, L>(keys: BTreeSet<K>, rows: &BTreeMap<K, R>, lacks: &
 mod read_tests {
     use super::*;
 
+    #[test]
+    fn staged_changes_keep_their_prefix_and_place_hits_skip_erase_probes() {
+        use view_step::{ChangeRead::*, change_read_step, place_match_step};
+        assert_eq!(change_read_step(Some(7), false, || panic!(), || panic!()), Predicate(Some(7)));
+        assert_eq!(change_read_step(None::<u8>, false, || true, || panic!()), Reuse);
+        assert_eq!(change_read_step(None::<u8>, false, || false, || true), Places);
+        assert_eq!(change_read_step(None::<u8>, false, || false, || false), Predicate(None));
+        assert_eq!(change_read_step(None::<u8>, true, || false, || panic!()), Predicate(None));
+        assert!(!place_match_step(false, || panic!()));
+        assert!(!place_match_step(true, || false));
+        assert!(place_match_step(true, || true));
+    }
+
+    #[test]
+    fn sharing_requires_complete_absence_of_erased_rows() {
+        use view_step::share_changes_step;
+        let clear = || Ok::<Option<u8>, ()>(None);
+        assert!(share_changes_step(false, clear));
+        assert!(!share_changes_step(true, clear));
+        assert!(!share_changes_step(false, || Ok::<_, ()>(Some(1))));
+        assert!(!share_changes_step(false, || Err::<Option<u8>, _>(())));
+    }
+
     /// Unrun. The rows of an erase are read ahead of the guards inside an arm. Row 2 does not tell a cell, and a guard of the arm asks
     /// for rows 1 to 3.
     #[test]
@@ -464,43 +487,55 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         } else {
             request.staged_unchanged.get(&(predicate.clone(), since.0))
         };
-        if prefix.is_none() && self.cached_place_change(predicate, since).is_some() { return Ok(()); }
         self.read_unchanged_changes(def, predicate, since, prefix, commit)
     }
 
     fn cached_place_change(&self, predicate: &Predicate, since: Version) -> Option<&PlaceChangeEntry> {
         self.place_changes.get(&predicate.table)?.get(&since)?.iter().find(|entry| {
-            entry.partition_in == predicate.partition_in && entry.partition_prefixes == predicate.partition_prefixes
+            view_step::place_match_step(entry.partition_in == predicate.partition_in, || {
+                entry.partition_prefixes == predicate.partition_prefixes
+            })
         })
     }
 
-    fn can_share_changes(&self, def: &Defined, predicate: &Predicate) -> bool {
-        if def.def.expires { return false; }
+    fn can_share_changes(&self, predicate: &Predicate) -> bool {
         let table = predicate.table.table_ref();
         let erasures = self.view.head.snapshot().lineage_erasures();
-        erasures.table(&table).is_none() && erasures.named_rows(&table, |_| true).is_ok_and(|rows| rows.is_none())
+        view_step::share_changes_step(erasures.table(&table).is_some(), || {
+            erasures.named_rows(&table, |_| true)
+        })
     }
 
     fn read_unchanged_changes(
         &mut self, def: &Defined, predicate: &Predicate, since: Version, prefix: Option<&(u64, [u8; 32])>, commit: Timestamp,
     ) -> Result<()> {
         use std::collections::btree_map::Entry;
-        let read = || {
+        use view_step::ChangeRead;
+        let target = view_step::change_read_step(
+            prefix, def.def.expires, || self.cached_place_change(predicate, since).is_some(), || self.can_share_changes(predicate),
+        );
+        let read = |prefix| {
             if view_step::unchanged_guard_available(since.0, self.head.cut.through.0) {
                 staged_place_changes(self.view, def, predicate, since, prefix, commit)
             } else {
                 Ok(Err(ChangeError::Unavailable))
             }
         };
-        if prefix.is_none() && self.can_share_changes(def, predicate) {
-            let result = read()?;
-            self.place_changes.entry(predicate.table.clone()).or_default().entry(since).or_default().push(PlaceChangeEntry {
-                partition_in: predicate.partition_in.clone(),
-                partition_prefixes: predicate.partition_prefixes.clone(),
-                result,
-            });
-        } else if let Entry::Vacant(slot) = self.changes.entry((predicate.clone(), since)) {
-            slot.insert(read()?);
+        match target {
+            ChangeRead::Reuse => {}
+            ChangeRead::Places => {
+                let result = read(None)?;
+                self.place_changes.entry(predicate.table.clone()).or_default().entry(since).or_default().push(PlaceChangeEntry {
+                    partition_in: predicate.partition_in.clone(),
+                    partition_prefixes: predicate.partition_prefixes.clone(),
+                    result,
+                });
+            }
+            ChangeRead::Predicate(held) => {
+                if let Entry::Vacant(slot) = self.changes.entry((predicate.clone(), since)) {
+                    slot.insert(read(held)?);
+                }
+            }
         }
         Ok(())
     }

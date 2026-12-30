@@ -43,6 +43,9 @@
     "proof::view_step::row_needs_read": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::predecessor_through_max": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::open_ancestor_flag": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::change_read_step": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::place_match_step": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::share_changes_step": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::unchanged_guard_available": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::expiry_fold_row_matches": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::definitions_cache_eligible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
@@ -652,6 +655,74 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
           "function": "open_ancestor_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unchanged_loses_staged_prefix": {
+      "defect": "Discard the staged predicate prefix before reading its suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "if prefix.is_some() { return ChangeRead::Predicate(prefix); }",
+          "replace": "if prefix.is_some() { return ChangeRead::Predicate(None); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "change_read_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unchanged_reuses_cache_miss": {
+      "defect": "Skip the change read after missing the partition cache.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "if cached() { return ChangeRead::Reuse; }",
+          "replace": "if !cached() { return ChangeRead::Reuse; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "change_read_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unchanged_ignores_partition_prefixes": {
+      "defect": "Reuse changes from a different set of partition prefixes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "same_places && same_prefixes()",
+          "replace": "same_places && !same_prefixes()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "place_match_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unchanged_shares_unknown_erasures": {
+      "defect": "Share a guard read when the erasure ledger still holds unresolved rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "matches!(rows, Ok(None))",
+          "replace": "!matches!(rows, Ok(Some(_)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "share_changes_step",
           "category": "postcondition not satisfied"
         }
       ]

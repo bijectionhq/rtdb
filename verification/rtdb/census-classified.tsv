@@ -30416,7 +30416,7 @@ rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_guard_rows_keys	s
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	answer_conflict	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	awaits	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	cached_place_change	shell	Look up a table and version by both partition sets for guard loading and replay.
-rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	can_share_changes	shell	Consult table expiry and both lineage erasure indexes before sharing a partition read.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	can_share_changes	shell	Pass both lineage erasure indexes to view_step::share_changes_step before sharing a partition read.
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	change_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	changes	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	check_answer_entry	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
@@ -30453,7 +30453,7 @@ rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_keys	shell	thin 
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_one_row_with_expiry	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_predicate_guard	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_rows	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
-rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_unchanged_changes	shell	Populate the shared or predicate cache using view_step::unchanged_guard_available and staged_place_changes.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_unchanged_changes	shell	Follow view_step::change_read_step for staged, cached and expiring guards, then read the selected changes at the admitted cut.
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_witnessed_guard	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	receipt	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	require_series_labels	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step

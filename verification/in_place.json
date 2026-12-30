@@ -199117,6 +199117,9 @@
         "rtdb_tx::transact::adapter_resolve::predecessor::view_step::row_needs_read": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor::view_step::series_sample_visible_and_blocked": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor::view_step::staged_unique_index_eligible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+        "rtdb_tx::transact::adapter_resolve::predecessor::view_step::change_read_step": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+        "rtdb_tx::transact::adapter_resolve::predecessor::view_step::place_match_step": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+        "rtdb_tx::transact::adapter_resolve::predecessor::view_step::share_changes_step": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor::view_step::unchanged_guard_available": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::bounded_expiry": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::closed_unit": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
@@ -202006,6 +202009,34 @@
           "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
           "find": "pub fn staged_unique_index_eligible(already_defined: bool, is_ordered: bool) -> bool {\n    !already_defined && is_ordered\n}",
           "replace": "pub fn staged_unique_index_eligible(already_defined: bool, is_ordered: bool) -> bool {\n    !already_defined\n}"
+        },
+        "unchanged_loses_staged_prefix": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor::view_step::change_read_step",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "if prefix.is_some() { return ChangeRead::Predicate(prefix); }",
+          "replace": "if prefix.is_some() { return ChangeRead::Predicate(None); }",
+          "defect": "Discard the staged predicate prefix before reading its suffix."
+        },
+        "unchanged_reuses_cache_miss": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor::view_step::change_read_step",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "if cached() { return ChangeRead::Reuse; }",
+          "replace": "if !cached() { return ChangeRead::Reuse; }",
+          "defect": "Skip the change read after missing the partition cache."
+        },
+        "unchanged_ignores_partition_prefixes": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor::view_step::place_match_step",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "same_places && same_prefixes()",
+          "replace": "same_places && !same_prefixes()",
+          "defect": "Reuse changes from a different set of partition prefixes."
+        },
+        "unchanged_shares_unknown_erasures": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor::view_step::share_changes_step",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "matches!(rows, Ok(None))",
+          "replace": "!matches!(rows, Ok(Some(_)))",
+          "defect": "Share a guard read when the erasure ledger still holds unresolved rows."
         },
         "w10_view_step_unchanged_guard_available_strict_inequality": {
           "function": "rtdb_tx::transact::adapter_resolve::predecessor::view_step::unchanged_guard_available",
