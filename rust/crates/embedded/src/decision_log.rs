@@ -159,6 +159,77 @@ pub trait DecisionLog: Send + Sync {
     fn compaction_due(&self) -> bool;
 }
 
+/// Zero-thread, zero-crypto in-memory decision log for volatile simulation databases
+/// and O(1) CoW forks. Preserves exact tip progression and size-limit enforcement
+/// without spawning Logkeeper workers or signing frames.
+#[cfg(feature = "sim")]
+pub(crate) struct VolatileLog {
+    incarnation: [u8; 16],
+    root: (Tip, Vec<u8>),
+    tip: Tip,
+    buffered: Tip,
+    append_limit: usize,
+    guard: Arc<dyn Send + Sync>,
+}
+
+#[cfg(feature = "sim")]
+impl VolatileLog {
+    pub(crate) fn new(incarnation: [u8; 16], tip: Tip, append_limit: usize) -> Self {
+        Self {
+            incarnation,
+            root: (tip, Vec::new()),
+            tip,
+            buffered: tip,
+            append_limit,
+            guard: Arc::new(()),
+        }
+    }
+}
+
+#[cfg(feature = "sim")]
+impl DecisionLog for VolatileLog {
+    fn incarnation(&self) -> [u8; 16] { self.incarnation }
+    fn answer_guard(&self) -> io::Result<Arc<dyn Send + Sync>> { Ok(Arc::clone(&self.guard)) }
+    fn root(&self) -> (Tip, &[u8]) { (self.root.0, &self.root.1) }
+    fn tip(&self) -> Tip { self.tip }
+    fn append_limit(&self) -> usize { self.append_limit }
+
+    fn append(&mut self, decision: Decision<'_>) -> Result<(), Refusal> {
+        if decision.body().len() > self.append_limit {
+            return Err(Refusal::TooLarge { limit: self.append_limit });
+        }
+        if decision.prior() != self.buffered {
+            return Err(Refusal::OutOfOrder);
+        }
+        self.buffered = decision.next();
+        Ok(())
+    }
+
+    fn barrier(&mut self) -> Settled {
+        self.tip = self.buffered;
+        Settled::Held(self.tip)
+    }
+
+    fn unsettled(&self) -> Option<&Claim> { None }
+
+    fn settle(&self, _claim: &Claim) -> io::Result<Settled> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "volatile log has no unsettled claims"))
+    }
+
+    fn replay(&self, _each: &mut Replay<'_>) -> io::Result<()> { Ok(()) }
+
+    fn checkpoint(&mut self, image: &[u8]) -> io::Result<()> {
+        self.root = (self.tip, image.to_vec());
+        Ok(())
+    }
+
+    fn witness(&self) -> io::Result<(Tip, VerifiedAppend)> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "volatile log has no signed append witness"))
+    }
+
+    fn compaction_due(&self) -> bool { false }
+}
+
 /// Where a host puts a new log.
 pub trait CreateLog {
     /// `image` is the root of the log, and `tip` is what the image covers.

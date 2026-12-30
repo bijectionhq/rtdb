@@ -47,7 +47,9 @@ fn add_guard_read_keys<'a>(
     request: &super::super::AdapterSubmission,
     guard: &'a adapter::Guard,
     meta: &rtdb_fold_persisted::history::DbHead,
+    registry: &TableRef,
     seen_changes: &mut BTreeSet<(&'a TableName, &'a BTreeSet<Vec<u8>>, &'a BTreeSet<Vec<u8>>, u64)>,
+    seen_def_since: &mut BTreeSet<(&'a TableName, u64)>,
     keys: &mut BTreeSet<ReadKey>,
 ) {
     if guard.indexed_basis().is_some() { return; }
@@ -61,7 +63,11 @@ fn add_guard_read_keys<'a>(
         if seen_changes.insert((&predicate.table, &predicate.partition_in, &predicate.partition_prefixes, after)) {
             keys.extend(change_keys(predicate, after));
         }
-        keys.insert(ReadKey::BatchTime { pos: *since });
+        if seen_def_since.insert((&predicate.table, *since)) {
+            keys.insert(ReadKey::BatchTime { pos: *since });
+            let def_iid = lineage_keys.table(registry).of(&entity_id(&cells::definition_id(&predicate.table)));
+            keys.insert(ReadKey::Since { table: registry.clone(), iid: def_iid, since: *since });
+        }
     }
     add_guard_rows_keys(lineage_keys, class, request, guard, predicate, meta, keys);
 }
@@ -72,7 +78,8 @@ pub(in crate::transact) fn read_keys(
 ) {
     let submit = &request.submit;
     let typed_row = |table: &TableRef, key: &[u8]| typed_row(lineage_keys, &class(table), table, key, meta.head().system_time);
-    keys.insert(whole_table(&cells::definitions()));
+    let registry = cells::definitions();
+    keys.insert(whole_table(&registry));
     for (table, key) in submit.rows() {
         keys.insert(typed_row(&table.table_ref(), &key));
     }
@@ -80,8 +87,11 @@ pub(in crate::transact) fn read_keys(
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&unit)));
     }
     let mut seen_changes = BTreeSet::new();
+    let mut seen_def_since = BTreeSet::new();
     for guard in submit.all_guards() {
-        add_guard_read_keys(lineage_keys, class, request, guard, meta, &mut seen_changes, keys);
+        add_guard_read_keys(
+            lineage_keys, class, request, guard, meta, &registry, &mut seen_changes, &mut seen_def_since, keys,
+        );
     }
 }
 

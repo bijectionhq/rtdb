@@ -165,7 +165,34 @@ pub(crate) struct Standalone {
 /// Before the client, so that the log ends first.
 struct Running {
     local: Local,
-    client: Client,
+    client: ClockPort,
+}
+
+enum ClockPort {
+    Log(Client),
+    #[cfg(feature = "sim")]
+    Volatile(rtdb_effects::Effects),
+}
+
+impl ClockPort {
+    fn clock(&self) -> io::Result<ClockReading> {
+        match self {
+            Self::Log(client) => client.clock(),
+            #[cfg(feature = "sim")]
+            Self::Volatile(effects) => Ok(ClockReading {
+                now: Timestamp(effects.wall().now().as_micros()),
+                withheld: None,
+            }),
+        }
+    }
+
+    fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> {
+        match self {
+            Self::Log(client) => client.confirm_clock(about),
+            #[cfg(feature = "sim")]
+            Self::Volatile(_) => Ok(true),
+        }
+    }
 }
 
 /// Everything that a second opening of the same database needs.
@@ -182,6 +209,8 @@ enum Place {
     Directory(PathBuf),
     #[cfg(feature = "sim")]
     Simulated(crate::Simulation),
+    #[cfg(feature = "sim")]
+    Volatile,
 }
 
 impl Place {
@@ -190,6 +219,8 @@ impl Place {
             Self::Directory(path) => site::present(path),
             #[cfg(feature = "sim")]
             Self::Simulated(simulation) => simulation.present(),
+            #[cfg(feature = "sim")]
+            Self::Volatile => Ok(false),
         }
     }
 
@@ -198,6 +229,8 @@ impl Place {
             Self::Directory(path) => site::create(path),
             #[cfg(feature = "sim")]
             Self::Simulated(simulation) => simulation.create(),
+            #[cfg(feature = "sim")]
+            Self::Volatile => Err(io::Error::new(io::ErrorKind::Unsupported, "volatile database has no site")),
         }
     }
 
@@ -206,6 +239,8 @@ impl Place {
             Self::Directory(path) => site::open(path),
             #[cfg(feature = "sim")]
             Self::Simulated(simulation) => simulation.open(),
+            #[cfg(feature = "sim")]
+            Self::Volatile => Err(io::Error::new(io::ErrorKind::Unsupported, "volatile database has no site")),
         }
     }
 }
@@ -214,7 +249,7 @@ impl Recipe {
     /// Folds the log again, which fixes the outcome of an uncertain append, and goes on with an erasure that was interrupted.
     fn open(&self) -> io::Result<Running> {
         let log = log::open(self.place.open()?, self.id, &self.key, self.installation.clone(), self.effects.clone())?;
-        let client = log.client().clone();
+        let client = ClockPort::Log(log.client().clone());
         let local = Local::from_log(log, self.id, *self.key, self.image_limit, &self.effects)?;
         Ok(Running { local, client })
     }
@@ -225,7 +260,8 @@ impl Recipe {
             site: self.place.create()?, installation: self.installation.clone(), effects: self.effects.clone(), client: &mut client,
         };
         let local = Local::create(creating, self.id, *self.key, self.image_limit, &self.effects)?;
-        Ok(Running { local, client: client.ok_or_else(|| io::Error::other("the new log has no client"))? })
+        let client = client.ok_or_else(|| io::Error::other("the new log has no client"))?;
+        Ok(Running { local, client: ClockPort::Log(client) })
     }
 }
 
@@ -267,6 +303,40 @@ impl Standalone {
         Self::open_at(Place::Simulated(simulation.clone()), config)
     }
 
+    /// An in-memory database over a zero-thread, zero-crypto volatile decision log.
+    /// Supports O(1) CoW branching via [`Self::fork_volatile`].
+    #[cfg(feature = "sim")]
+    pub fn open_volatile(config: EmbeddedConfig) -> Result<Self, OpenError> {
+        let EmbeddedConfig { id, key, installation, image_limit, when_absent, effects } = config;
+        if !database_w33_step::image_admitted(image_limit, MAX_IMAGE_LIMIT) {
+            return Err(OpenError::ImageLimit { asked: image_limit });
+        }
+        if when_absent == WhenAbsent::Refuse {
+            return Err(OpenError::Absent);
+        }
+        let installation = installation.map_or_else(|| own_installation(&id), Ok)?;
+        let local = Local::create_volatile(id, *key, image_limit, &effects)?;
+        let client = ClockPort::Volatile(effects.clone());
+        let recipe = Recipe { place: Place::Volatile, id, key, installation, image_limit, effects };
+        Ok(Self { recipe, running: Some(Running { local, client }) })
+    }
+
+    /// Branch the current state in O(1) onto a fresh volatile decision log.
+    #[cfg(feature = "sim")]
+    pub fn fork_volatile(&self, effects: rtdb_effects::Effects) -> io::Result<Self> {
+        let local = self.running()?.local.fork_volatile(&effects)?;
+        let client = ClockPort::Volatile(effects.clone());
+        let recipe = Recipe {
+            place: Place::Volatile,
+            id: self.recipe.id,
+            key: self.recipe.key.clone(),
+            installation: self.recipe.installation.clone(),
+            image_limit: self.recipe.image_limit,
+            effects,
+        };
+        Ok(Self { recipe, running: Some(Running { local, client }) })
+    }
+
     fn open_at(place: Place, config: EmbeddedConfig) -> Result<Self, OpenError> {
         let EmbeddedConfig { id, key, installation, image_limit, when_absent, effects } = config;
         if !database_w33_step::image_admitted(image_limit, MAX_IMAGE_LIMIT) {
@@ -287,7 +357,7 @@ impl Standalone {
         match self.recipe.place {
             Place::Directory(_) => true,
             #[cfg(feature = "sim")]
-            Place::Simulated(_) => false,
+            Place::Simulated(_) | Place::Volatile => false,
         }
     }
 

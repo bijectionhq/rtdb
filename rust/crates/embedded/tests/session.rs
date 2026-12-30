@@ -18,7 +18,7 @@ use rtdb_read::{
     read::{AdapterRow, arrow_read_schema_with_system_from, ARROW_SYSTEM_FROM},
     view::{DistinctValue, ViewContent, ViewDef, ViewKind},
 };
-use rtdb_submit::submit::{EraseScope, Mutation, Refusal, Term};
+use rtdb_submit::submit::{EraseScope, Mutation, Term};
 use {rtdb_storage_encoding::coord::{DatabaseId, Version}, rtdb_value::{error::Kind, timestamp::Timestamp}, rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter, table_versions::{VersionExpectation, VersionMismatch}}};
 
 mod common;
@@ -467,4 +467,39 @@ fn an_embedded_handle_uses_the_sdk_storage_label() {
 fn embedded_database_contract() {
     let (_directory, database) = open();
     wait(rtdb_conformance::check_database(&database)).unwrap();
+}
+
+#[cfg(feature = "sim")]
+#[test]
+fn volatile_open_and_cow_fork_isolation_and_speed() {
+    let effects = rtdb_effects::system::effects();
+    let parent = EmbeddedDatabase::open_volatile(config(), PRINCIPAL, ScopeFilter::Database).unwrap();
+    commit(&parent, 1, vec![define(), put(1, "root-a"), put(2, "root-b")]);
+    assert_eq!(count(&parent, ReadAt::Head), 2);
+
+    // O(1) CoW fork isolates child mutations from parent and sibling forks.
+    let started = std::time::Instant::now();
+    let mut forks = Vec::with_capacity(64);
+    for _ in 0..64 {
+        forks.push(parent.fork_volatile(effects.clone()).unwrap());
+    }
+    let per_fork_us = started.elapsed().as_micros() / 64;
+    eprintln!("fork_volatile avg = {per_fork_us} us/fork (64 forks)");
+    assert!(per_fork_us < 2_000, "fork_volatile should be sub-2ms/fork, got {per_fork_us} us");
+
+    let child_a = &forks[0];
+    let child_b = &forks[1];
+    commit(child_a, 2, vec![put(3, "only-in-a")]);
+    assert_eq!(count(child_a, ReadAt::Head), 3);
+    assert_eq!(count(child_b, ReadAt::Head), 2);
+    assert_eq!(count(&parent, ReadAt::Head), 2);
+
+    // Parent can keep advancing independently without affecting child_b.
+    commit(&parent, 3, vec![put(4, "parent-only")]);
+    assert_eq!(count(&parent, ReadAt::Head), 3);
+    assert_eq!(count(child_b, ReadAt::Head), 2);
+
+    // Full Database conformance holds on a volatile database too.
+    let fresh = EmbeddedDatabase::open_volatile(config(), PRINCIPAL, ScopeFilter::Database).unwrap();
+    wait(rtdb_conformance::check_database(&fresh)).unwrap();
 }

@@ -177,6 +177,31 @@ impl Local {
         Ok(Self::new(db, Some(bound), ports.clone(), log, limit))
     }
 
+    #[cfg(feature = "sim")]
+    pub fn create_volatile(id: [u8; 16], key: Digest, limit: usize, ports: &rtdb_effects::Effects) -> io::Result<Self> {
+        const VOLATILE_APPEND_LIMIT: usize = 16 << 20;
+        let db = Engine::open(id, key.into(), ports, limit).map_err(io::Error::other)?;
+        let tip = Tip::birth(db.cut().basis.version());
+        let mut incarnation = [0u8; 16];
+        ports.entropy().fill_bytes(&mut incarnation).map_err(|error| io::Error::other(format!("{error:?}")))?;
+        let bound = ImageBound::measure(&db, tip).ok().flatten();
+        let log = Box::new(crate::decision_log::VolatileLog::new(incarnation, tip, VOLATILE_APPEND_LIMIT));
+        Ok(Self::new(db, bound, ports.clone(), log, limit))
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn fork_volatile(&self, ports: &rtdb_effects::Effects) -> io::Result<Self> {
+        let _guard = self.guard()?;
+        let tip = self.log.tip();
+        let mut incarnation = [0u8; 16];
+        ports.entropy().fill_bytes(&mut incarnation).map_err(|error| io::Error::other(format!("{error:?}")))?;
+        let log = Box::new(crate::decision_log::VolatileLog::new(incarnation, tip, self.log.append_limit()));
+        let mut forked = Self::new(self.db.clone(), self.image.clone(), ports.clone(), log, self.limit);
+        forked.passed_expiries = self.passed_expiries.clone();
+        forked.declared = self.declared;
+        Ok(forked)
+    }
+
     fn new(db: Engine, image: Option<ImageBound>, ports: rtdb_effects::Effects, log: Box<dyn DecisionLog>, limit: usize) -> Self {
         Self { db, image, log, ports, limit, passed_expiries: BTreeSet::new(), declared: true, answering: Arc::default(), stopped: false }
     }

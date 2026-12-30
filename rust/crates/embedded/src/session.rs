@@ -115,6 +115,15 @@ impl EmbeddedDatabase {
         Self::bind(Standalone::open_memory(simulation, config)?, principal, scope)
     }
 
+    /// Open a volatile in-memory database without Logkeeper threads or frame signing.
+    /// Exposes the full [`Database`] contract and supports O(1) CoW branching via [`Self::fork_volatile`].
+    #[cfg(feature = "sim")]
+    pub fn open_volatile(
+        config: EmbeddedConfig, principal: Digest, scope: ScopeFilter,
+    ) -> Result<Self, OpenError> {
+        Self::bind(Standalone::open_volatile(config)?, principal, scope)
+    }
+
     fn bind(database: Standalone, principal: Digest, scope: ScopeFilter) -> Result<Self, OpenError> {
         let id = database.cut()?.basis.database_id();
         let image_limit = database.image_limit();
@@ -140,6 +149,15 @@ impl EmbeddedDatabase {
         let engine = self.shared.core.database.lock().snapshot()?;
         let context = session_step::fork_context(self.principal, self.scope.clone(), self.shared.image_limit);
         Ok(EmbeddedFork { engine, context })
+    }
+
+    /// Branch the current database in O(1) via CoW over shared immutable pages,
+    /// returning a full [`EmbeddedDatabase`] backed by a volatile in-memory log.
+    #[cfg(feature = "sim")]
+    pub fn fork_volatile(&self, effects: rtdb_effects::Effects) -> io::Result<Self> {
+        let forked = self.shared.core.database.lock().fork_volatile(effects)?;
+        Self::bind(forked, self.principal, self.scope.clone())
+            .map_err(|error| io::Error::other(error.to_string()))
     }
 
     /// The same database for another caller.
