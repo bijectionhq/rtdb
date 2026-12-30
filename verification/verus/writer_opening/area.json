@@ -1,0 +1,238 @@
+{
+  "summary": "A writer opening keeps its history, newest root and head, stages nothing, and requires exactly the floor predecessor bounded below by zero and any installed position. Logkeeper supplies an arbitrary cursor identity and position. The staging error message and the history operations behind the three queries are outside this proof.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "opening",
+    "--verify-module",
+    "winners",
+    "--verify-module",
+    "counter",
+    "--verify-module",
+    "cursor",
+    "--verify-module",
+    "position"
+  ],
+  "required_functions": {
+    "proof::opening::WriterRoots::opened": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+    "proof::opening::WriterRoots::checkpoint": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+    "proof::opening::WriterRoots::overtaken_by": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+    "proof::opening::WriterRoots::withheld": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+    "proof::winners::request": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+    "proof::counter::previous_or_first": "rust/crates/storage-encoding/src/counter.rs",
+    "proof::cursor::LogCursor::through": "rust/crates/log/src/proof/cursor.rs",
+    "proof::cursor::DurableRoot::cursor": "rust/crates/log/src/proof/cursor.rs",
+    "proof::position::LogCursor::through": "verification/verus/writer_opening/proof.rs",
+    "proof::position::LogCursor::log_id": "verification/verus/writer_opening/proof.rs"
+  },
+  "controls": {
+    "opening_uses_floor": {
+      "defect": "Keeps the retained start in place of its predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "find": "request(&mut required, previous_or_first(log_floor));",
+          "replace": "request(&mut required, log_floor);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_loses_installed_image": {
+      "defect": "Loses a distinct installed replay basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "find": "request(&mut required, root.cursor().through().0);",
+          "replace": "request(&mut required, previous_or_first(log_floor));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_freezes_head": {
+      "defect": "Freezes at the applied head even when an earlier cut was requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "find": "self.history.checkpoint(through, &self.required)",
+          "replace": "self.history.checkpoint(self.head, &self.required)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "function": "checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_ignores_winner": {
+      "defect": "Ignores a register disagreement with a covered root.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "find": "self.history.overtaken(self.newest, winner)",
+          "replace": "self.history.overtaken(self.newest, self.newest)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "function": "overtaken_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_withholds_covered": {
+      "defect": "Withholds a root even after its publication is covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "find": "self.history.uncovered_root(self.newest)",
+          "replace": "self.newest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "function": "withheld",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_request_forgets_the_earlier_ones": {
+      "defect": "Clear the requested positions after adding one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "wanted, at, _added); }\n}",
+          "replace": "wanted, at, _added); }\n    wanted.clear();\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "function": "request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "counter_previous_or_first_skip": {
+      "defect": "Move the lower bound back two positions.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/counter.rs",
+          "find": "n.saturating_sub(1)",
+          "replace": "n.saturating_sub(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/counter.rs",
+          "function": "previous_or_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_cursor_stops_a_frame_early": {
+      "defect": "Report a cursor one position before its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/proof/cursor.rs",
+          "find": "{ Lsn(self.0.through().0) }",
+          "replace": "{ Lsn(self.0.through().0.saturating_sub(1)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/proof/cursor.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "durable_root_cursor_excludes_installed_cursor": {
+      "defect": "Requires the returned cursor to differ from the installed root cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/proof/cursor.rs",
+          "find": "ensures out == self.spec_cursor()",
+          "replace": "ensures out != self.spec_cursor()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/proof/cursor.rs",
+          "function": "cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cursor_loses_through": {
+      "defect": "The cursor always reports position zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/writer_opening/proof.rs",
+          "find": "{ self.position }\n    }",
+          "replace": "{ Lsn(0) }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_opening/proof.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cursor_loses_log_id": {
+      "defect": "The cursor always reports log zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/writer_opening/proof.rs",
+          "find": "{ LogId(self.id.0) }",
+          "replace": "{ LogId(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_opening/proof.rs",
+          "function": "log_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_stages_the_newest": {
+      "defect": "Opening alone stages a proposal without a staging request.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "find": "Self { history, newest, staging: None, required, head }",
+          "replace": "Self { history, newest, staging: newest, required, head }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

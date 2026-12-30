@@ -10928,6 +10928,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/writer_opening",
+      "status": "pass"
+    },
+    {
       "id": "verus/writer_pipeline_steps",
       "status": "unproved"
     },
