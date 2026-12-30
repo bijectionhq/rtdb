@@ -1,5 +1,6 @@
 """Check and report the RTDB workspace boundaries in dev/architecture/README.md."""
 
+from collections import Counter
 import json
 from pathlib import Path
 import re
@@ -978,6 +979,30 @@ def check_lock_edges(packages, locked):
     return problems
 
 
+def check_lock_references(locked):
+    """A pin can be current on the package but stale in a dependent's source-qualified reference."""
+    targets = Counter()
+    local = Counter()
+    for package in locked:
+        name = package['name']
+        versioned = f"{name} {package['version']}"
+        targets[name] += 1
+        targets[versioned] += 1
+        if source := package.get('source'):
+            # Cargo records the resolved Git commit only on the package, not in references to it.
+            targets[f"{versioned} ({source.partition('#')[0]})"] += 1
+        else:
+            # A path package has no source suffix even when a registry publishes the same version.
+            local[versioned] += 1
+    problems = []
+    for package in locked:
+        for dep in package.get('dependencies', ()):
+            matches = local.get(dep, targets[dep])
+            if matches != 1:
+                problems.append(f"Cargo.lock {package['name']} -> {dep} matches {matches} packages")
+    return problems
+
+
 def check_lock_pins(dependencies, locked):
     """A pin change can leave every dependency name intact, including those of transitive packages."""
     by_name, by_repo = {}, {}
@@ -1098,7 +1123,7 @@ def declaration_problems(packages, locked):
 def check_main(meta=None):
     locked = tomllib.loads((REPO / 'Cargo.lock').read_text())['package']
     dependencies = tomllib.loads((REPO / 'Cargo.toml').read_text())['workspace']['dependencies']
-    preflight = check_lock_pins(dependencies, locked)
+    preflight = check_lock_pins(dependencies, locked) + check_lock_references(locked)
     if meta is None:
         # A stale lockfile prevents Cargo from returning even the direct declarations.
         preflight += declaration_problems(workspace(meta_from_manifests.metadata(REPO)), locked)

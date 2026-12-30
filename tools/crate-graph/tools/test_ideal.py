@@ -660,6 +660,35 @@ class Architecture(unittest.TestCase):
             'Cargo.lock retains removed workspace package rtdb-old',
         ])
 
+    def test_lock_references_follow_the_source_when_a_git_package_moves(self):
+        rev = '1' * 40
+        datum = f'git+https://github.com/bijectionhq/datum.git?rev={rev}'
+        keeper = f'git+https://github.com/bijectionhq/logkeeper.git?rev={rev}'
+        primitive = dict(name='bijection-primitives', version='0.1.0', source=f'{datum}#{rev}')
+        old = f'bijection-primitives 0.1.0 ({keeper})'
+        law = dict(name='logkeeper-law', version='0.1.0', source=f'{keeper}#{rev}', dependencies=[old])
+        self.assertEqual(ideal.check_lock_references([law, primitive, dict(primitive, source=law['source'])]), [])
+        self.assertEqual(ideal.check_lock_references([law, primitive]), [
+            f'Cargo.lock logkeeper-law -> {old} matches 0 packages',
+        ])
+        law['dependencies'] = ['bijection-primitives']
+        self.assertEqual(ideal.check_lock_references([law, primitive]), [])
+
+    def test_lock_references_distinguish_versions_of_the_same_library(self):
+        client = dict(name='rtdb-client', version='0.1.0', dependencies=['sha2'])
+        locked = [client, dict(name='sha2', version='0.10.9', source='registry+index'),
+                  dict(name='sha2', version='0.11.1', source='registry+index')]
+        self.assertEqual(ideal.check_lock_references(locked), [
+            'Cargo.lock rtdb-client -> sha2 matches 2 packages',
+        ])
+        client['dependencies'] = ['sha2 0.10.9']
+        self.assertEqual(ideal.check_lock_references(locked), [])
+
+    def test_local_reference_has_no_source_suffix_when_versions_match(self):
+        local = dict(name='rtdb-client', version='0.1.0', dependencies=['rtdb-client 0.1.0'])
+        published = dict(name='rtdb-client', version='0.1.0', source='registry+index')
+        self.assertEqual(ideal.check_lock_references([local, published]), [])
+
     def test_lock_pins_follow_the_package_and_its_transitive_siblings(self):
         repo = 'https://github.com/bijectionhq/datum.git'
         rev, old = '1' * 40, '2' * 40
