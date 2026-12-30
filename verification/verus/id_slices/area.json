@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::later_begins_behind": "verification/verus/id_slices/laws.rs",
+    "proof::laws::found": "verification/verus/id_slices/laws.rs",
     "proof::slice_step::contains_id": "rust/crates/session/src/analytical/slice_step.rs",
     "proof::slice_step::has_slice": "rust/crates/session/src/analytical/slice_step.rs",
     "proof::slice_step::inhabited": "rust/crates/session/src/analytical/slice_step.rs",

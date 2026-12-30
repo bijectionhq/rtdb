@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::nearer": "verification/verus/position_holder/laws.rs",
     "proof::ancestry::Ancestor::holder": "rust/crates/fold-core/src/ancestry.rs",
     "proof::laws::a_source_behind_the_line_takes_only_what_the_oldest_inherited": "verification/verus/position_holder/laws.rs"
   },

@@ -8,6 +8,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::same_image": "verification/verus/owner_counter_step/proof.rs",
+    "proof::positive_bytes": "verification/verus/owner_counter_step/proof.rs",
+    "proof::same_unit_action": "verification/verus/owner_counter_step/proof.rs",
+    "proof::same_total": "verification/verus/owner_counter_step/proof.rs",
     "proof::step::settled": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::tenure_round_trip": "verification/verus/owner_counter_step/proof.rs",
     "proof::tenure_canonical": "verification/verus/owner_counter_step/proof.rs",
@@ -50,6 +54,16 @@
     "proof::total_canonical": "verification/verus/owner_counter_step/proof.rs"
   },
   "controls": {
+    "law_equal_totals_are_zero": {
+      "defect": "Claim that two totals with the same bytes are zero.",
+      "mutate": [{"file": "verification/verus/owner_counter_step/proof.rs", "find": "    requires signed_bytes::bytes(a as i128) == signed_bytes::bytes(b as i128),\n    ensures a == b,\n", "replace": "    requires signed_bytes::bytes(a as i128) == signed_bytes::bytes(b as i128),\n    ensures a == b,\n        a == 0,\n"}],
+      "expect": [{"file": "verification/verus/owner_counter_step/proof.rs", "function": "same_total", "category": "postcondition not satisfied"}]
+    },
+    "law_settlement_never_retires": {
+      "defect": "Claim that a settlement never retires its owner.",
+      "mutate": [{"file": "verification/verus/owner_counter_step/proof.rs", "find": "    ensures read == Some(a),\n", "replace": "    ensures read == Some(a),\n        !(a is Retire),\n"}],
+      "expect": [{"file": "verification/verus/owner_counter_step/proof.rs", "function": "same_unit_action", "category": "postcondition not satisfied"}]
+    },
     "owner_counter_batch_standing_owner_counters_step": {
       "defect": "Starts a batch with one try already spent.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/owner_counters_step.rs", "find": "(closes, Some((amount, 0)))", "replace": "(closes, Some((amount, 1)))"}],

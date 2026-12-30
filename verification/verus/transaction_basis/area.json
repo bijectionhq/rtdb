@@ -16,6 +16,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::an_untold_failure_waits": "verification/verus/transaction_basis/laws.rs",
     "proof::basis::read_at": "rust/crates/session/src/txn/basis.rs",
     "proof::basis::record_returning": "rust/crates/session/src/txn/basis.rs",
     "proof::basis::confirm": "rust/crates/session/src/txn/basis.rs",

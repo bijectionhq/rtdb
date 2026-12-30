@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::a_shorter_buffer_takes_no_more_room": "verification/verus/patch_room/laws.rs",
     "proof::patch_room::stores_bitmap": "rust/crates/ipc/src/patch_room.rs",
     "proof::laws::an_erase_adds_nothing": "verification/verus/patch_room/laws.rs",
     "proof::laws::a_column_takes_no_more_room": "verification/verus/patch_room/laws.rs",

@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::equal_keys_compare_alike": "verification/verus/sorted_prefix/laws.rs",
+    "proof::laws::a_row_between_equal_ones_is_equal": "verification/verus/sorted_prefix/laws.rs",
     "proof::sorted_prefix::prefix_width": "rust/crates/plan/src/sorted_prefix.rs",
     "proof::sorted_prefix::window_columns_step": "rust/crates/plan/src/sorted_prefix.rs",
     "proof::sorted_prefix::sorted_by": "rust/crates/plan/src/sorted_prefix.rs",
@@ -17,6 +19,11 @@
     "proof::sorted_prefix::window_layouts_step": "rust/crates/plan/src/sorted_prefix.rs"
   },
   "controls": {
+    "law_sort_has_a_key_behind_the_prefix": {
+      "defect": "Claim that a sort always has a key behind the prefix.",
+      "mutate": [{"file": "verification/verus/sorted_prefix/laws.rs", "find": "        compared(to_last, to) == 0,\n", "replace": "        compared(to_last, to) == 0,\n        to < sorted.len(),\n"}],
+      "expect": [{"file": "verification/verus/sorted_prefix/laws.rs", "function": "a_row_between_equal_ones_is_equal", "category": "postcondition not satisfied"}]
+    },
     "window_repeats_first_partition_column": {
       "defect": "Every partition slot receives the first column even when a later column differs.",
       "mutate": [

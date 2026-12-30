@@ -11,6 +11,7 @@
     "rust/crates/writer/src/pipeline/cut_evidence.rs"
   ],
   "required_functions": {
+    "proof::laws::nearer": "verification/verus/holder_step/laws.rs",
     "proof::holder_step::looks_behind": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
     "proof::holder_step::names": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
     "proof::laws::the_name_is_that_of_the_whole_line": "verification/verus/holder_step/laws.rs",

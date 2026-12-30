@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::total_below": "verification/verus/merge_target/laws.rs",
     "proof::neighbour_step::merge_together": "rust/crates/maintenance/src/compact/neighbour_step.rs",
     "proof::neighbour_step::rewritten_alone": "rust/crates/maintenance/src/compact/neighbour_step.rs",
     "proof::laws::four_merged_stay_below_four_targets": "verification/verus/merge_target/laws.rs",

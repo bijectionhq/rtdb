@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::two_adds": "verification/verus/variance_places/laws.rs",
     "proof::variance_places::split_square": "rust/crates/query-operators/src/variance_places.rs",
     "proof::variance_places::places": "rust/crates/query-operators/src/variance_places.rs",
     "proof::laws::one_quotient": "verification/verus/variance_places/laws.rs"

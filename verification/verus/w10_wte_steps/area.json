@@ -18,6 +18,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::entry_rows_owed_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::pipeline_step::interest_ended": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::pipeline_step::pin_read_incomplete": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::pipeline_step::restorable_floor_advances": "rust/crates/writer/src/pipeline/pipeline_step.rs",

@@ -12,6 +12,8 @@
     "laws"
   ],
   "required_functions": {
+    "proof::laws::a_word_has_no_slash": "verification/verus/register_key/laws.rs",
+    "proof::laws::slashes": "verification/verus/register_key/laws.rs",
     "proof::key_step::is_plain": "rust/crates/register-schema/src/register/key_step.rs",
     "proof::key_step::is_component": "rust/crates/register-schema/src/register/key_step.rs",
     "proof::key_step::is_address": "rust/crates/register-schema/src/register/key_step.rs",
@@ -35,6 +37,11 @@
     "proof::laws::an_admitted_key_passed_its_check": "verification/verus/register_key/laws.rs"
   },
   "controls": {
+    "law_name_behind_the_last_slash_is_empty": {
+      "defect": "Claim that nothing stands behind the last slash.",
+      "mutate": [{"file": "verification/verus/register_key/laws.rs", "find": "        &&& text.len() == third + 1 + name.len()\n", "replace": "        &&& text.len() == third + 1 + name.len()\n        &&& text.len() == third + 1\n"}],
+      "expect": [{"file": "verification/verus/register_key/laws.rs", "function": "slashes", "category": "postcondition not satisfied"}]
+    },
     "start_every_word_at_zero": {
       "defect": "Decode every address component from the start of the entire address.",
       "mutate": [{"file": "verification/verus/register_key/laws.rs", "find": "assert(part[0] == raw[from]);", "replace": "assert(part[0] == raw[0]);"}],

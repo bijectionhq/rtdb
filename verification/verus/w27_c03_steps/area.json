@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::no_less": "verification/verus/w27_c03_steps/laws.rs",
     "proof::namespace_step::names_something": "rust/crates/blob/src/namespace_step.rs",
     "proof::collection_step::member_asks": "datum/geometry/src/predicates/collection_step.rs",
     "proof::collection_step::traces_union": "datum/geometry/src/predicates/collection_step.rs",

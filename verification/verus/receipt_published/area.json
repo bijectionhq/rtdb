@@ -11,6 +11,9 @@
     "rust/crates/erase-ledger/src/purge_archive.rs"
   ],
   "required_functions": {
+    "proof::laws::counted": "verification/verus/receipt_published/laws.rs",
+    "proof::laws::without_the_first": "verification/verus/receipt_published/laws.rs",
+    "proof::laws::one_order": "verification/verus/receipt_published/laws.rs",
     "proof::log_census::one_more": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
     "proof::log_census::pushed": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
     "proof::step::publishing": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
@@ -25,6 +28,11 @@
     "proof::laws::a_reader_gets_every_database_back": "verification/verus/receipt_published/laws.rs"
   },
   "controls": {
+    "law_ascending_lists_hold_at_most_one": {
+      "defect": "Claim that two equal ascending lists hold at most one entry.",
+      "mutate": [{"file": "verification/verus/receipt_published/laws.rs", "find": "    ensures one =~= other,\n", "replace": "    ensures one =~= other,\n        one.len() <= 1,\n"}],
+      "expect": [{"file": "verification/verus/receipt_published/laws.rs", "function": "one_order", "category": "postcondition not satisfied"}]
+    },
     "no_receipt_is_listed_twice": {
       "defect": "Promise that the next entry of a census is new.",
       "mutate": [{"file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs", "find": "times(all.take(at), x) + (if all[at] == x { 1nat } else { 0nat }),\n", "replace": "times(all.take(at), x) + (if all[at] == x { 1nat } else { 0nat }),\n        times(all.take(at), all[at]) == 0,\n"}],

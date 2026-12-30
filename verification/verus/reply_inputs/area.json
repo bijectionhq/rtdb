@@ -20,6 +20,7 @@
     "rust/crates/trust/src/actor.rs"
   ],
   "required_functions": {
+    "proof::hashing::sha256_width": "verification/verus/reply_inputs/hashing.rs",
     "proof::receipt::derived": "rust/crates/domain/src/retry_identity/receipt.rs",
     "proof::ledger::receipt_from_digest": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::ledger::opens_prefix": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -46,6 +47,11 @@
     "proof::actor::of_owner": "rust/crates/trust/src/actor/layout.rs"
   },
   "controls": {
+    "law_hashed_input_is_as_wide_as_its_digest": {
+      "defect": "Claim that every hashed input is as wide as its digest.",
+      "mutate": [{"file": "verification/verus/reply_inputs/hashing.rs", "find": "    ensures sha256(bytes).len() == 32,\n", "replace": "    ensures sha256(bytes).len() == 32,\n        bytes.len() == 32,\n"}],
+      "expect": [{"file": "verification/verus/reply_inputs/hashing.rs", "function": "sha256_width", "category": "postcondition not satisfied"}]
+    },
     "zero_horizon_refused": {
       "defect": "Require a strictly positive horizon even when the tagged prefix encodes zero.",
       "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "ensures opens(bytes) >= 0, prefix(opens(bytes)) == bytes.take(8),", "replace": "ensures opens(bytes) > 0, prefix(opens(bytes)) == bytes.take(8),"}],

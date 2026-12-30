@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::one_more": "verification/verus/group_admission/laws.rs",
+    "proof::laws::one_more_key": "verification/verus/group_admission/laws.rs",
     "proof::group_admission::Admission::measured": "rust/crates/query-operators/src/group_admission.rs",
     "proof::group_admission::Admission::after": "rust/crates/query-operators/src/group_admission.rs",
     "proof::group_admission::Admission::is_closed": "rust/crates/query-operators/src/group_admission.rs",
@@ -15,6 +17,11 @@
     "proof::group_admission::Admission::takes": "rust/crates/query-operators/src/group_admission.rs"
   },
   "controls": {
+    "law_added_key_was_never_held": {
+      "defect": "Claim that a key is new whenever it is added.",
+      "mutate": [{"file": "verification/verus/group_admission/laws.rs", "find": "(held.contains(other) || other == key),\n", "replace": "(held.contains(other) || other == key),\n        !held.contains(key),\n"}],
+      "expect": [{"file": "verification/verus/group_admission/laws.rs", "function": "one_more_key", "category": "postcondition not satisfied"}]
+    },
     "the_admission_opens_again": {
       "defect": "A key whose first rows are on disk is held after memory was freed, and gives two groups.",
       "mutate": [

@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::a_ledger_that_grows_costs_more": "verification/verus/erase_limits/laws.rs",
     "proof::limits::subjects_step": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
     "proof::limits::LedgerRoom::of": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
     "proof::limits::removal_due": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",

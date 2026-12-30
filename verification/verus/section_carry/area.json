@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::a_released_run_lowers_the_sum": "verification/verus/section_carry/laws.rs",
+    "proof::laws::a_sum_is_not_negative": "verification/verus/section_carry/laws.rs",
     "proof::production::carries": "rust/crates/maintenance/src/carry_step.rs",
     "proof::production::keeps_entry": "rust/crates/maintenance/src/carry_step.rs",
     "proof::laws::a_closing_mask_carries_no_content": "verification/verus/section_carry/laws.rs",
@@ -20,6 +22,11 @@
     "proof::laws::storing_runs_ends_within_the_limit": "verification/verus/section_carry/laws.rs"
   },
   "controls": {
+    "law_empty_merge_holds_sections": {
+      "defect": "Claim that a merge that holds nothing still holds sections.",
+      "mutate": [{"file": "verification/verus/section_carry/laws.rs", "find": "    ensures held_sum(held) >= 0,\n", "replace": "    ensures held_sum(held) >= 0,\n        held_sum(held) > 0,\n"}],
+      "expect": [{"file": "verification/verus/section_carry/laws.rs", "function": "a_sum_is_not_negative", "category": "postcondition not satisfied"}]
+    },
     "content_as_occupancy": {
       "defect": "Give content the occupancy exemption under a closing mask.",
       "mutate": [{"file": "verification/verus/section_carry/laws.rs", "find": "carries(maintained, masked, true, false, generation, dropped_below)", "replace": "carries(maintained, masked, true, true, generation, dropped_below)"}],

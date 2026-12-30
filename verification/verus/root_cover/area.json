@@ -32,6 +32,9 @@
     "rust/crates/writer/src/pipeline/writer.rs"
   ],
   "required_functions": {
+    "proof::laws::seen": "verification/verus/root_cover/laws.rs",
+    "proof::laws::cleared": "verification/verus/root_cover/laws.rs",
+    "proof::laws::reopened": "verification/verus/root_cover/laws.rs",
     "proof::coverage::decide": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::rebuilt": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::lacking": "rust/crates/fold-persisted/src/live/coverage.rs",

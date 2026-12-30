@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::the_first_is_one_of_them": "verification/verus/event_page_rules/laws.rs",
     "proof::page_rules::is_form": "rust/crates/format/src/batch/page_rules.rs",
     "proof::page_rules::leg_spelling": "rust/crates/format/src/batch/page_rules.rs",
     "proof::page_rules::leg_name": "rust/crates/format/src/batch/page_rules.rs",
@@ -24,6 +25,11 @@
     "proof::page_rules::leg_kind": "rust/crates/format/src/batch/page_rules.rs"
   },
   "controls": {
+    "law_first_column_is_always_missing": {
+      "defect": "Claim that a page never has any of the columns.",
+      "mutate": [{"file": "verification/verus/event_page_rules/laws.rs", "find": "            && forall|j: int| 0 <= j < i ==> (#[trigger] behind[j]) is None,\n", "replace": "            && forall|j: int| 0 <= j < i ==> (#[trigger] behind[j]) is None,\n        first_behind(behind, columns) == columns,\n"}],
+      "expect": [{"file": "verification/verus/event_page_rules/laws.rs", "function": "the_first_is_one_of_them", "category": "postcondition not satisfied"}]
+    },
     "every_form_has_a_put": {
       "defect": "Claim a put leg on a page that has none.",
       "mutate": [{"file": "rust/crates/format/src/batch/page_rules.rs", "find": "ensures exists|r: bool| legs == #[trigger] form(put, r),", "replace": "ensures exists|r: bool| legs == #[trigger] form(put, r), put,"}],

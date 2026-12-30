@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::an_image_of_both_ends_both": "verification/verus/woken_reader/laws.rs",
     "proof::woken::first_woken": "rust/crates/query/src/judge/woken.rs",
     "proof::laws::hidden_images_tell_nothing": "verification/verus/woken_reader/laws.rs",
     "proof::laws::a_standing_answer_saw_nothing": "verification/verus/woken_reader/laws.rs"

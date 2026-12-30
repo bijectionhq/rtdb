@@ -12,6 +12,7 @@
     "link_projection"
   ],
   "required_functions": {
+    "proof::trace_step": "verification/verus/apply_before_observe/proof.rs",
     "proof::publication::publish": "rust/crates/tx/src/transact/publication.rs",
     "proof::publication::apply_effects": "rust/crates/tx/src/transact/publication.rs",
     "proof::accepted_publication_keeps_the_receipt_and_full_effect_order": "verification/verus/apply_before_observe/proof.rs",

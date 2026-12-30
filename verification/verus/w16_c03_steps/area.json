@@ -20,6 +20,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_frontier_keeps_the_recorded_time": "verification/verus/w16_c03_steps/laws.rs",
+    "proof::laws::a_minted_horizon_is_a_recorded_time": "verification/verus/w16_c03_steps/laws.rs",
+    "proof::laws::a_standing_certificate_stood_before": "verification/verus/w16_c03_steps/laws.rs",
+    "proof::laws::parameters_ignore_the_order_of_placeholders": "verification/verus/w16_c03_steps/laws.rs",
     "proof::net_step::write_prefix": "rust/crates/net/src/net_step.rs",
     "proof::laws::partial_write_reassembles": "verification/verus/w16_c03_steps/laws.rs",
     "proof::laws::successive_short_transfers": "verification/verus/w16_c03_steps/laws.rs",

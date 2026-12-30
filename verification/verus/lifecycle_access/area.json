@@ -12,6 +12,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::disjoint": "verification/verus/lifecycle_access/laws.rs",
     "proof::access_step::admits": "rust/crates/trust/src/access_step.rs",
     "proof::access_step::lifecycle_admits": "rust/crates/trust/src/access_step.rs",
     "proof::access_step::is_name_under": "rust/crates/trust/src/access_step.rs",

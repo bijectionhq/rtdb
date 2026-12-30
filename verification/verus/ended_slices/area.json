@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::beside": "verification/verus/ended_slices/laws.rs",
+    "proof::laws::leaves": "verification/verus/ended_slices/laws.rs",
     "proof::ended::ended": "rust/crates/index/src/derive/ended.rs",
     "proof::ended::Ended::replacement": "rust/crates/index/src/derive/ended.rs",
     "proof::ended::Ended::whole": "rust/crates/index/src/derive/ended.rs",
