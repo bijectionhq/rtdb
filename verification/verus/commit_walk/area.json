@@ -15,6 +15,16 @@
     "proof::laws::an_entry_that_comes_back_moves_nothing": "verification/verus/commit_walk/laws.rs"
   },
   "controls": {
+    "reordered_commit_adds_one": {
+      "defect": "Add a unit to the movement when exchanging the commit parts.",
+      "mutate": [{"file": "verification/verus/commit_walk/laws.rs", "find": "== moved(ranges, other + one, by, (other + one).len() as int),", "replace": "== moved(ranges, other + one, by, (other + one).len() as int) + 1,"}],
+      "expect": [{"file": "verification/verus/commit_walk/laws.rs", "function": "the_parts_of_a_commit_count_in_either_order", "category": "postcondition not satisfied"}]
+    },
+    "restored_entry_raises_sum": {
+      "defect": "Increase the total when an entry is withdrawn and restored.",
+      "mutate": [{"file": "verification/verus/commit_walk/laws.rs", "find": "assert(sum == total);", "replace": "assert(sum > total);"}],
+      "expect": [{"file": "verification/verus/commit_walk/laws.rs", "function": "an_entry_that_comes_back_moves_nothing", "category": "assertion failed"}]
+    },
     "a_met_answer_is_taken_as_standing": {
       "defect": "An answer whose range was written is taken as one that stands.",
       "mutate": [

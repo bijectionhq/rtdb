@@ -23,6 +23,21 @@
     "proof::laws::two_positions_compare_by_their_values": "verification/verus/subject_order/laws.rs"
   },
   "controls": {
+    "chain_reverses_endpoints": {
+      "defect": "Place the last of three ascending keys before the first.",
+      "mutate": [{"file": "verification/verus/subject_order/laws.rs", "find": "ensures key_before(a, c),", "replace": "ensures key_before(c, a),"}],
+      "expect": [{"file": "verification/verus/subject_order/laws.rs", "function": "three_values_are_a_chain", "category": "postcondition not satisfied"}]
+    },
+    "equal_steps_force_strict_order": {
+      "defect": "Infer strict order from two comparisons that permit ties.",
+      "mutate": [{"file": "verification/verus/subject_order/laws.rs", "find": "ord(a, c) != Ordering::Greater\n        && (ord(a, c) == Ordering::Equal)", "replace": "ord(a, c) == Ordering::Less\n        && (ord(a, c) == Ordering::Equal)"}],
+      "expect": [{"file": "verification/verus/subject_order/laws.rs", "function": "values_are_ordered", "category": "assertion failed"}]
+    },
+    "third_precedes_middle": {
+      "defect": "Place the third position before the middle one despite the ordering premise.",
+      "mutate": [{"file": "verification/verus/subject_order/laws.rs", "find": "assert(!comes_first(keys, shown(c), shown(b)));", "replace": "assert(comes_first(keys, shown(c), shown(b)));"}],
+      "expect": [{"file": "verification/verus/subject_order/laws.rs", "function": "the_subject_pages_have_one_order", "category": "assertion failed"}]
+    },
     "two_positions_are_always_equal": {
       "defect": "The comparison of two positions is dropped.",
       "mutate": [

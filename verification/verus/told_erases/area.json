@@ -34,6 +34,21 @@
     "proof::open::last_erase": "rust/crates/fold-persisted/src/history/erasure/open.rs"
   },
   "controls": {
+    "open_start_closes": {
+      "defect": "Close the start of a still open erase when the next erase arrives.",
+      "mutate": [{"file": "verification/verus/told_erases/laws.rs", "find": "assert(!next.has_closed(open.line()[i].start));", "replace": "assert(next.has_closed(open.line()[i].start));"}],
+      "expect": [{"file": "verification/verus/told_erases/laws.rs", "function": "an_open_erase_refuses_no_reader_below_it", "category": "assertion failed"}]
+    },
+    "replay_changes_head": {
+      "defect": "Accept a repeated erase as a new head.",
+      "mutate": [{"file": "verification/verus/told_erases/laws.rs", "find": "assert(again is None);", "replace": "assert(again is Some);"}],
+      "expect": [{"file": "verification/verus/told_erases/laws.rs", "function": "a_repeated_erase_changes_nothing", "category": "assertion failed"}]
+    },
+    "omit_previous_erase": {
+      "defect": "Omit the preceding erase when the newest starts a separate interval.",
+      "mutate": [{"file": "verification/verus/told_erases/laws.rs", "find": "assert(next.line().last().start == erase.position ==> lists(named@, open.newest_erase()));", "replace": "assert(next.line().last().start == erase.position ==> !lists(named@, open.newest_erase()));"}],
+      "expect": [{"file": "verification/verus/told_erases/laws.rs", "function": "the_erase_before_the_newest_is_named", "category": "assertion failed"}]
+    },
     "fresh_history_closes_the_first_erase": {
       "defect": "A fresh history treats the first erase as already closed.",
       "mutate": [

@@ -26,6 +26,26 @@
     "proof::under_null::zero_outside": "rust/crates/columnar/src/under_null.rs"
   },
   "controls": {
+    "visible_cells_are_zero": {
+      "defect": "Require visible cells to be zero just like null cells.",
+      "mutate": [{"file": "verification/verus/under_null/laws.rs", "find": "if shown[row] { } else { assert(a[at] == 0 && b[at] == 0); }", "replace": "if shown[row] { assert(a[at] == 0); } else { assert(a[at] == 0 && b[at] == 0); }"}],
+      "expect": [{"file": "verification/verus/under_null/laws.rs", "function": "clear_cells_follow_from_the_rows", "category": "assertion failed"}]
+    },
+    "visible_marks_always_set": {
+      "defect": "Require every visible row to have its mark set.",
+      "mutate": [{"file": "verification/verus/under_null/laws.rs", "find": "assert forall|row: int| 0 <= row < a.len() implies a[row] == b[row] by { if shown[row] { } else { } }", "replace": "assert forall|row: int| 0 <= row < a.len() implies a[row] == b[row] by { if shown[row] { assert(a[row]); } else { } }"}],
+      "expect": [{"file": "verification/verus/under_null/laws.rs", "function": "clear_marks_follow_from_the_rows", "category": "assertion failed"}]
+    },
+    "all_rows_have_zero_length": {
+      "defect": "Keep the ending offset fixed at the initial offset even across visible rows.",
+      "mutate": [{"file": "verification/verus/under_null/laws.rs", "find": "ensures a[end] == b[end],", "replace": "ensures a[end] == b[0],"}],
+      "expect": [{"file": "verification/verus/under_null/laws.rs", "function": "clear_offsets_follow_from_the_rows", "category": "postcondition not satisfied"}]
+    },
+    "packed_place_counts_itself": {
+      "defect": "Count the current row in its own zero-based leg position.",
+      "mutate": [{"file": "verification/verus/under_null/laws.rs", "find": "assert(a[row] == named(tags, leg, row) && b[row] == named(tags, leg, row));", "replace": "assert(a[row] == named(tags, leg, row + 1) && b[row] == named(tags, leg, row));"}],
+      "expect": [{"file": "verification/verus/under_null/laws.rs", "function": "packed_places_follow_from_the_tags", "category": "assertion failed"}]
+    },
     "a_bitmap_with_more_rows_is_taken": {
       "defect": "A bitmap that has more rows than the column passes.",
       "mutate": [

@@ -32,6 +32,21 @@
     "proof::laws::a_row_stands_where_its_position_does": "verification/verus/filter_shape/laws.rs"
   },
   "controls": {
+    "tied_forms_differ": {
+      "defect": "Give equal numbers different reduced forms.",
+      "mutate": [{"file": "verification/verus/filter_shape/laws.rs", "find": "assert(x == y);", "replace": "assert(x != y);"}],
+      "expect": [{"file": "verification/verus/filter_shape/laws.rs", "function": "numbers_that_tie_have_one_form", "category": "assertion failed"}]
+    },
+    "other_takes_extra_step": {
+      "defect": "Compare identical prefixes after settling one extra step on the right.",
+      "mutate": [{"file": "verification/verus/filter_shape/laws.rs", "find": "ensures settled(one, len) == settled(other, len),", "replace": "ensures settled(one, len) == settled(other, len + 1),"}],
+      "expect": [{"file": "verification/verus/filter_shape/laws.rs", "function": "alike_steps_settle_alike", "category": "postcondition not satisfied"}]
+    },
+    "position_disagrees_with_row": {
+      "defect": "Require the index position and the row to disagree at the same bound.",
+      "mutate": [{"file": "verification/verus/filter_shape/laws.rs", "find": "ensures placed(order, key, row) == between(keys_of(order), position, key.0@),", "replace": "ensures placed(order, key, row) != between(keys_of(order), position, key.0@),"}],
+      "expect": [{"file": "verification/verus/filter_shape/laws.rs", "function": "a_row_stands_where_its_position_does", "category": "postcondition not satisfied"}]
+    },
     "a_long_decimal_is_no_integer": {
       "defect": "A decimal that is an integer keeps the form of a decimal.",
       "mutate": [

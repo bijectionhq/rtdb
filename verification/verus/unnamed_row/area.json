@@ -43,6 +43,16 @@
     "proof::laws::a_shared_search_never_clears_an_unfinished_read": "verification/verus/unnamed_row/laws.rs"
   },
   "controls": {
+    "miss_goes_unreported": {
+      "defect": "Report no miss despite a shared unnamed row.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "assert(found);", "replace": "assert(!found);"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "a_row_that_the_index_missed_is_found", "category": "assertion failed"}]
+    },
+    "named_rows_raise_a_miss": {
+      "defect": "Report a miss when every row is named or foreign.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "assert(!found);", "replace": "assert(found);"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "a_named_or_foreign_row_is_no_miss", "category": "assertion failed"}]
+    },
     "law_assume_empty_roots": {
       "defect": "Excuse a relative whose final root reading is missing.",
       "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "relative_gone(false, None)", "replace": "relative_gone(false, Some(false))"}],

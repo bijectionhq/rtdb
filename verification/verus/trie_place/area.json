@@ -24,6 +24,21 @@
     "proof::laws::a_merge_that_is_passed_over_was_seen": "verification/verus/trie_place/laws.rs"
   },
   "controls": {
+    "sibling_loses_bucket": {
+      "defect": "Return the parent path in the bucket of the original trie.",
+      "mutate": [{"file": "verification/verus/trie_place/laws.rs", "find": "assert(four@[bucket as int]@ == part@);", "replace": "assert(four@[bucket as int]@ == parent@);"}],
+      "expect": [{"file": "verification/verus/trie_place/laws.rs", "function": "a_trie_is_one_of_its_siblings", "category": "assertion failed"}]
+    },
+    "overlapping_members_are_sound": {
+      "defect": "Accept two pack members that take the same row.",
+      "mutate": [{"file": "verification/verus/trie_place/laws.rs", "find": "assert(!sound);", "replace": "assert(sound);"}],
+      "expect": [{"file": "verification/verus/trie_place/laws.rs", "function": "a_row_has_one_member", "category": "assertion failed"}]
+    },
+    "skip_requires_strict_prefix": {
+      "defect": "Exclude an input exactly at the resume position from the seen prefix.",
+      "mutate": [{"file": "verification/verus/trie_place/laws.rs", "find": "assert(throughs@[at@] <= seen);", "replace": "assert(throughs@[at@] < seen);"}],
+      "expect": [{"file": "verification/verus/trie_place/laws.rs", "function": "a_merge_that_is_passed_over_was_seen", "category": "assertion failed"}]
+    },
     "a_fifth_bucket_is_taken": {
       "defect": "A part may name a bucket that no id leads to.",
       "mutate": [

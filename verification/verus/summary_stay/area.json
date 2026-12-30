@@ -17,6 +17,26 @@
     "proof::laws::a_kept_count_never_leaves": "verification/verus/summary_stay/laws.rs"
   },
   "controls": {
+    "live_row_counts_twice": {
+      "defect": "Count each live row twice at the observation clock.",
+      "mutate": [{"file": "verification/verus/summary_stay/laws.rs", "find": "assert(folded(stay, clock as int) == if counts { 1int } else { 0 });", "replace": "assert(folded(stay, clock as int) == if counts { 2int } else { 0 });"}],
+      "expect": [{"file": "verification/verus/summary_stay/laws.rs", "function": "the_folded_total_is_right_at_every_clock", "category": "assertion failed"}]
+    },
+    "retraction_adds_to_total": {
+      "defect": "Add the retracted contribution instead of subtracting it.",
+      "mutate": [{"file": "verification/verus/summary_stay/laws.rs", "find": "assert(folded(added, clock as int) - folded(taken, clock as int) == 0);", "replace": "assert(folded(added, clock as int) + folded(taken, clock as int) == 0);"}],
+      "expect": [{"file": "verification/verus/summary_stay/laws.rs", "function": "a_retraction_leaves_nothing", "category": "assertion failed"}]
+    },
+    "expiry_already_due": {
+      "defect": "Require a scheduled removal to be due by the commit clock.",
+      "mutate": [{"file": "verification/verus/summary_stay/laws.rs", "find": "assert(stay.until matches Some(until) ==> time < until);", "replace": "assert(stay.until matches Some(until) ==> until <= time);"}],
+      "expect": [{"file": "verification/verus/summary_stay/laws.rs", "function": "nothing_is_scheduled_in_the_past", "category": "assertion failed"}]
+    },
+    "kept_count_expires": {
+      "defect": "Give a kept count a removal clock.",
+      "mutate": [{"file": "verification/verus/summary_stay/laws.rs", "find": "assert(stay.until is None);", "replace": "assert(stay.until is Some);"}],
+      "expect": [{"file": "verification/verus/summary_stay/laws.rs", "function": "a_kept_count_never_leaves", "category": "assertion failed"}]
+    },
     "a_moving_window_starts_at_the_upper_bound": {
       "defect": "A moving total starts at the excluded upper bound and admits future rows too early.",
       "mutate": [

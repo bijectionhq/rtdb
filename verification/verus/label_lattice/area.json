@@ -21,6 +21,21 @@
     "proof::laws::what_is_read_is_written_back": "verification/verus/label_lattice/laws.rs"
   },
   "controls": {
+    "empty_slots_mark_a_label": {
+      "defect": "Give the empty slot mask a nonzero mark.",
+      "mutate": [{"file": "verification/verus/label_lattice/laws.rs", "find": "ensures marks_in(stems, 0u128, count) == 0,", "replace": "ensures marks_in(stems, 0u128, count) != 0,"}],
+      "expect": [{"file": "verification/verus/label_lattice/laws.rs", "function": "no_slot_has_no_mark", "category": "postcondition not satisfied"}]
+    },
+    "labelled_page_loses_marks": {
+      "defect": "Clear every mark on a nonempty labelled page.",
+      "mutate": [{"file": "verification/verus/label_lattice/laws.rs", "find": "assert(pages@[at@].all() != 0);", "replace": "assert(pages@[at@].all() == 0);"}],
+      "expect": [{"file": "verification/verus/label_lattice/laws.rs", "function": "a_labelled_page_keeps_a_label", "category": "assertion failed"}]
+    },
+    "lattice_drops_tail": {
+      "defect": "Discard the unread suffix when reconstructing the stored bytes.",
+      "mutate": [{"file": "verification/verus/label_lattice/laws.rs", "find": "assert(stored@ == again@.skip(prefix.len() as int) + rest@);", "replace": "assert(stored@ == again@.skip(prefix.len() as int));"}],
+      "expect": [{"file": "verification/verus/label_lattice/laws.rs", "function": "what_is_read_is_written_back", "category": "assertion failed"}]
+    },
     "full_dictionary_cannot_be_rewritten": {
       "defect": "The writer refuses a legal 128-tag dictionary, leaving an accepted prefix without a stored form.",
       "mutate": [{"file":"rust/crates/format/src/zone_map/lattice.rs","find":"if tags.len() > WIDTH { return Err(Unwritable::Long); }","replace":"if tags.len() >= WIDTH { return Err(Unwritable::Long); }"}],
