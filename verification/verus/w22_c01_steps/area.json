@@ -57,6 +57,21 @@
     "proof::laws::a_written_envelope_is_read": "verification/verus/w22_c01_steps/laws.rs"
   },
   "controls": {
+    "w22_c01_evidence_projected": {
+      "defect": "Drops the columns of a projection that has some.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "find": "if columns.is_empty() { None } else { Some(columns) }", "replace": "if columns.is_empty() { Some(columns) } else { None }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "function": "projected", "category": "postcondition not satisfied"}]
+    },
+    "w22_c01_evidence_keeps_mark": {
+      "defect": "Drops the mark of a row that a put shows.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "find": "None | Some(EventOp::Put) => true,", "replace": "None => true,\n        Some(EventOp::Put) => false,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "function": "keeps_mark", "category": "postcondition not satisfied"}]
+    },
+    "w22_c01_row_fate_row_fate": {
+      "defect": "Hides a whole row that is shown.",
+      "mutate": [{"file": "rust/crates/reclaim/src/row_fate.rs", "find": "RowRead::Whole => if shown { RowFate::Taken } else { RowFate::Hidden },", "replace": "RowRead::Whole => RowFate::Hidden,"}],
+      "expect": [{"file": "rust/crates/reclaim/src/row_fate.rs", "function": "row_fate", "category": "postcondition not satisfied"}]
+    },
     "w22_c01_retry_empty": {
       "defect": "Retry a read with no omitted cells.",
       "mutate": [{"file": "verification/verus/w22_c01_steps/laws.rs", "find": "assert(result == Result::<(T, Vec<C>), E>::Err(refusal));", "replace": "assert(result is Ok);"}],

@@ -73,6 +73,41 @@
     "proof::laws::the_default_ledger_also_fits_as_a_stated_budget": "verification/verus/w21_c11_steps/laws.rs"
   },
   "controls": {
+    "w21_c11_read_rules_iid_values": {
+      "defect": "Reads iids of any width when none is null.",
+      "mutate": [{"file": "rust/crates/columnar/src/read_rules.rs", "find": "iid_width(width) && nulls == 0", "replace": "iid_width(width) || nulls == 0"}],
+      "expect": [{"file": "rust/crates/columnar/src/read_rules.rs", "function": "iid_values", "category": "postcondition not satisfied"}]
+    },
+    "w21_c11_values_row_out_of_bounds": {
+      "defect": "Admits a row beyond the first one outside the array.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_step.rs", "find": "    row >= array_len\n}", "replace": "    row == array_len\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_step.rs", "function": "row_out_of_bounds", "category": "postcondition not satisfied"}]
+    },
+    "w21_c11_run_ends_row": {
+      "defect": "Reports that a joining row opens a run.",
+      "mutate": [{"file": "rust/crates/columnar/src/run_ends.rs", "find": "        opens\n    }\n", "replace": "        true\n    }\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/run_ends.rs", "function": "row", "category": "postcondition not satisfied"}]
+    },
+    "w21_c11_run_ends_ends": {
+      "defect": "Ends the last run twice.",
+      "mutate": [{"file": "rust/crates/columnar/src/run_ends.rs", "find": "        ends\n    }\n", "replace": "        ends.push(rows);\n        ends\n    }\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/run_ends.rs", "function": "ends", "category": "postcondition not satisfied"}]
+    },
+    "w21_c11_run_ends_run_end16": {
+      "defect": "Stores each 16-bit run end as zero.",
+      "mutate": [{"file": "rust/crates/columnar/src/run_ends.rs", "find": "Some(end as i16)", "replace": "Some(0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/run_ends.rs", "function": "run_end16", "category": "postcondition not satisfied"}]
+    },
+    "w21_c11_run_ends_run_end32": {
+      "defect": "Stores each 32-bit run end as zero.",
+      "mutate": [{"file": "rust/crates/columnar/src/run_ends.rs", "find": "Some(end as i32)", "replace": "Some(0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/run_ends.rs", "function": "run_end32", "category": "postcondition not satisfied"}]
+    },
+    "w21_c11_run_ends_run_end64": {
+      "defect": "Stores each 64-bit run end as zero.",
+      "mutate": [{"file": "rust/crates/columnar/src/run_ends.rs", "find": "Some(end as i64)", "replace": "Some(0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/run_ends.rs", "function": "run_end64", "category": "postcondition not satisfied"}]
+    },
     "ignore_iid_nulls": {
       "defect": "Admit IID values based on width even when nulls are present.",
       "mutate": [{"file": "verification/verus/w21_c11_steps/laws.rs", "find": "assert(present == (plain && nulls == 0));", "replace": "assert(present == plain);"}],

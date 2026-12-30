@@ -71,6 +71,26 @@
     "proof::unrooted_step::asks_fence": "rust/crates/gc/src/unrooted_step.rs"
   },
   "controls": {
+    "w22_c05_answer_admission_join_limit": {
+      "defect": "Refuses a join that asks for the whole cap.",
+      "mutate": [{"file": "rust/crates/read/src/query/answer_admission.rs", "find": "requested != 0 && requested <= cap", "replace": "requested != 0 && requested < cap"}],
+      "expect": [{"file": "rust/crates/read/src/query/answer_admission.rs", "function": "join_limit", "category": "postcondition not satisfied"}]
+    },
+    "w22_c05_answer_admission_nearest_cursor_clean": {
+      "defect": "Takes a cursor that skips rows or names a right row as clean.",
+      "mutate": [{"file": "rust/crates/read/src/query/answer_admission.rs", "find": "    skip == 0 && !has_right", "replace": "    skip == 0 || !has_right"}],
+      "expect": [{"file": "rust/crates/read/src/query/answer_admission.rs", "function": "nearest_cursor_clean", "category": "postcondition not satisfied"}]
+    },
+    "w22_c05_distance_valid_distance": {
+      "defect": "Refuses a distance of negative zero.",
+      "mutate": [{"file": "rust/crates/read/src/distance.rs", "find": "bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000", "replace": "bits < 0x7ff0_0000_0000_0000"}],
+      "expect": [{"file": "rust/crates/read/src/distance.rs", "function": "valid_distance", "category": "postcondition not satisfied"}]
+    },
+    "w22_c05_answer_admission_admits_nearest_join_bounds": {
+      "defect": "Admits a nearest join that asks for no neighbour.",
+      "mutate": [{"file": "rust/crates/read/src/query/answer_admission.rs", "find": "        && per >= 1 && per <= nearest_per\n        && radius_valid\n        && left_len == right_len", "replace": "        && per <= nearest_per\n        && radius_valid\n        && left_len == right_len"}],
+      "expect": [{"file": "rust/crates/read/src/query/answer_admission.rs", "function": "admits_nearest_join_bounds", "category": "postcondition not satisfied"}]
+    },
     "rank_discards_embedded_cursor": {
       "defect": "Hide an embedded cursor when admitting a ranked left page.",
       "mutate": [{"file": "verification/verus/w22_c05_steps/laws.rs", "find": "nearest_page(rank, limit, embedded)", "replace": "nearest_page(rank, limit, false)"}],

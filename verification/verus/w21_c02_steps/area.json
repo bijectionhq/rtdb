@@ -75,6 +75,31 @@
     "proof::laws::an_extension_keeps_both_coordinates": "verification/verus/w21_c02_steps/laws.rs"
   },
   "controls": {
+    "w21_c02_big_endian_word32": {
+      "defect": "Swaps the two low bytes of a word.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "(data[2] as u32) << 8 | data[3] as u32", "replace": "(data[3] as u32) << 8 | data[2] as u32"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "word32", "category": "postcondition not satisfied"}]
+    },
+    "w21_c02_routing_in_place": {
+      "defect": "Gives a row of Home a numbered cell.",
+      "mutate": [{"file": "rust/crates/domain/src/cell/routing.rs", "find": "            Place::Home => Self::Home,\n            Place::At(prefix) => Self::At(number::joined(prefix, coordinate)),", "replace": "            Place::Home => Self::At(coordinate as u64),\n            Place::At(prefix) => Self::At(number::joined(prefix, coordinate)),"}],
+      "expect": [{"file": "rust/crates/domain/src/cell/routing.rs", "function": "in_place", "category": "postcondition not satisfied"}]
+    },
+    "w21_c02_interval_narrow": {
+      "defect": "Reads the end before the last cell as no end.",
+      "mutate": [{"file": "rust/crates/domain/src/cell/interval.rs", "find": "if end < TOP { Some(end as u64)", "replace": "if end < TOP - 1 { Some(end as u64)"}],
+      "expect": [{"file": "rust/crates/domain/src/cell/interval.rs", "function": "narrow", "category": "postcondition not satisfied"}]
+    },
+    "w21_c02_interval_wide": {
+      "defect": "Refuses a range that reaches the last cell.",
+      "mutate": [{"file": "rust/crates/domain/src/cell/interval.rs", "find": "if start < end && end <= TOP {", "replace": "if start < end && end < TOP {"}],
+      "expect": [{"file": "rust/crates/domain/src/cell/interval.rs", "function": "wide", "category": "postcondition not satisfied"}]
+    },
+    "w21_c02_range_bounds": {
+      "defect": "Gives Home the bounds of every cell.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/placement_values/range.rs", "find": "        match *self {\n            Self::Home => None,", "replace": "        match *self {\n            Self::Home => Some((0, TOP)),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/placement_values/range.rs", "function": "bounds", "category": "postcondition not satisfied"}]
+    },
     "allocation_reads_prefix": {
       "defect": "Read the allocation identifier from the fixed prefix.",
       "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "coord_step::produced(other).subrange(16, 32)", "replace": "coord_step::produced(other).subrange(0, 16)"}],

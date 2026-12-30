@@ -134,6 +134,31 @@
     "proof::evidence_step::unknown_predecessor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
   },
   "controls": {
+    "w9_we_audits_names": {
+      "defect": "Finds an id that the list does not hold.",
+      "mutate": [{"file": "rust/crates/erasure/src/audits.rs", "find": "        read += 1;\n    }\n    false\n}", "replace": "        read += 1;\n    }\n    true\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/audits.rs", "function": "names", "category": "postcondition not satisfied"}]
+    },
+    "w9_we_audits_answers_each": {
+      "defect": "Reports each pass answered at the first one that is not.",
+      "mutate": [{"file": "rust/crates/erasure/src/audits.rs", "find": "proof! { assert(!answers@.contains(passes@[read as int])); }\n            return false;", "replace": "proof! { assert(!answers@.contains(passes@[read as int])); }\n            return true;"}],
+      "expect": [{"file": "rust/crates/erasure/src/audits.rs", "function": "answers_each", "category": "postcondition not satisfied"}]
+    },
+    "w9_we_audits_still_reached": {
+      "defect": "Keeps an audit reached after each failed pass was answered.",
+      "mutate": [{"file": "rust/crates/erasure/src/audits.rs", "find": "        !answered\n", "replace": "        true\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/audits.rs", "function": "still_reached", "category": "postcondition not satisfied"}]
+    },
+    "w9_we_erasure_patch_lost": {
+      "defect": "Reads a patch that is unavailable as kept.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find": "    missing || lost || unavailable\n}", "replace": "    missing || lost\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function": "patch_lost", "category": "postcondition not satisfied"}]
+    },
+    "w9_we_erasure_skip_damaged_patch": {
+      "defect": "Skips a damaged patch outside a disposal.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find": "    disposal && corrupt\n}", "replace": "    disposal || corrupt\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function": "skip_damaged_patch", "category": "postcondition not satisfied"}]
+    },
     "law_json_excludes_cr": {
       "defect": "Exclude carriage return from JSON whitespace.",
       "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "b == 10u8 || b == 13u8", "replace": "b == 10u8"}],

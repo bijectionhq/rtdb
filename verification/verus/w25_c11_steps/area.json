@@ -65,6 +65,31 @@
     "proof::laws::only_silence_can_spend_the_remaining_window": "verification/verus/w25_c11_steps/laws.rs"
   },
   "controls": {
+    "w25_c11_fixed_push_digit": {
+      "defect": "Appends zero for each digit.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "let code = write_digit(digit);", "replace": "let code = write_digit(0);"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "push_digit", "category": "postcondition not satisfied"}]
+    },
+    "w25_c11_shortest_count": {
+      "defect": "Counts one digit for each number.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "find": "{ 1 + count(value / 16) }", "replace": "{ count(value / 16) }"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "function": "count", "category": "postcondition not satisfied"}]
+    },
+    "w25_c11_shortest_push_digits": {
+      "defect": "Repeats the lowest digit in each place.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "find": "push_digits(out, value / 16, n - 1);", "replace": "push_digits(out, value, n - 1);"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "function": "push_digits", "category": "assertion failed"}]
+    },
+    "w25_c11_shortest_append": {
+      "defect": "Writes the length and leaves the digits out.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "find": "    push_digits(out, value, n);", "replace": "    push_digits(out, value, 0);"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "function": "append", "category": "assertion failed"}]
+    },
+    "w25_c11_shortest_lex_hex": {
+      "defect": "Writes half of the value.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "find": "append(&mut out, value);", "replace": "append(&mut out, value / 2);"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "function": "lex_hex", "category": "postcondition not satisfied"}]
+    },
     "a_lower_digit_is_not_read": {
       "defect": "Only the capital digit is read.",
       "mutate": [

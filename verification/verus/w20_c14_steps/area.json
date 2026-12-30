@@ -84,6 +84,36 @@
     "proof::laws::advancing_a_fence_never_restores_a_retired_cut": "verification/verus/w20_c14_steps/laws.rs"
   },
   "controls": {
+    "w20_c14_stream_slice": {
+      "defect": "Drops the first byte of a symbol.",
+      "mutate": [{"file": "rust/crates/format/src/fsst/stream.rs", "find": "&all[0..self.len as usize]", "replace": "&all[1..self.len as usize]"}],
+      "expect": [{"file": "rust/crates/format/src/fsst/stream.rs", "function": "slice", "category": "postcondition not satisfied"}]
+    },
+    "w20_c14_stream_write": {
+      "defect": "Escapes each symbol and leaves the literal byte out.",
+      "mutate": [{"file": "rust/crates/format/src/fsst/stream.rs", "find": "if code == ESC { out.push(first); }", "replace": "if code != ESC { out.push(first); }"}],
+      "expect": [{"file": "rust/crates/format/src/fsst/stream.rs", "function": "write", "category": "assertion failed"}]
+    },
+    "w20_c14_stream_read": {
+      "defect": "Reads each code as the first symbol.",
+      "mutate": [{"file": "rust/crates/format/src/fsst/stream.rs", "find": "Some((Piece::Symbol(code as usize), rest))", "replace": "Some((Piece::Symbol(0), rest))"}],
+      "expect": [{"file": "rust/crates/format/src/fsst/stream.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "w20_c14_stream_resolve": {
+      "defect": "Resolves a literal without moving past it.",
+      "mutate": [{"file": "rust/crates/format/src/fsst/stream.rs", "find": "=> Some((data, rest)),", "replace": "=> Some((data, bytes)),"}],
+      "expect": [{"file": "rust/crates/format/src/fsst/stream.rs", "function": "resolve", "category": "postcondition not satisfied"}]
+    },
+    "w20_c14_stream_advance": {
+      "defect": "Matches a piece and leaves the literal where it was.",
+      "mutate": [{"file": "rust/crates/format/src/fsst/stream.rs", "find": "    Some(rest)\n}", "replace": "    Some(literal)\n}"}],
+      "expect": [{"file": "rust/crates/format/src/fsst/stream.rs", "function": "advance", "category": "postcondition not satisfied"}]
+    },
+    "w20_c14_stream_finished": {
+      "defect": "Finishes a match while literal bytes remain.",
+      "mutate": [{"file": "rust/crates/format/src/fsst/stream.rs", "find": "Some(rest) => rest.is_empty(), None => false", "replace": "Some(rest) => !rest.is_empty(), None => false"}],
+      "expect": [{"file": "rust/crates/format/src/fsst/stream.rs", "function": "finished", "category": "postcondition not satisfied"}]
+    },
     "w20_c14_zero_chunk": {
       "defect": "Allow a zero chunk limit while requiring forward progress.",
       "mutate": [{"file": "verification/verus/w20_c14_steps/laws.rs", "find": "requires at < length, limit > 0,", "replace": "requires at < length,"}],

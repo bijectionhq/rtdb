@@ -105,6 +105,31 @@
     "proof::laws::a_published_coordinate_ignores_the_listing": "verification/verus/w23_c06_steps/laws.rs"
   },
   "controls": {
+    "w23_c06_counts_can_center": {
+      "defect": "Centers on documents that hold no text.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "documents > 0 && length > 0 && valid_counts", "replace": "documents > 0 && length >= 0 && valid_counts"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "can_center", "category": "postcondition not satisfied"}]
+    },
+    "w23_c06_counts_valid_counts": {
+      "defect": "Accepts a term in more documents than there are.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "if frequency < 0 || frequency > documents { return false; }", "replace": "if frequency < 0 || frequency > documents { return true; }"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "valid_counts", "category": "postcondition not satisfied"}]
+    },
+    "w23_c06_counts_exact_center": {
+      "defect": "Takes another frequency as the exact center.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "if now.frequencies[at] != self.frequencies[at] { return false; }", "replace": "if now.frequencies[at] != self.frequencies[at] { return true; }"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "exact_center", "category": "postcondition not satisfied"}]
+    },
+    "w23_c06_counts_inside_box": {
+      "defect": "Admits counts outside their bands when the average is inside.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "self.admits_counts(now, terms) && average_inside", "replace": "self.admits_counts(now, terms) || average_inside"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "inside_box", "category": "postcondition not satisfied"}]
+    },
+    "w23_c06_counts_keeps_order": {
+      "defect": "Loses the order of a pair that is separated and not tied.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "Some(above) => tied || above,", "replace": "Some(above) => tied && above,"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "keeps_order", "category": "postcondition not satisfied"}]
+    },
     "exclude_equal_holder_counts": {
       "defect": "Require strictly fewer holders at the high corner even for a fixed count.",
       "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "highest(most, held).1 <= low.1", "replace": "highest(most, held).1 < low.1"}],

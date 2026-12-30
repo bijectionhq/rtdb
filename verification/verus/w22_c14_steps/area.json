@@ -71,6 +71,26 @@
     "proof::laws::a_longer_key_limit_keeps_the_first_key": "verification/verus/w22_c14_steps/laws.rs"
   },
   "controls": {
+    "w22_c14_fixed_write_digit": {
+      "defect": "Writes each decimal digit as zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "{ b'0' + digit }", "replace": "{ b'0' }"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "write_digit", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_fixed_append": {
+      "defect": "Writes the low digit of a byte twice.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "push_digit(out, byte / 16);", "replace": "push_digit(out, byte % 16);"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "append", "category": "assertion failed"}]
+    },
+    "w22_c14_fixed_digit_of": {
+      "defect": "Reads the letter a as nine.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "Some(byte - b'a' + 10)", "replace": "Some(byte - b'a' + 9)"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "digit_of", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_fixed_decode_bytes": {
+      "defect": "Refuses the text of a single byte.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "if text.len() / 2 != N || text.len() % 2 != 0 {", "replace": "if text.len() / 2 != N || text.len() % 2 != 0 || N == 1 {"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "decode_bytes", "category": "postcondition not satisfied"}]
+    },
     "w22_c14_lower_child": {
       "defect": "Grant a fork to a requested child above the recorded identifier.",
       "mutate": [{"file": "rust/crates/cell-registers/src/records/receipt_write_step.rs", "find": "Some(child) => child == requested,", "replace": "Some(child) => child <= requested,"}],

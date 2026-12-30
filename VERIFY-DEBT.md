@@ -14213,3 +14213,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
   A throwaway text search counted each edit once in its source and found it in the function that must fail.
   - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `w20_c15_steps`, `w21_c15_steps`, `w21_c19_steps`, `w22_c10_steps`, `w24_c06_steps`, `w24_c07_steps`, `w25_c05_steps`, `w25_c08_steps`, `w25_c14_steps`, `w26_c06_steps`, `w26_c15_steps`, `w41_c06_steps`.
+- **test(bindings): 60 executable contracts of 12 areas are challenged (2026-12-30, by reading).** Each was required by its area, and no control of that area expected it to fail.
+  The in-place register already challenged each function, and these edits plant other defects there.
+  Each edit changes the body of the shipped function and leaves its contract alone, so that its own check should fail and no caller's.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
+  A throwaway text search counted each edit once in its source and found it in the function that must fail.
+  - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `w20_c07_steps`, `w20_c12_steps`, `w20_c14_steps`, `w21_c02_steps`, `w21_c11_steps`, `w22_c01_steps`, `w22_c05_steps`, `w22_c14_steps`, `w23_c06_steps`, `w25_c11_steps`, `w26_c08_steps`, `w9_we_steps`.

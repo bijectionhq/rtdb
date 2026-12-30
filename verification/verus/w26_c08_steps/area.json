@@ -67,6 +67,21 @@
     "proof::laws::decision_leaves_preserve_row_and_event_bytes": "verification/verus/w26_c08_steps/laws.rs"
   },
   "controls": {
+    "w26_c08_score_empty_counts": {
+      "defect": "Counts no term at all.",
+      "mutate": [{"file": "rust/crates/text/src/score/score_step.rs", "find": "    vec![0u32; terms]\n", "replace": "    Vec::new()\n"}],
+      "expect": [{"file": "rust/crates/text/src/score/score_step.rs", "function": "empty_counts", "category": "postcondition not satisfied"}]
+    },
+    "w26_c08_score_exact_count": {
+      "defect": "Forgets the earlier occurrences of a term.",
+      "mutate": [{"file": "rust/crates/text/src/score/score_step.rs", "find": "frequencies[index] = increment(previous);", "replace": "frequencies[index] = increment(0);"}],
+      "expect": [{"file": "rust/crates/text/src/score/score_step.rs", "function": "exact_count", "category": "postcondition not satisfied"}]
+    },
+    "w26_c08_score_increment": {
+      "defect": "Wraps a full count to zero.",
+      "mutate": [{"file": "rust/crates/text/src/score/score_step.rs", "find": "if previous == u32::MAX { previous }", "replace": "if previous == u32::MAX { 0 }"}],
+      "expect": [{"file": "rust/crates/text/src/score/score_step.rs", "function": "increment", "category": "postcondition not satisfied"}]
+    },
     "an_event_stands_for_its_row": {
       "defect": "The bytes of the event are passed on as those of the row.",
       "mutate": [

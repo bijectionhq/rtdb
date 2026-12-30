@@ -86,6 +86,46 @@
     "proof::laws::an_erase_counts_at_every_cut": "verification/verus/w20_c07_steps/laws.rs"
   },
   "controls": {
+    "w20_c07_checkpoint_included": {
+      "defect": "Includes a carry after the cut and leaves out an earlier one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "else { at.0 < cut.0 }", "replace": "else { at.0 > cut.0 }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "included", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_checkpoint_write_rows": {
+      "defect": "Refuses to write the greatest row count that a checkpoint can hold.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "if rows <= 0 || rows > i64::MAX as i128 {", "replace": "if rows <= 0 || rows >= i64::MAX as i128 {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "write_rows", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_checkpoint_read_rows": {
+      "defect": "Reads a carry of zero rows as a stored count.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "if count == 0 || count > i64::MAX as u64 {", "replace": "if count > i64::MAX as u64 {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "read_rows", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_checkpoint_consistent_width": {
+      "defect": "Refuses the first width, which has no other to agree with.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "match previous { None => true,", "replace": "match previous { None => false,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "consistent_width", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_checkpoint_read_origin": {
+      "defect": "Reads half an origin as no origin.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "        _ => Err(()),\n", "replace": "        _ => Ok(None),\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "read_origin", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_checkpoint_write_origin": {
+      "defect": "Writes an origin without its shard.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "find": "Some((shard, place)) => (Some(shard), Some(place))", "replace": "Some((_, place)) => (None, Some(place))"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs", "function": "write_origin", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_database_end_write_shared": {
+      "defect": "Writes the position where the number of items belongs.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "(shared_cut_items(), position, time)", "replace": "(position, position, time)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "write_shared", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_database_end_read_shared": {
+      "defect": "Refuses each shared cut and reads any other item count as one.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "if !is_shared_cut(items) { return None; }", "replace": "if is_shared_cut(items) { return None; }"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "read_shared", "category": "postcondition not satisfied"}]
+    },
     "missing_mark_confirms_refresh": {
       "defect": "Confirm a refresh when the captured mark has disappeared.",
       "mutate": [{"file": "verification/verus/w20_c07_steps/laws.rs", "find": "assert(confirmed == (now == Some(mark)));", "replace": "assert(confirmed == (now is None || now == Some(mark)));"}],
