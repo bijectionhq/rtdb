@@ -349,7 +349,7 @@ pub fn connected(conjunctive: bool, left: Option<Option<bool>>, right: Option<Op
 /// the answer. AND, OR, `BETWEEN`, `IN` and the comparisons of a value with the rows of a subquery all go through here.
 /// The outer error of `next` stops the query, whatever was read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires next.requires(()),
+    requires call_requires(next, ()),
     ensures
         ({
             let decided = (read matches Ok(held) && absorbing(conjunctive, held));
@@ -357,11 +357,11 @@ pub fn connected(conjunctive: bool, left: Option<Option<bool>>, right: Option<Op
                 Ok(joined) => if decided {
                     joined == read
                 } else {
-                    exists|other: Result<Option<bool>, E>| #[trigger] next.ensures((), Ok(other))
+                    exists|other: Result<Option<bool>, E>| #[trigger] call_ensures(next, (), Ok(other))
                         && truth_read(joined) == connective(conjunctive, truth_read(read), truth_read(other))
                         && (joined matches Err(error) ==> error == (match read { Err(first) => first, Ok(_) => other->Err_0 }))
                 },
-                Err(stopped) => !decided && next.ensures((), Err(stopped)),
+                Err(stopped) => !decided && call_ensures(next, (), Err(stopped)),
             }
         }),
 ))]
@@ -377,7 +377,7 @@ pub fn joined<E>(
         Err(stopped) => return Err(stopped),
     };
     #[cfg(verus_keep_ghost)]
-    proof! { assert(next.ensures((), Ok(other))); }
+    proof! { assert(call_ensures(next, (), Ok(other))); }
     let right = match &other { Ok(truth) => Some(*truth), Err(_) => None };
     Ok(match connected(conjunctive, left, right) {
         Some(truth) => Ok(truth),
