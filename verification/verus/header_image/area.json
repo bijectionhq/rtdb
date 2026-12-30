@@ -69,6 +69,16 @@
     "proof::laws::an_opening_gives_back_its_leaf": "verification/verus/header_image/laws.rs"
   },
   "controls": {
+    "deny_shared_zero_offset": {
+      "defect": "Require matching place tags to disagree about whether the offset is zero.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/layout.rs", "find": "    assert(time is Some == other is Some && (offset == 0) == (moved == 0));\n", "replace": "    assert(time is Some == other is Some && (offset == 0) != (moved == 0));\n"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/layout.rs", "function": "places_bind", "category": "assertion failed"}]
+    },
+    "different_local_digest": {
+      "defect": "Claim that equal local header images carry different digests.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/local.rs", "find": "    assert(one.digest =~= other.digest);\n", "replace": "    assert(!(one.digest =~= other.digest));\n"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/local.rs", "function": "one_local", "category": "assertion failed"}]
+    },
     "only_genesis_has_unique_bytes": {
       "defect": "Claim that every readable header with a unique image must be a genesis.",
       "mutate": [

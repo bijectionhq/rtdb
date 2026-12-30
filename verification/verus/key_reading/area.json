@@ -51,6 +51,56 @@
     "proof::value::scalar": "rust/crates/storage-encoding/src/index_key/value.rs"
   },
   "controls": {
+    "short_word_prefix": {
+      "defect": "Leave the final byte of a word in the unread suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/fields.rs", "find": "    assert(data.skip(8) =~= rest);\n", "replace": "    assert(data.skip(7) =~= rest);\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/fields.rs", "function": "word_read", "category": "assertion failed"}]
+    },
+    "half_wide_prefix": {
+      "defect": "Consume only the high word of a wide number.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/fields.rs", "find": "    assert(data.skip(16) =~= rest);\n", "replace": "    assert(data.skip(8) =~= rest);\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/fields.rs", "function": "wide_read", "category": "assertion failed"}]
+    },
+    "overlap_signed_suffix": {
+      "defect": "Include the last signed byte twice when rebuilding the key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/fields.rs", "find": "    assert(data.take(8) + data.skip(8) =~= data);\n", "replace": "    assert(data.take(8) + data.skip(7) =~= data);\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/fields.rs", "function": "number_is_its_bytes", "category": "assertion failed"}]
+    },
+    "repeat_high_word": {
+      "defect": "Rebuild both halves of a wide number from the high word.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/fields.rs", "find": "    assert(data.take(8) + data.skip(8).take(8) + data.skip(16) =~= data);\n", "replace": "    assert(data.take(8) + data.take(8) + data.skip(16) =~= data);\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/fields.rs", "function": "wide_is_its_bytes", "category": "assertion failed"}]
+    },
+    "lose_run_tail": {
+      "defect": "Drop the remaining nonzero run after reading its first byte.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "find": "        assert((run + key).skip(1) =~= less + key);\n", "replace": "        assert((run + key).skip(1) =~= key);\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "function": "run_read", "category": "assertion failed"}]
+    },
+    "assume_leading_escape": {
+      "defect": "Treat an unterminated nonzero prefix as starting with a zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "find": "        assert(key[0] != 0);\n", "replace": "        assert(key[0] == 0);\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "function": "unended", "category": "assertion failed"}]
+    },
+    "retain_mark_byte": {
+      "defect": "Consume the zero prefix but leave the mark in the suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "find": "    assert(key.skip(2) =~= rest);\n", "replace": "    assert(key.skip(1) =~= rest);\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "function": "marked_read", "category": "assertion failed"}]
+    },
+    "terminate_embedded_zero": {
+      "defect": "Encode an embedded zero with the end marker.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "find": "            assert(ordered_spec(component) + rest =~= seq![0u8, 255u8] + (ordered_spec(less) + rest));\n", "replace": "            assert(ordered_spec(component) + rest =~= seq![0u8, 1u8] + (ordered_spec(less) + rest));\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "function": "component_read_back", "category": "assertion failed"}]
+    },
+    "zero_literal_head": {
+      "defect": "Decode a literal nonzero leading byte as zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "find": "            assert(component[0] == key[0]);\n", "replace": "            assert(component[0] == 0);\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "function": "component_is_its_form", "category": "assertion failed"}]
+    },
+    "count_mark_as_byte": {
+      "defect": "Use the byte index in place of the first marked bit position.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "find": "    assert(at == u64_trailing_zeros(set) as u64);\n", "replace": "    assert(at / 8 == u64_trailing_zeros(set) as u64);\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "function": "first_mark", "category": "assertion failed"}]
+    },
     "an_unread_word_names_a_float": {
       "defect": "Take a word that no reading gives for the stored form of its float.",
       "mutate": [{"file": "verification/verus/key_reading/laws.rs", "find": "requires key_of(read) == key_of(written), canonical_of(read) == read,", "replace": "requires key_of(read) == key_of(written),"}],

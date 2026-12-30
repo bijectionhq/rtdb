@@ -52,6 +52,51 @@
     "proof::row_history::sought_rows": "rust/crates/query/src/judge/row_history.rs"
   },
   "controls": {
+    "extend_unmet_through_end": {
+      "defect": "Carry visibility to the excluded upper endpoint of the basis slice.",
+      "mutate": [{"file": "rust/crates/index/src/derive/moves.rs", "find": "        unmet_shows(basis, edits, count - 1, i, at);\n", "replace": "        unmet_shows(basis, edits, count - 1, i, basis[i].1 as int);\n"}],
+      "expect": [{"file": "rust/crates/index/src/derive/moves.rs", "function": "unmet_shows", "category": "precondition not satisfied"}]
+    },
+    "shift_visibility_back": {
+      "defect": "Assume visibility one instant before the point being checked.",
+      "mutate": [{"file": "rust/crates/index/src/derive/moves.rs", "find": "    if count > 0 { shows_inside(basis, edits, count - 1, at, i); }\n", "replace": "    if count > 0 { shows_inside(basis, edits, count - 1, at - 1, i); }\n"}],
+      "expect": [{"file": "rust/crates/index/src/derive/moves.rs", "function": "shows_inside", "category": "precondition not satisfied"}]
+    },
+    "exclude_unit_slices": {
+      "defect": "Require a gap of more than one tick between the bounds of an untouched slice.",
+      "mutate": [{"file": "rust/crates/index/src/derive/moves.rs", "find": "    assert(basis[i].0 < basis[i].1);\n", "replace": "    assert(basis[i].0 + 1 < basis[i].1);\n"}],
+      "expect": [{"file": "rust/crates/index/src/derive/moves.rs", "function": "an_unmet_slice_stays", "category": "assertion failed"}]
+    },
+    "hold_past_run": {
+      "defect": "Require the held view to show the same source at the excluded end of the run.",
+      "mutate": [{"file": "rust/crates/index/src/derive/moves.rs", "find": "    assert(finds(view, lo, slice.source));\n", "replace": "    assert(finds(view, hi, slice.source));\n"}],
+      "expect": [{"file": "rust/crates/index/src/derive/moves.rs", "function": "run_is_held", "category": "assertion failed"}]
+    },
+    "one_based_put": {
+      "defect": "Use the change count as the index of the last put.",
+      "mutate": [{"file": "rust/crates/index/src/derive/row_changes.rs", "find": "            assert(k == (count - 1) as usize);\n", "replace": "            assert(k == count as usize);\n"}],
+      "expect": [{"file": "rust/crates/index/src/derive/row_changes.rs", "function": "a_put_shows_where_it_is_on_top", "category": "assertion failed"}]
+    },
+    "owner_after_basis": {
+      "defect": "Assign the basis slice to a version outside the basis prefix.",
+      "mutate": [{"file": "rust/crates/index/src/derive/row_changes.rs", "find": "    assert(owner < basis);\n", "replace": "    assert(owner >= basis);\n"}],
+      "expect": [{"file": "rust/crates/index/src/derive/row_changes.rs", "function": "a_slice_shows_where_its_version_is_on_top", "category": "assertion failed"}]
+    },
+    "own_right_endpoint": {
+      "defect": "Require the basis run to own its exclusive upper endpoint.",
+      "mutate": [{"file": "rust/crates/index/src/derive/row_changes.rs", "find": "    assert(owned(spans, owners, slice.lo as int, version));\n", "replace": "    assert(owned(spans, owners, slice.hi as int, version));\n"}],
+      "expect": [{"file": "rust/crates/index/src/derive/row_changes.rs", "function": "a_run_is_a_slice", "category": "assertion failed"}]
+    },
+    "head_stands_before_start": {
+      "defect": "Extend the head version one tick before its maximal run.",
+      "mutate": [{"file": "rust/crates/index/src/derive/row_changes.rs", "find": "    assert(stands(history, version, slice.lo as int));\n", "replace": "    assert(stands(history, version, slice.lo - 1));\n"}],
+      "expect": [{"file": "rust/crates/index/src/derive/row_changes.rs", "function": "a_slice_of_the_head_is_a_run", "category": "assertion failed"}]
+    },
+    "collapse_untouched_span": {
+      "defect": "Reuse the lower bound as both endpoints of an untouched span.",
+      "mutate": [{"file": "rust/crates/index/src/derive/row_changes.rs", "find": "    assert(has(spans, owners, spans[k], owner));\n", "replace": "    assert(has(spans, owners, (spans[k].0, spans[k].0), owner));\n"}],
+      "expect": [{"file": "rust/crates/index/src/derive/row_changes.rs", "function": "an_untouched_slice_is_at_the_head", "category": "assertion failed"}]
+    },
     "change_images_expiry_live_at_liveness": {
       "defect": "Keeps a row live at its expiry.",
       "mutate": [{"file": "rust/crates/domain/src/liveness.rs", "find": "Some(end) => end > at,", "replace": "Some(end) => end >= at,"}],

@@ -50,6 +50,31 @@
     "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
   },
   "controls": {
+    "reverse_comparison_preserves_less": {
+      "defect": "Claim that reversing a strict comparison preserves its direction.",
+      "mutate": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "find": "    assert forall|x: T, y: T| (#[trigger] x.cmp_spec(&y) is Less) == (y.cmp_spec(&x) is Greater) by {\n", "replace": "    assert forall|x: T, y: T| (#[trigger] x.cmp_spec(&y) is Less) == (y.cmp_spec(&x) is Less) by {\n"}],
+      "expect": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "function": "a_lawful_order_compares_three", "category": "assertion failed"}]
+    },
+    "force_equal_endpoints": {
+      "defect": "Assume every nondecreasing triple starts and ends with equal keys.",
+      "mutate": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "find": "    assert(a.eq_spec(&b) == b.eq_spec(&a) && b.eq_spec(&c) == c.eq_spec(&b) && a.eq_spec(&c) == c.eq_spec(&a));\n", "replace": "    assert(a.eq_spec(&b) == b.eq_spec(&a) && b.eq_spec(&c) == c.eq_spec(&b) && a.eq_spec(&c) && c.eq_spec(&a));\n"}],
+      "expect": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "function": "not_after", "category": "assertion failed"}]
+    },
+    "gap_between_runs": {
+      "defect": "Require a gap between consecutive runs on a page.",
+      "mutate": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "find": "    assert(runs[b].0 == runs[b - 1].1);\n", "replace": "    assert(runs[b].0 > runs[b - 1].1);\n"}],
+      "expect": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "function": "runs_follow", "category": "assertion failed"}]
+    },
+    "later_run_repeats_first": {
+      "defect": "Identify a later row with the first key of an earlier run.",
+      "mutate": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "find": "    assert(!same(first, rows[j]));\n", "replace": "    assert(same(first, rows[j]));\n"}],
+      "expect": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "function": "a_row_has_one_run", "category": "assertion failed"}]
+    },
+    "use_exclusive_run_end": {
+      "defect": "Use the excluded end of the second run as a member of that run.",
+      "mutate": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "find": "        a_row_has_one_run(rows, found, a, b, found[a].0 as int, found[b].0 as int);\n", "replace": "        a_row_has_one_run(rows, found, a, b, found[a].0 as int, found[b].1 as int);\n"}],
+      "expect": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "function": "distinct_runs", "category": "precondition not satisfied"}]
+    },
     "a_met_key_is_told_as_new": {
       "defect": "A key that was met is told as new, and a new one as met.",
       "mutate": [
