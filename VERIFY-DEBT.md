@@ -14481,3 +14481,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover `adapter-services`, `cell`, `history`, `session` and `writer`.
   A text search found each edit once, inside the body of the function that must fail, and clear of every edit registered before. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the five crates.
+- **test(bindings): 53 decisions of twelve functions have a control on a branch that none had broken (2026-12-30, by reading).** Each of the twelve functions already had at least one control, on another branch or conjunct. The new edits are in `verification/in_place.json`.
+  They cover `cell`, `cell-registers`, `fold-persisted`, `maintenance`, `reclaim`, `scalar`, `submit`, `trust` and `tx`.
+  A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the nine crates.
