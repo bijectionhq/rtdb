@@ -101,6 +101,7 @@ impl HostedCell {
         memory_bytes: usize, buffer_bytes: usize,
     ) -> DatabaseSettings {
         DatabaseSettings {
+            log_quota_bytes: None,
             staging_stock_bytes: 64 << 20,
             monotonic: Arc::clone(effects.monotonic()),
             wall: rtdb_effects::manual::ClosureWall::over(clock),

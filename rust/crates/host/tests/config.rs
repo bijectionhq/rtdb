@@ -513,7 +513,8 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
     };
     let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
     let refused = rtdb_host::process::node_domain(
-        &configuration, media, &memory, None, &rtdb_effects::system::effects(), seat, roots,
+        &configuration, media, &memory, None, &rtdb_effects::system::effects(), seat,
+        rtdb_cell_membership::pool_envelope::DEFAULT_POOL_LIMITS.quota_bytes, roots,
         Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         Arc::new(NoErasureTime),
         &rtdb_host::database_runtime::install(),

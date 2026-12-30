@@ -356,6 +356,7 @@ impl DifferentialCell {
     async fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let settings = rtdb_writer::DatabaseSettings {
+            log_quota_bytes: None,
             staging_stock_bytes: 64 << 20,
             monotonic: rtdb_effects::system::monotonic(),
             wall: rtdb_effects::manual::ClosureWall::over(clock),

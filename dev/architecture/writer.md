@@ -183,6 +183,10 @@ These observations do not enter the replicated log.
 
 ### Releasing retained log
 
+The serving node carries its published per-database log quota in `DatabaseSettings`.
+Each writer checks that quota against its unpublished byte limit before leasing the seat.
+The same quota sets the thresholds for log relief and retained evidence.
+
 `pipeline/log_pressure.rs` decides how a writer releases log bytes.
 The [relief decision](../../rust/crates/writer/src/pipeline/log_pressure/relief_step.rs) sets the threshold for a new root at a quarter of the quota, with a minimum of one byte.
 Logkeeper controls segment rotation and reports capacity pressure through the append outcome.

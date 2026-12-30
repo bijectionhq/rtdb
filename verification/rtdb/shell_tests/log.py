@@ -297,10 +297,18 @@ class LogShellTests(ShellCase):
         writer = "a writer opens only where its seat's cell quota backstops its U (SHARD-v2 R59, the Logkeeper backstop)"
         node = "a node starts only where its configured cell quota backstops the U its databases open under (SHARD-v2 R59, the Logkeeper backstop)"
         code = "QUOTA_BELOW_UNPUBLISHED is declared rtdb.log/quota-below-unpublished with kind Kind::Incorrect(IncorrectKind::Invalid)"
-        open_check = "rtdb_log::backstop(won.log.limits.quota_bytes, self.database.options.limits.unpublished_bytes)?;"
+        serving = "the serving opener carries the published pool quota"
+        options = "each writer takes the quota and unpublished limit from the same opener"
         for law, original, mutants in (
-            (writer, open_check, ("", "let _ = rtdb_log::backstop(won.log.limits.quota_bytes, self.database.options.limits.unpublished_bytes);",
-                                  "rtdb_log::backstop(won.log.limits.quota_bytes, 0)?;")),
+            (serving, "settings.pool_limits.quota_bytes,\n                    parent_roots,",
+             ("u64::MAX,\n                    parent_roots,",)),
+            (serving, "log_quota_bytes: Some(log_quota_bytes),", ("log_quota_bytes: None,",)),
+            (options, "log_quota_bytes: self.settings.log_quota_bytes,", ("log_quota_bytes: None,",)),
+            (options, "limits: self.settings.limits,", ("limits: Default::default(),",)),
+            (writer, "self.require_log_quota()?;", ("", "let _ = self.require_log_quota();")),
+            (writer, "let unpublished = options.limits.unpublished_bytes;", ("let unpublished = 0;",)),
+            (writer, "if quota < unpublished {", ("if quota <= unpublished {", "if quota > unpublished {")),
+            (writer, "rtdb_log::errors::QUOTA_BELOW_UNPUBLISHED", ("crate::errors::OPEN_WRITER",)),
             (node, "covers_unpublished(settings.pool_limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;",
              ("", "let _ = covers_unpublished(settings.pool_limits.quota_bytes, opener.settings().limits.unpublished_bytes);",
               "covers_unpublished(settings.pool_limits.quota_bytes, 0)?;")),

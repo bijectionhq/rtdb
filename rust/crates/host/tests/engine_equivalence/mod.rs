@@ -142,6 +142,7 @@ impl<R> InMemoryHostedHarness<R> {
         let memory = MemoryBudget::new(MEMORY);
         let wall = Arc::new(AtomicI64::new(BEGINS));
         let settings = DatabaseSettings {
+            log_quota_bytes: None,
             staging_stock_bytes: 64 << 20,
             monotonic: effects.monotonic().clone(),
             wall: rtdb_effects::manual::SharedWall::over(wall.clone()),

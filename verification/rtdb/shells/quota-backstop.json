@@ -5,7 +5,15 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "a writer opens only where its seat's cell quota backstops its U (SHARD-v2 R59, the Logkeeper backstop)": "pub\\s+async\\s+fn\\s+open_writer\\(&mut\\s+self,\\s+won:\\s+Won\\)\\s+->\\s+Result<Version>\\s+\\{\\s+(?://[^\\n]*\\n\\s+)*rtdb_log::backstop\\(won\\.log\\.limits\\.quota_bytes,\\s+self\\.database\\.options\\.limits\\.unpublished_bytes\\)\\?;"
+        "a writer opens only where its seat's cell quota backstops its U (SHARD-v2 R59, the Logkeeper backstop)": "fn require_log_quota\\(&self\\) -> Result<\\(\\)> \\{\\s+let options = &self\\.database\\.options;\\s+if let Some\\(quota\\) = options\\.log_quota_bytes \\{\\s+let unpublished = options\\.limits\\.unpublished_bytes;\\s+if quota < unpublished \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_log::errors::QUOTA_BELOW_UNPUBLISHED, format!\\(\\s+\"[^\"\\n]+\",\\s+\\)\\)\\);\\s+\\}\\s+\\}\\s+Ok\\(\\(\\)\\)\\s+\\}[\\s\\S]*?pub async fn open_writer\\(&mut self, writer: Writer\\) -> Result<Opened> \\{\\s+self\\.require_log_quota\\(\\)\\?;\\s+self\\.database\\.require_locally_clear\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/opener.rs"
+      ],
+      "require": {
+        "each writer takes the quota and unpublished limit from the same opener": "async fn open\\(&self, db_id: Uuid\\) -> Result<WriterCore> \\{[^{}]*let options = WriterOptions \\{[\\s\\S]*?limits: self\\.settings\\.limits,\\s+log_quota_bytes: self\\.settings\\.log_quota_bytes,"
       }
     },
     {
@@ -13,6 +21,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
+        "the serving opener carries the published pool quota": "pub fn node_domain\\([^)]*seat: PoolSeat<'_>, log_quota_bytes: u64,[\\s\\S]*?let opener = DatabaseOpener::new\\(OpenerParts \\{[^{}]*settings: DatabaseSettings \\{ log_quota_bytes: Some\\(log_quota_bytes\\), \\.\\.opened\\.settings\\.clone\\(\\) \\},[\\s\\S]*?let NodeDomain \\{ opener, collection, jobs, units, families, cold_tier_policy \\} = node_domain\\(\\s+&storage_configuration, storage, &settings\\.memory, cache, &effects,\\s+PoolSeat \\{[^{}]+\\},\\s+settings\\.pool_limits\\.quota_bytes,\\s+parent_roots,",
         "a node starts only where its configured cell quota backstops the U its databases open under (SHARD-v2 R59, the Logkeeper backstop)": "\\n\\s*covers_unpublished\\(settings\\.pool_limits\\.quota_bytes,\\s+opener\\.settings\\(\\)\\.limits\\.unpublished_bytes\\)\\?;",
         "a node whose quota is below that U is refused by the declared code": "fn\\s+covers_unpublished\\(quota:\\s+u64,\\s+unpublished:\\s+u64\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+step::covers_unpublished\\(quota,\\s+unpublished\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(Anomaly::from_code\\(rtdb_log::errors::QUOTA_BELOW_UNPUBLISHED,"
       }

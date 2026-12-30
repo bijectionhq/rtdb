@@ -1568,6 +1568,8 @@ invariant SpeculativeReadObservesDecided {
 
 -- The one writer admits unpublished bytes against the whole database limit.
 -- The cell and the writer require the configured Logkeeper quota to cover that limit on open.
+-- The serving node passes its published per-database quota through the opener to every writer.
+-- The writer checks it before installing a seat, accepting equality.
 -- The writer refuses a configuration below the limit with quota-below-unpublished.
 -- The runtime factory is selected only through authenticated catalog admission.
 -- The hosted installation provides only the aligned writer and refuses retired catalog admission, including admission inherited at birth.

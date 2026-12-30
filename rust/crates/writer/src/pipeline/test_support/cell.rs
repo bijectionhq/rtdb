@@ -323,6 +323,7 @@ impl Cell {
         };
         let memory = rtdb_budget::memory::MemoryBudget::new((64 << 20).max(limits.unpublished_bytes as usize));
         let settings = DatabaseSettings {
+            log_quota_bytes: None,
             staging_stock_bytes: 64 << 20,
             monotonic: rtdb_effects::system::monotonic(),
             wall: rtdb_effects::manual::SharedWall::over(Arc::clone(&time)),

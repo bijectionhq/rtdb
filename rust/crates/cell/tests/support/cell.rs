@@ -146,6 +146,7 @@ impl FakeStorage {
     fn open_domain(&self) -> TestDomain {
         let effects = rtdb_effects::system::effects();
         let settings = DatabaseSettings {
+            log_quota_bytes: None,
             staging_stock_bytes: 64 << 20,
             monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::clone(effects.wall()),

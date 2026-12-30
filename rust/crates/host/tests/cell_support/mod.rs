@@ -626,6 +626,7 @@ impl Cell {
         let lineage_secrets = Arc::new(rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&store), Arc::clone(keyrings.lineages()?)));
         let effects = rtdb_effects::system::effects();
         let settings = DatabaseSettings {
+            log_quota_bytes: None,
             staging_stock_bytes: 64 << 20,
             monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::clone(effects.wall()),

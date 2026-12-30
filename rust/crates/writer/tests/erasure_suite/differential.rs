@@ -70,6 +70,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let time = Arc::new(AtomicI64::new(10));
     let memory = MemoryBudget::new(64 << 20);
     let settings = DatabaseSettings {
+        log_quota_bytes: None,
         staging_stock_bytes: 64 << 20,
         monotonic: rtdb_effects::system::monotonic(),
         wall: rtdb_effects::manual::SharedWall::over(Arc::clone(&time)),

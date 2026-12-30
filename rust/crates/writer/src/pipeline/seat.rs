@@ -686,6 +686,19 @@ impl SeatLifecycle<'_> {
         Ok(super::Drained { through })
     }
 
+    fn require_log_quota(&self) -> Result<()> {
+        let options = &self.database.options;
+        if let Some(quota) = options.log_quota_bytes {
+            let unpublished = options.limits.unpublished_bytes;
+            if quota < unpublished {
+                return Err(Anomaly::from_code(rtdb_log::errors::QUOTA_BELOW_UNPUBLISHED, format!(
+                    "The per-database quota of {quota} bytes is below the bound of {unpublished} bytes on what a database holds unpublished",
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// Installs this database as the writer of its log on the hold of `writer`, which only a takeover forms.
     ///
     /// The takeover fenced every earlier writer and settled what it left in flight. So the log ends at one tip that only this
@@ -694,6 +707,7 @@ impl SeatLifecycle<'_> {
     /// the genesis at the first position of its log. What the root of a fork cannot show is checked by
     /// [`SeatLifecycle::check_root_basis`].
     pub async fn open_writer(&mut self, writer: Writer) -> Result<Opened> {
+        self.require_log_quota()?;
         self.database.require_locally_clear()?;
         if self.database.seat.phase.writer().is_some() {
             return Err(Anomaly::from_code(crate::errors::OPEN_WRITER,

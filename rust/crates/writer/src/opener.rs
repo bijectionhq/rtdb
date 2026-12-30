@@ -30,6 +30,8 @@ pub use crate::policy::{RestoreTimeFenceReader, ReservationLimitsReader, Reserva
 #[derive(Clone)]
 pub struct DatabaseSettings {
     pub limits: rtdb_catalog::Limits,
+    /// The serving pool's per-database log quota, absent outside a quota-bearing pool.
+    pub log_quota_bytes: Option<u64>,
     pub fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits,
     pub flush_max_age: Duration,
     pub staging_stock_bytes: u64,
@@ -68,6 +70,7 @@ impl DatabaseSettings {
             monotonic,
             wall,
             limits: rtdb_catalog::Limits { unpublished_bytes: sizes.unpublished_bytes, l0_files_per_table: rtdb_catalog::LEVEL_ZERO_FILES },
+            log_quota_bytes: None,
             fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
             flush_max_age: Duration::from_secs(sizes.flush_max_age_secs),
             staging_stock_bytes: sizes.staging_stock_bytes,
@@ -393,7 +396,7 @@ impl DatabaseOpener {
             monotonic: Arc::clone(&self.settings.monotonic),
             wall: Arc::clone(&self.settings.wall),
             limits: self.settings.limits,
-            log_quota_bytes: None,
+            log_quota_bytes: self.settings.log_quota_bytes,
             staging_stock_bytes: self.settings.staging_stock_bytes,
             reservation_policy: self.ports.reservation_policy.clone(),
             fold_meta_limits: self.settings.fold_meta_limits,
@@ -777,6 +780,23 @@ mod tests {
         assert_eq!(reader.database_id(), DATABASE.into_bytes());
         let writer = opener.writer_core(DATABASE).await.unwrap();
         assert_eq!(writer.database_id(), DATABASE.into_bytes());
+    }
+
+    #[tokio::test]
+    async fn writer_open_requires_the_pool_quota_to_cover_the_unpublished_limit() {
+        for shortfall in [0, 1] {
+            let cell = TestCell::new();
+            cell.create(DATABASE).await;
+            let mut opener = cell.logs.opener(1);
+            let quota = opener.settings.limits.unpublished_bytes - shortfall;
+            opener.settings.log_quota_bytes = Some(quota);
+            let opened = cell.logs.writer_of(opener, DATABASE).await;
+            if shortfall == 0 {
+                assert_eq!(opened.unwrap().options().log_quota_bytes, Some(quota));
+            } else {
+                assert_eq!(opened.err().unwrap().code, rtdb_log::errors::QUOTA_BELOW_UNPUBLISHED);
+            }
+        }
     }
 
     #[tokio::test]

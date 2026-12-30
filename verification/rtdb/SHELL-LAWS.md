@@ -4267,3 +4267,12 @@ Each keeps its meaning, and no law is deleted.
 | `window-pending` · the session binds the supplied statement timeout | REBOUND to the contracted `statement_budget_ns`. |
 | `suspension` · the append guard checks the exact recorded effect kind | REBOUND to the public `kind` and `commits_beyond_erasure`. |
 | `temporal-adapters` · the default interval spans all representable times | MOVED to `value/src/time/interval.rs`. |
+
+## Writer quota on the scoped log
+
+The old `quota-backstop` law read the quota from the writer takeover result.
+The scoped log returns a writer without that configuration.
+The serving node now supplies the published pool quota when constructing its database opener.
+Two new laws follow that quota through the opener and into the writer options alongside the unpublished limit.
+The writer law requires a typed refusal below the limit before the seat can be leased.
+The startup check remains independent.
