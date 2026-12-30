@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
-#[derive(Clone, Copy)]
+#[vstd::prelude::verus_verify]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Db(pub u128);
 
 #[path = "../../../rust/crates/cell-registers/src/records/rebuildable.rs"]

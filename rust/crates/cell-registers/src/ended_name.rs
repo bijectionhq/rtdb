@@ -11,8 +11,8 @@ use rtdb_head_look::told_end::EndRead;
 use vstd::prelude::*;
 
 /// The head of the database after its name was bound.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum BoundHead<S> {
     /// Nothing was ever born under this id.
     Absent,
@@ -21,8 +21,8 @@ pub enum BoundHead<S> {
     Ended { end: EndRead, successor: Option<S> },
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum NameNext<S> {
     /// The name serves the database.
     Serves,

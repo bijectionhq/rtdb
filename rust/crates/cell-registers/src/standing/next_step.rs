@@ -96,8 +96,8 @@ pub(super) fn one_suspension(same_order: bool, same_fence: bool, same_seal: bool
 }
 
 /// The event payloads are opaque to dispatch. Each one passes to exactly one handler.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event<I, C, F, H, S, Q, M, D> {
     /// Begin suspending after draining wider commits under the turn.
     BeginSuspend { identity: I, cut: C },
