@@ -31,6 +31,296 @@
     "proof::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs"
   },
   "controls": {
+    "decode_equal_incorrectly": {
+      "defect": "Decode Eq punctuation as NotEq.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::Equal => Some(BinaryOp::Eq),","replace":"Punct::Equal => Some(BinaryOp::NotEq),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_not_equal_incorrectly": {
+      "defect": "Decode NotEq punctuation as Eq.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::NotEqual | Punct::LtGt => Some(BinaryOp::NotEq),","replace":"Punct::NotEqual | Punct::LtGt => Some(BinaryOp::Eq),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_le_incorrectly": {
+      "defect": "Decode LtEq punctuation as Lt.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::Le => Some(BinaryOp::LtEq),","replace":"Punct::Le => Some(BinaryOp::Lt),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_gt_incorrectly": {
+      "defect": "Decode Gt punctuation as GtEq.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::Gt => Some(BinaryOp::Gt),","replace":"Punct::Gt => Some(BinaryOp::GtEq),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_ge_incorrectly": {
+      "defect": "Decode GtEq punctuation as Gt.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::Ge => Some(BinaryOp::GtEq),","replace":"Punct::Ge => Some(BinaryOp::Gt),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_tilde_incorrectly": {
+      "defect": "Decode RegexMatch punctuation as RegexNotMatch.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::Tilde => Some(BinaryOp::RegexMatch),","replace":"Punct::Tilde => Some(BinaryOp::RegexNotMatch),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_pg_regex_i_incorrectly": {
+      "defect": "Decode RegexIMatch punctuation as RegexMatch.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::PgRegexI => Some(BinaryOp::RegexIMatch),","replace":"Punct::PgRegexI => Some(BinaryOp::RegexMatch),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_pg_not_regex_incorrectly": {
+      "defect": "Decode RegexNotMatch punctuation as RegexMatch.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::PgNotRegex => Some(BinaryOp::RegexNotMatch),","replace":"Punct::PgNotRegex => Some(BinaryOp::RegexMatch),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_pg_not_regex_i_incorrectly": {
+      "defect": "Decode RegexNotIMatch punctuation as RegexNotMatch.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::PgNotRegexI => Some(BinaryOp::RegexNotIMatch),","replace":"Punct::PgNotRegexI => Some(BinaryOp::RegexNotMatch),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_concat_incorrectly": {
+      "defect": "Decode Concat punctuation as BitOr.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::Concat => Some(BinaryOp::Concat),","replace":"Punct::Concat => Some(BinaryOp::BitOr),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_bitwise_or_incorrectly": {
+      "defect": "Decode BitOr punctuation as Concat.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::BitwiseOr => Some(BinaryOp::BitOr),","replace":"Punct::BitwiseOr => Some(BinaryOp::Concat),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_bitwise_xor_incorrectly": {
+      "defect": "Decode BitXor punctuation as BitOr.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::BitwiseXor => Some(BinaryOp::BitXor),","replace":"Punct::BitwiseXor => Some(BinaryOp::BitOr),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_ampersand_incorrectly": {
+      "defect": "Decode BitAnd punctuation as And.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::Ampersand => Some(BinaryOp::BitAnd),","replace":"Punct::Ampersand => Some(BinaryOp::And),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_shift_left_incorrectly": {
+      "defect": "Decode ShiftLeft punctuation as ShiftRight.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::ShiftLeft => Some(BinaryOp::ShiftLeft),","replace":"Punct::ShiftLeft => Some(BinaryOp::ShiftRight),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_shift_right_incorrectly": {
+      "defect": "Decode ShiftRight punctuation as ShiftLeft.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::ShiftRight => Some(BinaryOp::ShiftRight),","replace":"Punct::ShiftRight => Some(BinaryOp::ShiftLeft),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_plus_incorrectly": {
+      "defect": "Decode Add punctuation as Sub.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::Plus => Some(BinaryOp::Add),","replace":"Punct::Plus => Some(BinaryOp::Sub),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_minus_incorrectly": {
+      "defect": "Decode Sub punctuation as Add.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::Minus => Some(BinaryOp::Sub),","replace":"Punct::Minus => Some(BinaryOp::Add),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_asterisk_incorrectly": {
+      "defect": "Decode Mul punctuation as Div.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::Asterisk => Some(BinaryOp::Mul),","replace":"Punct::Asterisk => Some(BinaryOp::Div),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_solidus_incorrectly": {
+      "defect": "Decode Div punctuation as Mod.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::Solidus => Some(BinaryOp::Div),","replace":"Punct::Solidus => Some(BinaryOp::Mod),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_percent_incorrectly": {
+      "defect": "Decode Mod punctuation as Div.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::Percent => Some(BinaryOp::Mod),","replace":"Punct::Percent => Some(BinaryOp::Div),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_json_arrow_incorrectly": {
+      "defect": "Decode JsonArrow punctuation as JsonPath.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::JsonArrow => Some(BinaryOp::JsonArrow),","replace":"Punct::JsonArrow => Some(BinaryOp::JsonPath),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_json_arrow_text_incorrectly": {
+      "defect": "Decode JsonArrowText punctuation as JsonArrow.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::JsonArrowText => Some(BinaryOp::JsonArrowText),","replace":"Punct::JsonArrowText => Some(BinaryOp::JsonArrow),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_json_path_incorrectly": {
+      "defect": "Decode JsonPath punctuation as JsonArrow.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::JsonPath => Some(BinaryOp::JsonPath),","replace":"Punct::JsonPath => Some(BinaryOp::JsonArrow),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "decode_json_path_text_incorrectly": {
+      "defect": "Decode JsonPathText punctuation as JsonPath.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"Punct::JsonPathText => Some(BinaryOp::JsonPathText),","replace":"Punct::JsonPathText => Some(BinaryOp::JsonPath),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "cast_as_infix": {
+      "defect": "Treat a PostgreSQL cast as an equality operator.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"| Punct::RBrace | Punct::PgCast => None,","replace":"| Punct::RBrace => None,\n        Punct::PgCast => Some(BinaryOp::Eq),"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"infix","category":"postcondition not satisfied"}]
+    },
+    "level_or_as_and": {
+      "defect": "Give the Or group And precedence.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"BinaryOp::Or => Level::Or,","replace":"BinaryOp::Or => Level::And,"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"level","category":"postcondition not satisfied"}]
+    },
+    "level_and_as_or": {
+      "defect": "Give the And group Or precedence.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"BinaryOp::And => Level::And,","replace":"BinaryOp::And => Level::Or,"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"level","category":"postcondition not satisfied"}]
+    },
+    "level_comparison_as_pattern": {
+      "defect": "Give the Comparison group Pattern precedence.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"BinaryOp::GtEq => Level::Comparison,","replace":"BinaryOp::GtEq => Level::Pattern,"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"level","category":"postcondition not satisfied"}]
+    },
+    "level_pattern_as_comparison": {
+      "defect": "Give the Pattern group Comparison precedence.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"BinaryOp::RegexNotIMatch => Level::Pattern,","replace":"BinaryOp::RegexNotIMatch => Level::Comparison,"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"level","category":"postcondition not satisfied"}]
+    },
+    "level_bitwise_as_additive": {
+      "defect": "Give the Bitwise group Additive precedence.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"BinaryOp::ShiftRight => Level::Bitwise,","replace":"BinaryOp::ShiftRight => Level::Additive,"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"level","category":"postcondition not satisfied"}]
+    },
+    "level_additive_as_multiplicative": {
+      "defect": "Give the Additive group Multiplicative precedence.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"BinaryOp::Sub => Level::Additive,","replace":"BinaryOp::Sub => Level::Multiplicative,"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"level","category":"postcondition not satisfied"}]
+    },
+    "level_json_as_bitwise": {
+      "defect": "Give the Json group Bitwise precedence.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/infix.rs","find":"BinaryOp::JsonPathText => Level::Json,","replace":"BinaryOp::JsonPathText => Level::Bitwise,"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/infix.rs","function":"level","category":"postcondition not satisfied"}]
+    },
+    "lower_eq_as_not_eq": {
+      "defect": "Lower Eq to NotEq instead of Eq.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::Eq => Lowering::Comparison(Plan::Eq),","replace":"BinaryOp::Eq => Lowering::Comparison(Plan::NotEq),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_not_eq_as_eq": {
+      "defect": "Lower NotEq to Eq instead of NotEq.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::NotEq => Lowering::Comparison(Plan::NotEq),","replace":"BinaryOp::NotEq => Lowering::Comparison(Plan::Eq),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_lt_as_lt_eq": {
+      "defect": "Lower Lt to LtEq instead of Lt.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::Lt => Lowering::Comparison(Plan::Lt),","replace":"BinaryOp::Lt => Lowering::Comparison(Plan::LtEq),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_gt_as_lt": {
+      "defect": "Lower Gt to Lt instead of Gt.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::Gt => Lowering::Comparison(Plan::Gt),","replace":"BinaryOp::Gt => Lowering::Comparison(Plan::Lt),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_gt_eq_as_gt": {
+      "defect": "Lower GtEq to Gt instead of GtEq.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::GtEq => Lowering::Comparison(Plan::GtEq),","replace":"BinaryOp::GtEq => Lowering::Comparison(Plan::Gt),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_add_as_subtract": {
+      "defect": "Lower Add to Subtract instead of Add.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::Add => Lowering::Arithmetic(Plan::Add),","replace":"BinaryOp::Add => Lowering::Arithmetic(Plan::Subtract),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_sub_as_add": {
+      "defect": "Lower Sub to Add instead of Subtract.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::Sub => Lowering::Arithmetic(Plan::Subtract),","replace":"BinaryOp::Sub => Lowering::Arithmetic(Plan::Add),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_mul_as_divide": {
+      "defect": "Lower Mul to Divide instead of Multiply.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::Mul => Lowering::Arithmetic(Plan::Multiply),","replace":"BinaryOp::Mul => Lowering::Arithmetic(Plan::Divide),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_mod_as_divide": {
+      "defect": "Lower Mod to Divide instead of Modulo.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::Mod => Lowering::Arithmetic(Plan::Modulo),","replace":"BinaryOp::Mod => Lowering::Arithmetic(Plan::Divide),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_bit_and_as_bit_or": {
+      "defect": "Lower BitAnd to BitOr instead of BitAnd.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::BitAnd => Lowering::Direct(Plan::BitAnd),","replace":"BinaryOp::BitAnd => Lowering::Direct(Plan::BitOr),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_bit_or_as_bit_xor": {
+      "defect": "Lower BitOr to BitXor instead of BitOr.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::BitOr => Lowering::Direct(Plan::BitOr),","replace":"BinaryOp::BitOr => Lowering::Direct(Plan::BitXor),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_bit_xor_as_bit_and": {
+      "defect": "Lower BitXor to BitAnd instead of BitXor.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::BitXor => Lowering::Direct(Plan::BitXor),","replace":"BinaryOp::BitXor => Lowering::Direct(Plan::BitAnd),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_shift_left_as_shift_right": {
+      "defect": "Lower ShiftLeft to ShiftRight instead of ShiftLeft.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::ShiftLeft => Lowering::Direct(Plan::ShiftLeft),","replace":"BinaryOp::ShiftLeft => Lowering::Direct(Plan::ShiftRight),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_shift_right_as_shift_left": {
+      "defect": "Lower ShiftRight to ShiftLeft instead of ShiftRight.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::ShiftRight => Lowering::Direct(Plan::ShiftRight),","replace":"BinaryOp::ShiftRight => Lowering::Direct(Plan::ShiftLeft),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_and_as_or": {
+      "defect": "Lower And to Or instead of And.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::And => Lowering::Direct(Plan::And),","replace":"BinaryOp::And => Lowering::Direct(Plan::Or),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_or_as_and": {
+      "defect": "Lower Or to And instead of Or.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::Or => Lowering::Direct(Plan::Or),","replace":"BinaryOp::Or => Lowering::Direct(Plan::And),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_json_arrow_as_path": {
+      "defect": "Lower JsonArrow to Path instead of Field.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::JsonArrow => Lowering::Json(JsonAccess::Field),","replace":"BinaryOp::JsonArrow => Lowering::Json(JsonAccess::Path),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_json_arrow_text_as_field": {
+      "defect": "Lower JsonArrowText to Field instead of FieldText.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::JsonArrowText => Lowering::Json(JsonAccess::FieldText),","replace":"BinaryOp::JsonArrowText => Lowering::Json(JsonAccess::Field),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "lower_json_path_as_path_text": {
+      "defect": "Lower JsonPath to PathText instead of Path.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::JsonPath => Lowering::Json(JsonAccess::Path),","replace":"BinaryOp::JsonPath => Lowering::Json(JsonAccess::PathText),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "concat_as_bitwise_or": {
+      "defect": "Lower string concatenation to bitwise OR.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::Concat => Lowering::Concat,","replace":"BinaryOp::Concat => Lowering::Direct(Plan::BitOr),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "drop_concat_plan": {
+      "defect": "Exclude concatenation from ordinary binary expressions.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"Lowering::Concat => Some(Plan::Concat),","replace":"Lowering::Concat => None,"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"plan_operator","category":"postcondition not satisfied"}]
+    },
+    "drop_ordinary_plan": {
+      "defect": "Discard the plan for comparisons, arithmetic and direct operators.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"Lowering::Comparison(plan) | Lowering::Arithmetic(plan) | Lowering::Direct(plan) => Some(plan),","replace":"Lowering::Comparison(_) | Lowering::Arithmetic(_) | Lowering::Direct(_) => None,"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"plan_operator","category":"postcondition not satisfied"}]
+    },
+    "misread_regex_match_flags": {
+      "defect": "Ignore case in a plain regex match.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::RegexMatch => Lowering::Regex { insensitive: false, negated: false },","replace":"BinaryOp::RegexMatch => Lowering::Regex { insensitive: true, negated: false },"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "misread_regex_imatch_flags": {
+      "defect": "Require an exact case match for a case-insensitive regex.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::RegexIMatch => Lowering::Regex { insensitive: true, negated: false },","replace":"BinaryOp::RegexIMatch => Lowering::Regex { insensitive: false, negated: false },"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "misread_regex_not_match_flags": {
+      "defect": "Drop the negation of a case-sensitive regex.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::RegexNotMatch => Lowering::Regex { insensitive: false, negated: true },","replace":"BinaryOp::RegexNotMatch => Lowering::Regex { insensitive: false, negated: false },"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
+    "misread_regex_not_imatch_flags": {
+      "defect": "Keep negation but lose case folding for a negated case-insensitive regex.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::RegexNotIMatch => Lowering::Regex { insensitive: true, negated: true },","replace":"BinaryOp::RegexNotIMatch => Lowering::Regex { insensitive: false, negated: true },"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
+    },
     "an_operator_takes_its_own_level_again": {
       "defect": "Let the right operand of an operator take another operator of its level.",
       "mutate": [{"file": "rust/crates/sql-syntax/src/precedence.rs", "find": "{ Some(right(level)) }", "replace": "{ Some(left(level)) }"}],
