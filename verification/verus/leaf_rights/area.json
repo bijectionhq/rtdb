@@ -45,6 +45,11 @@
     "proof::bits::RoleRights::holds_lifecycle": "rust/crates/trust/src/access/bits.rs"
   },
   "controls": {
+    "all_rights_share_one_bit": {
+      "defect": "Give two rights the same bit.",
+      "mutate": [{"file": "rust/crates/trust/src/rights/set.rs", "find": "1u16 << one != 0,", "replace": "1u16 << one != 0, 1u16 << one == 1u16 << at,"}],
+      "expect": [{"file": "rust/crates/trust/src/rights/set.rs", "function": "single", "category": "postcondition not satisfied"}]
+    },
     "leaf_rights_admits_access_step": {
       "defect": "Refuses a feed to a role that shapes and does not read.",
       "mutate": [{"file": "rust/crates/trust/src/access_step.rs", "find": "AccessVerb::Feed => bits & READ != 0 || bits & SHAPE != 0,", "replace": "AccessVerb::Feed => bits & READ != 0,"}],

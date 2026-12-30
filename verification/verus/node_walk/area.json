@@ -40,6 +40,11 @@
     "proof::edges::mapped_child_step": "rust/crates/plan/src/rewrite/edges.rs"
   },
   "controls": {
+    "inputs_not_yet_taken_are_forgotten": {
+      "defect": "Forget the inputs that still lie beneath the taken ones.",
+      "mutate": [{"file": "rust/crates/plan/src/node_walk.rs", "find": "waiting(after) =~= within_first(node, taken) + waiting(after.take(after.len() - taken)),", "replace": "waiting(after) =~= within_first(node, taken) + waiting(after.take(after.len() - taken)), waiting(after.take(after.len() - taken)) == waiting(before),"}],
+      "expect": [{"file": "rust/crates/plan/src/node_walk.rs", "function": "the_stack_holds_the_inputs", "category": "postcondition not satisfied"}]
+    },
     "a_walk_leaves_out_its_root": {
       "defect": "Walk the inputs of a node without the node.",
       "mutate": [{"file": "rust/crates/plan/src/node_walk.rs", "find": "ensures within(node) == seq![node] + within_first(node, node.inputs().len()),", "replace": "ensures within(node) == within_first(node, node.inputs().len()),"}],

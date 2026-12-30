@@ -10,6 +10,11 @@
     "proof::selection_step::moves_below": "rust/crates/plan/src/selection_step.rs"
   },
   "controls": {
+    "no_moved_test_can_fail": {
+      "defect": "Claim that a test that moves below an operator never fails.",
+      "mutate": [{"file": "rust/crates/plan/src/selection_step.rs", "find": "ensures\n        keeps_the_answer(rows, gives, test),", "replace": "ensures\n        keeps_the_answer(rows, gives, test), !can_fail,"}],
+      "expect": [{"file": "rust/crates/plan/src/selection_step.rs", "function": "a_step_keeps_the_answer", "category": "postcondition not satisfied"}]
+    },
     "a_predicate_that_can_fail_always_moves": {
       "defect": "1 / b > 0 runs beneath the join that leaves out the row where b is zero, and the query fails.",
       "mutate": [

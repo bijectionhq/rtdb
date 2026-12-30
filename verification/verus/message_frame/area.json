@@ -20,6 +20,11 @@
     "proof::laws::buffers_do_not_overlap": "verification/verus/message_frame/laws.rs"
   },
   "controls": {
+    "an_aligned_length_is_padded": {
+      "defect": "Pad a length that is aligned already.",
+      "mutate": [{"file": "rust/crates/columnar/src/ipc/message_frame.rs", "find": "length <= next_multiple_of(length, alignment) < length + alignment,", "replace": "length <= next_multiple_of(length, alignment) < length + alignment, length < next_multiple_of(length, alignment),"}],
+      "expect": [{"file": "rust/crates/columnar/src/ipc/message_frame.rs", "function": "least_multiple", "category": "postcondition not satisfied"}]
+    },
     "padding_stops_a_byte_short": {
       "defect": "Keep the padding one byte below its greatest length.",
       "mutate": [{"file": "verification/verus/message_frame/laws.rs", "find": "assert(frame.parts().2 < alignment);", "replace": "assert(frame.parts().2 + 1 < alignment);"}],

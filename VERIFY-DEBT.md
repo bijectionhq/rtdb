@@ -14329,3 +14329,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   `Committed::index_retained_batch` has no shipped caller left, although a law of `root-chain` still binds it.
   - [ ] Decide whether those four behaviours come back or their laws go, and whether `index_retained_batch` goes.
   - [ ] Run `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- **test(bindings): 60 codec, page, decimal, plan and coverage lemmas of 39 areas are challenged (2026-12-30, by reading).** Each is a contracted lemma in a mounted file that no control expected to fail.
+  Each edit keeps the shipped conclusion and adds a false one, so callers keep what they rely on. A counterexample to each was looked for by reading.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim.
+  A throwaway text search found each edit once in its source, in the function that must fail.
+  The control counts of these areas in `TRACE.md` were set from their registers by script, not by its renderer. The counts of `w22_c06_steps` and `w28_c01_steps` were behind and are corrected.
+  - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `adapter_submit_judge`, `arrow_allocation`, `batch_frames`, `budget_level`, `canonical_codec`, `change_images`, `codec`, `decimal_row`, `decimal_total`, `due_director`, `event_page_rules`, `filter_meaning`, `footprint_cover`, `history_tiling`, `leaf_rights`, `live_install`, `live_row_address`, `message_frame`, `node_walk`, `packed_bits`, `paging`, `puncture_cover`, `receipt_visibility`, `row_events`, `row_runs`, `rule_shapes`, `section_blocks`, `segment_boundary`, `selection_step`, `slot_end`, `temporal`, `timeline_tree`, `value_columns`, `value_identity`, `w20_c15_steps`, `w22_c06_steps`, `w25_c10_steps`, `w28_c01_steps`, `w29_c08_steps`.

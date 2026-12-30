@@ -128,6 +128,16 @@
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "a_conjunction_always_holds": {
+      "defect": "Claim the wanted truth of a conjunction that does not have it.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "out == (all_of(terms, row, terms@.len()) == Some(want)),", "replace": "out == (all_of(terms, row, terms@.len()) == Some(want)), out,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "and_holds", "category": "postcondition not satisfied"}]
+    },
+    "one_rejecting_term_rejects_a_disjunction": {
+      "defect": "Reject a disjunction because one of its terms rejects.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "ensures rejects_id(Filter::And(terms), held),", "replace": "ensures rejects_id(Filter::And(terms), held), rejects_id(Filter::Or(terms), held),"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "and_rejects_id", "category": "postcondition not satisfied"}]
+    },
     "a_null_test_decides_the_opposite": {
       "defect": "A test for null decides the opposite of what the cell holds.",
       "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "is_null(cell.value()) == want", "replace": "is_null(cell.value()) != want"}],

@@ -90,6 +90,11 @@
     "proof::secret_step::named": "rust/crates/deploy-config/src/secret_step.rs"
   },
   "controls": {
+    "a_walk_names_each_owner_once": {
+      "defect": "Claim that a walk that names each owner names none twice.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/moved.rs", "find": "ensures walks(all, owners),", "replace": "ensures walks(all, owners), all.len() == owners.len(),"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/moved.rs", "function": "owners_walk", "category": "postcondition not satisfied"}]
+    },
     "replay_takes_fresh": {
       "defect": "Authorize fresh work from a retained admission.",
       "mutate": [{"file": "verification/verus/w22_c06_steps/laws.rs", "find": "&& !envelope::takes_fresh(admission, asked)", "replace": "&& envelope::takes_fresh(admission, asked)"}],

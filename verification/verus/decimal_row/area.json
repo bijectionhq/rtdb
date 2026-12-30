@@ -51,6 +51,21 @@
     "proof::decimal_row::rescaled": "rust/crates/scalar/src/decimal_row.rs"
   },
   "controls": {
+    "the_highest_limb_is_empty": {
+      "defect": "Claim that no number needs the highest of four limbs.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "ensures total(digits, 32) == low(limbs, 4), worth(32) == place(4),", "replace": "ensures total(digits, 32) == low(limbs, 4), worth(32) == place(4), limbs[3] == 0,"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "four_limbs", "category": "postcondition not satisfied"}]
+    },
+    "no_written_decimal_is_negative": {
+      "defect": "Claim that the bytes of a decimal never spell a negative number.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "find": "written_by(bytes) == spelled(limbs),", "replace": "written_by(bytes) == spelled(limbs), spelled(limbs) >= 0,"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_bytes.rs", "function": "bytes_of_value", "category": "postcondition not satisfied"}]
+    },
+    "zeros_above_clear_the_limbs_below": {
+      "defect": "Read zero for a number whose upper limbs alone are zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/wide.rs", "find": "ensures low(limbs, n) == low(limbs, from),", "replace": "ensures low(limbs, n) == low(limbs, from), low(limbs, n) == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/wide.rs", "function": "zeros_above", "category": "postcondition not satisfied"}]
+    },
     "every_byte_is_a_digit": {
       "defect": "Count a point or a sign as a digit.",
       "mutate": [{"file": "rust/crates/lang/src/decimal_digits.rs", "find": "== if is_digit(text[i as int]) { count(text, i) + 1 } else { count(text, i) },", "replace": "== count(text, i) + 1,"}],

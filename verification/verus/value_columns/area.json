@@ -35,6 +35,11 @@
     "proof::laws::the_ends_written_separate_the_runs": "verification/verus/value_columns/laws.rs"
   },
   "controls": {
+    "each_joined_row_opens_a_run": {
+      "defect": "Count a run for a row that joins the one before.",
+      "mutate": [{"file": "rust/crates/columnar/src/run_ends.rs", "find": "opened(joins.push(next), count) == opened(joins, count),", "replace": "opened(joins.push(next), count) == opened(joins, count), opened(joins, count) == count,"}],
+      "expect": [{"file": "rust/crates/columnar/src/run_ends.rs", "function": "opened_of_prefix", "category": "postcondition not satisfied"}]
+    },
     "append_opens_run_in_prefix": {
       "defect": "Count an appended row as a new run inside the unchanged prefix.",
       "mutate": [{"file": "rust/crates/columnar/src/run_ends.rs", "find": "    ensures opened(joins.push(next), count) == opened(joins, count),", "replace": "    ensures opened(joins.push(next), count) == opened(joins, count) + 1,"}],

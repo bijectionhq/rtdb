@@ -22,6 +22,11 @@
     "proof::frames::Misread::reason": "rust/crates/format/src/batch_ipc/frames.rs"
   },
   "controls": {
+    "the_low_byte_is_written_first": {
+      "defect": "Claim that a big-endian number starts with its low byte.",
+      "mutate": [{"file": "rust/crates/format/src/batch_ipc/frames.rs", "find": "be_number(be_bytes(n)) == n,", "replace": "be_number(be_bytes(n)) == n, be_bytes(n)[0] == n as u8,"}],
+      "expect": [{"file": "rust/crates/format/src/batch_ipc/frames.rs", "function": "a_big_endian_number_has_one_form", "category": "postcondition not satisfied"}]
+    },
     "a_body_starts_at_its_definition": {
       "defect": "Leave the definition in the body that stands behind it.",
       "mutate": [{"file": "rust/crates/format/src/batch_ipc/frames.rs", "find": "matches Some((_, body)) ==> ends(whole, body),", "replace": "matches Some((_, body)) ==> ends(whole, body) && body == rest,"}],

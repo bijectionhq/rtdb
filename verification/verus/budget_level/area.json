@@ -70,6 +70,16 @@
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "sheets_that_agree_above_are_one": {
+      "defect": "Take two sheets that agree at and above a level for one sheet.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "covered(level, after) == covered(level, before),", "replace": "covered(level, after) == covered(level, before), before == after,"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "same_above", "category": "postcondition not satisfied"}]
+    },
+    "others_below_never_change": {
+      "defect": "Claim that who holds a budget itself never changes.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "ensures stands(level, after),", "replace": "ensures stands(level, after), after.others == before.others,"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "others_below_do_not_matter", "category": "postcondition not satisfied"}]
+    },
     "agreement_extends_to_all_holdings": {
       "defect": "Extend agreement through the current level to holdings at deeper levels.",
       "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "    ensures stands(level, after) == stands(level, before), covered(level, after) == covered(level, before),\n", "replace": "    ensures stands(level, after) == stands(level, before), covered(level, after) == covered(level, before), after.held == before.held,\n"}],

@@ -93,6 +93,11 @@
     "proof::count_contributors_step::selected_commit": "rust/crates/read/src/count_contributors_step.rs"
   },
   "controls": {
+    "a_percent_matches_no_byte": {
+      "defect": "Let a percent sign match the empty string alone.",
+      "mutate": [{"file": "rust/crates/lang/src/regex_step.rs", "find": "ensures matches_from(input, pattern, at, next) == starts_from(input, pattern, at, next + 1),", "replace": "ensures matches_from(input, pattern, at, next) == starts_from(input, pattern, at, next + 1), matches_from(input, pattern, at, next) == matches_from(input, pattern, at, next + 1),"}],
+      "expect": [{"file": "rust/crates/lang/src/regex_step.rs", "function": "percent_unfold", "category": "postcondition not satisfied"}]
+    },
     "the_widest_precision_is_replaced": {
       "defect": "Replace a precision of 255 although it fits.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/decimal_storage.rs", "find": "if 0 <= precision && precision <= 255 {", "replace": "if 0 <= precision && precision < 255 {"}],

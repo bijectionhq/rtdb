@@ -23,6 +23,11 @@
     "proof::page_rules::leg_kind": "rust/crates/format/src/batch/page_rules.rs"
   },
   "controls": {
+    "every_form_has_a_put": {
+      "defect": "Claim a put leg on a page that has none.",
+      "mutate": [{"file": "rust/crates/format/src/batch/page_rules.rs", "find": "ensures exists|r: bool| legs == #[trigger] form(put, r),", "replace": "ensures exists|r: bool| legs == #[trigger] form(put, r), put,"}],
+      "expect": [{"file": "rust/crates/format/src/batch/page_rules.rs", "function": "is_form", "category": "postcondition not satisfied"}]
+    },
     "missing_payload_keeps_kind": {
       "defect": "Decode an absent payload as a valid leg of the written kind.",
       "mutate": [{"file": "verification/verus/event_page_rules/laws.rs", "find": "assert(missing is Other);", "replace": "assert(missing == kind_of(leg));"}],

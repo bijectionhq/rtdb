@@ -24,6 +24,11 @@
     "proof::laws::a_puncture_takes_its_subtree_and_nothing_beside_it": "verification/verus/puncture_cover/laws.rs"
   },
   "controls": {
+    "a_leaf_is_its_subtree": {
+      "defect": "Give a leaf the number of the subtree that holds it.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ggm/cut.rs", "find": "ensures leaf / width(above) == prefix / pow2((depth - above) as nat),", "replace": "ensures leaf / width(above) == prefix / pow2((depth - above) as nat), leaf == prefix,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ggm/cut.rs", "function": "a_leaf_has_one_subtree_at_each_depth", "category": "postcondition not satisfied"}]
+    },
     "a_new_subtree_meets_no_earlier_one": {
       "defect": "Promise that no leaf of a new subtree is already covered.",
       "mutate": [{"file": "rust/crates/keys/src/keyrings/ggm/cut.rs", "find": "covers(nodes, leaf) || reaches(node, leaf),\n", "replace": "covers(nodes, leaf) || reaches(node, leaf),\n        reaches(node, leaf) ==> !covers(nodes, leaf),\n"}],

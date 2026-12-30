@@ -66,6 +66,21 @@
     "proof::valid_coverage::join_connected": "rust/crates/storage-encoding/src/valid_coverage.rs"
   },
   "controls": {
+    "a_split_adds_no_bound": {
+      "defect": "Claim that a split leaves as many bounds as before.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "ensures increasing(after_bounds)", "replace": "ensures increasing(after_bounds), after_bounds.len() == before_bounds.len()"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "function": "split_keeps_order", "category": "postcondition not satisfied"}]
+    },
+    "the_lowest_cell_covers_each_point": {
+      "defect": "Name the lowest cell for every point.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "ensures covers(bounds, cell, point)", "replace": "ensures covers(bounds, cell, point), cell == low,"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "function": "point_cell", "category": "postcondition not satisfied"}]
+    },
+    "a_joined_span_merges_no_run": {
+      "defect": "Claim that a new span always stands as a run of its own.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/valid_coverage.rs", "find": "#[trigger] held(joined, at) == (held(before, at) || inside(own, at)),", "replace": "#[trigger] held(joined, at) == (held(before, at) || inside(own, at)), joined.len() == before.len() + 1,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/valid_coverage.rs", "function": "join", "category": "postcondition not satisfied"}]
+    },
     "insertion_replaces_in_place": {
       "defect": "Claim insertion leaves the number of timestamps unchanged.",
       "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "        ensures inserted(before, after, index, value)\n", "replace": "        ensures inserted(before, after, index, value), after.len() == before.len()\n"}],

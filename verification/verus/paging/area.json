@@ -41,6 +41,16 @@
     "proof::laws::cursor_questions_obey_eq": "verification/verus/paging/laws.rs"
   },
   "controls": {
+    "a_full_page_takes_no_tied_row": {
+      "defect": "Claim that a page is never full when a tied row joins it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "find": "ensures fits(told.push(row), size, first),", "replace": "ensures fits(told.push(row), size, first), told.len() < size,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "function": "still_fits", "category": "postcondition not satisfied"}]
+    },
+    "a_page_stops_where_it_was_held": {
+      "defect": "Claim that a page never stops at its own last row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "find": "ensures splits(rows, count, stop, first),", "replace": "ensures splits(rows, count, stop, first), stop == held,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "function": "split_at", "category": "postcondition not satisfied"}]
+    },
     "two_keys_in_order_are_equal": {
       "defect": "Promise that of two keys in order the first is not before the second.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "find": "ensures !less(first, c, a),", "replace": "ensures !less(first, c, a), !less(first, a, c),"}],

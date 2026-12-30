@@ -147,6 +147,11 @@
     "proof::evidence_step::tip_at_prefix": "rust/crates/writer/src/pipeline/replay/evidence_step.rs"
   },
   "controls": {
+    "all_diagnostics_are_blank": {
+      "defect": "Take diagnostics that hold a field for blank ones.",
+      "mutate": [{"file": "rust/crates/value/src/error/diagnostics.rs", "find": "(self.retry_after is None && !self.prior_use_unknown && self.busy_code is None),", "replace": "(self.retry_after is None && !self.prior_use_unknown && self.busy_code is None), self.blank(),"}],
+      "expect": [{"file": "rust/crates/value/src/error/diagnostics.rs", "function": "blank_fields", "category": "postcondition not satisfied"}]
+    },
     "a_visit_reports_its_image_as_its_head": {
       "defect": "A visit reports the cut of its image as the last position it applied.",
       "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub(super) fn head(&self) -> u64 { self.head }", "replace": "pub(super) fn head(&self) -> u64 { self.image }"}],

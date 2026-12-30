@@ -12,6 +12,11 @@
     "proof::laws::in_range_row_has_one_owner": "verification/verus/live_row_address/laws.rs"
   },
   "controls": {
+    "one_chunk_starts_before_itself": {
+      "defect": "Order the start of a chunk strictly below itself.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/row_address.rs", "find": "ensures chunks[left].0 <= chunks[right].0,", "replace": "ensures chunks[left].0 <= chunks[right].0, chunks[left].0 < chunks[right].0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/row_address.rs", "function": "starts_ordered_between", "category": "postcondition not satisfied"}]
+    },
     "a_row_in_range_has_no_owner": {
       "defect": "A row within the table is told to lie in no chunk.",
       "mutate": [

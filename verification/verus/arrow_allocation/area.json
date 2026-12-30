@@ -66,6 +66,11 @@
     "proof::laws::bits_behind_the_rows_say_nothing": "verification/verus/arrow_allocation/laws.rs"
   },
   "controls": {
+    "every_bit_of_a_byte_is_set": {
+      "defect": "Count a clear bit as a set one.",
+      "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "{ 0 } else { nat_count_ones((byte >> ((at + 1) as u8)) as nat) },", "replace": "{ 0 } else { nat_count_ones((byte >> ((at + 1) as u8)) as nat) }, on(byte, at as int) == 1,"}],
+      "expect": [{"file": "rust/crates/ipc/src/validity.rs", "function": "halved", "category": "postcondition not satisfied"}]
+    },
     "no_byte_is_full": {
       "defect": "Promise that no byte has eight set bits.",
       "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "front(byte, 8) <= 8,", "replace": "front(byte, 8) < 8,"}],

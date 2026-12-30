@@ -69,6 +69,11 @@
     "proof::laws::a_place_has_its_own_key": "verification/verus/timeline_tree/laws.rs"
   },
   "controls": {
+    "one_prefix_names_one_instant": {
+      "defect": "Take two instants of one place for the same instant.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/place.rs", "find": "requires 0 <= depth < DEPTHS, prefix(a, depth + 1) == prefix(b, depth + 1),\n    ensures prefix(a, depth) == prefix(b, depth),", "replace": "requires 0 <= depth < DEPTHS, prefix(a, depth + 1) == prefix(b, depth + 1),\n    ensures prefix(a, depth) == prefix(b, depth), a == b,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/place.rs", "function": "one_digit_less", "category": "postcondition not satisfied"}]
+    },
     "the_next_digit_alone_orders_two_instants": {
       "defect": "Order two instants by one digit, also when only a later digit differs.",
       "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/place.rs", "find": "digit(a, depth) < digit(b, depth) ==> a < b,", "replace": "digit(a, depth) < digit(b, depth) <==> a < b,"}],

@@ -52,6 +52,11 @@
     "proof::relation::a_prefix_holds_no_more": "rust/crates/fold-persisted/src/live/relation.rs"
   },
   "controls": {
+    "every_write_is_of_the_asked_table": {
+      "defect": "Claim that a write of another table is one of the asked table.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "find": "else { written(given, table) },", "replace": "else { written(given, table) }, one.0 == table,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "function": "written_push", "category": "postcondition not satisfied"}]
+    },
     "every_batch_has_a_row": {
       "defect": "Promise that each batch adds a row.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "find": "        ensures rows(batches.push(one)) == rows(batches) + one.0,\n", "replace": "        ensures rows(batches.push(one)) == rows(batches) + one.0, one.0 > 0,\n"}],

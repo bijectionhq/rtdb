@@ -35,6 +35,16 @@
     "proof::laws::map_entry_keeps_both_halves": "verification/verus/value_identity/laws.rs"
   },
   "controls": {
+    "codes_join_in_any_order": {
+      "defect": "Claim that the codes of two parts say nothing of their order.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "find": "ensures codes(a + b) == codes(a) + codes(b),", "replace": "ensures codes(a + b) == codes(a) + codes(b), codes(a + b) == codes(b + a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "function": "codes_join", "category": "postcondition not satisfied"}]
+    },
+    "members_order_both_ways_alike": {
+      "defect": "Order two lists of members alike in both directions.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/tree.rs", "find": "ensures order_from(rule, b, a, at) == reverse_order(order_from(rule, a, b, at)),", "replace": "ensures order_from(rule, b, a, at) == reverse_order(order_from(rule, a, b, at)), order_from(rule, b, a, at) == order_from(rule, a, b, at),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/tree.rs", "function": "members_reverse", "category": "postcondition not satisfied"}]
+    },
     "tree_exhausts_head_stream": {
       "defect": "Require a decoded tree to consume every head in the stream.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "find": "    ensures a == b, x == y,\n", "replace": "    ensures a == b, x == y, x.len() == 0,\n"}],

@@ -227,6 +227,11 @@
     "proof::recorded::origin_sized": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
+    "one_more_item_never_counts": {
+      "defect": "Leave the next item out of its own rank.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/sequence.rs", "find": "ensures rank(items.push(next), item, count) == rank(items, item, count),", "replace": "ensures rank(items.push(next), item, count) == rank(items, item, count), rank(items.push(next), item, count + 1) == rank(items, item, count),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/sequence.rs", "function": "rank_of_prefix", "category": "postcondition not satisfied"}]
+    },
     "field_consumes_rest": {
       "defect": "Consume the trailing fields while decoding the first digest.",
       "mutate": [{"file": "rust/crates/tx/src/transact/receipts/body.rs", "find": "    ensures take(field(tag, value) + rest, tag) == Some((value, rest)),\n", "replace": "    ensures take(field(tag, value) + rest, tag) == Some((value, rest)), take(field(tag, value) + rest, tag) == Some((value, Seq::empty())),\n"}],

@@ -83,6 +83,16 @@
     "proof::laws::each_tree_record_reads_back": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
+    "an_appended_part_stands_first": {
+      "defect": "Place an appended part in front as well.",
+      "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "(after + rest) == before + (part + rest),", "replace": "(after + rest) == before + (part + rest), after == part + before,"}],
+      "expect": [{"file": "rust/crates/value/src/codec.rs", "function": "appended", "category": "postcondition not satisfied"}]
+    },
+    "a_tag_has_nothing_behind_it": {
+      "defect": "Drop the bytes behind a tag.",
+      "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "tagged(tag, rest)[0] == tag,", "replace": "tagged(tag, rest)[0] == tag, tagged(tag, rest).len() == 1,"}],
+      "expect": [{"file": "rust/crates/value/src/codec.rs", "function": "tagged_first", "category": "postcondition not satisfied"}]
+    },
     "equal_images_require_bytes": {
       "defect": "Exclude equal images of zero-width values.",
       "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "    ensures a.same(b),\n", "replace": "    ensures a.same(b), image_spec(a).len() > 0,\n"}],

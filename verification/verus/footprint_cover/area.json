@@ -30,6 +30,16 @@
     "proof::cover::in_member_range": "rust/crates/index-witness/src/cover.rs"
   },
   "controls": {
+    "a_range_ahead_is_open": {
+      "defect": "Take a range for an open one because it is ahead of another.",
+      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "ensures ahead(left, right),", "replace": "ensures ahead(left, right), open(left),"}],
+      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "ahead_of_all", "category": "postcondition not satisfied"}]
+    },
+    "a_list_back_to_front_ascends": {
+      "defect": "Claim that a list back to front is in ascending order.",
+      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "==> ahead(#[trigger] all[j], #[trigger] all[i]),", "replace": "==> ahead(#[trigger] all[j], #[trigger] all[i]), separated(all),"}],
+      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "behind", "category": "postcondition not satisfied"}]
+    },
     "two_keys_in_order_differ": {
       "defect": "Promise that three keys in order are not all equal.",
       "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "!lex::before(b, a) && !lex::before(c, b) ==> !lex::before(c, a),", "replace": "!lex::before(b, a) && !lex::before(c, b) ==> lex::before(a, c),"}],

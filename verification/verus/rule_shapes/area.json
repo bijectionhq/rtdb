@@ -37,6 +37,26 @@
     "proof::rule_shapes::select_membership": "rust/crates/plan/src/rule_shapes.rs"
   },
   "controls": {
+    "a_swap_keeps_the_order": {
+      "defect": "Claim that a swap leaves the sequence as it was.",
+      "mutate": [{"file": "rust/crates/plan/src/plan_shape.rs", "find": "after.to_multiset() == before.to_multiset(),", "replace": "after.to_multiset() == before.to_multiset(), after == before,"}],
+      "expect": [{"file": "rust/crates/plan/src/plan_shape.rs", "function": "adjacent_swap_keeps_multiset", "category": "postcondition not satisfied"}]
+    },
+    "only_an_empty_list_filters_to_nothing": {
+      "defect": "Claim that a list from which nothing is kept was empty.",
+      "mutate": [{"file": "rust/crates/plan/src/plan_shape.rs", "find": "ensures s.filter(p) == Seq::<E>::empty(),", "replace": "ensures s.filter(p) == Seq::<E>::empty(), s.len() == 0,"}],
+      "expect": [{"file": "rust/crates/plan/src/plan_shape.rs", "function": "filter_all_false", "category": "postcondition not satisfied"}]
+    },
+    "no_dropped_part_was_there": {
+      "defect": "Claim that the part that a filter drops was empty.",
+      "mutate": [{"file": "rust/crates/plan/src/plan_shape.rs", "find": "(a + b).filter(p) == b,", "replace": "(a + b).filter(p) == b, a.len() == 0,"}],
+      "expect": [{"file": "rust/crates/plan/src/plan_shape.rs", "function": "filter_concat_kept", "category": "postcondition not satisfied"}]
+    },
+    "permuted_tests_keep_their_order": {
+      "defect": "Claim that a permutation of tests keeps the order of their expressions.",
+      "mutate": [{"file": "rust/crates/plan/src/rule_shapes.rs", "find": "ensures exprs_of(a).to_multiset() == exprs_of(b).to_multiset(),", "replace": "ensures exprs_of(a).to_multiset() == exprs_of(b).to_multiset(), exprs_of(a) == exprs_of(b),"}],
+      "expect": [{"file": "rust/crates/plan/src/rule_shapes.rs", "function": "exprs_of_permutation", "category": "postcondition not satisfied"}]
+    },
     "swap_preserves_order": {
       "defect": "Claim that exchanging adjacent entries preserves their positions.",
       "mutate": [{"file": "rust/crates/plan/src/plan_shape.rs", "find": "        after.to_multiset() == before.to_multiset(),\n", "replace": "        after.to_multiset() == before.to_multiset(), after == before,\n"}],

@@ -44,6 +44,16 @@
     "proof::filter_frame::bits_for": "rust/crates/format-keys/src/trie/filter_frame.rs"
   },
   "controls": {
+    "a_probe_marks_nothing_new": {
+      "defect": "Claim that marking one more place of a probe changes no bit.",
+      "mutate": [{"file": "rust/crates/format-keys/src/trie/filter_step.rs", "find": "ensures marks_first(after, probe, (count + 1) as u64),", "replace": "ensures marks_first(after, probe, (count + 1) as u64), before.bits() == after.bits(),"}],
+      "expect": [{"file": "rust/crates/format-keys/src/trie/filter_step.rs", "function": "marks_first_step", "category": "postcondition not satisfied"}]
+    },
+    "an_empty_tail_is_an_empty_word": {
+      "defect": "Clear the kept bits of a word along with its tail.",
+      "mutate": [{"file": "rust/crates/scalar/src/packed_bits.rs", "find": "ensures (word >> j) & 1u64 != 1u64,", "replace": "ensures (word >> j) & 1u64 != 1u64, word == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/packed_bits.rs", "function": "empty_tail", "category": "postcondition not satisfied"}]
+    },
     "a_bit_stands_one_place_late": {
       "defect": "Read each bit from the place behind its own.",
       "mutate": [{"file": "rust/crates/scalar/src/packed_bits.rs", "find": "#[trigger] self.bits()[at] == bit(self.packed(), at),", "replace": "#[trigger] self.bits()[at] == bit(self.packed(), at + 1),"}],

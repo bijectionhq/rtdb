@@ -33,6 +33,11 @@
     "proof::decimal_text_w29_step::fraction_digits": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs"
   },
   "controls": {
+    "no_byte_follows_a_refusal": {
+      "defect": "Claim that a coefficient ends where it is refused.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs", "find": "ensures read(bytes, count) is None,", "replace": "ensures read(bytes, count) is None, count == refused,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs", "function": "a_refusal_stays", "category": "postcondition not satisfied"}]
+    },
     "interval_includes_exclusive_end": {
       "defect": "An instant at the exclusive end counts as evidence of a nonempty interval.",
       "mutate": [{"file":"verification/verus/w29_c08_steps/laws.rs","find":"from <= at, below(at, to)","replace":"from <= at, at <= to"}],

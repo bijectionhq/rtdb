@@ -224,6 +224,21 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "a_pushed_part_is_written_first": {
+      "defect": "Write the last part of a scope in front of the others as well.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/scope.rs", "find": "list_bytes(parts) + part_bytes(part),", "replace": "list_bytes(parts) + part_bytes(part), list_bytes(parts.push(part)) == part_bytes(part) + list_bytes(parts),"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/scope.rs", "function": "list_push", "category": "postcondition not satisfied"}]
+    },
+    "an_operation_moves_no_level": {
+      "defect": "Leave the edits of one operation out of the level behind it.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "find": "ensures level(ops, group, exposure, n) == level(ops.drop_last(), group, exposure, n),", "replace": "ensures level(ops, group, exposure, n) == level(ops.drop_last(), group, exposure, n), level(ops, group, exposure, n + 1) == level(ops.drop_last(), group, exposure, n),"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "function": "level_prefix", "category": "postcondition not satisfied"}]
+    },
+    "every_question_has_an_answer": {
+      "defect": "Count an answer for a question that got none.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/verdict.rs", "find": "(Some(#[trigger] answers(asked)[j])),", "replace": "(Some(#[trigger] answers(asked)[j])), answers(asked).len() == asked.len(),"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/verdict.rs", "function": "answers_are_the_asked", "category": "postcondition not satisfied"}]
+    },
     "a_reached_group_nets_nothing": {
       "defect": "Promise that the edits of a reached group cancel out.",
       "mutate": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "find": "ensures limit(edits, group) is None ==> net(edits, group) == 0,", "replace": "ensures net(edits, group) == 0,"}],

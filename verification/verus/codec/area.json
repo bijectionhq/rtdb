@@ -94,6 +94,11 @@
     "proof::codec_step::payload_plan": "rust/crates/tx-derive/src/record_codec/codec_step.rs"
   },
   "controls": {
+    "a_longer_frame_is_the_same_frame": {
+      "defect": "Claim that a frame that grew has the bytes that it had.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/record_codec/record_frame.rs", "find": "==> #[trigger] row(after, i) == row(before, i),", "replace": "==> #[trigger] row(after, i) == row(before, i), before == after,"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/record_codec/record_frame.rs", "function": "keep_prefix", "category": "postcondition not satisfied"}]
+    },
     "a_word_swaps_its_first_two_bytes": {
       "defect": "The encoder writes the second byte of a word before the first.",
       "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "        (n >> 56) as u8, (n >> 48) as u8,", "replace": "        (n >> 48) as u8, (n >> 56) as u8,"}],

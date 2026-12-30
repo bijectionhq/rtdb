@@ -53,6 +53,11 @@
     "proof::laws::the_order_of_numbers_reverses": "verification/verus/w25_c10_steps/laws.rs"
   },
   "controls": {
+    "integers_order_both_ways_alike": {
+      "defect": "Order two integers alike in both directions.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/number.rs", "find": "ensures int_order(left, right) == heights((1, left, 1), (1, right, 1)),", "replace": "ensures int_order(left, right) == heights((1, left, 1), (1, right, 1)), int_order(left, right) == int_order(right, left),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/number.rs", "function": "integers_go_by_height", "category": "postcondition not satisfied"}]
+    },
     "a_full_count_admits_one_more": {
       "defect": "A count at its limit admits one more.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/budget/limits.rs", "find": "pub fn count_admits_one(held: usize, limit: usize) -> bool { held < limit }", "replace": "pub fn count_admits_one(held: usize, limit: usize) -> bool { held <= limit }"}],

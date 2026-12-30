@@ -27,6 +27,11 @@
     "proof::laws::a_version_is_shown_until_the_next_newer_one": "verification/verus/row_events/laws.rs"
   },
   "controls": {
+    "the_first_cell_covers_each_point": {
+      "defect": "Name the first cell for every point.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/row_ceiling.rs", "find": "requires 0 < last < bounds.len(), bounds[0].0 <= point < bounds[last].0,\n    ensures covers(bounds, cell, point),", "replace": "requires 0 < last < bounds.len(), bounds[0].0 <= point < bounds[last].0,\n    ensures covers(bounds, cell, point), cell == 0,"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/row_ceiling.rs", "function": "a_cell_covers", "category": "postcondition not satisfied"}]
+    },
     "cell_excludes_left_boundary": {
       "defect": "Exclude a point equal to the lower bound of its cell.",
       "mutate": [{"file": "rust/crates/fold-core/src/temporal/row_ceiling.rs", "find": "    ensures covers(bounds, cell, point),\n", "replace": "    ensures covers(bounds, cell, point), bounds[cell].0 < point,\n"}],

@@ -52,6 +52,11 @@
     "proof::row_history::sought_rows": "rust/crates/query/src/judge/row_history.rs"
   },
   "controls": {
+    "later_edits_record_nothing_new": {
+      "defect": "Claim that every slice was recorded before the later edits.",
+      "mutate": [{"file": "rust/crates/index/src/derive/moves.rs", "find": "==> known(held, out, basis, later),", "replace": "==> known(held, out, basis, later), forall|slice: Slice| #[trigger] recorded(out, slice, later) ==> recorded(from, slice, count),"}],
+      "expect": [{"file": "rust/crates/index/src/derive/moves.rs", "function": "kept", "category": "postcondition not satisfied"}]
+    },
     "whole_version_is_always_visible": {
       "defect": "Ignore a newer version that shadows a whole version.",
       "mutate": [{"file": "rust/crates/index/src/derive/row_changes.rs", "find": "    ensures stands(history, version, at) == on_top(history, history.len() as int, version, at),\n", "replace": "    ensures stands(history, version, at) == on_top(history, history.len() as int, version, at), stands(history, version, at),\n"}],
