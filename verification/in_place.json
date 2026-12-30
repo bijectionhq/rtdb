@@ -94260,6 +94260,111 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "pin_reverses_cut_order": {
+          "function": "rtdb_history::history_pin::history_pin_follow_step::starts_no_earlier",
+          "file": "rust/crates/history/src/history_pin_follow_step.rs",
+          "find": "cursor_continues(cursor, held, new)",
+          "replace": "cursor_continues(cursor, new, held)",
+          "defect": "Compare the held cut against the incoming cut in reverse order."
+        },
+        "pin_assumes_genesis_enrollment": {
+          "function": "rtdb_history::history_pin::history_pin_follow_step::is_first_record",
+          "file": "rust/crates/history/src/history_pin_follow_step.rs",
+          "find": "initial_record(enrolled, position)",
+          "replace": "initial_record(0, position)",
+          "defect": "Identify the initial record by position zero instead of the enrollment."
+        },
+        "pin_forgets_previous_enrollment": {
+          "function": "rtdb_history::history_pin::history_pin_order_step::enrolled_later",
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "later_record(old, new)",
+          "replace": "later_record(None, new)",
+          "defect": "Treat every recorded enrollment as newer than its predecessor."
+        },
+        "pin_prefers_renewal_record": {
+          "function": "rtdb_history::history_pin::history_pin_order_step::first_record",
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "original_record(held, new)",
+          "replace": "original_record(new, held)",
+          "defect": "Give the renewal priority over the record that first set the hold."
+        },
+        "pin_rearms_pending_release": {
+          "function": "rtdb_history::history_pin::history_pin_order_step::records_release",
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "fresh_release(armed, arms)",
+          "replace": "fresh_release(false, arms)",
+          "defect": "Record a second release while the original one is pending."
+        },
+        "pin_assumes_read_hold": {
+          "function": "rtdb_history::history_pin::history_pin_order_step::is_enrollment",
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "enrollment_shape(started, armed, read, after, position)",
+          "replace": "enrollment_shape(started, armed, true, after, position)",
+          "defect": "Allow a non-read hold to qualify as a cursor enrollment."
+        },
+        "pin_swaps_window_tests": {
+          "function": "rtdb_history::history_pin::history_pin_rule_step::window_of",
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "window_result(fits, early)",
+          "replace": "window_result(early, fits)",
+          "defect": "Treat an early end as evidence that the window fits."
+        },
+        "pin_discards_counted_notice": {
+          "function": "rtdb_history::history_pin::history_pin_rule_step::notice_of",
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "notice_length(counted, whole)",
+          "replace": "notice_length(None, whole)",
+          "defect": "Use the whole window even when a notice length was counted."
+        },
+        "pin_treats_expired_entry_as_live": {
+          "function": "rtdb_history::history_pin::history_pin_rule_step::is_closed",
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "live_tombstone(tombstone)",
+          "replace": "live_tombstone(Some(tombstone != None))",
+          "defect": "Keep a name closed whenever its tombstone exists, even after expiry."
+        },
+        "pin_uses_name_as_deadline_evidence": {
+          "function": "rtdb_history::history_pin::history_pin_rule_step::is_one_tombstone",
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "equal_tombstones(same_name, same_end)",
+          "replace": "equal_tombstones(same_name, same_name)",
+          "defect": "Merge tombstones with the same name and different deadlines."
+        },
+        "pin_assumes_refusal_settlement": {
+          "function": "rtdb_history::history_pin::history_pin_rule_step::pin_feed_refused_check",
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "refusal_fenced(settles_on_refusal, request_refused)",
+          "replace": "refusal_fenced(true, request_refused)",
+          "defect": "Fence a refused request even when it settles on commit."
+        },
+        "pin_swaps_class_bits": {
+          "function": "rtdb_history::history_pin_step::pin_class_name_ordinal",
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "class_index(is_read, is_durable)",
+          "replace": "class_index(is_durable, is_read)",
+          "defect": "Exchange the read and durable discriminators."
+        },
+        "pin_inverts_available_room": {
+          "function": "rtdb_history::history_pin_step::closed_victim_needed",
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "needs_victim(admits_one)",
+          "replace": "needs_victim(!admits_one)",
+          "defect": "Require eviction when the register has a free slot."
+        },
+        "pin_reverses_eviction_tie": {
+          "function": "rtdb_history::history_pin_step::closed_eviction_prefers_first",
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "evict_before(a_none, a_until, b_none, b_until, a_key_lt_b)",
+          "replace": "evict_before(a_none, a_until, b_none, b_until, !a_key_lt_b)",
+          "defect": "Reverse the key comparison when both deadlines tie."
+        },
+        "pin_counts_empty_group_as_singleton": {
+          "function": "rtdb_history::history_pin_step::holding_pins_has_entries",
+          "file": "rust/crates/history/src/history_pin_step.rs",
+          "find": "has_members(count)",
+          "replace": "has_members(1)",
+          "defect": "Treat even an empty group as containing a holding pin."
+        },
         "a_declared_loss_is_keyed_as_a_fork_birth": {
           "function": "rtdb_history::proto::restore_scope_change::evidence_key",
           "file": "rust/crates/history/src/proto/restore_scope_change.rs",
@@ -111696,6 +111801,104 @@
         "rtdb_log::proof::cursor::LogCursor::through": "rust/crates/log/src/proof/cursor.rs"
       },
       "controls": {
+        "scope_assumes_local_cluster": {
+          "function": "rtdb_log::adapter_step::serves_scope",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "scope_allowed(same_cluster, same_owner)",
+          "replace": "scope_allowed(true, same_owner)",
+          "defect": "Treat every scope as belonging to the local cluster."
+        },
+        "read_checks_end_twice": {
+          "function": "rtdb_log::adapter_step::readable",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "read_allowed(first, through)",
+          "replace": "read_allowed(through, through)",
+          "defect": "Check a singleton at the end even when the read starts past it."
+        },
+        "proof_assumes_nonempty": {
+          "function": "rtdb_log::adapter_step::usable_proof",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "proof_allowed(expected_kind, empty)",
+          "replace": "proof_allowed(expected_kind, false)",
+          "defect": "Admit an empty proof of the expected kind."
+        },
+        "header_assumes_tag": {
+          "function": "rtdb_log::adapter_step::frame_held",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "header_present(length, header, tagged)",
+          "replace": "header_present(length, header, true)",
+          "defect": "Count an untagged header as present."
+        },
+        "frame_trusts_foreign_database": {
+          "function": "rtdb_log::adapter_step::frame_stands",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "frame_named(same_database, named, at)",
+          "replace": "frame_named(true, named, at)",
+          "defect": "Accept a frame at the right position in another database."
+        },
+        "batch_checks_epoch_twice": {
+          "function": "rtdb_log::adapter_step::joins_batch",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "batch_member(same_database, same_epoch)",
+          "replace": "batch_member(same_epoch, same_epoch)",
+          "defect": "Use epoch agreement as evidence of database identity."
+        },
+        "batch_always_checks_first_slot": {
+          "function": "rtdb_log::adapter_step::batch_position",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "batch_slot(first, index, out)",
+          "replace": "batch_slot(first, 0, out)",
+          "defect": "Require every frame to occupy the first slot."
+        },
+        "parking_checks_genesis_cut": {
+          "function": "rtdb_log::adapter_step::parkable",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "park_allowed(without_image, through)",
+          "replace": "park_allowed(without_image, 0)",
+          "defect": "Check room for a successor at genesis even for an exhausted log."
+        },
+        "append_confuses_epoch_with_generation": {
+          "function": "rtdb_log::adapter_step::admission",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "append_decision(same_database, same_epoch, same_generation)",
+          "replace": "append_decision(same_database, same_epoch, same_epoch)",
+          "defect": "Send a batch after a generation change within its epoch."
+        },
+        "packet_checks_singleton_end": {
+          "function": "rtdb_log::adapter_step::packet_last",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "packet_end(first, count, one_database, out)",
+          "replace": "packet_end(first, 1, one_database, out)",
+          "defect": "Require the packet to end at its first frame regardless of its length."
+        },
+        "packet_confirms_its_own_end": {
+          "function": "rtdb_log::adapter_step::packet_cursor",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "packet_confirmed(last, through, same_database)",
+          "replace": "packet_confirmed(last, last, same_database)",
+          "defect": "Use the packet end in place of the acknowledged position."
+        },
+        "packet_looks_up_last_slot": {
+          "function": "rtdb_log::adapter_step::packet_offset",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "packet_slot(first, last, at, out)",
+          "replace": "packet_slot(first, last, last, out)",
+          "defect": "Check the offset of the last frame for every lookup."
+        },
+        "wire_size_counts_one_word": {
+          "function": "rtdb_log::adapter_step::packet_size",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "wire_size(size, out)",
+          "replace": "wire_size(4, out)",
+          "defect": "Confuse the width of the length field with the value it encodes."
+        },
+        "payload_reverses_capacity": {
+          "function": "rtdb_log::adapter_step::payload_fits",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "payload_held(length, remaining)",
+          "replace": "payload_held(remaining, length)",
+          "defect": "Exchange the requested length and available space."
+        },
         "log_cursor_stops_a_frame_early": {
           "function": "rtdb_log::proof::cursor::LogCursor::through",
           "file": "rust/crates/log/src/proof/cursor.rs",
