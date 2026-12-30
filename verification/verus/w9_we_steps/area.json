@@ -136,6 +136,206 @@
     "proof::evidence_step::unknown_predecessor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
   },
   "controls": {
+    "one_hit_shares_the_bucket_of_two": {
+      "defect": "An edge hit once is put in the bucket of two hits.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "    } else if count == 1 {\n        1\n", "replace": "    } else if count == 1 {\n        2\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "afl_bucket", "category": "postcondition not satisfied"}]
+    },
+    "two_hits_share_the_bucket_of_one": {
+      "defect": "An edge hit twice shows no more than an edge hit once.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "    } else if count == 2 {\n        2\n", "replace": "    } else if count == 2 {\n        1\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "afl_bucket", "category": "postcondition not satisfied"}]
+    },
+    "three_hits_share_the_bucket_of_two": {
+      "defect": "An edge hit three times shows no more than an edge hit twice.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "    } else if count == 3 {\n        4\n", "replace": "    } else if count == 3 {\n        2\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "afl_bucket", "category": "postcondition not satisfied"}]
+    },
+    "seven_hits_enter_the_next_bucket": {
+      "defect": "The bucket of four to seven hits ends one count early.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "    } else if count <= 7 {\n        8\n", "replace": "    } else if count <= 6 {\n        8\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "afl_bucket", "category": "postcondition not satisfied"}]
+    },
+    "fifteen_hits_enter_the_next_bucket": {
+      "defect": "The bucket of eight to fifteen hits ends one count early.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "    } else if count <= 15 {\n        16\n", "replace": "    } else if count <= 14 {\n        16\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "afl_bucket", "category": "postcondition not satisfied"}]
+    },
+    "thirty_one_hits_enter_the_next_bucket": {
+      "defect": "The bucket of sixteen to thirty-one hits ends one count early.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "    } else if count <= 31 {\n        32\n", "replace": "    } else if count <= 30 {\n        32\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "afl_bucket", "category": "postcondition not satisfied"}]
+    },
+    "one_hundred_twenty_seven_hits_enter_the_last_bucket": {
+      "defect": "The bucket of 32 to 127 hits ends one count early.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "    } else if count <= 127 {\n        64\n", "replace": "    } else if count <= 126 {\n        64\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "afl_bucket", "category": "postcondition not satisfied"}]
+    },
+    "the_last_bucket_is_never_reached": {
+      "defect": "An edge hit 128 times or more stays in the bucket below.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "        64\n    } else {\n        128\n", "replace": "        64\n    } else {\n        64\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "afl_bucket", "category": "postcondition not satisfied"}]
+    },
+    "an_edge_without_hits_is_new": {
+      "defect": "An edge that the run never took is reported as a new bucket.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "return (dst, EdgeMergeKind::Unchanged);", "replace": "return (dst, EdgeMergeKind::NewBucket);"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "merge_edge_slot", "category": "postcondition not satisfied"}]
+    },
+    "a_first_edge_counts_as_a_bucket": {
+      "defect": "The first hit of an edge is reported as another bucket of a known edge.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "(bucket, EdgeMergeKind::NewEdge)", "replace": "(bucket, EdgeMergeKind::NewBucket)"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "merge_edge_slot", "category": "postcondition not satisfied"}]
+    },
+    "a_new_bucket_forgets_the_earlier_ones": {
+      "defect": "Merging a new bucket erases the buckets already seen on the edge.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "(dst | bucket, EdgeMergeKind::NewBucket)", "replace": "(bucket, EdgeMergeKind::NewBucket)"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "merge_edge_slot", "category": "postcondition not satisfied"}]
+    },
+    "a_repeated_bucket_is_new": {
+      "defect": "A bucket already seen on the edge is reported as new.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "        (dst, EdgeMergeKind::Unchanged)\n", "replace": "        (dst, EdgeMergeKind::NewBucket)\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "merge_edge_slot", "category": "postcondition not satisfied"}]
+    },
+    "a_new_edge_is_not_novel": {
+      "defect": "A run that found only new edges is not kept as novel.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "    new_edges > 0 || new_buckets > 0\n", "replace": "    new_buckets > 0\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "edge_is_novel", "category": "postcondition not satisfied"}]
+    },
+    "every_deduper_holds_one_state": {
+      "defect": "A capacity above one is cut down to one.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "pub fn clamp_deduper_capacity(limit: usize) -> usize {\n    if limit == 0 { 1 } else { limit }", "replace": "pub fn clamp_deduper_capacity(limit: usize) -> usize {\n    if limit == 0 { 1 } else { 1 }"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "clamp_deduper_capacity", "category": "postcondition not satisfied"}]
+    },
+    "every_state_gets_one_visit": {
+      "defect": "A visit ceiling above one is cut down to one.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "pub fn clamp_max_visits(limit: u32) -> u32 {\n    if limit == 0 { 1 } else { limit }", "replace": "pub fn clamp_max_visits(limit: u32) -> u32 {\n    if limit == 0 { 1 } else { 1 }"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "clamp_max_visits", "category": "postcondition not satisfied"}]
+    },
+    "a_first_visit_decays": {
+      "defect": "A state never seen before is weighted as a repeated one.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "        DeduperAction::FirstVisit\n", "replace": "        DeduperAction::Decay { visit_count: 1 }\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "deduper_observe_step", "category": "postcondition not satisfied"}]
+    },
+    "a_repeated_visit_is_not_counted": {
+      "defect": "Observing a known state leaves its visit count where it was.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "if prev_count < u32::MAX { prev_count + 1 } else { u32::MAX }", "replace": "prev_count"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "deduper_observe_step", "category": "postcondition not satisfied"}]
+    },
+    "the_last_allowed_visit_is_suppressed": {
+      "defect": "The visit that reaches the ceiling is suppressed.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "if next > max_visits {", "replace": "if next >= max_visits {"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "deduper_observe_step", "category": "postcondition not satisfied"}]
+    },
+    "an_allowed_visit_is_suppressed": {
+      "defect": "A repeated visit below the ceiling is suppressed.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "            DeduperAction::Decay { visit_count: next }\n", "replace": "            DeduperAction::Suppress { visit_count: next }\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "deduper_observe_step", "category": "postcondition not satisfied"}]
+    },
+    "a_saturated_visit_count_restarts": {
+      "defect": "A visit count at the integer limit falls back to zero.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "prev_count + 1 } else { u32::MAX };", "replace": "prev_count + 1 } else { 0 };"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "deduper_observe_step", "category": "postcondition not satisfied"}]
+    },
+    "a_single_visit_is_decayed": {
+      "defect": "A state visited once loses its full weight.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "    if visit_count <= 1 {", "replace": "    if visit_count < 1 {"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "deduper_weight_kind", "category": "postcondition not satisfied"}]
+    },
+    "a_state_past_the_ceiling_is_only_decayed": {
+      "defect": "A state past its visit ceiling still gets a decayed weight.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "        DeduperWeightKind::Suppressed\n", "replace": "        DeduperWeightKind::Decayed\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "deduper_weight_kind", "category": "postcondition not satisfied"}]
+    },
+    "an_overfull_deduper_evicts_nothing": {
+      "defect": "Only a deduper exactly at capacity evicts, so an overfull one keeps growing.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "pub fn deduper_should_evict(tracked: usize, max_entries: usize) -> bool {\n    tracked >= max_entries", "replace": "pub fn deduper_should_evict(tracked: usize, max_entries: usize) -> bool {\n    tracked == max_entries"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "deduper_should_evict", "category": "postcondition not satisfied"}]
+    },
+    "a_first_maximum_is_an_improvement": {
+      "defect": "The first maximum is reported as better than an earlier one.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "pub fn extremity_max_step(prev: Option<i64>, candidate: i64) -> ExtremityUpdate {\n    match prev {\n        None => ExtremityUpdate::Initial,", "replace": "pub fn extremity_max_step(prev: Option<i64>, candidate: i64) -> ExtremityUpdate {\n    match prev {\n        None => ExtremityUpdate::Improved,"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "extremity_max_step", "category": "postcondition not satisfied"}]
+    },
+    "a_first_minimum_is_an_improvement": {
+      "defect": "The first minimum is reported as better than an earlier one.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "pub fn extremity_min_step(prev: Option<i64>, candidate: i64) -> ExtremityUpdate {\n    match prev {\n        None => ExtremityUpdate::Initial,", "replace": "pub fn extremity_min_step(prev: Option<i64>, candidate: i64) -> ExtremityUpdate {\n    match prev {\n        None => ExtremityUpdate::Improved,"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "extremity_min_step", "category": "postcondition not satisfied"}]
+    },
+    "a_lower_value_improves_the_maximum": {
+      "defect": "A maximum improves when the candidate is lower.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "if candidate > p {", "replace": "if candidate < p {"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "extremity_max_step", "category": "postcondition not satisfied"}]
+    },
+    "a_higher_value_improves_the_minimum": {
+      "defect": "A minimum improves when the candidate is higher.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "if candidate < p {", "replace": "if candidate > p {"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "extremity_min_step", "category": "postcondition not satisfied"}]
+    },
+    "a_corpus_at_its_cap_is_truncated": {
+      "defect": "A corpus that exactly fills its cap is truncated.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "    max_entries > 0 && len > max_entries\n", "replace": "    max_entries > 0 && len >= max_entries\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "corpus_should_truncate", "category": "postcondition not satisfied"}]
+    },
+    "a_mutation_slot_lies_past_the_table": {
+      "defect": "A mutation index maps to a slot past the seven mutations.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "    idx % 7\n", "replace": "    idx % 8\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "fault_mutation_slot", "category": "postcondition not satisfied"}]
+    },
+    "a_space_is_not_json_whitespace": {
+      "defect": "A space is not skipped as JSON whitespace.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "pub fn is_json_whitespace(b: u8) -> bool {\n    b == b' ' || b == b'\\t' || b == b'\\n' || b == b'\\r'\n}", "replace": "pub fn is_json_whitespace(b: u8) -> bool {\n    b == b'\\t' || b == b'\\n' || b == b'\\r'\n}"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "is_json_whitespace", "category": "postcondition not satisfied"}]
+    },
+    "a_tab_is_not_json_whitespace": {
+      "defect": "A tab is not skipped as JSON whitespace.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "pub fn is_json_whitespace(b: u8) -> bool {\n    b == b' ' || b == b'\\t' || b == b'\\n' || b == b'\\r'\n}", "replace": "pub fn is_json_whitespace(b: u8) -> bool {\n    b == b' ' || b == b'\\n' || b == b'\\r'\n}"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "is_json_whitespace", "category": "postcondition not satisfied"}]
+    },
+    "a_newline_is_not_json_whitespace": {
+      "defect": "A newline is not skipped as JSON whitespace.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "pub fn is_json_whitespace(b: u8) -> bool {\n    b == b' ' || b == b'\\t' || b == b'\\n' || b == b'\\r'\n}", "replace": "pub fn is_json_whitespace(b: u8) -> bool {\n    b == b' ' || b == b'\\t' || b == b'\\r'\n}"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "is_json_whitespace", "category": "postcondition not satisfied"}]
+    },
+    "a_comma_does_not_end_a_json_value": {
+      "defect": "A skipped JSON value runs through the comma after it.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "pub fn is_json_value_delimiter(b: u8) -> bool {\n    b == b',' || ", "replace": "pub fn is_json_value_delimiter(b: u8) -> bool {\n    "}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "is_json_value_delimiter", "category": "postcondition not satisfied"}]
+    },
+    "a_brace_does_not_end_a_json_value": {
+      "defect": "A skipped JSON value runs through the brace that closes its object.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "pub fn is_json_value_delimiter(b: u8) -> bool {\n    b == b',' || b == b'}' || ", "replace": "pub fn is_json_value_delimiter(b: u8) -> bool {\n    b == b',' || "}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "is_json_value_delimiter", "category": "postcondition not satisfied"}]
+    },
+    "whitespace_does_not_end_a_json_value": {
+      "defect": "A skipped JSON value runs through the whitespace after it.",
+      "mutate": [{"file": "rust/crates/guidance/src/guidance_step.rs", "find": "pub fn is_json_value_delimiter(b: u8) -> bool {\n    b == b',' || b == b'}' || b == b']' || is_json_whitespace(b)", "replace": "pub fn is_json_value_delimiter(b: u8) -> bool {\n    b == b',' || b == b'}' || b == b']'"}],
+      "expect": [{"file": "rust/crates/guidance/src/guidance_step.rs", "function": "is_json_value_delimiter", "category": "postcondition not satisfied"}]
+    },
+    "the_replay_sample_is_not_mixed": {
+      "defect": "The replay sample takes the high bits of the raw seed, so small seeds are always chosen.",
+      "mutate": [{"file": "rust/crates/guidance/src/replay/replay_step.rs", "find": "    let mixed = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15u64);", "replace": "    let mixed = seed;"}],
+      "expect": [{"file": "rust/crates/guidance/src/replay/replay_step.rs", "function": "replay_fraction", "category": "postcondition not satisfied"}]
+    },
+    "the_replay_sample_is_inverted": {
+      "defect": "Replay takes the seeds at or above the cutoff.",
+      "mutate": [{"file": "rust/crates/guidance/src/replay/replay_step.rs", "find": "    replay_fraction(seed) < cutoff", "replace": "    replay_fraction(seed) >= cutoff"}],
+      "expect": [{"file": "rust/crates/guidance/src/replay/replay_step.rs", "function": "replay_selected", "category": "postcondition not satisfied"}]
+    },
+    "the_cuts_stop_short_of_single_steps": {
+      "defect": "Past half the length, the cuts of a plan get no finer.",
+      "mutate": [{"file": "rust/crates/guidance/src/replay/replay_step.rs", "find": "{ parts * 2 } else { len }", "replace": "{ parts * 2 } else { parts }"}],
+      "expect": [{"file": "rust/crates/guidance/src/replay/replay_step.rs", "function": "ddmin_next_parts", "category": "postcondition not satisfied"}]
+    },
+    "the_halves_of_an_odd_bucket_overlap": {
+      "defect": "Both halves of an odd bucket hold its middle step.",
+      "mutate": [{"file": "rust/crates/guidance/src/replay/replay_step.rs", "find": "    let right = width - left;", "replace": "    let right = left;"}],
+      "expect": [{"file": "rust/crates/guidance/src/replay/replay_step.rs", "function": "ddmin_bisect", "category": "postcondition not satisfied"}]
+    },
+    "one_trial_past_the_budget": {
+      "defect": "A reduction runs one trial past its budget.",
+      "mutate": [{"file": "rust/crates/guidance/src/replay/replay_step.rs", "find": "    max_trials != 0 && trials >= max_trials\n", "replace": "    max_trials != 0 && trials > max_trials\n"}],
+      "expect": [{"file": "rust/crates/guidance/src/replay/replay_step.rs", "function": "ddmin_trials_exhausted", "category": "postcondition not satisfied"}]
+    },
     "w9_we_audits_names": {
       "defect": "Finds an id that the list does not hold.",
       "mutate": [{"file": "rust/crates/erasure/src/audits.rs", "find": "        read += 1;\n    }\n    false\n}", "replace": "        read += 1;\n    }\n    true\n}"}],

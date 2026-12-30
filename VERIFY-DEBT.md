@@ -890,6 +890,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require named probes and lookups in keyed_index and challenge 44 guidance and lookup decisions (2026-12-30)** Central verification remains pending for `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `keyed_index` and `w9_we_steps`.
+  Confirm the baseline proves `probe_named` and `lookup_named`, and each new control fails only the named function's postcondition.
+
 - [ ] **test(bindings): require publication in replica_turn and challenge 24 replica decisions (2026-12-30)** Central verification remains pending for `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `replica_turn` and `replica_publication`.
   Confirm the last-turn mutation fails the no-writer assertion and each other new control fails its named postcondition.
 
