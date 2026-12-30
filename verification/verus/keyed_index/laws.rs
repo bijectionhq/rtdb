@@ -2,7 +2,7 @@
 
 use crate::{
     id::Iid,
-    keyed::{Ascending, Contained, EmptyGroup, Grouped, Lent, Members, Ordered, Rows, Shown, Stored, between, set_enter, set_leave, set_probe, stored_key, stored_pair},
+    keyed::{Asked, Ascending, Contained, EmptyGroup, Grouped, Lent, Members, Ordered, Rows, Shown, Stored, between, set_enter, set_leave, set_probe, stored_key, stored_pair},
     keyed_index::{Noted, asked_by, least_times, list_under, listed, no_empty_list, notes, reaches, relist, renote, requested, supplied},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,6 +26,68 @@ fn first_marked<'a, K: Ordered, M: Ascending<K, bool>>(
     map.first_where(after, through, |_key: &K, marked: &bool| -> (hit: bool)
         ensures hit == *marked
     { *marked })
+}
+
+/// A scan and a point lookup must agree even if the predicate skips earlier rows.
+fn marked_lookup<K: Ordered, M: Ascending<K, bool>>(
+    map: &M, after: Option<&K>, through: Option<&K>,
+) -> (out: Option<bool>)
+    ensures
+        out is Some ==> out == Some(true),
+        (out is Some) == (exists|k: K| #[trigger] map.held(k) == Some(true) && between(after, through, k)),
+{
+    match first_marked(map, after, through) {
+        Some((key, _)) => {
+            assert(map.held(*key) == Some(true) && between(after, through, *key));
+            match map.get(key) { Some(value) => Some(*value), None => None }
+        },
+        None => None,
+    }
+}
+
+/// A temporary replacement returns its own payload and restores every prior observation.
+fn temporary_entry<K: Copy, V: Copy, M: Rows<K, V>>(
+    map: &mut M, key: K, value: V,
+) -> (out: (Option<V>, Option<V>))
+    ensures
+        out == (old(map).held(key), Some(value)),
+        forall|k: K| #[trigger] final(map).held(k) == old(map).held(k),
+{
+    let saved = match map.get(&key) { Some(v) => Some(*v), None => None };
+    map.set(key, value);
+    let removed = map.take(&key);
+    if let Some(prior) = saved { map.set(key, prior); }
+    (saved, removed)
+}
+
+/// Insertion and removal must agree with the point probe on both sides of the edit.
+fn probe_member<T: Copy, S: Asked<T> + Members<T>>(set: &mut S, item: T)
+    -> (out: (bool, bool, bool, bool))
+    ensures
+        out == (old(set).has(item), !old(set).has(item), true, true),
+        forall|t: T| #[trigger] final(set).has(t) == (t != item && old(set).has(t)),
+{
+    let before = set.holds(&item);
+    let fresh = set.enter(item);
+    let during = set.holds(&item);
+    let removed = set.leave(&item);
+    (before, fresh, during, removed)
+}
+
+/// A duplicate insertion cannot leave a second copy after the sole member is removed.
+fn singleton_cycle<T: Copy, S: Grouped<T>>(item: T) -> (out: (bool, bool, bool, bool, bool))
+    ensures out == (true, false, false, true, true),
+{
+    let mut group = S::none();
+    let first = group.enter(item);
+    let again = group.enter(item);
+    assert(group.has(item));
+    let empty_after_insert = group.is_none();
+    let last = group.leave(&item);
+    proof {
+        assert forall|t: T| !#[trigger] group.has(t) by {}
+    }
+    (first, again, empty_after_insert, last, group.is_none())
 }
 
 proof fn database_numbers_are_ordered()

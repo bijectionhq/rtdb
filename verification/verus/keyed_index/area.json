@@ -1007,6 +1007,10 @@
     "proof::keyed::oracle::snapshot_slot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::alias_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::seeded_pairs": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::laws::marked_lookup": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::temporary_entry": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::probe_member": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::singleton_cycle": "verification/verus/keyed_index/laws.rs",
     "proof::laws::first_marked": "verification/verus/keyed_index/laws.rs",
     "proof::laws::persistent_membership": "verification/verus/keyed_index/laws.rs",
     "proof::laws::persistent_empty": "verification/verus/keyed_index/laws.rs",
@@ -1331,6 +1335,66 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "marked_lookup_drops_hit": {
+      "defect": "Discard a point lookup after a successful scan.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "match map.get(key) { Some(value) => Some(*value), None => None }", "replace": "None"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "marked_lookup", "category": "postcondition not satisfied"}]
+    },
+    "marked_lookup_reverses_cuts": {
+      "defect": "Scan the opposite interval before probing the key.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "match first_marked(map, after, through) {", "replace": "match first_marked(map, through, after) {"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "marked_lookup", "category": "postcondition not satisfied"}]
+    },
+    "temporary_entry_forgets_prior": {
+      "defect": "Treat an existing key as absent during restoration.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "let saved = match map.get(&key) { Some(v) => Some(*v), None => None };", "replace": "let saved: Option<V> = None;"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "temporary_entry", "category": "postcondition not satisfied"}]
+    },
+    "temporary_entry_skips_write": {
+      "defect": "Take the prior payload instead of installing the temporary one.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "    map.set(key, value);\n    let removed = map.take(&key);", "replace": "    let removed = map.take(&key);"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "temporary_entry", "category": "postcondition not satisfied"}]
+    },
+    "temporary_entry_leaves_value": {
+      "defect": "Read the temporary payload without removing it on a fresh key.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "let removed = map.take(&key);", "replace": "let removed = match map.get(&key) { Some(v) => Some(*v), None => None };"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "temporary_entry", "category": "postcondition not satisfied"}]
+    },
+    "probe_member_after_insertion": {
+      "defect": "Report the new membership as the previous one.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "(before, fresh, during, removed)", "replace": "(during, fresh, during, removed)"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "probe_member", "category": "postcondition not satisfied"}]
+    },
+    "probe_member_duplicate_bit": {
+      "defect": "Report the second insertion bit for the first attempt.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "let fresh = set.enter(item);", "replace": "set.enter(item);\n    let fresh = set.enter(item);"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "probe_member", "category": "postcondition not satisfied"}]
+    },
+    "probe_member_skips_removal": {
+      "defect": "Report presence without deleting the item.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "let removed = set.leave(&item);", "replace": "let removed = set.holds(&item);"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "probe_member", "category": "postcondition not satisfied"}]
+    },
+    "singleton_cycle_prepopulated": {
+      "defect": "Start the empty group with the requested item already present.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "let mut group = S::none();", "replace": "let mut group = S::none();\n    group.enter(item);"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "singleton_cycle", "category": "postcondition not satisfied"}]
+    },
+    "singleton_cycle_duplicate_fresh": {
+      "defect": "Report the first insertion bit again on a duplicate.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "let again = group.enter(item);", "replace": "let again = first;"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "singleton_cycle", "category": "postcondition not satisfied"}]
+    },
+    "singleton_cycle_repeated_removal": {
+      "defect": "Report a second removal of the last member.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "let last = group.leave(&item);", "replace": "group.leave(&item);\n    let last = group.leave(&item);"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "singleton_cycle", "category": "postcondition not satisfied"}]
+    },
+    "singleton_cycle_stale_emptiness": {
+      "defect": "Reuse the emptiness observation from before deletion.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "last, group.is_none())", "replace": "last, empty_after_insert)"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "singleton_cycle", "category": "postcondition not satisfied"}]
+    },
     "lent_bytes_gain_terminator": {
       "defect": "Append a zero byte to the borrowed key's promised name.",
       "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "ensures name@ == key@,", "replace": "ensures name@ == key@.push(0u8),"}],
