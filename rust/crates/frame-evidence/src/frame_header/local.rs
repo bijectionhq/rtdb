@@ -38,8 +38,7 @@ pub const LOCAL_CELL: &str = "rtdb-embedded";
 pub fn is_local_cell(cell: &ClusterId) -> bool { cell.as_str() == LOCAL_CELL }
 
 /// Where a local frame stands: at the start of its segment, or behind a decision.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LocalPlace {
     /// The first frame of a segment. It names the version that the segment begins from, and the ordinal that it goes on from.
@@ -49,8 +48,7 @@ pub enum LocalPlace {
 
 /// The public facts of a local frame. By construction a submit has ordinal 0, a register any, and every other decision a
 /// later one.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct LocalHeader {
     segment: SegmentId,

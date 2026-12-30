@@ -19,6 +19,10 @@ pub mod record_field;
 pub mod codec;
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
+#[path = "../../../rust/crates/scalar/src/lawful_keys.rs"]
+mod lawful_keys;
+#[path = "../../../rust/crates/scalar/src/timestamp_order.rs"]
+mod timestamp_order;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
@@ -38,7 +42,7 @@ mod carried {
     pub struct IdleRound(pub Vec<u8>);
     pub struct SegmentHeader(pub Vec<u8>);
 
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct SegmentId(pub u128);
 
     pub struct ClusterId(pub String);
