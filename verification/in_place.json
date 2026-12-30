@@ -163914,46 +163914,46 @@
           "replace": "Err(_) => Ok(admission),",
           "defect": "Release an admission after its attachment has moved."
         },
-        "session_refuses_attached_admission": {
+        "session_skips_attachment_check": {
           "function": "rtdb_session::admission::release_step::attached_admission",
           "file": "rust/crates/session/src/admission/release_step.rs",
-          "find": "check is Ok ==> out == Ok(admission),",
-          "replace": "check is Ok ==> out is Err,",
-          "defect": "Require a refusal after the attachment check succeeds."
+          "find": "match check(&admission) {",
+          "replace": "match Ok::<(), E>(()) {",
+          "defect": "Release the admission without checking its attachment."
         },
         "session_substitutes_attached_admission": {
           "function": "rtdb_session::admission::release_step::attached_admission",
           "file": "rust/crates/session/src/admission/release_step.rs",
-          "find": "check is Ok ==> out == Ok(admission),",
-          "replace": "check is Ok ==> out matches Ok(released) && released != admission,",
+          "find": "Ok(released) => released == admission &&",
+          "replace": "Ok(released) => released != admission &&",
           "defect": "Require the released admission to differ from the one whose attachment was checked."
         },
         "session_changes_attachment_refusal": {
           "function": "rtdb_session::admission::release_step::attached_admission",
           "file": "rust/crates/session/src/admission/release_step.rs",
-          "find": "check matches Err(reason) ==> out == Err(reason),",
-          "replace": "check matches Err(reason) ==> out != Err(reason),",
-          "defect": "Require a different refusal from the one returned by the attachment check."
+          "find": "Err(reason) => call_ensures(check, (&admission,), Err::<(), E>(reason)),",
+          "replace": "Err(reason) => !call_ensures(check, (&admission,), Err::<(), E>(reason)),",
+          "defect": "Deny that the attachment check returned the refusal given to the caller."
         },
         "session_replica_grant_defect": {
           "function": "rtdb_session::admission::release_step::replica_grant",
           "file": "rust/crates/session/src/admission/release_step.rs",
-          "find": "Ok(authority) => Some(authority),",
-          "replace": "Ok(_) => None,",
-          "defect": "Refuse even a successful replica grant."
+          "find": "Err(_) => Err(conceal()),",
+          "replace": "Err(reason) => Err(reason),",
+          "defect": "Disclose the underlying reason for a replica refusal."
         },
         "session_exposes_refused_replica_grant": {
           "function": "rtdb_session::admission::release_step::replica_grant",
           "file": "rust/crates/session/src/admission/release_step.rs",
-          "find": "grant is Err <==> out is None,",
-          "replace": "grant is Err ==> out is Some,",
+          "find": "Err(_) => out matches Err(hidden) && call_ensures(conceal, (), hidden),",
+          "replace": "Err(_) => out is Ok,",
           "defect": "Require authority to be released even when the replica grant was refused."
         },
         "session_substitutes_replica_authority": {
           "function": "rtdb_session::admission::release_step::replica_grant",
           "file": "rust/crates/session/src/admission/release_step.rs",
-          "find": "grant matches Ok(authority) ==> out == Some(authority),",
-          "replace": "grant matches Ok(authority) ==> out != Some(authority),",
+          "find": "Ok(authority) => out == Ok(authority),",
+          "replace": "Ok(authority) => out != Ok(authority),",
           "defect": "Require released authority to differ from the successful replica grant."
         },
         "session_after_cancel_defect": {
@@ -163980,15 +163980,15 @@
         "session_substitutes_pending_future": {
           "function": "rtdb_session::statement_time::poll_step::after_cancel",
           "file": "rust/crates/session/src/statement_time/poll_step.rs",
-          "find": "future == pending && call_ensures(cancel, (work,), ()),",
-          "replace": "future != pending && call_ensures(cancel, (work,), ()),",
+          "find": "None => out == Err(pending) &&",
+          "replace": "None => out != Err(pending) &&",
           "defect": "Require settlement to poll a different future after cancellation."
         },
         "session_substitutes_finished_value": {
           "function": "rtdb_session::statement_time::poll_step::after_cancel",
           "file": "rust/crates/session/src/statement_time/poll_step.rs",
-          "find": "Ok(StepEnd::Finished(value)) => completed == Some(value),",
-          "replace": "Ok(StepEnd::Finished(value)) => completed != Some(value),",
+          "find": "Some(value) => out == Ok(StepEnd::Finished(value)),",
+          "replace": "Some(value) => out != Ok(StepEnd::Finished(value)),",
           "defect": "Require a finished step to return a different value from the one that won the race."
         },
         "an_idle_session_counts_as_interrupted": {

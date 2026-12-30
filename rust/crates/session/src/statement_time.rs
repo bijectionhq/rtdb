@@ -113,6 +113,19 @@ mod tests {
 
     const LIMIT: Duration = Duration::from_secs(5);
 
+    #[test]
+    fn only_a_pending_step_is_cancelled_and_returned_for_settlement() {
+        let work = CancellationToken::new();
+        let finished = poll_step::after_cancel(Some(7), std::future::ready(7), &work, CancellationToken::cancel);
+        assert!(matches!(finished, Ok(StepEnd::Finished(7))));
+        assert!(!work.is_cancelled());
+
+        let step = work.cancelled();
+        let pending = poll_step::after_cancel(None::<()>, &step, &work, CancellationToken::cancel);
+        assert!(work.is_cancelled());
+        assert!(matches!(pending, Err(original) if std::ptr::eq(original, &step)));
+    }
+
     /// Runs `test` on a clock that moves only while everything waits.
     fn on_virtual_time<F: Future<Output = ()>>(test: impl FnOnce(Arc<dyn Monotonic>) -> F) {
         let host = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();

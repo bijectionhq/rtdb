@@ -26145,7 +26145,7 @@ rust/crates/served/src/served.rs	open_databases	shell	copies the open databases 
 rust/crates/served/src/served.rs	serve	shell	Verifies the packet, checks the database and cursor with served_step::accepts_receipt and forwards the claim to keep.
 rust/crates/served/src/served/ledger.rs	open	shell	Scans the ordered map from the first to the last epoch of the requested database and projects tails with Row::open.
 rust/crates/served/src/served/ledger.rs	open_databases	shell	Projects database IDs from rows selected by Row::open and deduplicates adjacent IDs in map order.
-rust/crates/session/src/admission.rs	admit_database	shell	Checks the authorized attachment and passes the result to attached_admission before release.
+rust/crates/session/src/admission.rs	admit_database	shell	Passes the admission and check_still_attached to attached_admission for release.
 rust/crates/session/src/admission.rs	admit_exact_replica	shell	Checks replica_start and replica_tenant before replica_access selects the grant source and replica_grant conceals its refusals.
 rust/crates/session/src/admission.rs	admitted_write	shell	Checks attachment and passes the authorization result and original write to authorized_request.
 rust/crates/session/src/admission.rs	advanced	shell	Passes the current capability and attachment scope through advance_scope before advancing the permit.

@@ -116,10 +116,20 @@
       "mutate": [{"file": "rust/crates/session/src/admission/release_step.rs", "find": "Err(reason) => Err(reason),", "replace": "Err(_) => Ok(admission),"}],
       "expect": [{"file": "rust/crates/session/src/admission/release_step.rs", "function": "attached_admission", "category": "postcondition not satisfied"}]
     },
-    "discard_replica_authority": {
-      "defect": "Conceal a successful grant along with refusals.",
-      "mutate": [{"file": "rust/crates/session/src/admission/release_step.rs", "find": "Ok(authority) => Some(authority),", "replace": "Ok(_) => None,"}],
+    "skip_attachment_check": {
+      "defect": "Release an admission without asking whether it is still attached.",
+      "mutate": [{"file": "rust/crates/session/src/admission/release_step.rs", "find": "match check(&admission) {", "replace": "match Ok::<(), E>(()) {"}],
+      "expect": [{"file": "rust/crates/session/src/admission/release_step.rs", "function": "attached_admission", "category": "postcondition not satisfied"}]
+    },
+    "reveal_replica_refusal": {
+      "defect": "Expose the original replica refusal instead of the public denial.",
+      "mutate": [{"file": "rust/crates/session/src/admission/release_step.rs", "find": "Err(_) => Err(conceal()),", "replace": "Err(reason) => Err(reason),"}],
       "expect": [{"file": "rust/crates/session/src/admission/release_step.rs", "function": "replica_grant", "category": "postcondition not satisfied"}]
+    },
+    "repoll_finished_step": {
+      "defect": "Send the future back for settlement after it already returned its result.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/poll_step.rs", "find": "Some(end) => Ok(end),", "replace": "Some(_) => Err(pending),"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/poll_step.rs", "function": "after_cancel", "category": "postcondition not satisfied"}]
     },
     "settle_without_cancelling": {
       "defect": "Return the pending future without requesting cancellation.",

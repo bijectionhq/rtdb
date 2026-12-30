@@ -119,8 +119,7 @@ impl ServiceAdmission {
         let authority = authorize_principal(principal, database, right, node.now())?;
         let receipt_namespace = principal.receipt_owner().into_bytes();
         let admitted = Admitted { ports: Ports { database, node, principal, cancellation }, authority, receipt_namespace };
-        let check = admitted.check_still_attached();
-        release_step::attached_admission(admitted, check)
+        release_step::attached_admission(admitted, Admitted::check_still_attached)
     }
 
     pub fn admit_exact_replica<'a>(
@@ -139,7 +138,7 @@ impl ServiceAdmission {
         } else {
             principal.authorize_scoped(&target.database, Right::Read).map(DatabaseAdmission::Configured)
         };
-        let authority = release_step::replica_grant(grant).ok_or_else(catalog_not_admitted)?;
+        let authority = release_step::replica_grant(grant, catalog_not_admitted)?;
         Ok(ReplicaAdmission { principal, database: &target.database, node: &self.node, authority })
     }
 
@@ -353,6 +352,28 @@ fn confirm_transact_reply(receipt: NativeReceipt, check_attachment: impl FnOnce(
 
 fn interrupted() -> Anomaly {
     Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The request was cancelled")
+}
+
+#[cfg(test)]
+#[test]
+fn attachment_release_checks_the_returned_grant_and_preserves_a_refusal() {
+    let mut checked = None;
+    let released = release_step::attached_admission(String::from("grant"), |grant| {
+        checked = Some(grant.clone());
+        Ok::<(), ()>(())
+    });
+    assert_eq!(released.unwrap(), checked.unwrap());
+    assert_eq!(release_step::attached_admission(7, |_| Err("detached")), Err("detached"));
+}
+
+#[cfg(test)]
+#[test]
+fn replica_release_conceals_only_refusals() {
+    let grant = release_step::replica_grant(Ok::<_, &str>(7), || panic!("successful grant was concealed"));
+    assert_eq!(grant, Ok(7));
+    for reason in ["wrong birth", "missing right"] {
+        assert_eq!(release_step::replica_grant::<u8, _, _>(Err(reason), || "denied"), Err("denied"));
+    }
 }
 
 #[cfg(test)]

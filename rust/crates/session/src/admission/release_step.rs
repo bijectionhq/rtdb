@@ -1,26 +1,32 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// An attachment refusal belongs to this caller and must reach it unchanged.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    check is Ok ==> out == Ok(admission),
-    check matches Err(reason) ==> out == Err(reason),
+/// Check the very admission that will be released and preserve its own refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(check, (&admission,)),
+    ensures match out {
+        Ok(released) => released == admission && call_ensures(check, (&admission,), Ok::<(), E>(())),
+        Err(reason) => call_ensures(check, (&admission,), Err::<(), E>(reason)),
+    },
 ))]
-pub(super) fn attached_admission<A, E>(admission: A, check: Result<(), E>) -> Result<A, E> {
-    match check {
+pub(super) fn attached_admission<A, E, F: FnOnce(&A) -> Result<(), E>>(admission: A, check: F) -> Result<A, E> {
+    match check(&admission) {
         Ok(()) => Ok(admission),
         Err(reason) => Err(reason),
     }
 }
 
 /// A replica lookup conceals every refusal and preserves the exact granted authority.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    grant is Err <==> out is None,
-    grant matches Ok(authority) ==> out == Some(authority),
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires grant is Err ==> call_requires(conceal, ()),
+    ensures match grant {
+        Ok(authority) => out == Ok(authority),
+        Err(_) => out matches Err(hidden) && call_ensures(conceal, (), hidden),
+    },
 ))]
-pub(super) fn replica_grant<A, E>(grant: Result<A, E>) -> Option<A> {
+pub(super) fn replica_grant<A, E, F: FnOnce() -> E>(grant: Result<A, E>, conceal: F) -> Result<A, E> {
     match grant {
-        Ok(authority) => Some(authority),
-        Err(_) => None,
+        Ok(authority) => Ok(authority),
+        Err(_) => Err(conceal()),
     }
 }
