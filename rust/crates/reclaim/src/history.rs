@@ -21,9 +21,8 @@ use {
 mod history_step;
 
 /// Read refusal returned by [`check_history_floor`].
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 // lean-link: reclaim_kernel
 pub enum Refusal {
     BelowFloor { floor: u64 },

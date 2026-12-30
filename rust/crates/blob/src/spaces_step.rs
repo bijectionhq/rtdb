@@ -30,9 +30,8 @@ pub fn upload_token_in_mount(has_prefix: bool) -> bool {
 }
 
 /// Selection of the physical prefix used to list a mounted space.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListPrefixMode {
     MountRoot,
     Subprefix,
@@ -120,9 +119,8 @@ pub(crate) fn pending_generation(prefix: &[u8], bytes: &[u8]) -> Option<u64> {
     Some(generation)
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Resume {
     Reuse,
     Replace,

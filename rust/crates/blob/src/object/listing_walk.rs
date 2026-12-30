@@ -33,9 +33,8 @@ pub struct ListingWalk {
 }
 
 /// The provider named an empty place or one that the walk was at before, or gave a page after the last one.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Astray;
 
 #[cfg(verus_keep_ghost)]

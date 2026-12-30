@@ -6,8 +6,7 @@ use vstd::prelude::*;
 
 /// Outcome of a single-send conditional tagged delete (`BlobStore::delete_tagged`).
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeleteOutcome {
     /// The object matched `tag` and was removed by this call.
     Deleted,

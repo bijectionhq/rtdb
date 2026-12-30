@@ -15,21 +15,18 @@ use rtdb_blob::{Observed, ReadSince};
 use vstd::prelude::*;
 
 /// What a complete list of the claims says of one keyring.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RingClaims { others: bool, answered: Observed }
 
 /// What one look at the storage told.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Look { Found, Absent, NotKnown }
 
 /// What was found of one object that the keyring names.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NameEvidence {
     /// The store answered that it holds no such object. The keyring does not open it, or nobody needs it and its name takes no
     /// upload any more.
@@ -49,9 +46,8 @@ pub enum NameEvidence {
 }
 
 /// Why the keyring stays, and so what it waits for. A number is the place of the name in the keyring.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RingKept {
     /// Another upload under the keyring has a claim.
     Claimed,
@@ -77,8 +73,8 @@ pub enum RingKept {
 /// fn twice(ended: rtdb_reclaim::RingEnded) -> (rtdb_reclaim::RingEnded, rtdb_reclaim::RingEnded) { (ended, ended) }
 /// ```
 #[must_use]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct RingEnded(());
 
 #[cfg(verus_keep_ghost)]

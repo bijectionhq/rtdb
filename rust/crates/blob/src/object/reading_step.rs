@@ -9,9 +9,8 @@ use vstd::prelude::*;
 use super::gathering::{Observed, ReadSince};
 
 /// Where a reading began and where it had ended. Only [`narrowed`] changes a place, and only to an earlier beginning.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Span {
     pub(super) since: ReadSince,
     pub(super) answered: Observed,

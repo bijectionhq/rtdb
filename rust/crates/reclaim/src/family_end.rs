@@ -43,9 +43,8 @@ pub enum FamilyEvidence {
 
 /// What the records of one listed member of a family say. An import writes its birth record before its root, and its end spends the
 /// id before it takes either of them.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MemberSeen {
     /// The id has ended for good.
     pub spent: bool,
@@ -58,9 +57,8 @@ pub struct MemberSeen {
 }
 
 /// Whether a family has another member that can still need its key.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OtherMember {
     Stands,
     /// The list changed while it was read, or a member began here and its other records are gone. A record that is absent isn't one
@@ -74,15 +72,13 @@ pub enum OtherMember {
 /// ```compile_fail,E0451
 /// fn made_up(listed: rtdb_blob::ReadSince) -> rtdb_reclaim::NobodyElse { rtdb_reclaim::NobodyElse { listed } }
 /// ```
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NobodyElse { listed: ReadSince }
 
 /// Why the lineage key stays.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FamilyKept {
     /// A database of the family can still be imported.
     ImportsOpen,

@@ -15,9 +15,8 @@ use vstd::prelude::*;
 /// This separates provider facts (whether THIS exact upload operation committed
 /// the occupying object) from content convergence (whether another operation
 /// placed identical immutable bytes at the key).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StagedUploadSettlement {
     /// The object is present, matches expected content, and carries this exact
     /// upload's operation identity: this upload committed.
@@ -131,9 +130,8 @@ pub(crate) fn operation_projection<T>(settlement: StagedUploadSettlement, landed
 
 /// Strength of the provider answer for one exact native handle.
 /// The caller checks identity before using either projection.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForkCancellation {
     /// Excludes every late transfer from this handle.
     Fenced,
@@ -171,9 +169,8 @@ impl ForkCancellation {
 /// upload is not confirmed [`Self::Committed`], the upload remains
 /// [`Self::Pending`] — never dismissing an unfenced handle that could still
 /// land late or resurrect an erased key.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CancelSettlement {
     /// This exact upload operation committed the expected immutable content.
     Committed,
@@ -254,9 +251,8 @@ pub(crate) fn recheck_after_cancel<E>(cancelled: &Result<ForkCancellation, E>) -
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Attachment {
     Answer(CancelSettlement),
     ReadBack,
