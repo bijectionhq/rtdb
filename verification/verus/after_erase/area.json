@@ -17,6 +17,26 @@
     "proof::laws::a_version_under_a_whole_erase_is_gone": "verification/verus/after_erase/laws.rs"
   },
   "controls": {
+    "erased_put_loses_mask": {
+      "defect": "Drop the erase mask before deciding whether to repeat a put.",
+      "mutate": [{"file": "verification/verus/after_erase/laws.rs", "find": "after_erase(gone, true, put)", "replace": "after_erase(gone, false, put)"}],
+      "expect": [{"file": "verification/verus/after_erase/laws.rs", "function": "an_erased_image_is_never_put_again", "category": "assertion failed"}]
+    },
+    "exact_erase_removes_slice": {
+      "defect": "Apply a whole key erase to a single erased version.",
+      "mutate": [{"file": "verification/verus/after_erase/laws.rs", "find": "after_erase(false, true, put)", "replace": "after_erase(true, true, put)"}],
+      "expect": [{"file": "verification/verus/after_erase/laws.rs", "function": "an_exactly_erased_version_keeps_covering_its_slice", "category": "assertion failed"}]
+    },
+    "surviving_put_read_as_delete": {
+      "defect": "Classify a surviving put as a delete.",
+      "mutate": [{"file": "verification/verus/after_erase/laws.rs", "find": "after_erase(false, false, true)", "replace": "after_erase(false, false, false)"}],
+      "expect": [{"file": "verification/verus/after_erase/laws.rs", "function": "a_readable_put_is_put_again", "category": "assertion failed"}]
+    },
+    "whole_erase_loses_scope": {
+      "defect": "Ignore the erase of the whole key when deciding slice coverage.",
+      "mutate": [{"file": "verification/verus/after_erase/laws.rs", "find": "after_erase(true, masked, put)", "replace": "after_erase(false, masked, put)"}],
+      "expect": [{"file": "verification/verus/after_erase/laws.rs", "function": "a_version_under_a_whole_erase_is_gone", "category": "assertion failed"}]
+    },
     "a_delete_is_put_as_an_image": {
       "defect": "The feed puts a delete as if it had a readable image.",
       "mutate": [{"file": "rust/crates/changes/src/changes/after_erase.rs", "find": "{ None } else { Some(put && !masked) }\n}", "replace": "{ None } else { Some(!masked) }\n}"}],

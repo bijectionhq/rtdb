@@ -18,6 +18,21 @@
     "proof::laws::a_judgement_of_another_head_is_made_again": "verification/verus/derived_step/laws.rs"
   },
   "controls": {
+    "missing_sketches_ignored": {
+      "defect": "Report missing sketches as present before judging the planning root.",
+      "mutate": [{"file": "verification/verus/derived_step/laws.rs", "find": "derived_step(true, true, root)", "replace": "derived_step(true, false, root)"}],
+      "expect": [{"file": "verification/verus/derived_step/laws.rs", "function": "missing_sketches_take_precedence", "category": "assertion failed"}]
+    },
+    "planning_root_assumed_current": {
+      "defect": "Assume every planning root still matches the published root.",
+      "mutate": [{"file": "verification/verus/derived_step/laws.rs", "find": "derived_step(true, false, root)", "replace": "derived_step(true, false, PlanningRoot::Same)"}],
+      "expect": [{"file": "verification/verus/derived_step/laws.rs", "function": "the_root_selects_the_next_step", "category": "assertion failed"}]
+    },
+    "stale_horizon_reused": {
+      "defect": "Compare the prepared horizon with itself after the horizon moves.",
+      "mutate": [{"file": "verification/verus/derived_step/laws.rs", "find": "keeps_judgement(true, prepared_horizon, horizon)", "replace": "keeps_judgement(true, prepared_horizon, prepared_horizon)"}],
+      "expect": [{"file": "verification/verus/derived_step/laws.rs", "function": "the_same_head_requires_the_same_horizon", "category": "assertion failed"}]
+    },
     "a_refused_record_is_judged_as_applied": {
       "defect": "A record that the catalog refused is judged as one that it took.",
       "mutate": [

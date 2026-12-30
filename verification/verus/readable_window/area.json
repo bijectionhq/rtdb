@@ -16,6 +16,21 @@
     "proof::laws::the_floor_trails_every_root": "verification/verus/readable_window/laws.rs"
   },
   "controls": {
+    "folded_window_discarded": {
+      "defect": "Discard the positive window stored by the fold.",
+      "mutate": [{"file": "verification/verus/readable_window/laws.rs", "find": "let window = readable_window_micros(window_micros);\n    assert(window == window_micros);", "replace": "let window = readable_window_micros(0);\n    assert(window == window_micros);"}],
+      "expect": [{"file": "verification/verus/readable_window/laws.rs", "function": "a_folded_window_is_kept", "category": "assertion failed"}]
+    },
+    "unset_means_one_microsecond": {
+      "defect": "Replace an unset window with one microsecond before applying the default.",
+      "mutate": [{"file": "verification/verus/readable_window/laws.rs", "find": "readable_window_micros(0)", "replace": "readable_window_micros(1)"}],
+      "expect": [{"file": "verification/verus/readable_window/laws.rs", "function": "an_unset_window_reads_as_the_default", "category": "assertion failed"}]
+    },
+    "floor_uses_raw_window": {
+      "defect": "Compute the floor from the raw window, allowing zero to reach the root.",
+      "mutate": [{"file": "verification/verus/readable_window/laws.rs", "find": "let window = readable_window_micros(window_micros);\n    assert(window > 0);", "replace": "let window = window_micros;\n    assert(window > 0);"}],
+      "expect": [{"file": "verification/verus/readable_window/laws.rs", "function": "the_floor_trails_every_root", "category": "assertion failed"}]
+    },
     "a_short_window_is_raised_to_the_default": {
       "defect": "A folded window shorter than the default reads as the default.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/retention/readable_window.rs", "find": "    if window_micros == 0 { DEFAULT", "replace": "    if window_micros < DEFAULT_WINDOW_MICROS { DEFAULT"}],

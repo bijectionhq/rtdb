@@ -18,6 +18,26 @@
     "proof::laws::a_whole_millisecond_is_paced_at_itself": "verification/verus/due_pacing/laws.rs"
   },
   "controls": {
+    "deadline_converted_twice": {
+      "defect": "Convert an already paced millisecond count from microseconds again.",
+      "mutate": [{"file": "verification/verus/due_pacing/laws.rs", "find": "a_timer_never_fires_before_its_deadline(at_micros: i64) {\n    let millis = pacing_millis(at_micros);", "replace": "a_timer_never_fires_before_its_deadline(at_micros: i64) {\n    let millis = pacing_millis(pacing_millis(at_micros));"}],
+      "expect": [{"file": "verification/verus/due_pacing/laws.rs", "function": "a_timer_never_fires_before_its_deadline", "category": "assertion failed"}]
+    },
+    "minimum_delay_of_two_millis": {
+      "defect": "Delay deadlines in the first millisecond until the second.",
+      "mutate": [{"file": "verification/verus/due_pacing/laws.rs", "find": "requires at_micros > 0,\n{\n    let millis = pacing_millis(at_micros);", "replace": "requires at_micros > 0,\n{\n    let millis = pacing_millis(if at_micros < 2000 { 2000 } else { at_micros });"}],
+      "expect": [{"file": "verification/verus/due_pacing/laws.rs", "function": "a_positive_deadline_is_paced_at_the_earliest_millisecond", "category": "assertion failed"}]
+    },
+    "past_deadline_forced_positive": {
+      "defect": "Clamp expired deadlines to one microsecond past the epoch.",
+      "mutate": [{"file": "verification/verus/due_pacing/laws.rs", "find": "let millis = pacing_millis(at_micros);\n    assert(millis == 0);", "replace": "let millis = pacing_millis(1);\n    assert(millis == 0);"}],
+      "expect": [{"file": "verification/verus/due_pacing/laws.rs", "function": "a_past_deadline_is_paced_at_zero", "category": "assertion failed"}]
+    },
+    "whole_millis_passed_as_micros": {
+      "defect": "Pass whole milliseconds to the timer without converting them to microseconds.",
+      "mutate": [{"file": "verification/verus/due_pacing/laws.rs", "find": "pacing_millis(millis * 1000)", "replace": "pacing_millis(millis)"}],
+      "expect": [{"file": "verification/verus/due_pacing/laws.rs", "function": "a_whole_millisecond_is_paced_at_itself", "category": "assertion failed"}]
+    },
     "a_past_deadline_is_paced_before_the_epoch": {
       "defect": "A deadline before the epoch is paced at a negative time.",
       "mutate": [{"file": "rust/crates/cell/src/dues/pacing.rs", "find": "        return 0;\n", "replace": "        return at_micros;\n"}],

@@ -27,6 +27,36 @@
     "proof::laws::absent_only_where_proved": "verification/verus/kind_summary/laws.rs"
   },
   "controls": {
+    "empty_flag_lost": {
+      "defect": "Ignore the empty column flag when looking up a kind.",
+      "mutate": [{"file": "verification/verus/kind_summary/laws.rs", "find": "kind_held(true, recorded, records_some, bounds)", "replace": "kind_held(false, recorded, records_some, bounds)"}],
+      "expect": [{"file": "verification/verus/kind_summary/laws.rs", "function": "an_empty_column_holds_nothing", "category": "assertion failed"}]
+    },
+    "reversed_kind_bounds": {
+      "defect": "Supply the greatest value as the lower bound and the least as the upper bound.",
+      "mutate": [{"file": "verification/verus/kind_summary/laws.rs", "find": "kind_held(false, true, records_some, Some((low, high)))", "replace": "kind_held(false, true, records_some, Some((high, low)))"}],
+      "expect": [{"file": "verification/verus/kind_summary/laws.rs", "function": "a_recorded_kind_holds_its_bounds", "category": "assertion failed"}]
+    },
+    "missing_bounds_become_zero": {
+      "defect": "Invent a zero interval for a recorded kind without bounds.",
+      "mutate": [{"file": "verification/verus/kind_summary/laws.rs", "find": "kind_held::<u64>(false, true, records_some, None)", "replace": "kind_held::<u64>(false, true, records_some, Some((0, 0)))"}],
+      "expect": [{"file": "verification/verus/kind_summary/laws.rs", "function": "a_recorded_kind_without_bounds_is_unbounded", "category": "assertion failed"}]
+    },
+    "another_kind_implies_presence": {
+      "defect": "Count a different recorded kind as evidence for the requested kind.",
+      "mutate": [{"file": "verification/verus/kind_summary/laws.rs", "find": "kind_held(false, false, true, bounds)", "replace": "kind_held(false, true, true, bounds)"}],
+      "expect": [{"file": "verification/verus/kind_summary/laws.rs", "function": "an_omitted_kind_beside_a_recorded_one_is_absent", "category": "assertion failed"}]
+    },
+    "blank_summary_claims_coverage": {
+      "defect": "Treat a summary with no recorded kinds as exhaustive.",
+      "mutate": [{"file": "verification/verus/kind_summary/laws.rs", "find": "kind_held(false, false, false, bounds)", "replace": "kind_held(false, false, true, bounds)"}],
+      "expect": [{"file": "verification/verus/kind_summary/laws.rs", "function": "a_summary_recording_no_kind_bounds_nothing", "category": "assertion failed"}]
+    },
+    "missing_bounds_imply_empty_column": {
+      "defect": "Infer that the column is empty whenever the kind lacks bounds.",
+      "mutate": [{"file": "verification/verus/kind_summary/laws.rs", "find": "kind_held(empty, recorded, records_some, bounds)", "replace": "kind_held(empty || bounds.is_none(), recorded, records_some, bounds)"}],
+      "expect": [{"file": "verification/verus/kind_summary/laws.rs", "function": "absent_only_where_proved", "category": "assertion failed"}]
+    },
     "matching_page_swaps_endpoints": {
       "defect": "The page skip applies each comparison to the opposite endpoint.",
       "mutate": [

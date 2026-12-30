@@ -30,6 +30,21 @@
     "proof::erase_notice::reaches_table": "rust/crates/changes/src/changes/erase_notice.rs"
   },
   "controls": {
+    "reader_loses_prior_visibility": {
+      "defect": "Forget that a reader who cannot read the row now may still hold it.",
+      "mutate": [{"file": "verification/verus/erase_notice/laws.rs", "find": "ErasedRow { reads, may_read, starts_empty: false, named }", "replace": "ErasedRow { reads, may_read: false, starts_empty: false, named }"}],
+      "expect": [{"file": "verification/verus/erase_notice/laws.rs", "function": "a_reader_who_may_hold_the_row_is_told", "category": "assertion failed"}]
+    },
+    "name_grants_visibility": {
+      "defect": "Grant a stranger visibility whenever the feed can name the row.",
+      "mutate": [{"file": "verification/verus/erase_notice/laws.rs", "find": "ErasedRow { reads: false, may_read: false, starts_empty, named }", "replace": "ErasedRow { reads: named, may_read: false, starts_empty, named }"}],
+      "expect": [{"file": "verification/verus/erase_notice/laws.rs", "function": "a_reader_who_never_could_read_the_row_learns_nothing", "category": "assertion failed"}]
+    },
+    "genesis_reader_holds_rows": {
+      "defect": "Treat a reader from genesis as a possible holder of existing rows.",
+      "mutate": [{"file": "verification/verus/erase_notice/laws.rs", "find": "ErasedRow { reads, may_read, starts_empty: true, named }", "replace": "ErasedRow { reads, may_read, starts_empty: false, named }"}],
+      "expect": [{"file": "verification/verus/erase_notice/laws.rs", "function": "a_reader_from_genesis_is_never_ended", "category": "assertion failed"}]
+    },
     "block_unrelated_restore": {
       "defect": "Block a restore even though no erase reads or may read its interval.",
       "mutate": [{"file": "verification/verus/erase_notice/laws.rs", "find": "PastRestore::new(starts_empty, erases);\n    assert(past is Some);", "replace": "PastRestore::new(starts_empty, erases);\n    assert(past is None);"}],

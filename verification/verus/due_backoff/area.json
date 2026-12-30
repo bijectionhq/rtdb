@@ -23,6 +23,21 @@
     "proof::laws::escalation_is_final": "verification/verus/due_backoff/laws.rs"
   },
   "controls": {
+    "first_failure_counted_twice": {
+      "defect": "Count the first failure twice when computing the initial delay.",
+      "mutate": [{"file": "verification/verus/due_backoff/laws.rs", "find": "backoff_factor(1, max_attempts)", "replace": "backoff_factor(2, max_attempts)"}],
+      "expect": [{"file": "verification/verus/due_backoff/laws.rs", "function": "the_first_retry_waits_the_initial_backoff", "category": "assertion failed"}]
+    },
+    "retry_reuses_previous_count": {
+      "defect": "Reuse the previous failure count for the next delay.",
+      "mutate": [{"file": "verification/verus/due_backoff/laws.rs", "find": "backoff_factor(attempts + 1, max_attempts)", "replace": "backoff_factor(attempts, max_attempts)"}],
+      "expect": [{"file": "verification/verus/due_backoff/laws.rs", "function": "each_failure_doubles_the_wait_until_the_cap", "category": "assertion failed"}]
+    },
+    "later_retry_restarts_count": {
+      "defect": "Reset the failure count on a later retry without a success.",
+      "mutate": [{"file": "verification/verus/due_backoff/laws.rs", "find": "backoff_factor(later, max_attempts)", "replace": "backoff_factor(0, max_attempts)"}],
+      "expect": [{"file": "verification/verus/due_backoff/laws.rs", "function": "a_later_attempt_never_waits_less", "category": "assertion failed"}]
+    },
     "a_kept_attempt_restarts_the_count": {
       "defect": "An attempt that is claimed or still waits clears the count of failures.",
       "mutate": [{"file": "rust/crates/cell/src/dues/backoff.rs", "find": "        FailureStep::Kept => prior,\n        FailureStep::Succeeded", "replace": "        FailureStep::Kept => 0,\n        FailureStep::Succeeded"}],
