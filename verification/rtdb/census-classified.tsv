@@ -6762,7 +6762,6 @@ rust/crates/cell/src/dues/due_store.rs	in_memory	shell	builds the store over reg
 rust/crates/cell/src/dues/due_store.rs	memory_over	shell	passes the system entropy and the secrets of memory media to on
 rust/crates/cell/src/dues/due_store.rs	new	shell	builds the store over the given registers with the secrets of memory media
 rust/crates/cell/src/dues/due_store.rs	on	shell	builds the store with empty timer state and no peers
-rust/crates/cell/src/dues/ledger.rs	ledger_says	shell	Passes the read and the declared ERASE_RETIRED code to ledger_step::ledger_answer.
 rust/crates/cell/src/dues/selected_move.rs	check	shell	Checks the route guard before asking MoveHead::selects and maps a negative answer to MOVE_CONFLICT.
 rust/crates/cell/src/dues/selected_move.rs	selects	shell	reads the head, and in the destination its control record, whose move the proved rule compares
 rust/crates/cell/src/dues/succession.rs	arm_newborn	shell	Passes the inherited expiry and index timers from history to the newborn queue.
@@ -6996,7 +6995,6 @@ rust/crates/cell/src/pool_reads.rs	not_bound	shell	names what an unknown name is
 rust/crates/cell/src/pool_reads.rs	open_parked_snapshot	shell	opens the view between observations and maps may_replay and replay_result to the read answer
 rust/crates/cell/src/pool_reads.rs	parked_snapshot	shell	reads the initial standing and log and passes an observed head to open_parked_snapshot
 rust/crates/cell/src/pool_reads.rs	peer_of	shell	resolves the writer that the head names within the budget
-rust/crates/cell/src/pool_reads.rs	reaches	shell	passes the database id and birth key to Coverage::admits
 rust/crates/cell/src/pool_reads.rs	reader	shell	takes the reader of follow; open callees: follow (this file)
 rust/crates/cell/src/pool_reads.rs	route_elsewhere	shell	gives the pool of a route to the step that decides whether it leads away
 rust/crates/cell/src/pool_reads.rs	scope	shell	opens the scope of a database
@@ -9756,10 +9754,8 @@ rust/crates/domain/src/pool/roster.rs	replace	shell	roster_changed decides; stor
 rust/crates/domain/src/pool/roster.rs	serves	shell	roster_serves decides; reads the entry of the pool
 rust/crates/domain/src/pool/roster.rs	serving	shell	charter_serves decides; collects the names
 rust/crates/domain/src/principal_revocation.rs	all_at	shell	copies each row under its principal, with the given value beside it
-rust/crates/domain/src/principal_revocation.rs	delta	shell	Forwards the rows from changes and turns its two refusals into unavailable anomalies.
 rust/crates/domain/src/principal_revocation.rs	deserialize	shell	reads a Uuid and takes its bytes
 rust/crates/domain/src/principal_revocation.rs	new	shell	The public UUID adapter passes the complete identity to identified_by and converts absence to an unavailable anomaly.
-rust/crates/domain/src/principal_revocation.rs	observe	shell	RevocationRows::take decides admission and preserves the first receipt. This maps Taken to the public result.
 rust/crates/domain/src/principal_revocation.rs	rows	shell	iterates the rows in the order of their principals
 rust/crates/domain/src/principal_revocation.rs	serialize	shell	writes the bytes as a Uuid
 rust/crates/domain/src/publication.rs	append	shell	staged-publication checks that the digest receives each field from header::frame in order followed by the complete name and part
@@ -9780,7 +9776,6 @@ rust/crates/domain/src/retry_identity.rs	deserialize	shell	reads each class thro
 rust/crates/domain/src/retry_identity.rs	new	shell	Forwards the borrowed bytes to checked_payload or the horizon and borrowed bytes to checked_nonce.
 rust/crates/domain/src/retry_identity.rs	partial_cmp	shell	hands on cmp
 rust/crates/domain/src/retry_identity.rs	perpetual	shell	hands the payload to PerpetualIdentity::new
-rust/crates/domain/src/retry_identity.rs	receipt	shell	Forwards the key, domain and principal to receipt::derived and translates ledger errors through identity_result.
 rust/crates/domain/src/retry_identity.rs	serialize	shell	writes the fields of each class
 rust/crates/domain/src/retry_identity/idempotency.rs	keyed	shell	hands the key to the class that its horizon names
 rust/crates/domain/src/retry_identity/idempotency.rs	new	shell	idempotency_step::is_key decides
@@ -12959,7 +12954,6 @@ rust/crates/fold-contract/src/obligations.rs	arm_index_activation	shell	Returns 
 rust/crates/fold-contract/src/obligations.rs	arm_restore	shell	forwards an invitation to the due reporter or returns the port's default response
 rust/crates/fold-contract/src/obligations.rs	arm_row_expiry	shell	forwards an invitation to the due reporter or returns the port's default response
 rust/crates/fold-contract/src/obligations.rs	derive	shell	maps the disposition and each recorded time to its duty; owed decides for the flags
-rust/crates/fold-contract/src/obligations.rs	owe_disposal	shell	records the earliest disposal using disposal_time and sooner
 rust/crates/fold-contract/src/obligations.rs	owe_erase	shell	records an open erase and its earliest deadline using sooner
 rust/crates/fold-contract/src/obligations.rs	record_adopted	shell	passes the call on with its own arguments
 rust/crates/fold-contract/src/obligations.rs	refuses_for_good	shell	forwards an invitation to the due reporter or returns the port's default response
@@ -13275,7 +13269,6 @@ rust/crates/fold-persisted/src/catalog_image/pages/read.rs	read_top	shell	gives 
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	recorded_pages	shell	passes the walk on
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	schedule_children	shell	reads one page; walk::schedule and walk::descend decide what follows
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	schedule_leaves	shell	takes the leaves from the cache or the page; walk::descend decides
-rust/crates/fold-persisted/src/catalog_image/pages/read.rs	series_reader	shell	Clones the page store into a series reader without retaining the head memory budget.
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	table	shell	looks a table up among the cached and the held
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	turn_over	shell	takes out what page_age::leaves names
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	walk_pages	shell	takes one task after another; walk orders them
@@ -13661,7 +13654,6 @@ rust/crates/fold-persisted/src/durable_roots.rs	image	shell	thin orchestration s
 rust/crates/fold-persisted/src/durable_roots.rs	imported	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	inherited_loss_version	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	inherits	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
-rust/crates/fold-persisted/src/durable_roots.rs	is_owned_by	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	kind_tag	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	last_masking	shell	names the mark of a root of its own; durable_roots_w40_step::last_masked answers for a birth
 rust/crates/fold-persisted/src/durable_roots.rs	load_listed	shell	Reads a named or listed root, propagates I/O failures and records decoding damage on the search.
@@ -22381,7 +22373,6 @@ rust/crates/plan/src/patch.rs	from_value	shell	Reads date or timestamp tags and 
 rust/crates/plan/src/patch.rs	invalid_endpoint	shell	Builds the fixed PATCH_ENDPOINT anomaly for an invalid temporal value
 rust/crates/plan/src/patch.rs	resolve	shell	Dispatches dates and local datetimes to the session zone, passing absolute instants through
 rust/crates/plan/src/patch.rs	to_expr	shell	Renders date_literal and clock results or projects the parameter and delegates microsecond conversion to Instant
-rust/crates/plan/src/physical.rs	as_str	shell	Passes the join evidence reason to build_reason_step for its EXPLAIN and trace label.
 rust/crates/plan/src/physical.rs	bind	shell	Passes scalar metadata to layout_step or numeric_storage_step and supplies order columns for numeric_order
 rust/crates/plan/src/physical.rs	field_type	shell	Supplies the declared type and execution conversion to field_type_step
 rust/crates/plan/src/physical.rs	literal_rows	shell	Supplies each row and its literal cell checks to replay_all_step.
@@ -25453,7 +25444,6 @@ rust/crates/reclaim-ledger/src/collection/log_retirement.rs	encode	shell	Seriali
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	end_at	shell	Applies step::end_edit to the stored and proposed ends, installs copies only for Record and maps Conflict to malformed_retirement.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	end_log_for_test	shell	Stores the supplied ending through the retirement row edit for test support.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	is_gone	shell	Passes the disposal receipt and remaining copy count to step::is_gone.
-rust/crates/reclaim-ledger/src/collection/log_retirement.rs	is_owed	shell	Passes the live frontiers and optional end confirmation to retirement_owed_step.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	log_is_gone	shell	Treats an absent log as gone and otherwise asks the retirement row for its disposal status.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	log_retirement	shell	Projects the row of tagged_log_retirement.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	retire_ended_log	shell	Records the matching end before shredding keys, records complete disposal and then retires copies.
@@ -26173,7 +26163,6 @@ rust/crates/session/src/admission.rs	confirm_transact_reply	shell	Passes the att
 rust/crates/session/src/admission.rs	current_authority	shell	check_attachment decides; then advances the permit
 rust/crates/session/src/admission.rs	interrupted	shell	constructs the error
 rust/crates/session/src/admission.rs	query	shell	passes the read to the query of its coordinates
-rust/crates/session/src/admission.rs	reader_scope	shell	Both ReplicaAdmission and Admitted forward to DatabaseAdmission::reader_scope on their stored authority.
 rust/crates/session/src/admission.rs	recorded	shell	Uses authorized_replay with grant_check before comparing a repeated write and retrieving its receipt.
 rust/crates/session/src/admission.rs	release_page	shell	releases under the current attachment of the catalog
 rust/crates/session/src/admission.rs	resolve_and_check	shell	Checks lookup_access and the named request before catalog_result conceals lookup, grant and attachment failures.
@@ -26986,15 +26975,12 @@ rust/crates/session/src/statement_settings.rs	setting_token	shell	token_request 
 rust/crates/session/src/statement_settings.rs	setting_value	shell	reads a literal or a parameter and refuses each other form
 rust/crates/session/src/statement_settings.rs	stated	shell	is_stated decides; names the literal that is null
 rust/crates/session/src/statement_time.rs	check	shell	Supplies the sampled deadline and timeout constructor to deadline_result.
-rust/crates/session/src/statement_time.rs	child_token	shell	Delegates child cancellation to the statement's work token.
-rust/crates/session/src/statement_time.rs	for_child	shell	Copies the existing limit and shares the clock while binding the supplied child work token.
 rust/crates/session/src/statement_time.rs	lapsed	shell	samples the monotonic clock for Limit::lapsed
 rust/crates/session/src/statement_time.rs	retold	shell	Projects prior use and cancellation into statement_error to preserve unsettled writes.
 rust/crates/session/src/statement_time.rs	run	shell	Returns reported_end for the step settled by run_step.
 rust/crates/session/src/statement_time.rs	run_step	shell	Races the deadline from start_action and awaits only the pending future returned by after_cancel.
 rust/crates/session/src/statement_time.rs	run_retold	shell	supplies the session error translator to run_retold_with
 rust/crates/session/src/statement_time.rs	run_retold_with	shell	Hands the completed step and protocol translator to translated_end.
-rust/crates/session/src/statement_time.rs	start	shell	Delegates deadline construction to Limit::of and stores the supplied clock and work token.
 rust/crates/session/src/statement_time.rs	timed_out	shell	constructs the fixed StatementTime stop with NotSent and STATEMENT_TIMEOUT
 rust/crates/session/src/txn.rs	admit	shell	Samples clocks and cancellation and translates Budget::send_gate into the corresponding refusal or admission.
 rust/crates/session/src/txn.rs	execute_action	shell	Executes RetryAction and charges elapsed time only after wait_completed accepts the sleep result.
@@ -37937,7 +37923,6 @@ rust/crates/tx-derive/src/family/request/recorded.rs	of_message	shell	Decodes th
 rust/crates/tx-derive/src/family/request/recorded.rs	payload	shell	splits the prefixes off
 rust/crates/tx-derive/src/family/request/recorded.rs	refused	shell	records a refusal
 rust/crates/tx-derive/src/family/request/recorded.rs	retained_publication_intent	shell	forms the retained intent of a publication
-rust/crates/tx-derive/src/family/request/recorded.rs	sole	shell	Passes the answer, presence of a guard commitment and borrowed submission to kept_arm::sole.
 rust/crates/tx-derive/src/family/request/recorded.rs	submission	shell	gives the typed body
 rust/crates/tx-derive/src/family/typed.rs	add_result	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx-derive/src/family/typed.rs	check_index_def_options	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
