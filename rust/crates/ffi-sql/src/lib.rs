@@ -8,7 +8,10 @@ pub use rtdb_ffi_core::{RtdbKey, RtdbKeystore, RtdbSlice, RtdbSqlAbi};
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn rtdb_sql_v1() -> *const RtdbSqlAbi {
-    rtdb_ffi_core::sql_abi()
+    #[forbid(unsafe_code)]
+    {
+        rtdb_ffi_core::sql_abi()
+    }
 }
 
 #[cfg(test)]

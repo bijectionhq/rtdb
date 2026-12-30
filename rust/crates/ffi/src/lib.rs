@@ -8,7 +8,10 @@ pub use rtdb_ffi_core::{RtdbEmbeddedAbi, RtdbKey, RtdbKeystore, RtdbSlice};
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn rtdb_embedded_v1() -> *const RtdbEmbeddedAbi {
-    rtdb_ffi_core::embedded_abi()
+    #[forbid(unsafe_code)]
+    {
+        rtdb_ffi_core::embedded_abi()
+    }
 }
 
 #[cfg(test)]
