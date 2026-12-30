@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_closed_training_unit_alone_spares_the_model",
+    "file": "rust/crates/index/src/activation_step.rs",
+    "find": "trained_by_closed_unit || (table_lost_a_row && !(same_generation && !same_place))",
+    "replace": "table_lost_a_row && !(same_generation && !same_place)",
+    "theorem": "link_takes_model_spec"
+  },
+  {
+    "name": "a_model_staged_at_the_raise_is_already_stale",
+    "file": "rust/crates/index/src/activation_step.rs",
+    "find": "fn outlives_rows_spec(staged_at: u64, raised: u64, reached: u64, changed: bool) -> bool {\n    changed && (staged_at < raised",
+    "replace": "fn outlives_rows_spec(staged_at: u64, raised: u64, reached: u64, changed: bool) -> bool {\n    changed && (staged_at <= raised",
+    "theorem": "link_outlives_rows_spec"
+  },
+  {
     "name": "an_unanswered_coverage_is_complete",
     "file": "rust/crates/index/src/activation_step.rs",
     "find": "    owners > 0 && missing == 0\n",

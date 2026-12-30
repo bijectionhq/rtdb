@@ -1,5 +1,54 @@
 [
   {
+    "name": "the_count_repeats_its_low_byte",
+    "file": "rust/crates/value/src/framing.rs",
+    "find": "(n / 256) as u8, n as u8,",
+    "replace": "n as u8, n as u8,",
+    "theorem": "link_count_layout"
+  },
+  {
+    "name": "the_length_follows_the_payload",
+    "file": "rust/crates/value/src/framing.rs",
+    "find": "count_layout(bytes.len()) + bytes",
+    "replace": "bytes + count_layout(bytes.len())",
+    "theorem": "link_framed_layout"
+  },
+  {
+    "name": "a_present_item_uses_the_absent_tag",
+    "file": "rust/crates/value/src/framing.rs",
+    "find": "Some(item) => tagged_layout(1u8, item),",
+    "replace": "Some(item) => tagged_layout(0u8, item),",
+    "theorem": "link_option_layout"
+  },
+  {
+    "name": "a_local_member_omits_the_incarnation",
+    "file": "rust/crates/domain/src/tenant/layout.rs",
+    "find": "framed_layout(realm) + (framed_layout(subject) + incarnation)",
+    "replace": "framed_layout(realm) + framed_layout(subject)",
+    "theorem": "link_local_member_layout"
+  },
+  {
+    "name": "the_subject_precedes_the_issuer",
+    "file": "rust/crates/domain/src/tenant/layout.rs",
+    "find": "framed_layout(issuer) + framed_layout(subject)",
+    "replace": "framed_layout(subject) + framed_layout(issuer)",
+    "theorem": "link_oidc_member_layout"
+  },
+  {
+    "name": "rights_precede_the_identity",
+    "file": "rust/crates/domain/src/birth_terms/audience/layout.rs",
+    "find": "identity + seq![rights]",
+    "replace": "seq![rights] + identity",
+    "theorem": "link_ceiling_layout"
+  },
+  {
+    "name": "the_message_precedes_its_domain",
+    "file": "rust/crates/storage-encoding/src/domain_hash.rs",
+    "find": "{ domain + message }",
+    "replace": "{ message + domain }",
+    "theorem": "link_message_layout"
+  },
+  {
     "name": "adds_and_erasures_swapped",
     "file": "rust/crates/submit/src/submit/decision/layout.rs",
     "find": "batch + many_layout(adds)\n        + many_layout(erasures)",

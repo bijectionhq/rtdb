@@ -1,5 +1,12 @@
 [
   {
+    "name": "the_posting_orders_ids_before_positions",
+    "file": "rust/crates/typed-index/src/seek/posting.rs",
+    "find": "ordered_spec(place) + position_spec(position as nat) + id",
+    "replace": "ordered_spec(place) + id + position_spec(position as nat)",
+    "theorem": "link_changes_key_spec"
+  },
+  {
     "name": "unescaped_zero",
     "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
     "find": "seq![0u8, 255u8]",

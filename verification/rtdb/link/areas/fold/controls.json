@@ -1,5 +1,19 @@
 [
   {
+    "name": "the_last_position_has_a_successor",
+    "file": "rust/crates/tx/src/replay/replay_order.rs",
+    "find": "out == if head < u64::MAX",
+    "replace": "out == if head <= u64::MAX",
+    "theorem": "link_following"
+  },
+  {
+    "name": "replay_requires_a_new_epoch_for_every_entry",
+    "file": "rust/crates/tx/src/replay/replay_order.rs",
+    "find": "out == (position == next && current_epoch <= entry_epoch),",
+    "replace": "out == (position == next && current_epoch < entry_epoch),",
+    "theorem": "link_admits_entry"
+  },
+  {
     "name": "bypass_the_applied_anchor",
     "file": "rust/crates/tx/src/replay/replay_order.rs",
     "find": "} else if recorded {\n        Resume::Verify",

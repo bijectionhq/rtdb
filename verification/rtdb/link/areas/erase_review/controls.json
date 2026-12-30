@@ -1,5 +1,12 @@
 [
   {
+    "name": "only_incomplete_disposal_earns_credit",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "Some(complete) => if complete { Some((database, through)) } else { None },",
+    "replace": "Some(complete) => if !complete { Some((database, through)) } else { None },",
+    "theorem": "link_disposal_credit_spec"
+  },
+  {
     "name": "a_data_patch_keeps_the_old_data",
     "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
     "find": "Some(replacement) => Some(replacement), None => previous",

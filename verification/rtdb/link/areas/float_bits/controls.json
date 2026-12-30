@@ -1,5 +1,40 @@
 [
   {
+    "name": "infinity_is_nan",
+    "file": "rust/crates/scalar/src/float_bits.rs",
+    "find": "magnitude_of(bits) > 9218868437227405312",
+    "replace": "magnitude_of(bits) >= 9218868437227405312",
+    "theorem": "link_not_number"
+  },
+  {
+    "name": "the_exponent_includes_a_fraction_bit",
+    "file": "rust/crates/scalar/src/float_bits.rs",
+    "find": "magnitude_of(bits) / 4503599627370496",
+    "replace": "magnitude_of(bits) / 2251799813685248",
+    "theorem": "link_field_of"
+  },
+  {
+    "name": "the_fraction_keeps_half_the_exponent_contribution",
+    "file": "rust/crates/scalar/src/float_bits.rs",
+    "find": "field_of(bits) * 4503599627370496",
+    "replace": "field_of(bits) * 2251799813685248",
+    "theorem": "link_fraction_of"
+  },
+  {
+    "name": "normal_values_shift_one_place_too_far",
+    "file": "rust/crates/scalar/src/float_bits.rs",
+    "find": "(field_of(bits) - 1) as nat",
+    "replace": "field_of(bits)",
+    "theorem": "link_place_of"
+  },
+  {
+    "name": "each_binary_place_quadruples_the_scale",
+    "file": "rust/crates/scalar/src/float_bits.rs",
+    "find": "if k == 0 { 1 } else { 2 * scale((k - 1) as nat) }",
+    "replace": "if k == 0 { 1 } else { 4 * scale((k - 1) as nat) }",
+    "theorem": "link_scale"
+  },
+  {
     "name": "sign_kept_in_magnitude",
     "file": "rust/crates/scalar/src/float_bits.rs",
     "find": "        if bits < 9223372036854775808 { bits as nat } else { (bits - 9223372036854775808) as nat }",

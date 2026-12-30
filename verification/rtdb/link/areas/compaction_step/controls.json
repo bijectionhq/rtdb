@@ -1,5 +1,12 @@
 [
   {
+    "name": "an_empty_system_interval_is_visible",
+    "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+    "find": "lower < upper && start < end",
+    "replace": "lower < upper && start <= end",
+    "theorem": "link_visible_cell"
+  },
+  {
     "name": "a_nonempty_group_loses_its_slot",
     "file": "rust/crates/maintenance/src/merge/dealt.rs",
     "find": "if count == 0 { None } else { Some(slot) }",

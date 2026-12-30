@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_durable_pin_gets_the_transient_allowance",
+    "file": "rust/crates/history/src/pin_charge.rs",
+    "find": "fn default_slots_spec(durable: bool) -> usize {\n    if durable { 192 } else { 64 }",
+    "replace": "fn default_slots_spec(durable: bool) -> usize {\n    if durable { 64 } else { 64 }",
+    "theorem": "link_default_slots_spec"
+  },
+  {
     "name": "replay_during_notice",
     "file": "rust/crates/history/src/pin_charge.rs",
     "find": "if started && early && cursor == asked { generation }",

@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_bounded_window_loses_its_lower_bound",
+    "file": "rust/crates/submit/src/submit/window_step.rs",
+    "find": "WindowBounds::Between { not_before, before: _ } => Some(not_before),",
+    "replace": "WindowBounds::Between { not_before, before: _ } => None,",
+    "theorem": "link_window_lower"
+  },
+  {
+    "name": "a_bounded_window_loses_its_upper_bound",
+    "file": "rust/crates/submit/src/submit/window_step.rs",
+    "find": "WindowBounds::Between { not_before: _, before } => Some(before),",
+    "replace": "WindowBounds::Between { not_before: _, before } => None,",
+    "theorem": "link_window_upper"
+  },
+  {
     "name": "the_lower_bound_is_excluded",
     "file": "rust/crates/submit/src/submit/window_step.rs",
     "find": "Some(lower) => assigned < lower,",

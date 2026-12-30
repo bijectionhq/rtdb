@@ -1,5 +1,40 @@
 [
   {
+    "name": "placement_leaves_the_catalog_unchanged",
+    "file": "rust/crates/domain/src/table_versions/advance_step.rs",
+    "find": "Entry::Places => true,",
+    "replace": "Entry::Places => false,",
+    "theorem": "link_advances_catalog"
+  },
+  {
+    "name": "an_unchanged_version_advances",
+    "file": "rust/crates/domain/src/table_versions/advance_step.rs",
+    "find": "fn raise(version: nat, moved: bool) -> nat {\n    if moved && version < u64::MAX",
+    "replace": "fn raise(version: nat, moved: bool) -> nat {\n    if version < u64::MAX",
+    "theorem": "link_raise"
+  },
+  {
+    "name": "a_version_erase_removes_the_whole_row",
+    "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "find": "} else if kind is EraseVersions {\n        Some(RowChange::Versions)",
+    "replace": "} else if kind is EraseVersions {\n        Some(RowChange::Row)",
+    "theorem": "link_change_of"
+  },
+  {
+    "name": "an_owed_erase_names_a_row",
+    "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "find": "kind is FamilyErase || kind is RowsOwed",
+    "replace": "kind is FamilyErase",
+    "theorem": "link_unnamed"
+  },
+  {
+    "name": "a_group_count_stages_no_row",
+    "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "find": "kind is EraseIid || kind is CountGroup",
+    "replace": "kind is EraseIid",
+    "theorem": "link_stages"
+  },
+  {
     "name": "a_put_advances_no_table",
     "file": "rust/crates/domain/src/table_versions/advance_step.rs",
     "find": "        Entry::Row => true,",

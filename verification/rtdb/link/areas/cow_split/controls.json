@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_split_uses_page_capacity_as_page_count",
+    "file": "rust/crates/cow-tree/src/split_step.rs",
+    "find": "rounded_up(count, page_total(count, max))",
+    "replace": "rounded_up(count, max)",
+    "theorem": "link_split_width"
+  },
+  {
     "name": "an_exact_run_takes_an_extra_page",
     "file": "rust/crates/cow-tree/src/split_step.rs",
     "find": "if count % max == 0 { 0nat } else { 1nat }",
