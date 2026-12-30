@@ -1,6 +1,18 @@
 {
  "harness_files": "(?:^|/)(?:sim(?:_[a-z0-9_]+)?|vopr_[a-z0-9_]+|fault_sweep|erased_everywhere|[a-z0-9_]+_dst|dst_[a-z0-9_]+|simulated|simulation|deterministic|faulty)\\.rs$|(?:^|/)tests/dst/",
  "harnesses": [
+  {"name": "nvme_chaos_disk",
+   "files": ["rust/crates/sim/src/database/nvme.rs"],
+   "roots": ["nvme_chaos_restarts_discard_the_index_and_refuse_erased_refills", "sealed_ranges_survive_fault_disk_damage_but_never_key_erasure"],
+   "support": ["rust/crates/sim/src/database.rs", "rust/crates/embedded/src/simulation.rs"],
+   "run": "cargo test --locked -p rtdb-sim --lib database::nvme",
+   "note": "The sealed provider survives simulated power cuts while each restart mounts a fresh ciphertext index."},
+  {"name": "nvme_chaos_cell",
+   "files": ["rust/crates/host/tests/cell.rs"],
+   "roots": ["nvme_chaos_provider_outage_during_damaged_hit_and_slow_publication", "nvme_chaos_parked_upgrade_and_erasure_survive_scan_pressure_and_node_loss"],
+   "support": ["rust/crates/host/tests/cell_support/mod.rs", "rust/crates/blob/src/consulted.rs", "rust/crates/effects/src/deterministic.rs"],
+   "run": "cargo test --locked -p rtdb-host --test cell nvme_chaos",
+   "note": "Seeded provider delays and refusals overlap damaged cache reads. A separate live cell races parked replay against upgrade and scans, erases, then loses the node."},
   {"name": "sim",
    "files": ["rust/crates/host/tests/sim.rs"],
    "roots": ["full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_monotonicity", "full_cluster_pinned_wave1_to_3_regression_seeds", "full_cluster_chaos_seed_replays_bit_for_bit_identically"],

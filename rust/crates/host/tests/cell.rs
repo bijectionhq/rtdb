@@ -3467,3 +3467,199 @@ async fn a_pool_arms_dues_for_the_four_who_may_ask_and_for_nobody_else() {
     right.kill().await;
     left.kill().await;
 }
+
+mod nvme_chaos {
+    use super::*;
+    use bytes::Bytes;
+    use rtdb_blob::{ObjectKey, StorageRoot, memory::MemoryBlobStore, sha256};
+    use rtdb_storage_encoding::page_layout::FIXED;
+    use rtdb_unit_store::{
+        memory::{self, WRITER_LINEAGE},
+        nvme_cache::{MemoryDisk, NvmeCache, NvmeFault},
+        unit_name::stored_key,
+        unit_store::PlaintextTier,
+    };
+
+    fn page(index: u8) -> ObjectKey {
+        ObjectKey::new(format!("catalog/storm/{index:03}")).unwrap()
+    }
+
+    fn body(index: u8) -> Bytes { Bytes::from(vec![index; 4096]) }
+
+    async fn read_page(store: &UnitStore, index: u8) {
+        let expected = body(index);
+        let got = store.read_object(&page(index), ObjectRead::Expecting(&sha256(&expected))).await.unwrap();
+        assert_eq!(got, expected, "page {index}");
+    }
+
+    async fn scan(store: &UnitStore, pages: std::ops::Range<u8>) {
+        for index in pages {
+            read_page(store, index).await;
+            tokio::task::yield_now().await;
+        }
+    }
+
+    #[test]
+    fn nvme_chaos_provider_outage_during_damaged_hit_and_slow_publication() {
+        use rtdb_blob::consulted::Consulted;
+        use rtdb_effects::deterministic::{
+            CallFault, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, SiteFilter, TraceOutcome,
+        };
+        use rtdb_value::error::Anomaly;
+
+        for (seed, fault) in [(731, NvmeFault::Torn), (732, NvmeFault::Corrupt), (733, NvmeFault::ReadError)] {
+            let site = |operation: &str, index| SiteFilter::for_domain("blob")
+                .with_operation(operation).with_detail(stored_key(&page(index)).unwrap().to_string());
+            let delay = Duration::from_millis(250);
+            let machine = DeterministicEffects::new(Seed(seed), FaultPlan::empty()).unwrap();
+            let effects = machine.effects();
+            let consultation = machine.consultation();
+            consultation.partition_call(site("create", 32), CallFault::Delay(delay));
+            machine.block_on(async move {
+                let runtime = rtdb_keys::keyrings::key_runtime(&effects);
+                let keys = rtdb_keys::memory::memory_keyrings_on(rtdb_keys::keyrings::key_lease_time(&runtime), runtime).unwrap();
+                let leaf = MemoryBlobStore::new("storm");
+                let (opened, _) = leaf.open_decorated(
+                    effects.monotonic().clone(), effects.entropy().clone(), &StorageRoot::root(),
+                    |inner| Arc::new(Consulted::new(inner, consultation.clone(), ProcessIdentity::new("storm"))),
+                ).unwrap();
+                let (units, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
+                let publisher = memory::publisher(&units, WRITER_LINEAGE);
+                for index in 1..32 {
+                    memory::put(&publisher, &page(index), &FIXED, body(index)).await.unwrap();
+                }
+                let disk = Arc::new(MemoryDisk::default());
+                let cache = NvmeCache::simulated(10 * units.physical_size(&page(1)).await.unwrap(), disk.clone());
+                let reader = units.with_nvme_cache(cache.clone(), ObjectKey::new("storm").unwrap());
+                let writer = memory::publisher(&reader, WRITER_LINEAGE);
+                let receipt = memory::put(&writer, &page(0), &FIXED, body(0)).await.unwrap();
+                read_page(&reader, 0).await;
+                assert_eq!(cache.counters().hits(), 1);
+                let directory = ObjectKey::new("catalog/storm").unwrap();
+                let (published, ack) = tokio::sync::oneshot::channel();
+                let delayed_list = async {
+                    let before = reader.list(Some(&directory)).await.unwrap();
+                    ack.await.unwrap();
+                    before
+                };
+                let publish = async {
+                    memory::put(&publisher, &page(32), &FIXED, body(32)).await.unwrap();
+                    published.send(()).unwrap();
+                };
+                let recover = async {
+                    let outage = site("read", 0);
+                    consultation.partition_call(outage.clone(), CallFault::Refuse(Anomaly::from_code(
+                        rtdb_blob::error::REMOTE, "503 Service Unavailable",
+                    )));
+                    disk.inject(fault);
+                    let error = reader.read_object(&page(0), ObjectRead::Expecting(&sha256(&body(0)))).await.unwrap_err();
+                    assert_eq!(Anomaly::from(error).code, rtdb_blob::error::REMOTE);
+                    assert_eq!(cache.counters().errors() + cache.counters().checksum_mismatches(), 1);
+                    let io = Anomaly::from(rtdb_blob::Error::io(
+                        page(0).to_string(), std::io::ErrorKind::ConnectionReset.into(),
+                    ));
+                    let code = io.code;
+                    consultation.partition_call(outage.clone(), CallFault::Refuse(io));
+                    let error = reader.read_object(&page(0), ObjectRead::Expecting(&sha256(&body(0)))).await.unwrap_err();
+                    assert_eq!(Anomaly::from(error).code, code);
+                    assert!(consultation.heal_call(&outage));
+                    disk.inject(NvmeFault::NoSpace);
+                    let errors = cache.counters().errors();
+                    read_page(&reader, 0).await;
+                    assert_eq!(cache.counters().errors(), errors + 1);
+                    disk.inject(NvmeFault::Healthy);
+                    read_page(&reader, 0).await;
+                    read_page(&reader, 0).await;
+                    scan(&reader, 1..32).await;
+                };
+                let (stale, (), ()) = tokio::join!(biased; delayed_list, publish, recover);
+                assert_eq!(stale.len(), 32);
+                assert!(!stale.iter().any(|entry| entry.key == page(32)));
+                read_page(&reader, 32).await;
+                assert_eq!(reader.list(Some(&directory)).await.unwrap().len(), 33);
+                let hits = cache.counters().hits();
+                read_page(&reader, 0).await;
+                assert_eq!(cache.counters().hits(), hits + 1);
+                publisher.puncture_object(&page(0), receipt.sealed.unwrap().seal).await.unwrap();
+                assert!(matches!(reader.read_object(&page(0), ObjectRead::Whole).await,
+                    Err(rtdb_blob::Error::KeyPunctured { .. })));
+                assert_eq!(cache.counters().hits(), hits + 2);
+                read_page(&reader, 32).await;
+            });
+            let trace = machine.trace();
+            assert!(trace.iter().any(|e| e.operation == "create" && e.outcome == TraceOutcome::Delay(delay)));
+            assert!(trace.iter().any(|e| e.operation == "read" && matches!(e.outcome, TraceOutcome::Refuse(_))));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn nvme_chaos_parked_upgrade_and_erasure_survive_scan_pressure_and_node_loss() {
+        let cell = Cell::new();
+        let disk = Arc::new(MemoryDisk::default());
+        let cache = NvmeCache::simulated(128 << 10, disk.clone());
+        let node = cell.start_node_on(NodeOptions::default(), Some(cache.clone())).await.unwrap();
+        let db = cell.create("orders", &node).await.unwrap();
+        let id = rtdb_storage_encoding::coord::DatabaseId::from(db.0);
+        node.put(db, &[(1, "private"), (2, "kept")]).await.unwrap();
+        let written = cut().await;
+        node.park(db).await.unwrap();
+        let parked = observed(&node, db).await;
+        let serving = node.agent().residency();
+        let (fixed, basis) = serving.parked_snapshot(id, 0).await.unwrap().unwrap();
+        assert!(serving.held_databases().is_empty());
+
+        let storm = memory::writer();
+        for index in 0..96 {
+            memory::put(&storm, &page(index), &FIXED, body(index)).await.unwrap();
+        }
+        let reader = storm.as_ref().clone().with_nvme_cache(cache.clone(), ObjectKey::new("storm").unwrap());
+        read_page(&reader, 0).await;
+        let mismatches = cache.counters().checksum_mismatches();
+        disk.inject(NvmeFault::Torn);
+        let upgrade = async {
+            let (position, _) = node.put_recorded(db, &[(3, "new")]).await.unwrap();
+            assert!(position > basis.position());
+            node.erase(db, &[1]).await.unwrap();
+        };
+        let pressure = async {
+            read_page(&reader, 0).await;
+            assert!(cache.counters().checksum_mismatches() > mismatches);
+            disk.inject(NvmeFault::Healthy);
+            scan(&reader, 1..48).await;
+        };
+        let (overlap, (), ()) = tokio::join!(serving.parked_snapshot(id, 0), upgrade, pressure);
+        if let Some((view, cut)) = overlap.unwrap() {
+            assert_eq!(cut, basis);
+            assert_eq!(view.handle().applied_head().await.unwrap().cut().basis, basis);
+        }
+        assert!(serving.parked_snapshot(id, 0).await.unwrap().is_none());
+        assert!(observed(&node, db).await.writer_epoch() > parked.writer_epoch());
+        assert_eq!(fixed.handle().applied_head().await.unwrap().cut().basis, basis);
+        assert_eq!(fixed.handle().local_writer_epoch().await, None);
+        drop(fixed);
+
+        let storage = node.collection().erasure_for(&node.storage().domain_floor());
+        let collector = Collector::over(&storage, node.log().log.clone());
+        let errors = cache.counters().errors();
+        disk.inject(NvmeFault::NoSpace);
+        let (outcomes, ()) = tokio::join!(collector.run_erasures(db.0), scan(&reader, 48..96));
+        disk.inject(NvmeFault::Healthy);
+        assert!(cache.counters().errors() > errors);
+        let outcomes = outcomes.unwrap();
+        let outcome = outcomes.values().next().unwrap();
+        assert!(outcome.punctured > 0, "{outcome:?}");
+        assert!(outcome.audit.as_ref().is_some_and(|audit| audit.passed()), "{outcome:?}");
+        drop((collector, storage, reader, cache));
+        node.kill().await;
+        tokio::time::sleep(MEMBER_TTL + Q * 2).await;
+
+        let cold = NvmeCache::simulated(128 << 10, disk);
+        let next = cell.start_node_on(NodeOptions::default(), Some(cold.clone())).await.unwrap();
+        let session = session_after_handoff(&next, db).await;
+        assert_eq!(session.docs(Some(written)).await.unwrap(), docs(&[(2, "kept")]));
+        assert_eq!(session.docs(None).await.unwrap(), docs(&[(2, "kept"), (3, "new")]));
+        assert!(cold.counters().misses() > 0);
+        drop(session);
+        next.kill().await;
+    }
+}

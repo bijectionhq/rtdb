@@ -12,7 +12,7 @@
 //! control process's acts), write through the serving driver `rtdb.v1.Transact` calls (SQL DML is refused on a multi
 //! database), and read through pgwire on the node that writes them.
 
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{nvme_cache::NvmeCache, unit_store::UnitStore};
 const CHECKPOINT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/checkpoint", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 const CREATE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/create", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 const FORK: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/fork", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
@@ -438,6 +438,10 @@ impl Cell {
 
     /// Starts one node as `options` says.
     pub async fn start_node_with(&self, options: NodeOptions) -> Result<Node> {
+        self.start_node_on(options, None).await
+    }
+
+    pub async fn start_node_on(&self, options: NodeOptions, cache: Option<Arc<NvmeCache>>) -> Result<Node> {
         self.control.get_or_try_init(|| Box::pin(self.start_control())).await?;
         let subject = NodeSubject::member(
             rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
@@ -498,7 +502,7 @@ impl Cell {
         );
         let registers = self.registers.clone().with_peers(Arc::new(other_pools));
         let own_log = logs.of(&pool).await?;
-        let (opener, collection, jobs, keyrings) = self.domain(&registers, &memory, &pool, &node_id, own_log.clone(), Arc::clone(&parent_roots), incidents.clone()).await?;
+        let (opener, collection, jobs, keyrings) = self.domain(cache, &registers, &memory, &pool, &node_id, own_log.clone(), Arc::clone(&parent_roots), incidents.clone()).await?;
         let databases = Arc::new(DomainDatabases { opener, collection, jobs, membership: Arc::clone(&membership) });
         let mut pgwire_listener = network.bind("[::1]:0".parse::<std::net::SocketAddr>().unwrap().into()).await?;
         let pgwire = pgwire_listener.local_addr().as_tcp()
@@ -612,7 +616,7 @@ impl Cell {
     /// The node's own opening of the pool's storage domain over the cell's shared media, reporting to and reading from
     /// `pool`'s registers as `node`, as `rtdb_host::process::node_domain` opens it over S3, the key buckets and KMS.
     async fn domain(
-        &self, registers: &DueStore, memory: &Arc<MemoryBudget>, pool: &Pool, node: &rtdb_store::register::NodeId,
+        &self, cache: Option<Arc<NvmeCache>>, registers: &DueStore, memory: &Arc<MemoryBudget>, pool: &Pool, node: &rtdb_store::register::NodeId,
         log: rtdb_cell_registers::pool_logs::ScopedLog,
         parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
         incidents: Arc<dyn rtdb_observe::IncidentSink>,
@@ -622,6 +626,10 @@ impl Cell {
         let (home, kms) = self.key_home().await?;
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), kms.clone()))));
         let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));
+        let units = match cache {
+            Some(cache) => units.with_nvme_cache(cache, rtdb_blob::ObjectKey::new(DOMAIN)?),
+            None => units,
+        };
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let lineage_secrets = Arc::new(rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&store), Arc::clone(keyrings.lineages()?)));
         let effects = rtdb_effects::system::effects();
