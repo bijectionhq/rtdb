@@ -11322,6 +11322,7 @@ rust/crates/scalar/src/lawful_keys.rs	adapter_submit_judge	verus	keep	r-w1-core	
 rust/crates/scalar/src/lawful_keys.rs	batch_key	verus	keep	r-w2-fold	Table references compare by schema and table name for batch placement and receipt identification	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/scalar/src/lawful_keys.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/scalar/src/lawful_keys.rs	decided_once	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for retry decisions	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	event_time	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for event time projection	design	active
 rust/crates/scalar/src/lawful_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 rust/crates/scalar/src/lawful_keys.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
@@ -11352,6 +11353,7 @@ rust/crates/scalar/src/lawful_keys.rs	revocation_fold	verus	keep	r-w1-core	The r
 rust/crates/scalar/src/lawful_keys.rs	row_span	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for row lifetime bounds	design	active
 rust/crates/scalar/src/lawful_keys.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/scalar/src/lawful_keys.rs	shown_fragments	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps for visible version fragments	design	active
+rust/crates/scalar/src/lawful_keys.rs	system_time	verus	keep	r-w4-temporal	Lift the order of signed microseconds to timestamps for time grants and submission windows	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
 rust/crates/scalar/src/lawful_keys.rs	temporal_fields	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for temporal field admission	design	active
 rust/crates/scalar/src/lawful_keys.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
@@ -11880,6 +11882,7 @@ rust/crates/scalar/src/timestamp.rs	written_valid_time	verus	keep	r-w1-core	Shar
 rust/crates/scalar/src/timestamp_order.rs	adapter_submit_judge	verus	keep	r-w1-core	Compare timestamps by signed microseconds for submission windows	design	active
 rust/crates/scalar/src/timestamp_order.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/scalar/src/timestamp_order.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/scalar/src/timestamp_order.rs	decided_once	verus	keep	r-w1-core	Compare timestamps by signed microseconds for retry decisions	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	event_time	verus	keep	r-w1-core	Compare timestamps by signed microseconds for event time projection	design	active
 rust/crates/scalar/src/timestamp_order.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
 rust/crates/scalar/src/timestamp_order.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
@@ -11887,6 +11890,7 @@ rust/crates/scalar/src/timestamp_order.rs	named_keys	verus	keep	r-w1-core	The or
 rust/crates/scalar/src/timestamp_order.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
 rust/crates/scalar/src/timestamp_order.rs	row_span	verus	keep	r-w1-core	Compare timestamps by signed microseconds for row lifetime bounds	design	active
 rust/crates/scalar/src/timestamp_order.rs	shown_fragments	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for visible version fragments	design	active
+rust/crates/scalar/src/timestamp_order.rs	system_time	verus	keep	r-w4-temporal	Compare timestamps by signed microseconds for time grants and submission windows	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	temporal_fields	verus	keep	r-w1-core	Compare timestamps by signed microseconds for temporal field admission	design	active
 rust/crates/scalar/src/timestamp_order.rs	written_valid_time	verus	keep	r-w1-core	Compare timestamps by signed microseconds for written validity intervals	design	active
 rust/crates/storage-encoding/src/tree.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active
