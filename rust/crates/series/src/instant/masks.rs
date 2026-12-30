@@ -19,8 +19,7 @@ use vstd::prelude::*;
 pub(crate) type Range = (i64, i64);
 
 /// What a walk does with a committed start.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Start {
     Shown,
