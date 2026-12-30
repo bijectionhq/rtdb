@@ -22385,7 +22385,7 @@ rust/crates/plan/src/physical.rs	field_type	shell	Supplies the declared type and
 rust/crates/plan/src/physical.rs	literal_rows	shell	Supplies each row and its literal cell checks to replay_all_step.
 rust/crates/plan/src/physical.rs	lower	shell	Uses ScanPath::planned as the scan selector for lower_with_scan_paths.
 rust/crates/plan/src/physical.rs	lower_with_scan_paths	shell	Uses the stack budget from stack_growth to lower each relation child in order with the same scan selector before calling with_inputs.
-rust/crates/plan/src/physical.rs	name	shell	Renders scan_name_step or the label_step projection using join_name_step, apply_name_step, set_name_step and mark_name_step.
+rust/crates/plan/src/physical.rs	name	shell	Uses scan_name_step for a scan path or passes the label_step projection and kind-specific names to operator_name_step.
 rust/crates/plan/src/physical.rs	operator	shell	Supplies the scan source to planned_step and passes the selected strategy to operator_step on the same logical node.
 rust/crates/plan/src/physical.rs	plan	shell	Binds window_columns_step through window_layouts_step and traces each projected prefix with trace_keys_step before window_order_step, or supplies numbered_field_step to numbered_limit and replayable_limit.
 rust/crates/plan/src/physical.rs	planned	shell	Passes claim and point-set presence to access_step::scan_path

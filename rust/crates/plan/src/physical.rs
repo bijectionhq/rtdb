@@ -9,7 +9,7 @@ use crate::{
     AggregateExpr, ApplyKind, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
     OrdinalityScope, Relation, Scan, ScanAccess, ScanPath, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
     WindowFunction, WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit, number_bound::numbered_limit,
-    physical_step::{self, Operand, OrderStep, Replay, ReplaySource}, sorted_prefix::{Key, sorted_by, window_columns_step, window_layouts_step},
+    physical_step::{self, Label, Operand, OrderStep, Replay, ReplaySource}, sorted_prefix::{Key, sorted_by, window_columns_step, window_layouts_step},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -399,16 +399,38 @@ impl PhysicalNode {
     }
 }
 
+/// Fixed labels pass through unchanged. A mark depends on whether it binds arguments.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        label matches Label::Join(kind) ==> call_requires(join, (kind,)),
+        label matches Label::Apply(kind) ==> call_requires(apply, (kind,)),
+        label matches Label::Set(op) ==> call_requires(set, (op,)),
+    ensures match label {
+        Label::Fixed(name) => out@ == name@,
+        Label::Join(kind) => call_ensures(join, (kind,), out),
+        Label::Apply(kind) => call_ensures(apply, (kind,), out),
+        Label::Set(op) => call_ensures(set, (op,), out),
+        Label::Mark(args) => out@ == if args@.len() == 0 { "mark-join"@ } else { "apply-mark-join"@ },
+    },
+))]
+fn operator_name_step<J, A, S, T, F: FnOnce(J) -> &'static str, G: FnOnce(A) -> &'static str, H: FnOnce(S) -> &'static str>(
+    label: Label<J, A, S, &Vec<T>>, join: F, apply: G, set: H,
+) -> &'static str {
+    match label {
+        Label::Fixed(name) => name,
+        Label::Join(kind) => join(kind),
+        Label::Apply(kind) => apply(kind),
+        Label::Set(operator) => set(operator),
+        Label::Mark(arguments) => physical_step::mark_name_step(arguments.len()),
+    }
+}
+
 impl PhysicalOperator<'_> {
     pub fn name(self) -> &'static str {
-        use physical_step::Label;
-        match physical_step::label_step(self) {
-            Label::Fixed(name) => name,
-            Label::Join(kind) => crate::join_push::join_name_step(kind),
-            Label::Apply(kind) => crate::apply_push::apply_name_step(kind),
-            Label::Set(operator) => set_name_step(operator),
-            Label::Mark(arguments) => physical_step::mark_name_step(arguments.len()),
-        }
+        operator_name_step(
+            physical_step::label_step(self), crate::join_push::join_name_step, crate::apply_push::apply_name_step, set_name_step,
+        )
     }
 }
 
@@ -490,6 +512,13 @@ mod tests {
         arguments.push((0, comparison.clone()));
         let correlated = PhysicalOperator::Mark { arguments: &arguments, condition: &None, comparison: &comparison, output: &output };
         assert_eq!(correlated.name(), "apply-mark-join");
+    }
+
+    #[test]
+    fn mark_labels_never_consult_the_kind_based_names() {
+        let skip = |_: ()| -> &'static str { panic!() };
+        assert_eq!(operator_name_step(Label::Mark(&vec![2, 5]), skip, skip, skip), "apply-mark-join");
+        assert_eq!(operator_name_step(Label::Mark(&Vec::<u8>::new()), skip, skip, skip), "mark-join");
     }
 
     #[test]

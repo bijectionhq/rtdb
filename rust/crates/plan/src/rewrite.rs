@@ -183,6 +183,20 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_right_child_aborts_a_changed_left_rewrite() {
+        let left = Arc::new(Relation::unit());
+        let right = Arc::new(Relation::unit());
+        let parent = Arc::new(Relation::join(left.clone(), right.clone(), JoinKind::Cross, None).unwrap());
+        let mut visited = Vec::new();
+        let result = with_children(&parent, |child| {
+            visited.push(Arc::clone(child));
+            if Arc::ptr_eq(child, &left) { Ok(Arc::new(Relation::unit())) } else { Err(exhausted()) }
+        });
+        assert!(matches!(result, Err(error) if error.code == crate::errors::QUERY_TOO_LARGE));
+        assert!(matches!(visited.as_slice(), [a, b] if Arc::ptr_eq(a, &left) && Arc::ptr_eq(b, &right)));
+    }
+
+    #[test]
     fn rewriting_a_let_visits_only_its_body_and_keeps_the_definition() {
         let binding = Arc::new(crate::MaterializedBinding { name: "x".into(), relation: Arc::new(Relation::unit()) });
         let body = Arc::new(Relation::unit());
