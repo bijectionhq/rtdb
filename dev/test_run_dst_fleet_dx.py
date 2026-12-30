@@ -12,6 +12,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -313,6 +314,8 @@ def _fake_passing_receipt(suite_name: str, first: int, count: int) -> dict:
         "required_gates": ["gate_a"],
         "coverage_min_seeds": 1,
         "sometimes_hits": {"gate_a": count},
+        "fast_crypto": False,
+        "replayed_seeds": [],
         "buggify_compiled": False,
         "buggify_sites": {},
         "failures": [],
@@ -324,6 +327,113 @@ def _make_executable(path: Path) -> Path:
     path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     path.chmod(0o755)
     return path
+
+
+class TestFleetQueue(unittest.TestCase):
+    def run_fleet(self, execute, *flags, status=0):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "summary.json"
+            argv = ["fleet", "--workers", "2", "--receipt", str(path), *flags]
+            binaries = {name: Path("/") / name for name in fleet.ALL_TARGETS}
+            with patch.object(sys, "argv", argv), patch.object(fleet, "run_test_filter", execute), \
+                    patch.object(fleet, "build_test_binaries", return_value=binaries) as build, \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(fleet.main(), status)
+            return json.loads(path.read_text()), build.call_args
+
+    def test_idle_worker_steals_tail_and_merges_in_seed_order(self):
+        tail = threading.Event()
+
+        def run(binary, test, env, **kwargs):
+            first, count = int(env["RTDB_SIM_FIRST"]), int(env["RTDB_SIM_SEEDS"])
+            if first == 10:
+                self.assertTrue(tail.wait(timeout=5))
+            if first == 19:
+                tail.set()
+            data = _fake_passing_receipt("sim", first, count)
+            data.update(required_gates=["gate_a", "gate_b"], coverage_min_seeds=8,
+                        buggify_compiled=True, buggify_sites={"site": dict(active_seeds=count, hits=2*count, fires=1)})
+            if first == 19:
+                data["sometimes_hits"].update(gate_b=1, buggify_fired=1)
+            Path(env["RTDB_SIM_RECEIPT_PATH"]).write_text(json.dumps(data))
+            return True, 0.01, ""
+
+        summary, _ = self.run_fleet(run, "--suite", "sim", "--first-seed", "10", "--seeds", "10", "--chunk-size", "3")
+        entry = summary["suites"]["sim"]
+        self.assertEqual([s["seed_count"] for s in entry["shards"]], [3, 3, 3, 1])
+        self.assertEqual(entry["receipt"]["seeds"], list(range(10, 20)))
+        self.assertEqual(summary["sometimes_hits"], {"gate_a": 10, "gate_b": 1, "buggify_fired": 1})
+        self.assertEqual(summary["buggify_sites"]["site"], dict(active_seeds=10, hits=20, fires=4))
+
+    def test_automatic_ranges_and_all_fast_crypto_suites(self):
+        def run(binary, test, env, **kwargs):
+            spec = next(spec for spec in fleet.SUITE_SPECS if spec.test == test)
+            first, count = int(env[spec.prefix + "_FIRST"]), int(env[spec.prefix + "_SEEDS"])
+            self.assertEqual(env["RTDB_DST_REPLAY_RATE"], "1.0")
+            data = _fake_passing_receipt(spec.name, first, count)
+            data.update(replayed_seeds=data["seeds"], fast_crypto=True)
+            Path(env[spec.receipt_env]).write_text(json.dumps(data))
+            return True, 0.01, ""
+
+        summary, build = self.run_fleet(run, "--suite", "all", "--seeds", "17", "--fast-crypto", "--replay-rate", "1")
+        self.assertTrue(build.kwargs["fast_crypto"])
+        self.assertEqual(set(build.args[3]), set(fleet.ALL_TARGETS))
+        self.assertTrue(summary["fast_crypto"])
+        self.assertEqual(summary["total_seeds"], 85)
+        self.assertEqual(summary["replay"]["sampled"], 85)
+        self.assertEqual(summary["sometimes_hits"]["gate_a"], 85)
+        for entry in summary["suites"].values():
+            self.assertEqual(len(entry["shards"]), 8)
+            self.assertTrue(entry["receipt"]["fast_crypto"])
+            self.assertEqual(entry["receipt"]["replayed_seeds"], list(range(1, 18)))
+
+    def test_tree_retries_each_failed_seed_once_without_merging_retry_coverage(self):
+        calls = []
+
+        def run(binary, test, env, **kwargs):
+            first, count = int(env["RTDB_SIM_TREE_FIRST"]), int(env["RTDB_SIM_TREE_SEEDS"])
+            calls.append((first, count))
+            data = _fake_passing_receipt("sim_tree", first, count)
+            data["failures"] = [dict(first_seed=n, signature="broken", seed_count=1)
+                                for n in data["seeds"] if n in (2, 4)]
+            Path(env["RTDB_SIM_TREE_RECEIPT_PATH"]).write_text(json.dumps(data))
+            return False, 0.01, "tree failure"
+
+        summary, _ = self.run_fleet(run, "--suite", "tree", "--seeds", "5", "--shards", "1", status=1)
+        self.assertEqual(calls, [(1, 5), (2, 1), (4, 1)])
+        self.assertEqual(summary["sometimes_hits"]["gate_a"], 5)
+        self.assertEqual(summary["replay"]["failures_reproduced"], 2)
+        self.assertEqual(summary["suites"]["sim_tree"]["receipt"]["unique_failures"], 1)
+
+    def test_receipt_must_confirm_build_mode_and_replay(self):
+        suite = fleet.Suite("sim", Path("sim"), "sweep", 1, "RTDB_SIM", "RECEIPT")
+        for crypto, rate, reported in [(True, 0, []), (False, 1, []), (False, 0.5, [2]), (False, 0.5, [1, 1])]:
+            with self.subTest(crypto=crypto, rate=rate, reported=reported), tempfile.TemporaryDirectory() as tmp:
+                data = _fake_passing_receipt("sim", 1, 1)
+                data["replayed_seeds"] = reported
+                (Path(tmp) / "sim-1.json").write_text(json.dumps(data))
+                with patch.object(fleet, "run_test_filter", return_value=(True, 0, "")):
+                    result = fleet.run_shard(suite, 1, 1, Path(tmp), replay_rate=rate, fast_crypto=crypto)
+                self.assertFalse(result.passed)
+                self.assertIn("Invalid shard receipt", result.output)
+
+    def test_sampled_panic_preserves_replay_during_shrink(self):
+        suite = fleet.Suite("sim", Path("sim"), "sweep", 1, "RTDB_SIM", "RECEIPT")
+        output = "panic\nReplay: RTDB_DST_REPLAY_RATE=1 RTDB_DST_SEED=9\n"
+        result = fleet.ShardResult(9, 1, 0, 1, False, None, output)
+        with patch.object(fleet, "run_test_filter", return_value=(False, 0, output)) as run, \
+                contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            entry = fleet.summarize_suite(suite, [result], replay_rate=0.25)
+        self.assertEqual(run.call_args.args[2]["RTDB_DST_REPLAY_RATE"], "1")
+        self.assertIn("--replay-rate 0.25", entry["receipt"]["failures"][0]["fleet_repro"])
+
+    def test_invalid_controls(self):
+        for flags in (["--chunk-size", "0"], ["--replay-rate", "nan"], ["--replay-rate", "1.1"],
+                      ["--replay-rate", "0.5", "--no-replay"]):
+            with patch.object(sys, "argv", ["fleet", *flags]), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as error:
+                fleet.main()
+            self.assertEqual(error.exception.code, 2)
 
 
 class TestUnifiedSuiteSelectorAndSeedShorthand(unittest.TestCase):
@@ -525,7 +635,7 @@ class TestPrebuiltBinaryCacheSkipBuildAndListSuites(unittest.TestCase):
                     patch.object(fleet, "run_test_filter", return_value=(False, 0.1, "failed")) as run, \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(fleet.main(), 1)
-            run.assert_called_once()
+            self.assertEqual(run.call_count, 2)
             self.assertEqual(run.call_args.args[0], expected.resolve())
             summary = json.loads(receipt.read_text())
             self.assertEqual((summary["seed_base"], summary["workers"], summary["shards"]), (33, 1, 1))
@@ -701,8 +811,7 @@ class TestDiagnosticFlagsAndFailFast(unittest.TestCase):
                 contextlib.redirect_stderr(err):
             self.assertEqual(fleet.main(), 1)
 
-        # Out of 6 total shards (3 pgwire + 3 adapter_wire), only 1 should have launched.
-        self.assertEqual(len(launched), 1)
+        self.assertEqual(launched, [(fleet.SUITE_BY_NAME["sim_wire_pgwire"].test, 1)] * 2)
         self.assertIn("--fail-fast: stopping after failure in sim_wire_pgwire (skipped 5 remaining shard(s))", err.getvalue())
 
 

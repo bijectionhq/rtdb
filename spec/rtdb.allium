@@ -16,6 +16,11 @@
 -- Host simulation replay preserves the ordered observations between each pair of panic boundaries.
 -- Equal final diagnostics cannot replace a missing read cut, keyed attempt, uncertain outcome or keeper restart.
 -- Replay comparison supplies no settlement authority.
+-- The fleet partitions each requested seed interval into disjoint chunks and evaluates coverage over their union.
+-- Worker order and chunk boundaries do not select the seeds for a second run.
+-- A sampled host run compares the full outcome, and a sampled tree search compares its reached regions and fault observations.
+-- The fleet retries every identified failing seed independently of sampling and counts only original sweep observations.
+-- Fast crypto is opt-in for eligible simulation seeds and leaves regression and control seeds on ordinary crypto.
 -- A volatile embedded simulation fork starts at the guarded head with the caller's authority and retained cuts.
 -- Each side advances independently, and no decision in the fork appends to or settles the source log.
 -- A cut in decoded events lifts to an action prefix on the same line, including hidden steps.

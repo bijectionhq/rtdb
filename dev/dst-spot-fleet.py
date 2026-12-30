@@ -71,7 +71,7 @@ def plan(args):
         cmd = ["dev/run-dst-fleet.py", "--profile", args.profile,
                "--first-seed", str(first), "--sim-seeds", str(sim),
                "--model-seeds", str(model), "--wire-seeds", str(wire),
-               "--workers", str(args.cores), "--shards", str(args.cores),
+               "--workers", str(args.cores),
                "--shrink-mode", "none", "--receipt", receipt]
         if tree_seeds > 0:
             cmd.extend(["--tree-seeds", str(tree), "--frontier-s3", "--frontier-rw-mode", "READ_WRITE"])
@@ -123,7 +123,6 @@ def render_spot_bootstrap(
             "--model-seeds", "0",
             "--wire-seeds", "0",
             "--tree-seeds", str(cores),
-            "--shards", str(cores),
             "--workers", str(cores),
             "--build-jobs", str(cores),
             "--frontier-s3",
@@ -197,6 +196,8 @@ def shrink_command(worker, failure):
         features.append("rtdb-guidance/sancov")
     cmd = ["env", "-u", "RTDB_DST_MASK", "RTDB_DST_NO_SHRINK=0",
            "RTDB_DST_FLEET_SHARD=1", f"RTDB_DST_SEED={failure['seed']}"]
+    if failure.get("sampled_replay"):
+        cmd.append("RTDB_DST_REPLAY_RATE=1")
     if "adaptive_steps" in failure:
         cmd.append(f"RTDB_SIM_ADAPTIVE_STEPS={failure['adaptive_steps']}")
     cmd.extend(["cargo", "test", "--locked", "--profile", worker["cargo_profile"]])

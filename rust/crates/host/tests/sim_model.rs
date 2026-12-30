@@ -3091,6 +3091,8 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
             "adaptive_steps": adaptive && !pinned,
             "seeds": seeds,
             "seed_count": seeds.len(),
+            "fast_crypto": cfg!(feature = "dst-fast-crypto"),
+            "replayed_seeds": seeds.iter().copied().filter(|&seed| rtdb_guidance::replay::sampled(seed)).collect::<Vec<_>>(),
             "elapsed_secs": elapsed_secs,
             "seeds_per_sec": seeds_per_sec,
             "sometimes_hits": sometimes_map,

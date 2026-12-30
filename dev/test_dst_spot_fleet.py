@@ -86,7 +86,8 @@ class SpotFleet(unittest.TestCase):
                 commands.append((shlex.split(bootstrap["worker_command"])[2:], 96))
                 for args, cores in commands:
                     parsed = parser.parse_args(args)
-                    self.assertEqual((parsed.workers, parsed.shards), (cores, cores))
+                    self.assertEqual(parsed.workers, cores)
+                    self.assertNotIn("--shards", args)
                     self.assertEqual(getattr(parsed, flag[2:].replace("-", "_")), Path(path))
 
     def test_pgo_options_are_exclusive_in_plans_and_bootstraps(self):
@@ -139,7 +140,7 @@ class SpotFleet(unittest.TestCase):
             entry["shards"][0]["passed"] = False
             entry["receipt"]["failures"] = [
                 dict(suite="sim", target="sim", test="sweep", signature="site.rs:1 seed #",
-                     seed=w["seed_base"], adaptive_steps="0")]
+                     seed=w["seed_base"], adaptive_steps="0", sampled_replay=True)]
         failures = b["suites"]["sim"]["receipt"]["failures"]
         failures.extend([dict(failures[0], test="other"),
                          dict(failures[0], signature="site.rs:2 seed #", mask="1,2"),
@@ -150,7 +151,7 @@ class SpotFleet(unittest.TestCase):
         self.assertEqual(len(fleet["shrink_commands"]), 2)
         cmd = next(c for c in fleet["shrink_commands"] if "--exact sweep " in c)
         for flag in ("RTDB_DST_NO_SHRINK=0", "RTDB_DST_SEED=1 ", "dst-fast-crypto",
-                     "RTDB_SIM_ADAPTIVE_STEPS=0", "--profile dst-farm"):
+                     "RTDB_SIM_ADAPTIVE_STEPS=0", "RTDB_DST_REPLAY_RATE=1", "--profile dst-farm"):
             self.assertIn(flag, cmd)
 
     def test_crash_before_telemetry(self):

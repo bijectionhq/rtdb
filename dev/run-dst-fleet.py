@@ -7,7 +7,10 @@ Builds and executes RTDB's DST binaries (`sim`, `sim_model`, `sim_wire` for both
 throughput (`seeds/sec`), and optionally runs the pinned regression & RAW
 bit-for-bit replay corpus.
 
-By default, replay one seed per distinct panic after all sweep shards finish.
+Workers pull chunks from a common queue.
+Use --chunk-size for a fixed upper bound.
+Replay every failing seed, then minimize one seed per distinct panic by default.
+Use --replay-rate to check a deterministic fraction of successful seeds as well.
 Use --shrink-mode inline for per-shard minimization or none for seed-only diagnostics.
 Use --fast-crypto to enable dst-fast-crypto for eligible sweep seeds.
 Sweeps default to RUST_LOG=warn and print a RUST_LOG=debug command for each reproducer.
@@ -363,7 +366,7 @@ def resolve_prebuilt_binary(
             if _is_executable_file(exe):
                 return exe, "cache"
     # A filename scan cannot identify an instrumented or optimized build.
-    if pgo:
+    if pgo or fast_crypto:
         return None, "missing"
     scanned = scan_fallback_binary(profile, target, root=root)
     if scanned is not None:
@@ -712,6 +715,8 @@ def extract_reproducer(output: str) -> dict[str, Any] | None:
         return None
     replay_line = matches[-1].strip()
     info: dict[str, Any] = {"replay_line": replay_line}
+    if "RTDB_DST_REPLAY_RATE=1 " in replay_line:
+        info["sampled_replay"] = True
     seed_match = DST_SEED_RE.search(replay_line)
     if seed_match:
         info["seed"] = int(seed_match.group(1))
@@ -1318,7 +1323,7 @@ def run_test_filter(
     for prefix in ("RTDB_SIM", "RTDB_SIM_MODEL", "RTDB_SIM_WIRE", "RTDB_SIM_TREE"):
         env.pop(f"{prefix}_SEED", None)
         env.pop(f"{prefix}_SHARD", None)
-    for key in ("RTDB_DST_SEED", "RTDB_DST_MASK", "RTDB_DST_FLEET_SHARD"):
+    for key in ("RTDB_DST_SEED", "RTDB_DST_MASK", "RTDB_DST_FLEET_SHARD", "RTDB_DST_REPLAY_RATE"):
         env.pop(key, None)
     env.setdefault("RUST_MIN_STACK", "33554432")
     env.update(extra_env)
@@ -1455,6 +1460,7 @@ class ShardResult(NamedTuple):
     passed: bool
     receipt: dict[str, Any] | None
     output: str
+    failure_replays: tuple[dict[str, Any], ...] = ()
 
 
 def shard_ranges(first: int, count: int, shards: int) -> list[tuple[int, int]]:
@@ -1472,6 +1478,14 @@ def shard_ranges(first: int, count: int, shards: int) -> list[tuple[int, int]]:
         (first + i * width + min(i, extra), width + int(i < extra))
         for i in range(min(shards, count))
     ]
+
+
+def sweep_ranges(args: argparse.Namespace, count: int) -> list[tuple[int, int]]:
+    if args.chunk_size is not None:
+        end = args.first_seed + count
+        return [(start, min(args.chunk_size, end - start))
+                for start in range(args.first_seed, end, args.chunk_size)]
+    return shard_ranges(args.first_seed, count, args.shards)
 
 
 def check_recovery_traces(directory: Path, first: int, count: int, timeout: int = 1800) -> dict[str, Any]:
@@ -1663,6 +1677,8 @@ def run_shard(
     *,
     rust_log: str | None = None,
     backtrace: bool = False,
+    replay_rate: float = 0.0,
+    fast_crypto: bool = False,
 ) -> ShardResult:
     """Default only the sweep subprocess to warning-level logging.
 
@@ -1694,8 +1710,11 @@ def run_shard(
         env["RTDB_SIM_RECOVERY_TRACE_DIR"] = str(trace_dir)
     if frontier_file is not None and suite.name == "sim_tree":
         env["DST_FRONTIER_FILE"] = str(frontier_file)
+    if replay_rate:
+        env["RTDB_DST_REPLAY_RATE"] = str(replay_rate)
     started = time.monotonic()
-    ok, _, output = run_test_filter(suite.binary, suite.test, env, nocapture=True, cpu_secs=SEED_CPU_SECS * count)
+    budget = SEED_CPU_SECS * count * (2 if replay_rate else 1)
+    ok, _, output = run_test_filter(suite.binary, suite.test, env, nocapture=True, cpu_secs=budget)
     finished = time.monotonic()
     data = None
     if ok or path.exists():
@@ -1709,12 +1728,59 @@ def run_shard(
                 raise ValueError("missing suite coverage gates")
             if not {"sometimes_hits", "buggify_sites", "buggify_compiled", "failures"} <= receipt.keys():
                 raise ValueError("missing sweep telemetry")
+            if not isinstance(receipt["failures"], list) or not all(
+                isinstance(f, dict) and isinstance(f.get("signature"), str) for f in receipt["failures"]
+            ):
+                raise ValueError("invalid failure records")
+            if receipt.get("fast_crypto") is not fast_crypto:
+                raise ValueError("binary fast-crypto mode differs from fleet request")
+            sampled = receipt.get("replayed_seeds")
+            if (not isinstance(sampled, list) or not all(isinstance(n, int) for n in sampled)
+                    or sampled != sorted(set(sampled)) or not set(sampled).issubset(receipt["seeds"])
+                    or (replay_rate == 1 and ok and sampled != receipt["seeds"])
+                    or (not replay_rate and sampled)):
+                raise ValueError("invalid or missing sampled replay telemetry")
             data = receipt
             ok = ok and not data.get("failures")
         except (OSError, ValueError) as error:
             ok = False
             output += f"\nInvalid shard receipt: {error}\n"
     return ShardResult(first, count, started, finished, ok, data, "" if ok else output)
+
+
+def replay_failures(
+    suite: Suite, result: ShardResult, directory: Path, args: argparse.Namespace,
+    frontier_seed: Path | None, rust_log: str | None, backtrace: bool,
+) -> ShardResult:
+    """Retry each identified seed once, or the original range for an unattributed crash."""
+    repro = extract_reproducer(result.output) or {}
+    failures = (result.receipt or {}).get("failures", [])
+    candidates = [repro.get("seed"), *(f.get("seed", f.get("first_seed")) for f in failures)]
+    seeds = sorted({n for n in candidates if isinstance(n, int) and result.first <= n < result.first + result.count})
+    ranges = [(seed, 1) for seed in seeds] or [(result.first, result.count)]
+    attempts = []
+    for first, count in ranges:
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            scratch = Path(tmp)
+            frontier = None
+            if suite.name == "sim_tree":
+                frontier = scratch / "frontier.txt"
+                if frontier_seed:
+                    shutil.copyfile(frontier_seed, frontier)
+            retry = run_shard(
+                suite, first, count, scratch, "none", scratch if args.recovery_traces else None, frontier,
+                rust_log=rust_log, backtrace=backtrace, replay_rate=args.replay_rate, fast_crypto=args.fast_crypto,
+            )
+            if failures:
+                expected = {f.get("signature") for f in failures if f.get("seed", f.get("first_seed")) == first}
+                actual = {f.get("signature") for f in (retry.receipt or {}).get("failures", [])}
+                reproduced = bool(expected) and expected <= actual
+            else:
+                retry_seed = (extract_reproducer(retry.output) or {}).get("seed")
+                reproduced = (not retry.passed and retry_seed == repro.get("seed")
+                              and failure_signature(retry.output) == failure_signature(result.output))
+            attempts.append({"first_seed": first, "seed_count": count, "reproduced": reproduced})
+    return result._replace(failure_replays=tuple(attempts))
 
 
 def shrink_failure(
@@ -1735,6 +1801,8 @@ def shrink_failure(
     }
     if backtrace:
         env["RUST_BACKTRACE"] = "1"
+    if record.get("sampled_replay"):
+        env["RTDB_DST_REPLAY_RATE"] = "1"
     if "adaptive_steps" in record:
         env["RTDB_SIM_ADAPTIVE_STEPS"] = record["adaptive_steps"]
     ok, elapsed, output = run_test_filter(suite.binary, suite.test, env, nocapture=True)
@@ -1765,6 +1833,7 @@ def summarize_suite(
     binaries_dir: Path | None = None,
     rust_log: str | None = None,
     backtrace: bool = False,
+    replay_rate: float = 0.0,
 ) -> dict[str, Any]:
     """Merge completed ranges in seed order and check coverage over the whole suite.
 
@@ -1799,12 +1868,15 @@ def summarize_suite(
     seeds: list[int] = []
     required: set[str] = set()
     shards = []
-    merged: dict[str, Any] = {"suite": suite.name, "failures": []}
+    merged: dict[str, Any] = {"suite": suite.name, "fast_crypto": fast_crypto, "failures": []}
+    sampled = []
+    retries = []
     target_name = suite.cargo_test_target or suite.binary.name
     # Each summary owns one (suite, test) pair. Choose representatives in seed order.
     signatures: set[str] = set()
     attempted: set[str] = set()
     for result in results:
+        retries.extend(result.failure_replays)
         shards.append({
             "first_seed": result.first,
             "seed_count": result.count,
@@ -1822,7 +1894,11 @@ def summarize_suite(
             sys.stderr.write(result.output)
             reproducer = extract_reproducer(result.output)
             signature = failure_signature(result.output)
-            signatures.add(signature)
+            reported = (result.receipt or {}).get("failures", [])
+            if reported:
+                signatures.update(f["signature"] for f in reported)
+            else:
+                signatures.add(signature)
             failure_record: dict[str, Any] = {
                 "suite": suite.name,
                 "signature": signature,
@@ -1853,11 +1929,8 @@ def summarize_suite(
                 )
                 print(f"[dst-fleet] replay: {failure_record['command']}", file=sys.stderr)
             failing_seed = failure_record.get("seed")
-            if failing_seed is None and result.receipt and isinstance(result.receipt.get("failures"), list):
-                for rec_fail in result.receipt["failures"]:
-                    if isinstance(rec_fail, dict) and isinstance(rec_fail.get("seed"), int):
-                        failing_seed = rec_fail["seed"]
-                        break
+            if failing_seed is None and reported:
+                failing_seed = reported[0].get("seed", reported[0].get("first_seed"))
             if failing_seed is None:
                 failing_seed = result.first
             repro_cmd = fleet_repro_command(
@@ -1870,6 +1943,8 @@ def summarize_suite(
                 pgo=pgo,
                 binaries_dir=binaries_dir,
             )
+            if replay_rate:
+                repro_cmd += f" --replay-rate {replay_rate}"
             failure_record["fleet_repro"] = repro_cmd
             print(
                 format_failure_triage_banner(
@@ -1895,11 +1970,13 @@ def summarize_suite(
         data = result.receipt
         if data is None:
             continue
+        sampled.extend(data.get("replayed_seeds", []))
         seeds.extend(data["seeds"])
         hits.update(data["sometimes_hits"])
         disk.update(data.get("simdisk_stats", {}))
         merge_buggify(sites, data["buggify_sites"])
-        merged["failures"].extend(data["failures"])
+        for failure in data["failures"]:
+            merged["failures"].append({"suite": suite.name, "test": suite.test, "target": target_name, **failure})
         merged["buggify_compiled"] = data["buggify_compiled"]
         if "adaptive_steps" in data:
             merged["adaptive_steps"] = data["adaptive_steps"]
@@ -1914,9 +1991,12 @@ def summarize_suite(
     # The linker lists the fault sites of a program, so a suite that came to none has forgotten to enter its run.
     unmeasured = merged.get("buggify_compiled", False) and not any(site["hits"] for site in sites.values())
     if unmeasured:
-        merged["failures"].append({"suite": suite.name, "signature": f"FAULT SITES NOT MEASURED in {suite.name}"})
+        signature = f"FAULT SITES NOT MEASURED in {suite.name}"
+        signatures.add(signature)
+        merged["failures"].append({"suite": suite.name, "test": suite.test, "target": target_name,
+                                   "first_seed": results[0].first, "signature": signature})
         print(f"[dst-fleet] FAULT SITES NOT MEASURED in {suite.name}", file=sys.stderr)
-    passed = all(r.passed for r in results) and not missing and not unmeasured
+    passed = len(seeds) == suite.count and all(r.passed for r in results) and not missing and not unmeasured
     rate = len(seeds) / max(elapsed, 1e-6)
     print(
         f"[dst-fleet] sweep: {suite.name} -> {'PASS' if passed else 'FAIL'} "
@@ -1925,6 +2005,8 @@ def summarize_suite(
     )
     merged.update(
         unique_failures=len(signatures),
+        replayed_seeds=sampled,
+        failure_replays=retries,
         seeds=seeds,
         seed_count=len(seeds),
         elapsed_secs=round(elapsed, 3),
@@ -2083,7 +2165,13 @@ def argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--pgwire-seeds", type=int, default=None, action=_ExplicitAction, help="Override pgwire DST seed count (defaults to --wire-seeds)")
     parser.add_argument("--adapter-wire-seeds", type=int, default=None, action=_ExplicitAction, help="Override adapter+Flight wire DST seed count (defaults to --wire-seeds)")
     parser.add_argument("--first-seed", "--seed-base", dest="first_seed", type=int, default=DEFAULT_FIRST_SEED, action=_ExplicitAction, help="First seed (seed base) forwarded to *_FIRST for all sweeps")
-    parser.add_argument("--shards", type=int, default=DEFAULT_SHARDS, action=_ExplicitAction, help="Maximum nonempty ranges per suite (default 4)")
+    parser.add_argument("--shards", type=int, default=DEFAULT_SHARDS, action=_ExplicitAction, help="Use N balanced ranges per suite (automatic scheduling uses four per worker)")
+    parser.add_argument("--chunk-size", type=int, help="Maximum seeds per work item, overriding --shards")
+    replay = parser.add_mutually_exclusive_group()
+    replay.add_argument("--replay-rate", type=float, default=0.0,
+                        help="Deterministically repeat this fraction of sweep seeds (0 to 1, default 0)")
+    replay.add_argument("--no-replay", dest="replay_rate", action="store_const", const=0.0,
+                        help="Skip optional replay, retaining failure retries and the requested regression corpus")
     parser.add_argument(
         "--workers", type=int, action=_ExplicitAction,
         default=os.environ.get("RTDB_DST_WORKERS", default_workers()),
@@ -2168,6 +2256,10 @@ def main() -> int:
             pgo=pgo,
         )
 
+    if not 0 <= args.replay_rate <= 1:
+        parser.error("--replay-rate must be between 0 and 1")
+    if args.chunk_size is not None and args.chunk_size < 1:
+        parser.error("--chunk-size must be positive")
     if args.shards < 1 or args.workers < 1 or args.build_jobs < 1:
         parser.error("--shards, --workers (RTDB_DST_WORKERS) and --build-jobs must be positive")
 
@@ -2181,6 +2273,8 @@ def main() -> int:
         args.first_seed = args.seed
         args.shards = 1
         args.workers = 1
+    elif "shards" not in getattr(args, "_explicit_args", set()):
+        args.shards = 4 * args.workers
 
     if args.seeds is not None and args.seeds < 0:
         parser.error("--seeds must be non-negative")
@@ -2339,6 +2433,10 @@ def main() -> int:
         frontier_downloaded = False
         frontier_loaded = 0
         tree_shard_frontier_files: list[Path] = []
+        local_file = os.environ.get("DST_FRONTIER_FILE", os.environ.get("RTDB_SIM_TREE_FRONTIER_FILE", "")).strip()
+        local_frontier = ROOT / local_file if local_file and tree_seeds and not frontier_cfg else None
+        if local_frontier and local_frontier.is_file():
+            frontier_seed_file = local_frontier
         if frontier_cfg is not None:
             seed_path = tmp_path / "sim_tree-frontier-seed.txt"
             frontier_downloaded = download_frontier_s3(frontier_cfg, seed_path)
@@ -2367,95 +2465,55 @@ def main() -> int:
         completed: dict[Suite, list[ShardResult]] = {}
         if args.fail_fast and any_failed:
             print("[dst-fleet] --fail-fast: skipping sweep shards after regression failure", file=sys.stderr, flush=True)
-        elif args.fail_fast:
-            work_items: list[tuple[Suite, int, int, int, Path | None]] = []
-            for suite in suites:
-                if not suite.count:
-                    continue
-                for idx, (first, count) in enumerate(shard_ranges(args.first_seed, suite.count, args.shards)):
-                    shard_frontier: Path | None = None
-                    if frontier_cfg is not None and suite.name == "sim_tree":
-                        shard_frontier = tmp_path / f"sim_tree-frontier-shard-{idx}.txt"
-                        if frontier_seed_file is not None:
-                            shutil.copyfile(frontier_seed_file, shard_frontier)
-                        tree_shard_frontier_files.append(shard_frontier)
-                    work_items.append((suite, idx, first, count, shard_frontier))
-            in_flight: dict[Any, tuple[Suite, int]] = {}
-            by_suite: dict[Suite, dict[int, ShardResult]] = {}
-            next_idx = 0
-            stop_launching = False
-            failed_suite_name: str | None = None
-            while True:
-                while not stop_launching and next_idx < len(work_items) and len(in_flight) < args.workers:
-                    suite, idx, first, count, shard_frontier = work_items[next_idx]
-                    next_idx += 1
-                    fut = pool.submit(
-                        run_shard,
-                        suite,
-                        first,
-                        count,
-                        tmp_path,
-                        args.shrink_mode,
-                        args.recovery_traces,
-                        shard_frontier,
-                        rust_log=rust_log,
-                        backtrace=backtrace,
-                    )
-                    in_flight[fut] = (suite, idx)
-                if not in_flight:
-                    break
-                done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
-                for fut in done:
-                    suite, idx = in_flight.pop(fut)
-                    res = fut.result()
-                    by_suite.setdefault(suite, {})[idx] = res
-                    if not res.passed and not stop_launching:
-                        stop_launching = True
-                        failed_suite_name = suite.name
-            if stop_launching and next_idx < len(work_items):
-                skipped = len(work_items) - next_idx
-                print(
-                    f"[dst-fleet] --fail-fast: stopping after failure in {failed_suite_name} "
-                    f"(skipped {skipped} remaining shard(s))",
-                    file=sys.stderr,
-                    flush=True,
-                )
-            for suite in suites:
-                shard_map = by_suite.get(suite)
-                if shard_map:
-                    completed[suite] = [shard_map[i] for i in sorted(shard_map)]
         else:
-            # Submit all ranges before waiting. Workers take the next free task while summaries
-            # and failure logs are emitted in declaration order, independent of completion order.
-            pending = {}
-            for suite in suites:
-                if not suite.count:
-                    continue
-                jobs = []
-                for idx, (first, count) in enumerate(shard_ranges(args.first_seed, suite.count, args.shards)):
-                    shard_frontier: Path | None = None
-                    if frontier_cfg is not None and suite.name == "sim_tree":
-                        shard_frontier = tmp_path / f"sim_tree-frontier-shard-{idx}.txt"
+            queue = deque((suite, first, count) for suite in suites
+                          for first, count in sweep_ranges(args, suite.count))
+            in_flight = {}
+            by_suite: dict[Suite, list[ShardResult]] = {}
+            while queue or in_flight:
+                while queue and len(in_flight) < args.workers:
+                    suite, first, count = queue.popleft()
+                    frontier = None
+                    if (frontier_cfg or local_frontier) and suite.name == "sim_tree":
+                        frontier = tmp_path / f"sim_tree-frontier-{first}.txt"
                         if frontier_seed_file is not None:
-                            shutil.copyfile(frontier_seed_file, shard_frontier)
-                        tree_shard_frontier_files.append(shard_frontier)
-                    jobs.append(
-                        pool.submit(
-                            run_shard,
-                            suite,
-                            first,
-                            count,
-                            tmp_path,
-                            args.shrink_mode,
-                            args.recovery_traces,
-                            shard_frontier,
-                            rust_log=rust_log,
-                            backtrace=backtrace,
-                        )
+                            shutil.copyfile(frontier_seed_file, frontier)
+                        tree_shard_frontier_files.append(frontier)
+                    future = pool.submit(
+                        run_shard, suite, first, count, tmp_path, args.shrink_mode, args.recovery_traces,
+                        frontier, rust_log=rust_log, backtrace=backtrace, replay_rate=args.replay_rate,
+                        fast_crypto=args.fast_crypto,
                     )
-                pending[suite] = jobs
-            # No shrink competes with a sweep worker.
-            completed = {suite: [future.result() for future in jobs] for suite, jobs in pending.items()}
+                    in_flight[future] = suite
+                done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
+                for future in done:
+                    suite = in_flight.pop(future)
+                    result = future.result()
+                    by_suite.setdefault(suite, []).append(result)
+                    if args.fail_fast and not result.passed and queue:
+                        print(
+                            f"[dst-fleet] --fail-fast: stopping after failure in {suite.name} "
+                            f"(skipped {len(queue)} remaining shard(s))", file=sys.stderr, flush=True,
+                        )
+                        queue.clear()
+            # Retry only after draining the queue. Never mix retry receipts into coverage.
+            pending_retries = {
+                (suite, result.first): pool.submit(
+                    replay_failures, suite, result, tmp_path, args, frontier_seed_file, rust_log, backtrace,
+                )
+                for suite, results in by_suite.items() for result in results if not result.passed
+            }
+            for suite in suites:
+                if suite in by_suite:
+                    completed[suite] = [
+                        result if result.passed else pending_retries[suite, result.first].result()
+                        for result in sorted(by_suite[suite], key=lambda r: r.first)
+                    ]
+        if local_frontier and tree_shard_frontier_files:
+            merge_frontier_files(
+                tree_shard_frontier_files, frontier_seed_file, local_frontier,
+                limit=int(os.environ.get("DST_FRONTIER_LIMIT", DEFAULT_FRONTIER_LIMIT)),
+            )
         if frontier_cfg is not None:
             merged_path = tmp_path / "sim_tree-frontier-merged.txt"
             limit = int(os.environ.get("DST_FRONTIER_LIMIT", DEFAULT_FRONTIER_LIMIT))
@@ -2493,6 +2551,7 @@ def main() -> int:
                 binaries_dir=args.binaries_dir,
                 rust_log=rust_log,
                 backtrace=backtrace,
+                replay_rate=args.replay_rate,
             )
             suite_receipts[suite.name] = entry
             any_failed |= not entry["passed"]
@@ -2517,8 +2576,17 @@ def main() -> int:
     unique_sites_fired = sum(1 for s in merged_buggify.values() if s["fires"] > 0)
     total_buggify_fires = sum(s["fires"] for s in merged_buggify.values())
 
+    receipts = [entry["receipt"] for entry in suite_receipts.values()]
+    retries = [retry for data in receipts for retry in data["failure_replays"]]
     summary = {
         "passed": not any_failed,
+        "chunk_size": args.chunk_size,
+        "replay": {
+            "rate": args.replay_rate,
+            "sampled": sum(len(data["replayed_seeds"]) for data in receipts),
+            "failure_attempts": len(retries),
+            "failures_reproduced": sum(retry["reproduced"] for retry in retries),
+        },
         "shrink_mode": args.shrink_mode,
         "cargo_profile": args.profile,
         "pgo": pgo._asdict() if pgo else None,

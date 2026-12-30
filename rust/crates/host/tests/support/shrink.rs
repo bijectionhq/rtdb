@@ -245,13 +245,21 @@ fn candidate_masks_are_unique_and_match_hierarchical_reduction() {
     }
 }
 
-pub fn run<T>(
+pub fn run<T: PartialEq + std::fmt::Debug>(
     seed: u64,
     count: u64,
     failed: &AtomicBool,
     replay_env: &str,
     scenario: impl Fn(Mask) -> T,
 ) -> T {
+    let sampled = replay::sampled(seed);
+    let scenario = |mask: Mask| {
+        let first = scenario(mask.clone());
+        if sampled {
+            assert_eq!(first, scenario(mask), "seed {seed}: sweep replay diverged");
+        }
+        first
+    };
     let encoded = env::var("RTDB_DST_MASK").ok();
     let mask = encoded.as_deref().map(|s| Mask::parse(s, count));
     let shrink = mask.is_none() && env::var("RTDB_DST_NO_SHRINK").as_deref() != Ok("1");
@@ -268,7 +276,8 @@ pub fn run<T>(
         Err(payload) => payload,
     };
     if !failed.swap(true, Ordering::AcqRel) {
-        let mut reproducer = format!("{replay_env}RTDB_DST_SEED={seed}");
+        let replay = if sampled { "RTDB_DST_REPLAY_RATE=1 " } else { "" };
+        let mut reproducer = format!("{replay}{replay_env}RTDB_DST_SEED={seed}");
         if let Some(ids) = encoded {
             reproducer.push_str(&format!(" RTDB_DST_MASK={ids}"));
         } else if shrink

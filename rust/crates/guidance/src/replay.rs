@@ -1,4 +1,24 @@
-//! Generic sequence reduction for shrinking failing deterministic scenarios.
+//! Fleet replay selection and generic sequence reduction for failing deterministic scenarios.
+
+/// Spread adjacent seeds across the unit interval independently of worker and chunk boundaries.
+pub fn sampled(seed: u64) -> bool {
+    let Ok(rate) = std::env::var("RTDB_DST_REPLAY_RATE") else { return false };
+    selected(seed, rate.parse().expect("fleet replay rate"))
+}
+
+fn selected(seed: u64, rate: f64) -> bool {
+    let fraction = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 11;
+    (fraction as f64) < rate * ((1_u64 << 53) as f64)
+}
+
+#[test]
+fn replay_sample_is_stable_across_sweep_ranges() {
+    for seed in [0, 1, 7, u64::MAX] {
+        assert!(!selected(seed, 0.0));
+        assert!(selected(seed, 1.0));
+    }
+    assert_eq!((1..=8).filter(|&seed| selected(seed, 0.5)).collect::<Vec<_>>(), [2, 4, 5, 7]);
+}
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_step;

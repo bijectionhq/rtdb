@@ -1176,6 +1176,8 @@ fn write_wire_receipt(
             "suite": suite,
             "seeds": seeds,
             "seed_count": seeds.len(),
+            "fast_crypto": cfg!(feature = "dst-fast-crypto"),
+            "replayed_seeds": seeds.iter().copied().filter(|&seed| rtdb_guidance::replay::sampled(seed)).collect::<Vec<_>>(),
             "elapsed_secs": elapsed_secs,
             "seeds_per_sec": seeds_per_sec,
             "sometimes_hits": sometimes_map,

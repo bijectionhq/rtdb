@@ -143,6 +143,7 @@ fn select_seed_frontier(seed: u64, known: &[From], per_seed: usize) -> Vec<From>
 }
 
 fn explore(seed: u64, known: &[From]) -> Report {
+    let _crypto = rtdb_crypto::SimFastCryptoGuard::for_sweep_seed(seed, false);
     let explore_steps = number("RTDB_SIM_TREE_BUDGET", 12);
     let per_seed = number("RTDB_SIM_TREE_FRONTIER_PER_SEED", DEFAULT_FRONTIER_PER_SEED);
     let seed_known = select_seed_frontier(seed, known, per_seed);
@@ -272,8 +273,27 @@ fn sim_tree_seeded_fleet_sweep() {
     let frontier_loaded = known.len();
     let began = Instant::now();
     let (mut all, mut failures) = (Report::default(), Vec::new());
+    let mut replayed_seeds = Vec::new();
     for &seed in &seeds {
         let found = explore(seed, &known);
+        if rtdb_guidance::replay::sampled(seed) && found.failures.is_empty() {
+            let second = explore(seed, &known);
+            replayed_seeds.push(seed);
+            if !second.failures.is_empty()
+                || found.marks != second.marks
+                || found.map != second.map
+                || found.sites != second.sites
+                || found.things != second.things
+                || found.model != second.model
+                || (found.steps, found.runs, found.forks, found.states)
+                    != (second.steps, second.runs, second.forks, second.states)
+            {
+                failures.push(serde_json::json!({
+                    "signature": "tree sweep replay diverged", "first_seed": seed, "seed_count": 1,
+                }));
+                eprintln!("seed {seed}: tree sweep replay diverged");
+            }
+        }
         all.steps += found.steps;
         all.runs += found.runs;
         all.forks += found.forks;
@@ -326,6 +346,8 @@ fn sim_tree_seeded_fleet_sweep() {
             "suite": "sim_tree",
             "seeds": seeds,
             "seed_count": seeds.len(),
+            "fast_crypto": cfg!(feature = "dst-fast-crypto"),
+            "replayed_seeds": replayed_seeds,
             "elapsed_secs": elapsed,
             "seeds_per_sec": seeds.len() as f64 / elapsed.max(1e-6),
             "steps": all.steps,

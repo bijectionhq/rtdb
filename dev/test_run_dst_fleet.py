@@ -192,6 +192,7 @@ class FleetTests(unittest.TestCase):
     def test_modes_and_post_sweep_receipt(self):
         for mode in ("unique", "none", "inline"):
             sweeps = []
+            retries = []
             shrinks = []
 
             def execute(binary, test, env, nocapture, cpu_secs=None):
@@ -204,22 +205,30 @@ class FleetTests(unittest.TestCase):
                     seed = int(env["RTDB_DST_SEED"])
                     shrinks.append((test, seed))
                 else:
-                    self.assertEqual(env["RTDB_DST_NO_SHRINK"], "0" if mode == "inline" else "1")
                     seed = int(env["RTDB_SIM_WIRE_FIRST"])
-                    sweeps.append((test, seed))
+                    if (test, seed) in sweeps:
+                        self.assertEqual(env["RTDB_DST_NO_SHRINK"], "1")
+                        retries.append((test, seed))
+                    else:
+                        self.assertEqual(env["RTDB_DST_NO_SHRINK"], "0" if mode == "inline" else "1")
+                        sweeps.append((test, seed))
                 mask = " RTDB_DST_MASK=2,4" if env["RTDB_DST_NO_SHRINK"] == "0" else ""
                 return False, 0.1, panic(seed, site=18 if seed == 3 else 17, mask=mask)
 
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "receipt.json"
                 argv = ["fleet", "--sim-seeds", "0", "--model-seeds", "0", "--wire-seeds", "3",
-                        "--fast-crypto", "--receipt", str(path), "--shrink-mode", mode, "--artifacts-dir", tmp]
+                        "--fast-crypto", "--no-replay", "--receipt", str(path), "--shrink-mode", mode, "--artifacts-dir", tmp]
                 with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()) as table, \
                         redirect_stderr(io.StringIO()), patch.object(fleet, "run_test_filter", execute), \
                         patch.object(fleet, "build_test_binaries", return_value={"sim_wire": Path("/wire")}):
                     self.assertEqual(fleet.main(), 1)
                 self.assertIn("unique_failures", table.getvalue())
                 self.assertEqual(len(sweeps), 6)
+                self.assertCountEqual(retries, sweeps)
+                self.assertEqual(json.loads(path.read_text())["replay"], {
+                    "rate": 0, "sampled": 0, "failure_attempts": 6, "failures_reproduced": 6,
+                })
                 self.assertCountEqual(shrinks, [pair for pair in sweeps if pair[1] != 2] if mode == "unique" else [])
                 for entry in json.loads(path.read_text())["suites"].values():
                     receipt = entry["receipt"]
@@ -339,6 +348,8 @@ class FleetTests(unittest.TestCase):
                     "required_gates": ["failover_during_pending_wal_tail"],
                     "coverage_min_seeds": 1,
                     "sometimes_hits": {"failover_during_pending_wal_tail": 2},
+                    "fast_crypto": False,
+                    "replayed_seeds": [],
                     "buggify_compiled": False,
                     "buggify_sites": {},
                     "failures": [],

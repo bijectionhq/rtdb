@@ -984,6 +984,7 @@ async fn attach_with_retry(
     })
 }
 
+#[derive(Debug, PartialEq)]
 struct ChaosRunOutcome {
     writes: Vec<CommittedWrite>,
     reads: Vec<ObservedRead>,
@@ -2041,6 +2042,8 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
             "suite": "sim",
             "seeds": seeds,
             "seed_count": seeds.len(),
+            "fast_crypto": cfg!(feature = "dst-fast-crypto"),
+            "replayed_seeds": seeds.iter().copied().filter(|&seed| rtdb_guidance::replay::sampled(seed)).collect::<Vec<_>>(),
             "elapsed_secs": elapsed_secs,
             "seeds_per_sec": seeds_per_sec,
             "sometimes_hits": sometimes_map,
