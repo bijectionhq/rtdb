@@ -14469,3 +14469,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A throwaway text search listed the words that a required law names and its own files lack. The new patterns were compared with their sources by reading and were not matched. Nothing was compiled, tested or proved, and no gate ran.
   Left open from the same search, neither judged nor changed: laws of `control-writer`, `group-commit`, `quota-backstop`, `read-consistency`, `recovery-certificate`, `root-chain`, `seal-evidence` and `standing` that name words their files no longer hold.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write`.
+- **test(bindings): 46 decisions in five crates have a control on a branch that none had broken (2026-12-30, by reading).** Each of the 18 functions already had at least one control, on another branch or conjunct. The new edits are in `verification/in_place.json`.
+  They cover `adapter-services`, `cell`, `history`, `session` and `writer`.
+  A text search found each edit once, inside the body of the function that must fail, and clear of every edit registered before. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the five crates.

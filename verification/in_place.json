@@ -10850,6 +10850,76 @@
           "find": "    source < marker && root_bytes == 32",
           "replace": "    source <= marker && root_bytes == 32",
           "defect": "The source of a restore is taken as the marker of that restore."
+        },
+        "an_index_serves_an_unnamed_position": {
+          "function": "rtdb_adapter_services::data::service::index_step::serve",
+          "file": "rust/crates/adapter-services/src/data/service/index_step.rs",
+          "find": "Named::Nothing | Named::Another => Served::AnotherPosition,",
+          "replace": "Named::Nothing | Named::Another => Served::At(position),",
+          "defect": "Serves an exact position that no certificate names."
+        },
+        "an_uncertified_ask_is_another_position": {
+          "function": "rtdb_adapter_services::data::service::index_step::serve",
+          "file": "rust/crates/adapter-services/src/data/service/index_step.rs",
+          "find": "            }\n        }\n        Asked::Uncertified => Served::Outside,",
+          "replace": "            }\n        }\n        Asked::Uncertified => Served::AnotherPosition,",
+          "defect": "Tells an uncertified request that the position differs."
+        },
+        "a_subscription_fault_is_named": {
+          "function": "rtdb_adapter_services::protocol::status::status_step::refusal_route",
+          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+          "find": "(RefusalSite::Subscription, RequestFailure::Internal) => RefusalRoute::Internal,",
+          "replace": "(RefusalSite::Subscription, RequestFailure::Internal) => RefusalRoute::NamedOrUnavailable,",
+          "defect": "Names the internal fault of a subscription."
+        },
+        "a_subscription_names_what_is_absent": {
+          "function": "rtdb_adapter_services::protocol::status::status_step::refusal_route",
+          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+          "find": "(RefusalSite::Subscription, RequestFailure::Missing(_)) => RefusalRoute::NamedOrUnavailable,",
+          "replace": "(RefusalSite::Subscription, RequestFailure::Missing(missing)) => RefusalRoute::NamedOrAbsent(missing),",
+          "defect": "Tells a subscriber which thing is absent."
+        },
+        "a_denied_code_is_unauthorized": {
+          "function": "rtdb_adapter_services::protocol::status::status_step::grpc_code_reason_group",
+          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+          "find": "7 => GrpcReasonGroup::Forbidden,",
+          "replace": "7 => GrpcReasonGroup::Unauthorized,",
+          "defect": "Reads a denied permission as a missing identity."
+        },
+        "an_unavailable_code_is_an_invalid_request": {
+          "function": "rtdb_adapter_services::protocol::status::status_step::grpc_code_reason_group",
+          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+          "find": "4 | 10 | 14 => GrpcReasonGroup::Unavailable,",
+          "replace": "4 | 10 | 14 => GrpcReasonGroup::InvalidRequest,",
+          "defect": "Reads an unavailable service as an invalid request."
+        },
+        "an_exhausted_code_is_unavailable": {
+          "function": "rtdb_adapter_services::protocol::status::status_step::grpc_code_reason_group",
+          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+          "find": "8 => GrpcReasonGroup::ResourceExhausted,",
+          "replace": "8 => GrpcReasonGroup::Unavailable,",
+          "defect": "Reads an exhausted resource as an unavailable service."
+        },
+        "an_empty_birth_begins_at_one": {
+          "function": "rtdb_adapter_services::protocol::fields::fields_step::born_at",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+          "find": "None => (0, None),",
+          "replace": "None => (1, None),",
+          "defect": "Places the birth of an empty database at the first position."
+        },
+        "a_birth_without_a_time_is_another": {
+          "function": "rtdb_adapter_services::protocol::fields::fields_step::born_at",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+          "find": "(None, None) => true,",
+          "replace": "(None, None) => false,",
+          "defect": "Refuses a birth whose cut states no time."
+        },
+        "a_birth_with_one_time_matches": {
+          "function": "rtdb_adapter_services::protocol::fields::fields_step::born_at",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+          "find": "(Some(_), None) | (None, Some(_)) => false,",
+          "replace": "(Some(_), None) | (None, Some(_)) => true,",
+          "defect": "Accepts a birth where only one side states a time."
         }
       },
       "left_out": {
@@ -27643,6 +27713,181 @@
           "find": "Some(next) => (next, true),",
           "replace": "Some(next) => (self, true),",
           "defect": "Issues a permit without counting its relayed read."
+        },
+        "an_undeclared_loss_conflicts": {
+          "function": "rtdb_cell::decide::succession::loss_call",
+          "file": "rust/crates/cell/src/decide/succession.rs",
+          "find": "{\n    match record {\n        LossRecord::Absent => LossCall::Record,",
+          "replace": "{\n    match record {\n        LossRecord::Absent => LossCall::Conflict,",
+          "defect": "Refuses the first declaration of a loss as a conflict."
+        },
+        "a_loss_acts_on_a_moved_head": {
+          "function": "rtdb_cell::decide::succession::loss_call",
+          "file": "rust/crates/cell/src/decide/succession.rs",
+          "find": "if found == version {\n",
+          "replace": "if found != version {\n",
+          "defect": "Acts on a head that moved since the plan was made."
+        },
+        "a_handed_over_claim_backs_off": {
+          "function": "rtdb_cell::dues::due_runner::claim_step::claim_end",
+          "file": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
+          "find": "(Fired::HandedOver, _) => ClaimEnd::Discharge,",
+          "replace": "(Fired::HandedOver, _) => ClaimEnd::BackOff,",
+          "defect": "Retries a due that was handed over."
+        },
+        "a_refused_handover_is_discharged": {
+          "function": "rtdb_cell::dues::due_runner::claim_step::claim_end",
+          "file": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
+          "find": "(Fired::NotHandedOver, _) => ClaimEnd::BackOff,",
+          "replace": "(Fired::NotHandedOver, _) => ClaimEnd::Discharge,",
+          "defect": "Discharges a due that nobody took over."
+        },
+        "a_done_claim_waits_for_its_time": {
+          "function": "rtdb_cell::dues::due_runner::claim_step::claim_end",
+          "file": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
+          "find": "(Fired::Done, PlaceAfter::Here) => ClaimEnd::Discharge,",
+          "replace": "(Fired::Done, PlaceAfter::Here) => ClaimEnd::AtTime,",
+          "defect": "Keeps a due whose work is done."
+        },
+        "a_later_claim_is_discharged": {
+          "function": "rtdb_cell::dues::due_runner::claim_step::claim_end",
+          "file": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
+          "find": "(Fired::Later, PlaceAfter::Here) => ClaimEnd::AtTime,",
+          "replace": "(Fired::Later, PlaceAfter::Here) => ClaimEnd::Discharge,",
+          "defect": "Discharges a due that fires later."
+        },
+        "a_later_fire_keeps_a_past_time": {
+          "function": "rtdb_cell::dues::due_runner::claim_step::fired_outcome",
+          "file": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
+          "find": "(Fired::Later, next_fire_at(at, now), String::new())",
+          "replace": "(Fired::Later, at, String::new())",
+          "defect": "Asks for the next fire at a time that is already past."
+        },
+        "a_given_back_fire_is_not_yet": {
+          "function": "rtdb_cell::dues::due_runner::claim_step::fired_outcome",
+          "file": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
+          "find": "FireOutcome::GivenBack => (Fired::GivenBack,",
+          "replace": "FireOutcome::GivenBack => (Fired::NotYet,",
+          "defect": "Holds the claim of a due that was given back."
+        },
+        "a_handed_over_fire_is_done": {
+          "function": "rtdb_cell::dues::due_runner::claim_step::fired_outcome",
+          "file": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
+          "find": "FireOutcome::HandedOver => (Fired::HandedOver,",
+          "replace": "FireOutcome::HandedOver => (Fired::Done,",
+          "defect": "Counts work that another node took over as done here."
+        },
+        "a_batch_ranks_with_a_later_source": {
+          "function": "rtdb_cell::dues::due_runner::tenure::Tenure::priority",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
+          "find": "(Phase::Batch, TenureSource::Batch) => Some(1),",
+          "replace": "(Phase::Batch, TenureSource::Batch) => Some(2),",
+          "defect": "Ranks the running batch behind its place."
+        },
+        "a_child_goes_before_the_repair_page": {
+          "function": "rtdb_cell::dues::due_runner::tenure::Tenure::priority",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
+          "find": "(Phase::Waiting, TenureSource::Child) => Some(3),",
+          "replace": "(Phase::Waiting, TenureSource::Child) => Some(2),",
+          "defect": "Ranks a child level with a repair page that goes first."
+        },
+        "invitations_go_with_the_ranges": {
+          "function": "rtdb_cell::dues::due_runner::tenure::Tenure::priority",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
+          "find": "(Phase::Waiting, TenureSource::Invitations) => Some(6),",
+          "replace": "(Phase::Waiting, TenureSource::Invitations) => Some(5),",
+          "defect": "Ranks invitations level with the ranges."
+        },
+        "an_accepted_seat_is_left": {
+          "function": "rtdb_cell::residency::held_step::Asking::turn",
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "(Self::Accepted, _) => Self::Accepted,",
+          "replace": "(Self::Accepted, _) => Self::Elsewhere,",
+          "defect": "Gives up a seat that the head accepted."
+        },
+        "a_settled_seat_is_followed": {
+          "function": "rtdb_cell::residency::held_step::Asking::turn",
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "(_, AskingNews::Settled) => Self::Elsewhere,",
+          "replace": "(_, AskingNews::Settled) => Self::Following,",
+          "defect": "Follows a seat that is settled elsewhere."
+        },
+        "a_withdrawn_entry_awaits_a_park": {
+          "function": "rtdb_cell::residency::held_step::Asking::turn",
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "(Self::Entering, AskingNews::Withdrawn) => Self::Following,",
+          "replace": "(Self::Entering, AskingNews::Withdrawn) => Self::AwaitingPark,",
+          "defect": "Waits for a park after the entry was withdrawn."
+        },
+        "a_serving_head_is_not_accepted": {
+          "function": "rtdb_cell::residency::held_step::Asking::turn",
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "(Self::Checking, AskingNews::Serves) => Self::Accepted,",
+          "replace": "(Self::Checking, AskingNews::Serves) => Self::Following,",
+          "defect": "Does not accept a head that names the entered seat."
+        },
+        "a_released_seat_is_not_entered_again": {
+          "function": "rtdb_cell::residency::held_step::Asking::turn",
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "(Self::Releasing, AskingNews::LookAgain) => Self::Entering,",
+          "replace": "(Self::Releasing, AskingNews::LookAgain) => Self::Checking,",
+          "defect": "Looks at the head again without a new entry."
+        },
+        "a_dropped_database_ends_otherwise": {
+          "function": "rtdb_cell::maintenance::executor::executor_step::classify_standing_head",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+          "find": "StandingKind::EndedDropped => HeadStateDecision::EndDropped,",
+          "replace": "StandingKind::EndedDropped => HeadStateDecision::OtherEnd,",
+          "defect": "Hides that the database ended by a drop."
+        },
+        "a_suspended_database_is_cold": {
+          "function": "rtdb_cell::maintenance::executor::executor_step::classify_standing_head",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+          "find": "StandingKind::Suspended => HeadStateDecision::Suspended,",
+          "replace": "StandingKind::Suspended => HeadStateDecision::Cold,",
+          "defect": "Maintains a suspended database as a cold one."
+        },
+        "a_serving_head_defers_its_work": {
+          "function": "rtdb_cell::maintenance::executor::executor_step::maintenance_dispatch",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+          "find": "HeadStateDecision::Hot | HeadStateDecision::Cold => MaintenanceAction::RunWork,",
+          "replace": "HeadStateDecision::Hot | HeadStateDecision::Cold => MaintenanceAction::Deferred,",
+          "defect": "Defers the maintenance of a database that serves."
+        },
+        "a_moved_end_is_superseded": {
+          "function": "rtdb_cell::maintenance::executor::executor_step::maintenance_dispatch",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+          "find": "HeadStateDecision::EndMoved => MaintenanceAction::Rerouted,",
+          "replace": "HeadStateDecision::EndMoved => MaintenanceAction::Superseded,",
+          "defect": "Drops the maintenance of a database that moved."
+        },
+        "an_awake_due_closes_the_hold": {
+          "function": "rtdb_cell::dues::asked_dues::asked_dues_step::request_for",
+          "file": "rust/crates/cell/src/dues/asked_dues_step.rs",
+          "find": "DueKind::Awake => Ok(Some(Work::SettleHoldLease)),",
+          "replace": "DueKind::Awake => Ok(Some(Work::CloseHold)),",
+          "defect": "Closes a hold whose lease was only to be settled."
+        },
+        "an_after_erase_due_erases_again": {
+          "function": "rtdb_cell::dues::asked_dues::asked_dues_step::request_for",
+          "file": "rust/crates/cell/src/dues/asked_dues_step.rs",
+          "find": "DueKind::AfterErase => Ok(Some(Work::AfterErase)),",
+          "replace": "DueKind::AfterErase => Ok(Some(Work::Erase)),",
+          "defect": "Erases again when only the work after the erase is due."
+        },
+        "a_terminal_arm_fences": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::action",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "find": "Act::Arm => return Action::Arm,",
+          "replace": "Act::Arm => return Action::Fence,",
+          "defect": "Fences the head before the terminal seal is armed."
+        },
+        "a_terminal_head_reads_the_time": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::action",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "find": "Act::Head => Observation::Head,",
+          "replace": "Act::Head => Observation::Time,",
+          "defect": "Reads the time where the act asks for the head."
         }
       },
       "left_out": {
@@ -91070,6 +91315,48 @@
           "find": "if mark.cap.0 == i64::MIN { 16int } else { 24int },",
           "replace": "if mark.cap.0 == i64::MIN { 24int } else { 16int },",
           "defect": "Gives a mark without a cap the width of one with a cap."
+        },
+        "a_restore_record_swaps_its_marker_time": {
+          "function": "rtdb_history::proto::restore_scope_change::record_key",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Record::MarkerTime => 64,",
+          "replace": "Record::MarkerTime => 56,",
+          "defect": "Writes the marker time under the key of the previous marker."
+        },
+        "a_restore_record_writes_its_time_as_position": {
+          "function": "rtdb_history::proto::restore_scope_change::record_key",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Record::At => 24,",
+          "replace": "Record::At => 16,",
+          "defect": "Writes the time of a restore under the key of its position."
+        },
+        "a_restore_position_reads_as_time": {
+          "function": "rtdb_history::proto::restore_scope_change::record_field",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "2 => Some(Record::Position),",
+          "replace": "2 => Some(Record::At),",
+          "defect": "Reads the position of a restore as its time."
+        },
+        "a_restore_scope_reads_as_root": {
+          "function": "rtdb_history::proto::restore_scope_change::record_field",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "6 => Some(Record::Scope),",
+          "replace": "6 => Some(Record::Root),",
+          "defect": "Reads the scope of a restore as its root."
+        },
+        "a_restore_scope_swaps_its_successor": {
+          "function": "rtdb_history::proto::restore_scope_change::scope_key",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Scope::Successor => 32,",
+          "replace": "Scope::Successor => 24,",
+          "defect": "Writes the successor under the key of the predecessor."
+        },
+        "a_restore_scope_writes_its_cell_as_pool": {
+          "function": "rtdb_history::proto::restore_scope_change::scope_key",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Scope::Cell => 50,",
+          "replace": "Scope::Cell => 42,",
+          "defect": "Writes the cell under the key of the pool."
         }
       }
     },
@@ -146973,6 +147260,20 @@
           "find": "        Ok(()) if txn_open => Err(None),",
           "replace": "        Ok(()) if txn_open => Ok(()),",
           "defect": "Permit a nested BEGIN on a usable transaction."
+        },
+        "an_unadmitted_struct_binds": {
+          "function": "rtdb_session::statement_read_step::arrow_column_bindable",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "ArrowFieldKind::Struct => admit_collections && collection_ok,",
+          "replace": "ArrowFieldKind::Struct => collection_ok,",
+          "defect": "Binds a struct where collections are not admitted."
+        },
+        "a_fixed_list_without_width_binds": {
+          "function": "rtdb_session::statement_read_step::arrow_column_bindable",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "ArrowFieldKind::FixedSizeList => {\n            (is_plain_float_list && width_positive) ||",
+          "replace": "ArrowFieldKind::FixedSizeList => {\n            is_plain_float_list ||",
+          "defect": "Binds a fixed-size list of width zero."
         }
       }
     },
@@ -199677,6 +199978,27 @@
           "find": "Self { database, epoch, through }",
           "replace": "Self { database, epoch, through: Lsn(0) }",
           "defect": "Lose the end that the log acknowledged when recording current ownership."
+        },
+        "a_derived_judge_only_checks": {
+          "function": "rtdb_writer::pipeline::flush::derived_run::derived_work",
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "Ask::Judge { at } => Work::Plan(PlanRead::Judge { at }),",
+          "replace": "Ask::Judge { at } => Work::Plan(PlanRead::Check { at }),",
+          "defect": "Checks a derived unit that was to be judged."
+        },
+        "a_derived_claim_reads_lateness": {
+          "function": "rtdb_writer::pipeline::flush::derived_run::derived_work",
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "Ask::Claim { at } => Work::Publish(PublishAction::Claim { at }),",
+          "replace": "Ask::Claim { at: _ } => Work::Publish(PublishAction::Lateness),",
+          "defect": "Publishes a derived unit without its claim."
+        },
+        "a_derived_lease_appends": {
+          "function": "rtdb_writer::pipeline::flush::derived_run::derived_work",
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "Ask::Lease { .. } => Work::Publish(PublishAction::Lease),",
+          "replace": "Ask::Lease { .. } => Work::Publish(PublishAction::Append),",
+          "defect": "Appends a derived unit before its lease is taken."
         }
       },
       "left_out": {
