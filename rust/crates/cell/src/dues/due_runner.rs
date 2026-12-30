@@ -584,9 +584,16 @@ impl DirectorDesk<'_> {
         };
         let timers = runner.registers.timers();
         let known = self.range_tag.lock().clone();
-        let revisions = timers.range_revisions(&runner.pool, known.as_ref()).await;
-        if self.cancellation.is_cancelled() { return None; }
-        let shards = timers.buckets(&runner.pool).await;
+        let revisions = tokio::select! {
+            biased;
+            _ = self.cancellation.cancelled() => return None,
+            revisions = timers.range_revisions(&runner.pool, known.as_ref()) => revisions,
+        };
+        let shards = tokio::select! {
+            biased;
+            _ = self.cancellation.cancelled() => return None,
+            shards = timers.buckets(&runner.pool) => shards,
+        };
         self.apply_range_revisions(revisions);
         match shards {
             Ok(shards) => {

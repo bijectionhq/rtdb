@@ -233,6 +233,24 @@ fn three_zone_disk_wipes_checkpoint_and_park_before_next_zone_wipe() {
 }
 
 #[test]
+fn killed_node_stops_within_host_budget_under_partition_during_repair_and_drop_commit_ack() {
+    let rec: Recording = concat!(
+        "dst-run/1\n",
+        "suite rtdb-cluster\n",
+        "steps 4\n",
+        "0 0 4 fault\n",
+        "1 0 2 fault\n",
+        "2 0 4 fault\n",
+        "3 0 2 fault\n",
+    )
+    .parse()
+    .unwrap();
+    let outcome = tell(&start, &rec.choices, rec.steps, &Allowed::default());
+    assert_eq!(outcome.broken, None, "{:?}", outcome.story);
+    assert!(outcome.story.len() >= 4, "{:?}", outcome.story);
+}
+
+#[test]
 fn the_same_choices_give_the_same_cluster() {
     let taken = |step, name: &'static str, option| Taken { step, name: name.into(), nth: 0, option };
     let choices = [

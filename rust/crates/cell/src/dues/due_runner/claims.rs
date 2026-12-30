@@ -32,10 +32,15 @@ impl DueClaims {
     /// Waits until the node is closed and holds no claim.
     pub async fn ended(&self) { self.held.wait().await; }
 
-    /// Stops the acts that run under a claim, and waits until their items are free for another node.
-    pub async fn give_back(&self) {
+    /// Stops the acts that run under a claim without waiting for settlement.
+    pub fn ask_back(&self) {
         self.close();
         self.back.cancel();
+    }
+
+    /// Stops the acts that run under a claim, and waits until their items are free for another node.
+    pub async fn give_back(&self) {
+        self.ask_back();
         self.ended().await;
     }
 }

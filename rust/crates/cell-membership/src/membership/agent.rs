@@ -433,6 +433,13 @@ impl MembershipAgent {
         }
     }
 
+    async fn withdraw_on_cancel(&self) {
+        // Peers forget the record after its TTL; bounding withdrawal on stop guarantees
+        // the process exits within host STOP_WITHIN even when registers drop replies.
+        let budget = self.config.ttl.min(Duration::from_secs(2));
+        let _ = rtdb_net::timeout(self.monotonic.as_ref(), budget, self.withdraw()).await;
+    }
+
     /// Advertises this process and waits until its pool is confirmed to have the media it opened. Answers `false` when it
     /// was cancelled first, which withdraws the record.
     ///
@@ -444,7 +451,14 @@ impl MembershipAgent {
         let interval = self.config.heartbeat_interval();
         let began = self.monotonic.now();
         while !self.entered.load(Ordering::Acquire) {
-            let (state, mut failed) = self.renew().await;
+            let (state, mut failed) = tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => {
+                    self.withdraw_on_cancel().await;
+                    return Ok(false);
+                }
+                result = self.renew() => result,
+            };
             let advertised_until = match state {
                 PresenceState::Displaced => return Err(displaced()),
                 PresenceState::Active { expires_at_millis, .. } => Some(expires_at_millis),
@@ -452,7 +466,16 @@ impl MembershipAgent {
             };
             // An operator who moves the media takes the binding away before he lists the members. So this read comes after
             // the advertisement: he saw this process, or it sees what he did.
-            if advertised_until.is_some() { failed = self.records.confirm_pool_domain(&self.pool, opened).await.err(); }
+            if advertised_until.is_some() {
+                failed = tokio::select! {
+                    biased;
+                    _ = cancellation.cancelled() => {
+                        self.withdraw_on_cancel().await;
+                        return Ok(false);
+                    }
+                    result = self.records.confirm_pool_domain(&self.pool, opened) => result.err(),
+                };
+            }
             let answer = match &failed {
                 None if advertised_until.is_some() => MediaAnswer::Confirmed,
                 Some(error) if matches!(error.category(), AnomalyCategory::Incorrect | AnomalyCategory::Forbidden) => MediaAnswer::Refused,
@@ -481,7 +504,7 @@ impl MembershipAgent {
             tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => {
-                    self.withdraw().await;
+                    self.withdraw_on_cancel().await;
                     return Ok(false);
                 }
                 _ = self.monotonic.sleep(interval) => {}
@@ -498,20 +521,30 @@ impl MembershipAgent {
         let interval = self.config.heartbeat_interval();
         if !self.enter(&cancellation).await? { return Ok(()); }
         loop {
-            let state = self.renew_once().await;
+            let state = tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => {
+                    self.withdraw_on_cancel().await;
+                    return Ok(());
+                }
+                state = self.renew_once() => state,
+            };
             if matches!(state, PresenceState::Displaced) {
-                let _ = rtdb_net::timeout(
-                    self.monotonic.as_ref(),
-                    self.config.displaced_park_deadline,
-                    self.drain.stop_admitting_and_park_all(self.config.displaced_park_deadline),
-                )
-                .await;
+                tokio::select! {
+                    biased;
+                    _ = cancellation.cancelled() => return Ok(()),
+                    _ = rtdb_net::timeout(
+                        self.monotonic.as_ref(),
+                        self.config.displaced_park_deadline,
+                        self.drain.stop_admitting_and_park_all(self.config.displaced_park_deadline),
+                    ) => {}
+                }
                 return Err(displaced());
             }
             tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => {
-                    self.withdraw().await;
+                    self.withdraw_on_cancel().await;
                     return Ok(());
                 }
                 _ = self.monotonic.sleep(interval) => {}

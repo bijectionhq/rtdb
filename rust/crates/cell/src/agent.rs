@@ -640,27 +640,57 @@ impl Agent {
             self.presence.run_agent(|| self.residency.utilization(), &self.exit, cancellation.clone()),
             self.presence.run_membership(&self.membership_client, cancellation.clone()),
             key_watch::watch_segment_keys(&self.mover, cancellation.clone()),
-            Arc::clone(&self.due_runner).run(cancellation.clone()),
+            self.run_due_runner(cancellation.clone()),
             self.run_idle_reclamation(cancellation.clone()),
             self.run_writer_tick(cancellation.clone()),
             self.run_unread_seats(cancellation),
         );
     }
 
+    /// Runs the due runner until cancellation, then gives in-flight claims a bounded window to
+    /// return before dropping the runner so `HostDriver::stop_components` finishes within
+    /// `STOP_WITHIN` even when registers or peers are partitioned.
+    async fn run_due_runner(&self, cancellation: CancellationToken) {
+        const DUE_RUNNER_STOP_WITHIN: Duration = Duration::from_secs(2);
+        let running = Arc::clone(&self.due_runner).run(cancellation.clone());
+        tokio::pin!(running);
+        tokio::select! {
+            biased;
+            () = &mut running => return,
+            () = cancellation.cancelled() => {
+                self.presence.due_claims().ask_back();
+            }
+        }
+        tokio::select! {
+            biased;
+            () = running => {}
+            () = self.residency.monotonic().sleep(DUE_RUNNER_STOP_WITHIN) => {}
+        }
+    }
+
     /// Reports X-7 keeper-witnessed lower bounds to Control even when zero databases, writers, forks,
     /// or installations are held on this pool node.
     async fn run_idle_reclamation(&self, cancellation: CancellationToken) {
-        run_passes(every(self.residency.monotonic(), IDLE_RECLAMATION_INTERVAL), stopped_by(&cancellation, &self.exit), || async move {
-            if self.presence.is_draining() { return; }
-            if let Err(error) = self.report_keeper_floor().await {
-                tracing::debug!(code = %error.code, "Could not report idle keeper floor to Control");
-            }
-            let behind = self.residency.control().receipt_births_behind();
-            if behind > KEY_BIRTHS_LATE {
-                let detail = format!("The expired key births of the cell are not known to be deleted for {} minutes", agent_step::whole_minutes(behind.as_secs()));
-                self.residency.incidents().record(rtdb_observe::Incident::new(
-                    KEY_BIRTHS_LATE_TOTAL, rtdb_cell_registers::errors::DUE_EXECUTOR.name, detail,
-                ));
+        let stop = stopped_by(&cancellation, &self.exit);
+        run_passes(every(self.residency.monotonic(), IDLE_RECLAMATION_INTERVAL), stop, || {
+            let cancellation = cancellation.clone();
+            async move {
+                if self.presence.is_draining() { return; }
+                let outcome = tokio::select! {
+                    biased;
+                    () = stopped_by(&cancellation, &self.exit) => return,
+                    outcome = self.report_keeper_floor() => outcome,
+                };
+                if let Err(error) = outcome {
+                    tracing::debug!(code = %error.code, "Could not report idle keeper floor to Control");
+                }
+                let behind = self.residency.control().receipt_births_behind();
+                if behind > KEY_BIRTHS_LATE {
+                    let detail = format!("The expired key births of the cell are not known to be deleted for {} minutes", agent_step::whole_minutes(behind.as_secs()));
+                    self.residency.incidents().record(rtdb_observe::Incident::new(
+                        KEY_BIRTHS_LATE_TOTAL, rtdb_cell_registers::errors::DUE_EXECUTOR.name, detail,
+                    ));
+                }
             }
         }).await;
     }
@@ -684,7 +714,11 @@ impl Agent {
     async fn visit_due(&self, cancellation: &CancellationToken) {
         for db_id in self.residency.take_due() {
             if agent_step::stops_visits(cancellation.is_cancelled(), self.exit.is_cancelled()) { return; }
-            self.residency.visit(db_id).await;
+            tokio::select! {
+                biased;
+                () = stopped_by(cancellation, &self.exit) => return,
+                () = self.residency.visit(db_id) => {}
+            }
         }
     }
 
