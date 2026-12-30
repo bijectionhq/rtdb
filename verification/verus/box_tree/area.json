@@ -155,6 +155,161 @@
     "proof::laws::a_join_misses_no_pair": "verification/verus/box_tree/laws.rs"
   },
   "controls": {
+    "comparison_favours_first": {
+      "defect": "Require the first number to be the smaller one or tied.",
+      "mutate": [{"file": "datum/geometry/src/float.rs", "find": "    ensures x.ieee_le(y) || y.ieee_le(x),\n", "replace": "    ensures x.ieee_le(y),\n"}],
+      "expect": [{"file": "datum/geometry/src/float.rs", "function": "one_is_at_most", "category": "postcondition not satisfied"}]
+    },
+    "intersection_contains_outer": {
+      "defect": "Require the intersecting box to enclose the entire outer box.",
+      "mutate": [{"file": "datum/geometry/src/boxes.rs", "find": "    ensures meet(outer, other),\n", "replace": "    ensures around(other, outer),\n"}],
+      "expect": [{"file": "datum/geometry/src/boxes.rs", "function": "the_outer_box_meets", "category": "postcondition not satisfied"}]
+    },
+    "nested_boxes_share_west_edge": {
+      "defect": "Force the inner west edge to lie at or west of the outer west edge.",
+      "mutate": [{"file": "datum/geometry/src/boxes.rs", "find": "    ensures around(outer, inner),\n", "replace": "    ensures around(outer, inner), inner@[0].ieee_le(outer@[0]),\n"}],
+      "expect": [{"file": "datum/geometry/src/boxes.rs", "function": "around_through", "category": "postcondition not satisfied"}]
+    },
+    "widening_ends_at_point": {
+      "defect": "Treat the interior point as the right edge of the widened interval.",
+      "mutate": [{"file": "datum/geometry/src/boxes.rs", "find": "    ensures wide@[0].ieee_le(x), x.ieee_le(wide@[2]),\n", "replace": "    ensures wide@[0].ieee_le(x), wide@[2].ieee_le(x),\n"}],
+      "expect": [{"file": "datum/geometry/src/boxes.rs", "function": "in_the_wider_box", "category": "postcondition not satisfied"}]
+    },
+    "common_point_implies_containment": {
+      "defect": "Infer containment from one shared point.",
+      "mutate": [{"file": "datum/geometry/src/boxes.rs", "find": "    ensures meet(a, b),\n", "replace": "    ensures around(a, b),\n"}],
+      "expect": [{"file": "datum/geometry/src/boxes.rs", "function": "the_shared_place", "category": "postcondition not satisfied"}]
+    },
+    "push_requires_fresh_member": {
+      "defect": "Forbid pushing a value already present in the sequence.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "        before.push(last).contains(last),\n", "replace": "        before.push(last).contains(last), !before.contains(last),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "pushed_members", "category": "postcondition not satisfied"}]
+    },
+    "pop_erases_duplicates": {
+      "defect": "Claim that popping the last element removes all equal values.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "        before.contains(before.last()),\n", "replace": "        before.contains(before.last()), !before.drop_last().contains(before.last()),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "popped_members", "category": "postcondition not satisfied"}]
+    },
+    "growth_requires_new_node": {
+      "defect": "Require a strictly longer tree even when the prefix is unchanged.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "    ensures leads(after, id, leaf),\n", "replace": "    ensures leads(after, id, leaf), before.len() < after.len(),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "still_leads", "category": "postcondition not satisfied"}]
+    },
+    "reached_leaf_must_be_pending": {
+      "defect": "Require a reachable descendant to appear directly among the pending roots.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "    ensures reached(after, ids, leaf),\n", "replace": "    ensures reached(after, ids, leaf), ids.contains(leaf as usize),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "still_reached", "category": "postcondition not satisfied"}]
+    },
+    "descendant_excludes_node_zero": {
+      "defect": "Exclude node zero from every subtree.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "    ensures 0 <= leaf <= id, around(nodes[id].bbox, nodes[leaf].bbox),\n", "replace": "    ensures 0 < leaf <= id, around(nodes[id].bbox, nodes[leaf].bbox),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "around_all_below", "category": "postcondition not satisfied"}]
+    },
+    "ancestor_holds_search_box": {
+      "defect": "Claim the ancestor contains the entire search box whenever a descendant intersects it.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "    ensures meet(nodes[id].bbox, sought),\n", "replace": "    ensures around(nodes[id].bbox, sought),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "meets_from_below", "category": "postcondition not satisfied"}]
+    },
+    "item_must_be_first_node": {
+      "defect": "Require every item node to occupy slot zero.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "    requires laid(nodes), leads(nodes, id, leaf), nodes[id].item is Some,\n    ensures leaf == id,\n", "replace": "    requires laid(nodes), leads(nodes, id, leaf), nodes[id].item is Some,\n    ensures leaf == id, id == 0,\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "an_item_leads_nowhere", "category": "postcondition not satisfied"}]
+    },
+    "overlap_requires_nested_ancestors": {
+      "defect": "Infer containment between ancestors from intersecting descendants.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "    ensures meet(nodes[pair.0 as int].bbox, nodes[pair.1 as int].bbox),\n", "replace": "    ensures around(nodes[pair.0 as int].bbox, nodes[pair.1 as int].bbox),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "pair_meets_from_below", "category": "postcondition not satisfied"}]
+    },
+    "first_child_always_leads": {
+      "defect": "Force every path to descend through the first child.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "    ensures 0 <= k < nodes[id].children@.len(), leads(nodes, nodes[id].children@[k] as int, leaf),\n", "replace": "    ensures k == 0, 0 <= k < nodes[id].children@.len(), leads(nodes, nodes[id].children@[k] as int, leaf),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "a_child_leads", "category": "postcondition not satisfied"}]
+    },
+    "taken_node_must_be_leaf": {
+      "defect": "Discard paths where the removed node is a proper ancestor of the leaf.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "    ensures settled(later, nodes, after, leaf, item) || leads(nodes, id as int, leaf),\n", "replace": "    ensures settled(later, nodes, after, leaf, item) || id as int == leaf,\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "stays_settled", "category": "postcondition not satisfied"}]
+    },
+    "taken_pair_remains_pending": {
+      "defect": "Require the removed pair to remain represented in the queue.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "    ensures parted(nodes, nodes, after, m, n) || both(nodes, nodes, taken, m, n),\n", "replace": "    ensures parted(nodes, nodes, after, m, n),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "a_pair_waits_or_was_taken", "category": "postcondition not satisfied"}]
+    },
+    "ignore_forward_pair": {
+      "defect": "Forget the forward orientation of a removed pair.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "        pair_settled(later, nodes, after, m, n, a, b) || both(nodes, nodes, taken, m, n) || both(nodes, nodes, taken, n, m),\n", "replace": "        pair_settled(later, nodes, after, m, n, a, b) || both(nodes, nodes, taken, n, m),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "a_pair_stays_settled", "category": "postcondition not satisfied"}]
+    },
+    "membership_fixes_multiplicity": {
+      "defect": "Claim equal membership preserves the number of pending entries.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "        present(nodes, before) ==> present(nodes, after),\n", "replace": "        before.len() == after.len(), present(nodes, before) ==> present(nodes, after),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "rearranged", "category": "postcondition not satisfied"}]
+    },
+    "ownership_extends_to_tail": {
+      "defect": "Extend the old owner’s range through every newly packed box.",
+      "mutate": [{"file": "datum/geometry/src/arcs/owners.rs", "find": "    ensures stands(geographic, b, more, theirs, owner, from, to),\n", "replace": "    ensures stands(geographic, b, more, theirs, owner, from, more.len() as int),\n"}],
+      "expect": [{"file": "datum/geometry/src/arcs/owners.rs", "function": "still_stands", "category": "postcondition not satisfied"}]
+    },
+    "nearest_requires_pending_pair": {
+      "defect": "Require a nearest candidate to remain settled even when just removed for processing.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nearest.rs", "find": "    ensures settled(later, ours, theirs, opened_later, waits_later, m, n, a, b) || both(ours, theirs, taken, m, n),\n", "replace": "    ensures settled(later, ours, theirs, opened_later, waits_later, m, n, a, b),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nearest.rs", "function": "stays_told", "category": "postcondition not satisfied"}]
+    },
+    "exchange_fixes_first_operand": {
+      "defect": "Require the first swapped entry to retain its old value.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/frontier.rs", "find": "        exchanged(heap, i, k).len() == heap.len(), numbered(heap) ==> numbered(exchanged(heap, i, k)),\n", "replace": "        exchanged(heap, i, k).len() == heap.len(), exchanged(heap, i, k)[i] == heap[i], numbered(heap) ==> numbered(exchanged(heap, i, k)),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/frontier.rs", "function": "exchange_keeps_all", "category": "postcondition not satisfied"}]
+    },
+    "minimum_has_no_ties": {
+      "defect": "Demand a strictly larger bound at every nonroot position.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/frontier.rs", "find": "    ensures ahead(heap[0], heap[i]),\n", "replace": "    ensures ahead(heap[0], heap[i]), i > 0 ==> !ahead(heap[i], heap[0]),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/frontier.rs", "function": "the_first_is_least", "category": "postcondition not satisfied"}]
+    },
+    "merge_discards_prefix": {
+      "defect": "Start merging with an empty output even when a prefix exists.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "find": "    ensures merged_to(before, ids, lo, lo, mid, mid, before),\n", "replace": "    ensures merged_to(before, ids, lo, lo, mid, mid, Seq::empty()),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "function": "nothing_is_merged_yet", "category": "postcondition not satisfied"}]
+    },
+    "extension_repeats_first": {
+      "defect": "Insert the first element of the range instead of the newly included element.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "find": "    ensures ids.subrange(from, to + 1).to_multiset() == ids.subrange(from, to).to_multiset().insert(ids[to]),\n", "replace": "    ensures ids.subrange(from, to + 1).to_multiset() == ids.subrange(from, to).to_multiset().insert(ids[from]),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+    },
+    "left_merge_advances_neither": {
+      "defect": "Append a left entry without advancing its cursor.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "find": "    ensures merged_to(before, ids, lo, i + 1, mid, j, out.push(ids[i])),\n", "replace": "    ensures merged_to(before, ids, lo, i, mid, j, out.push(ids[i])),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "function": "one_of_the_first", "category": "postcondition not satisfied"}]
+    },
+    "right_merge_repeats_head": {
+      "defect": "Take the first right entry again on every right step.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "find": "    ensures merged_to(before, ids, lo, i, mid, j + 1, out.push(ids[j])),\n", "replace": "    ensures merged_to(before, ids, lo, i, mid, j + 1, out.push(ids[mid])),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "function": "one_of_the_second", "category": "postcondition not satisfied"}]
+    },
+    "merge_omits_left_half": {
+      "defect": "Count only the right half and the existing output prefix.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "find": "    ensures out.to_multiset() == before.to_multiset().add(ids.subrange(lo, hi).to_multiset()),\n", "replace": "    ensures out.to_multiset() == before.to_multiset().add(ids.subrange(mid, hi).to_multiset()),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "function": "both_are_merged", "category": "postcondition not satisfied"}]
+    },
+    "empty_prefix_fixes_order": {
+      "defect": "Require identical order when only the multiset is preserved.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "find": "    ensures out.to_multiset() == part.to_multiset(),\n", "replace": "    ensures out == part,\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "function": "added_to_nothing", "category": "postcondition not satisfied"}]
+    },
+    "join_drops_right_range": {
+      "defect": "Omit the right subrange when joining adjacent ranges.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "find": "            == ids.subrange(from, middle).to_multiset().add(ids.subrange(middle, to).to_multiset()),\n", "replace": "            == ids.subrange(from, middle).to_multiset(),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "function": "joined_ranges", "category": "postcondition not satisfied"}]
+    },
+    "permutation_fixes_positions": {
+      "defect": "Require equal multisets to have the same sequence order.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "find": "    ensures a.len() == b.len(), forall|id: usize| #[trigger] a.contains(id) == b.contains(id),\n", "replace": "    ensures a == b, forall|id: usize| #[trigger] a.contains(id) == b.contains(id),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "function": "same_members", "category": "postcondition not satisfied"}]
+    },
+    "concatenation_forgets_suffix": {
+      "defect": "Ignore members that occur only in the second sequence.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "find": "    ensures (a + b).contains(id) == (a.contains(id) || b.contains(id)),\n", "replace": "    ensures (a + b).contains(id) == a.contains(id),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "function": "in_either_part", "category": "postcondition not satisfied"}]
+    },
     "a_box_of_every_longitude_meets_one_way": {
       "defect": "Let a box of every longitude meet another that does not meet it.",
       "mutate": [{"file": "verification/verus/box_tree/laws.rs", "find": "assert(meet(p[0], q[0]) && meet(q[0], p[0]));", "replace": "assert(meet(p[0], q[0]) && !meet(q[0], p[0]));"}],
