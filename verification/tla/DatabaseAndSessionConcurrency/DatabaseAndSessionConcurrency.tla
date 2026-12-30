@@ -197,6 +197,22 @@ Spec ==
   /\ \A s \in Sessions : WF_vars(AbortOnReplicaClose(s) \/ CloseSession(s))
   /\ WF_vars(FinishReplicaClose)
 
+\* StatementTime::run_step, as in RTDB.Transaction.StatementTime.
+\* The timer is polled first. Cancellation leaves the pinned step to settle.
+StatementPoll(mode, timer, result) ==
+  LET nextMode == IF mode = "racing" /\ timer THEN "cancelled" ELSE mode
+  IN IF result = "pending" THEN [mode |-> nextMode, answer |-> <<>>]
+     ELSE [mode |-> "done", answer |-> <<result, nextMode = "cancelled">>]
+
+StatementSettlement ==
+  \A timer \in BOOLEAN, later \in BOOLEAN, result \in {"success", "error", "unknown"} :
+    LET waiting == StatementPoll("racing", TRUE, "pending")
+    IN /\ waiting = [mode |-> "cancelled", answer |-> <<>>]
+       /\ StatementPoll(waiting.mode, later, "pending") = waiting
+       /\ StatementPoll(waiting.mode, later, result).answer = <<result, TRUE>>
+       /\ StatementPoll("racing", timer, result).answer = <<result, timer>>
+       /\ StatementPoll("unbounded", timer, result).answer = <<result, FALSE>>
+
 \* Safety invariants.
 PlacedCutWithinReplica ==
   \A s \in Sessions : placedCut[s] <= replicaCut
