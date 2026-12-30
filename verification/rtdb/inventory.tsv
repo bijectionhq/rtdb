@@ -11296,9 +11296,11 @@ rust/crates/storage-encoding/src/keyed_step.rs	receipt_published	verus	keep	r-w1
 rust/crates/storage-encoding/src/keyed_step.rs	retirement_names	verus	keep	r-w1-core	RETIREMENT-NAMES-1..5: a join of two retirement records loses no name and adds none, and no object that goes is one that the root adds	design	active
 rust/crates/storage-encoding/src/keyed_step.rs	w16_c04_steps	verus	keep	r-w1-core	W16-C04: Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores. (w16_c04_steps)	design	active
 rust/crates/storage-encoding/src/keyed_step.rs	w19_c03_steps	verus	keep	r-w1-core	Exclusive lower and inclusive upper edges admit exactly the candidate instants of a missed erase. The map search remains a premise.	design	active
+rust/crates/scalar/src/lawful_keys.rs	adapter_submit_judge	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for submission windows	design	active
 rust/crates/scalar/src/lawful_keys.rs	batch_key	verus	keep	r-w2-fold	Table references compare by schema and table name for batch placement and receipt identification	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/scalar/src/lawful_keys.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/scalar/src/lawful_keys.rs	event_time	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for event time projection	design	active
 rust/crates/scalar/src/lawful_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 rust/crates/scalar/src/lawful_keys.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/scalar/src/lawful_keys.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
@@ -11325,13 +11327,17 @@ rust/crates/scalar/src/lawful_keys.rs	missed_erases	verus	keep	r-w2-fold	Work un
 rust/crates/scalar/src/lawful_keys.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
 rust/crates/scalar/src/lawful_keys.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
 rust/crates/scalar/src/lawful_keys.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
+rust/crates/scalar/src/lawful_keys.rs	row_span	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for row lifetime bounds	design	active
 rust/crates/scalar/src/lawful_keys.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/scalar/src/lawful_keys.rs	shown_fragments	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps for visible version fragments	design	active
 rust/crates/scalar/src/lawful_keys.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
+rust/crates/scalar/src/lawful_keys.rs	temporal_fields	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for temporal field admission	design	active
 rust/crates/scalar/src/lawful_keys.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
 rust/crates/storage-encoding/src/lawful_keys.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/scalar/src/lawful_keys.rs	timeline_scan	verus	keep	r-w1-core	Timeline instants compare by time and tie only when equal	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	timeline_tree	verus	keep	r-w1-core	Timeline instants compare by time and tie only when equal	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
+rust/crates/scalar/src/lawful_keys.rs	written_valid_time	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for written validity intervals	design	active
 rust/crates/value/src/lib.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome shared byte comparison module registration	design	active
 rust/crates/value/src/lib.rs	tag_marks	verus	keep	r-w1-core	Tag marks (no Lean rule): a page's marks are the union of its tags' marks, so a page is never skipped for a tag it holds [rtdb-value]	inferred	active
 rust/crates/storage-encoding/src/list_value.rs	time_bins	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
@@ -11849,12 +11855,18 @@ rust/crates/scalar/src/timestamp.rs	w35_c04_steps	verus	keep	r-w1-core	W35-C04: 
 rust/crates/scalar/src/timestamp.rs	w43_a03_steps	verus	keep	r-w1-core	W43-A03: Expiry clocks, spatial and lifetime index eligibility, and the block identity and retractions required to reuse a series revision. (w43_a03_steps)	design	active
 rust/crates/scalar/src/timestamp.rs	witness_line	verus	keep	r-w1-core	First end of a witnessed answer (no Lean rule): the earliest told change up to the judged version is named, and a commit that is left out lies at or after it (witness_line)	design	active
 rust/crates/scalar/src/timestamp.rs	written_valid_time	verus	keep	r-w1-core	Shared input of written_valid_time: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp_order.rs	adapter_submit_judge	verus	keep	r-w1-core	Compare timestamps by signed microseconds for submission windows	design	active
 rust/crates/scalar/src/timestamp_order.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/scalar/src/timestamp_order.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/scalar/src/timestamp_order.rs	event_time	verus	keep	r-w1-core	Compare timestamps by signed microseconds for event time projection	design	active
 rust/crates/scalar/src/timestamp_order.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
 rust/crates/scalar/src/timestamp_order.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
 rust/crates/scalar/src/timestamp_order.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
 rust/crates/scalar/src/timestamp_order.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/scalar/src/timestamp_order.rs	row_span	verus	keep	r-w1-core	Compare timestamps by signed microseconds for row lifetime bounds	design	active
+rust/crates/scalar/src/timestamp_order.rs	shown_fragments	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for visible version fragments	design	active
+rust/crates/scalar/src/timestamp_order.rs	temporal_fields	verus	keep	r-w1-core	Compare timestamps by signed microseconds for temporal field admission	design	active
+rust/crates/scalar/src/timestamp_order.rs	written_valid_time	verus	keep	r-w1-core	Compare timestamps by signed microseconds for written validity intervals	design	active
 rust/crates/storage-encoding/src/tree.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active
 rust/crates/storage-encoding/src/tree.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/storage-encoding/src/tree.rs	vector_hash	verus	keep	r-w1-core	The tree contract implemented by vector hash families (vector_hash)	design	active
@@ -13310,6 +13322,7 @@ verification/rtdb/RTDB/Transaction/Retry.lean	-	lean	keep	r-w10-system	RTDB.Tran
 verification/rtdb/RTDB/Transaction/RowHistory.lean	-	lean	keep	r-w1-core	RTDB.Transaction.RowHistory (evidence, an_untouched_row_shows_the_same): the evidence of an unchanged guard from the images of each row history that the change index names	design	active
 verification/rtdb/RTDB/Transaction/RowLifetime.lean	-	lean	keep	r-w1-core	RTDB.Transaction.RowLifetime (admission, put_and_deletion, guard_sees_expiry) [spec/transaction.allium; rtdb-tx]	design	active
 verification/rtdb/RTDB/Transaction/StagedPresent.lean	-	lean	keep	r-w1-core	RTDB.Transaction.StagedPresent (tail_iff, key_coverage, present_suffix, image_suffix, point_only_fails, endpoints_miss_image) [spec/transaction.allium JudgeTypedGuards]	design	active
+verification/rtdb/RTDB/Transaction/StatementTime.lean	-	lean	keep	r-w1-core	RTDB.Transaction.StatementTime (deadline_wins_tie, ready_before_deadline, cancellation_waits_for_settlement, wait_preserves_mode, settlement_keeps_first_result)	design	active
 verification/rtdb/RTDB/Transaction/StoredWords.lean	-	lean	keep	r-w1-core	RTDB.Transaction.StoredWords recognition intervals for seven stored tags, unique version coordinates and deadline ordinals, minimum terms and selected schedules	design	active
 verification/rtdb/RTDB/Transaction/Submission.lean	-	lean	keep	r-w1-core	RTDB.Transaction.Submission (after_progress, excluded_has_local_final_decision, maintenance_page, no_disclosed_rows, a_single_arm_never_defers, lease_covers, retry_fits, scoped_submission, unique_publication_target, split_alternative, split_terminal) [spec/transaction.allium, Link submit_order]	design	active
 verification/rtdb/RTDB/Transaction/UnchangedAnswer.lean	-	lean	keep	r-w1-core	RTDB.Transaction.UnchangedAnswer (an_unchanged_guard_keeps_its_answer): the predicate of an admitted unchanged guard selects at the commit what it selected at the read	design	active
