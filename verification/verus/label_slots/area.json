@@ -354,6 +354,193 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "prefix_omits_its_last_tag": {
+      "defect": "Extending a prefix leaves its membership unchanged even when the new tag was absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures holds(tags.take(at + 1), other) == (holds(tags.take(at), other) || other == tags[at]@),",
+          "replace": "ensures holds(tags.take(at + 1), other) == (holds(tags.take(at), other) || other == tags[at]@),\n        holds(tags.take(at + 1), other) == holds(tags.take(at), other),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "one_more_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "both_halves_must_hold_the_tag": {
+      "defect": "A tag in the list must occur on both sides of the split.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures holds(tags, other) == (holds(tags.take(half), other) || holds(tags.skip(half), other)),",
+          "replace": "ensures holds(tags, other) == (holds(tags.take(half), other) || holds(tags.skip(half), other)),\n        holds(tags, other) ==> holds(tags.take(half), other) && holds(tags.skip(half), other),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "in_either_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "push_discards_old_tags": {
+      "defect": "Only the appended tag survives a push.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures forall|other: Seq<u8>| #[trigger] holds(tags.push(tag), other) == (holds(tags, other) || other == tag@),",
+          "replace": "ensures forall|other: Seq<u8>| #[trigger] holds(tags.push(tag), other) == (holds(tags, other) || other == tag@),\n        forall|other: Seq<u8>| #[trigger] holds(tags.push(tag), other) ==> other == tag@,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "pushed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "suffix_order_covers_the_prefix": {
+      "defect": "A tag preceding the remaining suffix must also precede the consumed prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures leads(tag, rest, from),",
+          "replace": "ensures leads(tag, rest, from), leads(tag, rest, 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "leads_the_rest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_tags_always_at_the_front": {
+      "defect": "Equal tags can only refer to the first position.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures i == j,",
+          "replace": "ensures i == j, i == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "one_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "last_valid_slot_is_clear": {
+      "defect": "The width bound clears the last valid bit as well.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures !slot(bits, at),",
+          "replace": "ensures !slot(bits, at), width > 0 ==> !slot(bits, width - 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "nothing_beyond",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "setting_a_slot_erases_its_neighbours": {
+      "defect": "Setting one bit leaves a singleton mask regardless of earlier labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "within(bits | (1u128 << at), width),",
+          "replace": "within(bits | (1u128 << at), width),\n        bits | (1u128 << at) == (1u128 << at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "a_slot_is_set",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_mask_has_zero_width": {
+      "defect": "An empty mask can only describe an empty dictionary.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures within(0u128, width),",
+          "replace": "ensures within(0u128, width), width == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "no_slot_is_set",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "disjoint_masks_cover_every_slot": {
+      "defect": "Every bit belongs to one of two disjoint masks.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures !(slot(left, at) && slot(right, at)),",
+          "replace": "ensures !(slot(left, at) && slot(right, at)), slot(left, at) || slot(right, at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "slots_that_miss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_pages_with_a_shared_label": {
+      "defect": "A read skips the page when its mask meets the query mask.",
+      "mutate": [
+        {
+          "file": "verification/verus/label_slots/laws.rs",
+          "find": "if !met {",
+          "replace": "if met {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/label_slots/laws.rs",
+          "function": "slots_that_miss_share_no_label",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "stored_slots_exclude_the_last_label": {
+      "defect": "An admitted bit must leave room for another label above it.",
+      "mutate": [
+        {
+          "file": "verification/verus/label_slots/laws.rs",
+          "find": "implies at < dictionary.list().len() by {",
+          "replace": "implies at + 1 < dictionary.list().len() by {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/label_slots/laws.rs",
+          "function": "stored_slots_name_stored_labels",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

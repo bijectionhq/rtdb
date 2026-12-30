@@ -596,6 +596,176 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "zero_and_one_are_the_same_id": {
+      "defect": "The numeric comparison groups the first two IDs together.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "ensures obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(),",
+          "replace": "ensures obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(), same(0u64, 1u64),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "function": "numbers_are_plain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_new_id_survives": {
+      "defect": "Appending an ID discards all distinct earlier IDs.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "ensures forall|y: A| #[trigger] s.push(x).contains(y) == (s.contains(y) || y == x),",
+          "replace": "ensures forall|y: A| #[trigger] s.push(x).contains(y) == (s.contains(y) || y == x),\n        forall|y: A| #[trigger] s.push(x).contains(y) ==> y == x,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "function": "pushed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "swap_removes_all_copies": {
+      "defect": "Removing one occurrence also removes every duplicate of that value.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "forall|y: A| #[trigger] new.contains(y) ==> old.contains(y),",
+          "replace": "forall|y: A| #[trigger] new.contains(y) ==> old.contains(y),\n        !new.contains(old[at]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "function": "swapped_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lookup_requires_the_stored_representation": {
+      "defect": "A lookup key must be identical to the stored representative whenever they compare equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "ensures forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) ==> other == held,",
+          "replace": "ensures forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) ==> other == held,\n        key == held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "function": "one_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_keys_name_zero": {
+      "defect": "Looking up an equivalent shelf key always yields ID zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "ensures named(shelf, other, id),",
+          "replace": "ensures named(shelf, other, id), named(shelf, other, 0u64),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "function": "named_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_destinations_place_zero": {
+      "defect": "An equivalent destination includes ID zero for the same shape regardless of the ID posted.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "ensures placed(map, other, shape, id),",
+          "replace": "ensures placed(map, other, shape, id), placed(map, other, shape, 0u64),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "function": "placed_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "removal_always_finds_a_key": {
+      "defect": "Removing an absent key still returns a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "btree_map_inv(&between),\n        forall|k: K| #[trigger] between@.contains_key(k)",
+          "replace": "btree_map_inv(&between), held is Some,\n        forall|k: K| #[trigger] between@.contains_key(k)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "function": "a_key_is_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tell_the_later_interest": {
+      "defect": "The row is expected to notify the later interest even though only the original interest is known to match.",
+      "mutate": [
+        {
+          "file": "verification/verus/interest_postings/laws.rs",
+          "find": "Some((&row, &images)), &mut found);\n    assert(posting_step::told(found, own.2));",
+          "replace": "Some((&row, &images)), &mut found);\n    assert(posting_step::told(found, later.2));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interest_postings/laws.rs",
+          "function": "a_listed_interest_is_found",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "skip_an_unknown_row": {
+      "defect": "A row without an image skips the destination lookup.",
+      "mutate": [
+        {
+          "file": "verification/verus/interest_postings/laws.rs",
+          "find": "    concerned(&table, &place, &family, none, &mut found);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interest_postings/laws.rs",
+          "function": "an_unknown_row_finds_every_interest",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ignore_the_second_touch": {
+      "defect": "The witness lookup stops after the first touch even when only the second touch disturbs it.",
+      "mutate": [
+        {
+          "file": "verification/verus/interest_postings/laws.rs",
+          "find": "    disturbed(&watchers, second.0, &second.1, &mut told, &mut found);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interest_postings/laws.rs",
+          "function": "a_disturbed_witness_is_found",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }
