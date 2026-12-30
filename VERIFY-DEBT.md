@@ -14852,3 +14852,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   Least certain are the controls that leave a binding unused, such as `sealed_root_admits_any_object`, and `chain_page_accepts_an_unread_entry`, which returns from inside a loop.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `reclaim-ledger`, `frame-evidence` and `session`.
+- **fix(cell): a takeover that the log refuses over contradicting evidence raises an incident again (2026-12-30, by reading).** `78767b8ebc` removed the report of `e16e56139e6` with the hot seal, and `tenure-fences` stayed red over it. `take_log` now tells `rtdb::incident` of an `IntegrityFault` before it answers the refusal, and the standing stays unmarked. The law follows with two planted errors, and the two laws that quote `take_log` (`seat-roll`, `terminal-successor`) follow as well.
+  The two takeovers of a move (`seats/movement.rs`) call the log themselves and raise no such incident, as before.
+  The patterns were compared with their source by reading. No gate, compiler, prover or test ran, and the new unit test is unexecuted.
+  Still red, because the source no longer does what the law says: `log-progress-coordinates` (the writer installs a head without a claim in the served log, which `spec/rtdb.allium` still promises) and `inherited-restore` (no durable birth copy before a disposal).
+  - [ ] Run `cargo test --locked -p rtdb-cell takeover`, `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.

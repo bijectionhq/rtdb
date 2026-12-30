@@ -1732,6 +1732,8 @@ rule TerminalSealWritesEvidenceBeforeEnd {
 rule ClearQuarantineAcceptsTheLogAsItReads {
     -- A fault in the log ends the act that met it. The node records a create-only QuarantineEvidenceRecord, which names the database, the epoch of the writer and the fault, and marks the standing quarantined.
     -- Two faults quarantine: the log is corrupted, or it regressed behind a commit that it had confirmed.
+    -- A takeover that the log itself refuses, because its evidence proves no single history, raises an incident at every attempt and leaves the standing unmarked: one false answer must not end a database.
+    -- A takeover that is late, unreachable, unanswered or beaten by another one raises none.
     -- The record holds no customer data, no seal and no record of the log.
     -- Each incident has an immutable (database, evidence digest) key, opened from the standing before display or acceptance.
     -- The record outlives the Drop and the disposal of its database, also for a fork that ended by itself.

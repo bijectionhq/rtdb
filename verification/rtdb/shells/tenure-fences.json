@@ -68,7 +68,7 @@
         "rust/crates/cell/src/lifecycle/seats/wake.rs"
       ],
       "require": {
-        "every takeover seal reports a contradicted fence before it answers the refusal": "Err\\(WriteFailure::Definite\\(refusal\\)\\) => \\{\\s*crate::lifecycle::report_contradicted_fence\\(db, &decided\\.value, &refusal\\);\\s*Told::Refused\\(refusal\\)"
+        "a takeover reports a log that contradicts itself before it answers the refusal": "fn contradicts\\(refused: &MutationError\\) -> bool \\{\\s*matches!\\(refused, MutationError::Refused\\(StorageRefusal::IntegrityFault\\)\\)\\s*\\}[\\s\\S]*?fn report_contradicted_log\\(db: Db, refused: &MutationError\\) \\{\\s*if contradicts\\(refused\\) \\{\\s*tracing::error!\\(target: \"rtdb::incident\", %db, \\?refused,[\\s\\S]*?async fn take_log\\([^{]*\\{[^}]*\\}[^}]*\\};\\s*taken\\.inspect_err\\(\\|refused\\| report_contradicted_log\\(observed\\.db, refused\\)\\)\\s*\\}"
       }
     },
     {

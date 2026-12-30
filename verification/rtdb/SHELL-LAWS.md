@@ -4342,3 +4342,10 @@ Each function has a rule of its own: `authz-deny-by-default` holds that only a r
 `request_source` chooses between a capability and the configured grants, and `release_delivery` withholds a feed answer whose last check failed.
 The laws on their callers follow them, and each function has a rule of its own.
 `authz-deny-by-default` holds that a refused capability never falls through to a configured grant, and `change-feed` that an answer leaves only when the check after its read passed.
+
+## Takeovers of a log that contradicts itself
+
+| Law | What became of it |
+| --- | --- |
+| `tenure-fences` · every takeover seal reports a contradicted fence before it answers the refusal | REPLACED, and the behaviour is back in the source. `78767b8ebc` removed the report together with the hot seal. A takeover goes through `take_log` now, whose refusal is `IntegrityFault` where the evidence of the log proves no single history. The new rule holds that exactly this refusal raises an incident before the caller hears it. |
+| `seat-roll` and `terminal-successor` · takeover adopts a returning log and opens a writer otherwise | REBOUND. Both also hold that the refusal passes the report. |

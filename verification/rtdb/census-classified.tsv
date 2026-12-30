@@ -6093,7 +6093,9 @@ rust/crates/cell/src/lifecycle/seats/wake.rs	require_in_pool	shell	Returns the r
 rust/crates/cell/src/lifecycle/seats/wake.rs	send_seat	shell	Dispatches Serve and Resume to their respective standing writes.
 rust/crates/cell/src/lifecycle/seats/wake.rs	settled_seat	shell	Translates after_write into a revision, retry or refusal with the original error when available.
 rust/crates/cell/src/lifecycle/seats/wake.rs	take	shell	Obtains write admission before taking the log.
-rust/crates/cell/src/lifecycle/seats/wake.rs	take_log	shell	Adopts the Returning log from locate_log and otherwise opens a writer.
+rust/crates/cell/src/lifecycle/seats/wake.rs	take_log	shell	Adopts the Returning log from locate_log and otherwise opens a writer. Hands a refusal to report_contradicted_log.
+rust/crates/cell/src/lifecycle/seats/wake.rs	contradicts	shell	Names the one refusal of a takeover that is evidence of a false history.
+rust/crates/cell/src/lifecycle/seats/wake.rs	report_contradicted_log	shell	Tells an incident of a takeover for which contradicts holds.
 rust/crates/cell/src/lifecycle/seats/wake.rs	under	shell	Combines seat_grant and seat_kind with the epoch selected by admission_floor.
 rust/crates/cell/src/dues/due_runner.rs	left	shell	Pairs the route with its pool comparison and renders the destination chosen by due_destination.
 rust/crates/cell/src/maintenance/executor.rs	after_erase	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step

@@ -151,7 +151,7 @@
         "rust/crates/cell/src/lifecycle/seats/wake.rs"
       ],
       "require": {
-        "takeover adopts a returning log and opens a writer otherwise": "pub\\(in crate::lifecycle\\) async fn take_log\\(\\s*log: &rtdb_cell_registers::pool_logs::ScopedLog, observed: &Observed,\\s*\\) -> std::result::Result<Writer, MutationError> \\{\\s*let id = DatabaseId::from\\(observed\\.db\\.0\\);\\s*if observed\\.log == LogPlace::Returning \\{ log\\.log\\.adopt\\(id\\)\\.await \\} else \\{ log\\.log\\.open_writer\\(id\\)\\.await \\}\\s*\\}"
+        "takeover adopts a returning log and opens a writer otherwise": "pub\\(in crate::lifecycle\\) async fn take_log\\(\\s*log: &rtdb_cell_registers::pool_logs::ScopedLog, observed: &Observed,\\s*\\) -> std::result::Result<Writer, MutationError> \\{\\s*let id = DatabaseId::from\\(observed\\.db\\.0\\);\\s*let taken = if observed\\.log == LogPlace::Returning \\{ log\\.log\\.adopt\\(id\\)\\.await \\} else \\{ log\\.log\\.open_writer\\(id\\)\\.await \\};\\s*taken\\.inspect_err\\(\\|refused\\| report_contradicted_log\\(observed\\.db, refused\\)\\)\\s*\\}"
       }
     },
     {

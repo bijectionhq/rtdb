@@ -9,7 +9,7 @@ use super::super::ledger_loss::LedgerReads;
 use crate::observed::{LogPlace, Observed};
 use rtdb_cell_registers::records::{Opening, QuarantineEvidenceRecord, Recorded, SeatedWriter, StandingRecord};
 use rtdb_effects::plan::drive;
-use rtdb_log::{MutationError, Writer};
+use rtdb_log::{MutationError, StorageRefusal, Writer};
 use rtdb_store::register::Tagged;
 use rtdb_writer::WriterCore;
 
@@ -109,13 +109,29 @@ pub(super) fn fault_of(db: Db, epoch: u64, error: &Anomaly) -> Option<Quarantine
         .then(|| QuarantineEvidenceRecord { database: db, writer_epoch: epoch, fault: error.code.name.to_owned() })
 }
 
+/// Whether `refused` says that the evidence of the log proves no single history. A takeover that is only late, unreachable or
+/// beaten by another one is refused otherwise.
+fn contradicts(refused: &MutationError) -> bool {
+    matches!(refused, MutationError::Refused(StorageRefusal::IntegrityFault))
+}
+
+/// Raises an incident, at every attempt, for a takeover that the log refused because its evidence contradicts itself. The
+/// standing stays unmarked, because one false answer must not end a database.
+fn report_contradicted_log(db: Db, refused: &MutationError) {
+    if contradicts(refused) {
+        tracing::error!(target: "rtdb::incident", %db, ?refused,
+            "Possible key compromise: the evidence of this log contradicts itself, so no node can take the database over; find and stop the keeper that holds the false records");
+    }
+}
+
 /// Takes the log of `observed` for this pool. A log that a late destination took comes back by an adoption.
 /// The backend fences the writer before it, so nothing is appended below the takeover any more.
 pub(in crate::lifecycle) async fn take_log(
     log: &rtdb_cell_registers::pool_logs::ScopedLog, observed: &Observed,
 ) -> std::result::Result<Writer, MutationError> {
     let id = DatabaseId::from(observed.db.0);
-    if observed.log == LogPlace::Returning { log.log.adopt(id).await } else { log.log.open_writer(id).await }
+    let taken = if observed.log == LogPlace::Returning { log.log.adopt(id).await } else { log.log.open_writer(id).await };
+    taken.inspect_err(|refused| report_contradicted_log(observed.db, refused))
 }
 
 /// Only a write that can be retried leaves the revision undecided.
@@ -405,6 +421,17 @@ mod tests {
     use uuid::Uuid;
     use crate::{residency::Residency, test_support::hosted_cell::HostedCell};
     use super::super::movement::tests::TestDatabases;
+
+    #[test]
+    fn only_a_log_whose_evidence_contradicts_itself_makes_a_refused_takeover_an_incident() {
+        assert!(contradicts(&MutationError::Refused(StorageRefusal::IntegrityFault)));
+        for passing in [
+            MutationError::Unknown, MutationError::Refused(StorageRefusal::Transient), MutationError::Refused(StorageRefusal::Fenced),
+            MutationError::Refused(StorageRefusal::Changed), MutationError::Refused(StorageRefusal::Unauthorized),
+        ] {
+            assert!(!contradicts(&passing), "{passing:?}");
+        }
+    }
 
     #[test]
     fn a_lost_writer_is_owed_only_where_this_node_still_serves_the_database() {
