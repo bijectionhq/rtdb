@@ -154577,6 +154577,181 @@
           "replace": "ensures n > 0 ==> low(left, n) == low(right, (n - 1) as nat),",
           "defect": "Drop the highest matching limb from the right operand."
         },
+        "byte_append_leaves_number_opaque": {
+          "function": "rtdb_scalar::big_endian_128::append_byte",
+          "file": "rust/crates/scalar/src/big_endian_128.rs",
+          "find": "    reveal(number);\n",
+          "replace": "",
+          "defect": "Leave the byte recurrence hidden when extending the prefix."
+        },
+        "word_append_skips_last_byte": {
+          "function": "rtdb_scalar::big_endian_128::append_word",
+          "file": "rust/crates/scalar/src/big_endian_128.rs",
+          "find": "    append_byte(bytes, i + 3);\n",
+          "replace": "",
+          "defect": "Stop after three bytes when deriving the four-byte word value."
+        },
+        "decimal_power_skips_positive_predecessor": {
+          "function": "rtdb_scalar::decimal_order::ten_to_positive",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "        ten_to_positive((exponent - 1) as nat);\n",
+          "replace": "",
+          "defect": "Omit the lower bound on the preceding power of ten."
+        },
+        "decimal_power_skips_smaller_sum": {
+          "function": "rtdb_scalar::decimal_order::ten_to_add",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "        ten_to_add(p, b);\n",
+          "replace": "",
+          "defect": "Split the exponent sum without factoring the preceding power."
+        },
+        "decimal_power_skips_exponent_gap": {
+          "function": "rtdb_scalar::decimal_order::ten_to_monotone",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "    ten_to_add(a, d);\n",
+          "replace": "",
+          "defect": "Compare powers without relating the larger power to the exponent difference."
+        },
+        "numeral_skips_suffix_bounds": {
+          "function": "rtdb_scalar::decimal_order::numeral_bounds",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "        numeral_bounds(rest);\n",
+          "replace": "",
+          "defect": "Bound a numeral from its leading digit without bounding the remaining digits."
+        },
+        "zero_string_skips_suffix": {
+          "function": "rtdb_scalar::decimal_order::zeros_value",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "        zeros_value((count - 1) as nat);\n",
+          "replace": "",
+          "defect": "Account for the first zero without proving that the rest contribute zero."
+        },
+        "decimal_padding_skips_suffix": {
+          "function": "rtdb_scalar::decimal_order::padded_value",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "        padded_value(rest, count);\n",
+          "replace": "",
+          "defect": "Rescale the leading digit without establishing the effect of padding the suffix."
+        },
+        "digit_order_skips_equal_leading_digits": {
+          "function": "rtdb_scalar::decimal_order::digit_order_value",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "        digit_order_value(lr, rr);\n",
+          "replace": "",
+          "defect": "Leave equal leading digits without a comparison of the two suffixes."
+        },
+        "decimal_places_omit_right_bounds": {
+          "function": "rtdb_scalar::decimal_order::places_separate",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "    numeral_bounds(right);\n",
+          "replace": "",
+          "defect": "Order distinct leading places without bounding the right coefficient."
+        },
+        "decimal_tie_skips_padded_comparison": {
+          "function": "rtdb_scalar::decimal_order::places_tie",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "    digit_order_value(padded(left, length), padded(right, length));\n",
+          "replace": "",
+          "defect": "Align decimal places without relating the padded digit order to numeric order."
+        },
+        "decimal_scale_skips_power_bound": {
+          "function": "rtdb_scalar::decimal_row::up_is_positive",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "    if by > 0 { tens_rise(0, by as nat); }\n",
+          "replace": "",
+          "defect": "Omit the positive lower bound for a scale increase."
+        },
+        "hex_size_skips_high_digits": {
+          "function": "rtdb_scalar::ordered_hex::shortest::sizes",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "        sizes(value / 16, most - 1);\n",
+          "replace": "",
+          "defect": "Bound the digit count without accounting for the higher hexadecimal digits."
+        },
+        "hex_size_skips_word_bound": {
+          "function": "rtdb_scalar::ordered_hex::shortest::a_number_is_short",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "    sizes(value, 16);\n",
+          "replace": "",
+          "defect": "Leave the sixteen-digit capacity unrelated to the length of the shortest encoding."
+        },
+        "hex_text_skips_digit_length": {
+          "function": "rtdb_scalar::ordered_hex::shortest::text_size",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "    spelling(value, size(value));\n",
+          "replace": "",
+          "defect": "Count the length tag without establishing the length of the digit sequence."
+        },
+        "hex_digit_order_skips_prefix": {
+          "function": "rtdb_scalar::ordered_hex::shortest::digits_are_sorted",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "        digits_are_sorted(a / 16, b / 16, n - 1);\n",
+          "replace": "",
+          "defect": "Extend an ordering that was never established for unequal high digits."
+        },
+        "hex_order_skips_equal_width": {
+          "function": "rtdb_scalar::ordered_hex::shortest::sorted",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "        digits_are_sorted(a, b, n);\n",
+          "replace": "",
+          "defect": "Skip the digit comparison when both keys have the same length tag."
+        },
+        "hex_tails_skip_key_order": {
+          "function": "rtdb_scalar::ordered_hex::shortest::sorted_with_tails",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "    sorted(a, b);\n",
+          "replace": "",
+          "defect": "Choose a differing byte without establishing the order of the unsuffixed keys."
+        },
+        "tens_skip_unequal_powers": {
+          "function": "rtdb_scalar::tens::tens_rise",
+          "file": "rust/crates/scalar/src/tens.rs",
+          "find": "        tens_rise(low, (high - 1) as nat);\n",
+          "replace": "",
+          "defect": "Omit the comparison with the preceding power when the exponents differ."
+        },
+        "tens_skip_second_exponent_step": {
+          "function": "rtdb_scalar::tens::tens_add",
+          "file": "rust/crates/scalar/src/tens.rs",
+          "find": "        tens_add(a, (b - 1) as nat);\n",
+          "replace": "",
+          "defect": "Combine powers without the induction step on the second exponent."
+        },
+        "text_comparison_skips_byte_order": {
+          "function": "rtdb_scalar::text_order::two_texts",
+          "file": "rust/crates/scalar/src/text_order.rs",
+          "find": "    order(encode_utf8(a), encode_utf8(b));\n",
+          "replace": "",
+          "defect": "Infer equality and reversal without ordering the two UTF-8 byte sequences."
+        },
+        "text_chain_skips_byte_transitivity": {
+          "function": "rtdb_scalar::text_order::three_texts",
+          "file": "rust/crates/scalar/src/text_order.rs",
+          "find": "    transitive(encode_utf8(a), encode_utf8(b), encode_utf8(c));\n",
+          "replace": "",
+          "defect": "Chain text comparisons without transitivity of the encoded byte order."
+        },
+        "wide_upper_limbs_skip_tail": {
+          "function": "rtdb_scalar::wide::above_is_no_less_than_zero",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "    if n < 10 { above_is_no_less_than_zero(limbs, n + 1); }\n",
+          "replace": "",
+          "defect": "Bound the upper limbs without establishing that the remaining tail is nonnegative."
+        },
+        "wide_split_skips_next_limb": {
+          "function": "rtdb_scalar::wide::split",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "        split(limbs, n + 1);\n",
+          "replace": "",
+          "defect": "Reconstruct a wide number without the decomposition at the next limb."
+        },
+        "wide_places_skip_smaller_gap": {
+          "function": "rtdb_scalar::wide::places_rise",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "        places_rise(a, (b - 1) as nat);\n",
+          "replace": "",
+          "defect": "Compare unequal limb weights without bounding the preceding weight."
+        },
         "scalar_decimal_excludes_unit_power": {
           "function": "rtdb_scalar::decimal_order::ten_to_positive",
           "file": "rust/crates/scalar/src/decimal_order.rs",
