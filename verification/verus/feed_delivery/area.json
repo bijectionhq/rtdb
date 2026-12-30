@@ -23,6 +23,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_later_cursor_leaves_less": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::some_page_up_to": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::no_batch_up_to_it_is_later": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::a_version_is_no_older_than_a_batch_in_it": "verification/verus/feed_delivery/laws.rs",
     "proof::signed_line::started": "rust/crates/fold-persisted/src/history/signed_line.rs",
     "proof::page_end::group_step": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
     "proof::page_end::before_stop": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
@@ -155,6 +159,26 @@
     "proof::delivery::receipt_admitted": "rust/crates/changes/src/changes/delivery.rs"
   },
   "controls": {
+    "earlier_cursor_excludes_delivery": {
+      "defect": "Exclude a delivery at an earlier cursor even though it remains due at the later cursor.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "    ensures lies_after(d, cursors[i]),", "replace": "    ensures lies_after(d, cursors[i]),\n        !lies_after(d, cursors[i]),"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_later_cursor_leaves_less", "category": "postcondition not satisfied"}]
+    },
+    "skip_first_delivery_page": {
+      "defect": "Exclude page zero from the pages that can deliver an owed item.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "    ensures exists|page: int| 0 <= page < n && gives(d, cursors, page),", "replace": "    ensures exists|page: int| 0 <= page < n && gives(d, cursors, page),\n        exists|page: int| 0 < page < n && gives(d, cursors, page),"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "some_page_up_to", "category": "postcondition not satisfied"}]
+    },
+    "exclude_batch_at_end": {
+      "defect": "Require the last eligible batch to precede an inclusive upper bound.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "    ensures time_at(line, version) <= end,", "replace": "    ensures time_at(line, version) <= end,\n        time_at(line, version) < end,"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "no_batch_up_to_it_is_later", "category": "postcondition not satisfied"}]
+    },
+    "version_strictly_newer": {
+      "defect": "Require the version time to exceed even its last batch’s time.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "    ensures line[at].system_time.0 <= time_at(line, version),", "replace": "    ensures line[at].system_time.0 <= time_at(line, version),\n        line[at].system_time.0 < time_at(line, version),"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_version_is_no_older_than_a_batch_in_it", "category": "postcondition not satisfied"}]
+    },
     "a_cut_page_says_it_is_whole": {
       "defect": "A page says that it gives everything where it was cut.",
       "mutate": [{"file": "rust/crates/query/src/changes/coverage.rs", "find": "pub fn reach(self) -> Reach { self.reach }", "replace": "pub fn reach(self) -> Reach { Reach::Whole }"}],

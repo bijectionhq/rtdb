@@ -13,6 +13,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::a_copy_is_no_shorter": "verification/verus/arrow_allocation/laws.rs",
+    "proof::laws::copies_are_no_debt": "verification/verus/arrow_allocation/laws.rs",
+    "proof::laws::sums_are_no_debt": "verification/verus/arrow_allocation/laws.rs",
     "proof::validity::halved": "rust/crates/ipc/src/validity.rs",
     "proof::validity::a_byte_counts_its_bits": "rust/crates/ipc/src/validity.rs",
     "proof::validity::a_masked_byte_counts_its_front": "rust/crates/ipc/src/validity.rs",
@@ -70,6 +73,21 @@
     "proof::laws::bits_behind_the_rows_say_nothing": "verification/verus/arrow_allocation/laws.rs"
   },
   "controls": {
+    "aligned_copy_must_grow": {
+      "defect": "Require extra padding even for an aligned buffer.",
+      "mutate": [{"file": "verification/verus/arrow_allocation/laws.rs", "find": "    ensures length <= rounded(length) < length + 64, rounded(length) % 64 == 0,", "replace": "    ensures length <= rounded(length) < length + 64, rounded(length) % 64 == 0,\n        length < rounded(length),"}],
+      "expect": [{"file": "verification/verus/arrow_allocation/laws.rs", "function": "a_copy_is_no_shorter", "category": "postcondition not satisfied"}]
+    },
+    "empty_copy_costs_space": {
+      "defect": "Require a positive copy charge even for an empty buffer list.",
+      "mutate": [{"file": "verification/verus/arrow_allocation/laws.rs", "find": "    ensures 0 <= copies(buffers, misplaced),", "replace": "    ensures 0 <= copies(buffers, misplaced),\n        0 < copies(buffers, misplaced),"}],
+      "expect": [{"file": "verification/verus/arrow_allocation/laws.rs", "function": "copies_are_no_debt", "category": "postcondition not satisfied"}]
+    },
+    "empty_frames_cost_storage": {
+      "defect": "Charge storage even when there are no frames.",
+      "mutate": [{"file": "verification/verus/arrow_allocation/laws.rs", "find": "    ensures 0 <= summed(frames).storage,", "replace": "    ensures 0 <= summed(frames).storage,\n        0 < summed(frames).storage,"}],
+      "expect": [{"file": "verification/verus/arrow_allocation/laws.rs", "function": "sums_are_no_debt", "category": "postcondition not satisfied"}]
+    },
     "every_bit_of_a_byte_is_set": {
       "defect": "Count a clear bit as a set one.",
       "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "{ 0 } else { nat_count_ones((byte >> ((at + 1) as u8)) as nat) },", "replace": "{ 0 } else { nat_count_ones((byte >> ((at + 1) as u8)) as nat) }, on(byte, at as int) == 1,"}],

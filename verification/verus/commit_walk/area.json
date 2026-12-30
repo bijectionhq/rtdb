@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::a_joined_commit_moves_by_both": "verification/verus/commit_walk/laws.rs",
+    "proof::laws::a_later_entry_changes_no_earlier_sum": "verification/verus/commit_walk/laws.rs",
     "proof::written::meets": "rust/crates/index-witness/src/written.rs",
     "proof::written::totalled": "rust/crates/index-witness/src/written.rs",
     "proof::laws::an_answer_that_stands_was_not_written": "verification/verus/commit_walk/laws.rs",
@@ -15,6 +17,16 @@
     "proof::laws::an_entry_that_comes_back_moves_nothing": "verification/verus/commit_walk/laws.rs"
   },
   "controls": {
+    "joined_commit_drops_second": {
+      "defect": "Drop the movement from the second part of the commit.",
+      "mutate": [{"file": "verification/verus/commit_walk/laws.rs", "find": "        moved(ranges, one + other, by, one.len() + len)\n            == moved(ranges, one, by, one.len() as int) + moved(ranges, other, by, len),", "replace": "        moved(ranges, one + other, by, one.len() + len)\n            == moved(ranges, one, by, one.len() as int) + moved(ranges, other, by, len),\n        moved(ranges, one + other, by, one.len() + len)\n            == moved(ranges, one, by, one.len() as int),"}],
+      "expect": [{"file": "verification/verus/commit_walk/laws.rs", "function": "a_joined_commit_moves_by_both", "category": "postcondition not satisfied"}]
+    },
+    "suffix_inflates_prefix": {
+      "defect": "Increase an earlier sum by the number of entries appended later.",
+      "mutate": [{"file": "verification/verus/commit_walk/laws.rs", "find": "    ensures moved(ranges, one + other, by, len) == moved(ranges, one, by, len),", "replace": "    ensures moved(ranges, one + other, by, len) == moved(ranges, one, by, len),\n        moved(ranges, one + other, by, len) == moved(ranges, one, by, len) + other.len(),"}],
+      "expect": [{"file": "verification/verus/commit_walk/laws.rs", "function": "a_later_entry_changes_no_earlier_sum", "category": "postcondition not satisfied"}]
+    },
     "reordered_commit_adds_one": {
       "defect": "Add a unit to the movement when exchanging the commit parts.",
       "mutate": [{"file": "verification/verus/commit_walk/laws.rs", "find": "== moved(ranges, other + one, by, (other + one).len() as int),", "replace": "== moved(ranges, other + one, by, (other + one).len() as int) + 1,"}],

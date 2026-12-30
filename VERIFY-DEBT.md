@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) (2026-12-30)** Run the baselines and controls for `adapter_submit_judge`, `arrow_allocation`, `commit_walk`, `feed_delivery`, `page_windows` and `value_columns`.
+  Confirm each of the 27 new controls fails its named postcondition.
+  Refresh the area counts with `python3 -B verification/rtdb/proof_index.py --write` and run `python3 -B verification/rtdb/check_verus_bindings.py`.
+
 - [ ] test(log): bind verification controls to verified replies and writer-driven recovery (unverified)
   - [ ] Run the shell and mutation checks for append-witness, seat-roll, control-writer, checkpoint-made, frame-commitment and native-decisions.
     Review the changed source census and complete deferred static, build, type, lint, generation and formal checks for these paths alongside the implementation checks below.

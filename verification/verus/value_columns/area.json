@@ -14,6 +14,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::a_child_holds_its_ranks": "verification/verus/value_columns/laws.rs",
+    "proof::laws::a_child_is_as_long_as_its_rank": "verification/verus/value_columns/laws.rs",
+    "proof::laws::a_prefix_ranks_the_same": "verification/verus/value_columns/laws.rs",
+    "proof::laws::a_run_keeps_a_value_of_each": "verification/verus/value_columns/laws.rs",
     "proof::run_ends::opened_of_prefix": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::opened_grows": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::RunEnds::default": "rust/crates/columnar/src/run_ends.rs",
@@ -35,6 +39,26 @@
     "proof::laws::the_ends_written_separate_the_runs": "verification/verus/value_columns/laws.rs"
   },
   "controls": {
+    "child_rank_excludes_last": {
+      "defect": "Require another child value after the final occurrence of a leg.",
+      "mutate": [{"file": "verification/verus/value_columns/laws.rs", "find": "        rank(legs, legs[row], row) < child(legs, values, legs[row], count).len(),", "replace": "        rank(legs, legs[row], row) < child(legs, values, legs[row], count).len(),\n        rank(legs, legs[row], row) + 1 < child(legs, values, legs[row], count).len(),"}],
+      "expect": [{"file": "verification/verus/value_columns/laws.rs", "function": "a_child_holds_its_ranks", "category": "postcondition not satisfied"}]
+    },
+    "child_has_extra_slot": {
+      "defect": "Add a spare value to each child’s rank.",
+      "mutate": [{"file": "verification/verus/value_columns/laws.rs", "find": "    ensures child(legs, values, leg, count).len() == rank(legs, leg, count),", "replace": "    ensures child(legs, values, leg, count).len() == rank(legs, leg, count),\n        child(legs, values, leg, count).len() == rank(legs, leg, count) + 1,"}],
+      "expect": [{"file": "verification/verus/value_columns/laws.rs", "function": "a_child_is_as_long_as_its_rank", "category": "postcondition not satisfied"}]
+    },
+    "prefix_counts_full_leg": {
+      "defect": "Count occurrences past the requested position up to the end of the prefix.",
+      "mutate": [{"file": "verification/verus/value_columns/laws.rs", "find": "    ensures rank(legs.take(length), leg, count) == rank(legs, leg, count),", "replace": "    ensures rank(legs.take(length), leg, count) == rank(legs, leg, count),\n        rank(legs.take(length), leg, count) == rank(legs, leg, length),"}],
+      "expect": [{"file": "verification/verus/value_columns/laws.rs", "function": "a_prefix_ranks_the_same", "category": "postcondition not satisfied"}]
+    },
+    "run_stores_every_row": {
+      "defect": "Count joined rows as separately stored values.",
+      "mutate": [{"file": "verification/verus/value_columns/laws.rs", "find": "        kept(joins, values, count).len() == opened(joins, count),", "replace": "        kept(joins, values, count).len() == opened(joins, count),\n        kept(joins, values, count).len() == count,"}],
+      "expect": [{"file": "verification/verus/value_columns/laws.rs", "function": "a_run_keeps_a_value_of_each", "category": "postcondition not satisfied"}]
+    },
     "each_joined_row_opens_a_run": {
       "defect": "Count a run for a row that joins the one before.",
       "mutate": [{"file": "rust/crates/columnar/src/run_ends.rs", "find": "opened(joins.push(next), count) == opened(joins, count),", "replace": "opened(joins.push(next), count) == opened(joins, count), opened(joins, count) == count,"}],

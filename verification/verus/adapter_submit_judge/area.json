@@ -29,6 +29,15 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::sum_without": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::same_keys_same_sum": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::stock_without": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::weightless": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::stock_written": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::net_append": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::write_net": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::stands_joined": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::change_is_difference": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::verdict::answers_are_the_asked": "rust/crates/query/src/judge/bounds/verdict.rs",
     "proof::debits::reaches": "rust/crates/query/src/judge/bounds/debits.rs",
     "proof::debits::joined": "rust/crates/query/src/judge/bounds/debits.rs",
@@ -234,6 +243,51 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "removed_value_counted_twice": {
+      "defect": "Count the removed item twice when reconstructing the sum.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "    ensures rtdb_storage_encoding::algebra::fold::sum(values) == rtdb_storage_encoding::algebra::fold::sum(values.remove(i)) + values[i],", "replace": "    ensures rtdb_storage_encoding::algebra::fold::sum(values) == rtdb_storage_encoding::algebra::fold::sum(values.remove(i)) + values[i],\n        rtdb_storage_encoding::algebra::fold::sum(values) == rtdb_storage_encoding::algebra::fold::sum(values.remove(i)) + values[i] + values[i],"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "sum_without", "category": "postcondition not satisfied"}]
+    },
+    "permutation_costs_one": {
+      "defect": "Charge one extra unit for enumerating the same keys in another order.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "    ensures rtdb_storage_encoding::algebra::fold::sum(left.map_values(|k: u64| map[k])) == rtdb_storage_encoding::algebra::fold::sum(right.map_values(|k: u64| map[k])),", "replace": "    ensures rtdb_storage_encoding::algebra::fold::sum(left.map_values(|k: u64| map[k])) == rtdb_storage_encoding::algebra::fold::sum(right.map_values(|k: u64| map[k])),\n        rtdb_storage_encoding::algebra::fold::sum(left.map_values(|k: u64| map[k])) == rtdb_storage_encoding::algebra::fold::sum(right.map_values(|k: u64| map[k])) + 1,"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "same_keys_same_sum", "category": "postcondition not satisfied"}]
+    },
+    "removed_row_has_no_weight": {
+      "defect": "Drop the removed row’s contribution when reconstructing stock.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "    ensures stock(totals, group, rows) == weight(totals, group, Some(rows[at])) + stock(totals, group, rows.remove(at)),", "replace": "    ensures stock(totals, group, rows) == weight(totals, group, Some(rows[at])) + stock(totals, group, rows.remove(at)),\n        stock(totals, group, rows) == stock(totals, group, rows.remove(at)),"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "stock_without", "category": "postcondition not satisfied"}]
+    },
+    "absent_row_costs_one": {
+      "defect": "Charge one unit for an absent row.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "    ensures weight(totals, group, None::<R>) == 0,", "replace": "    ensures weight(totals, group, None::<R>) == 0,\n        weight(totals, group, None::<R>) == 1,"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "weightless", "category": "postcondition not satisfied"}]
+    },
+    "write_adds_old_weight": {
+      "defect": "Add the old row’s weight instead of releasing it.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "    ensures stock(totals, group, written(rows, write)) - stock(totals, group, rows)\n        == weight(totals, group, write.after) - weight(totals, group, row_at(rows, write.at)),", "replace": "    ensures stock(totals, group, written(rows, write)) - stock(totals, group, rows)\n        == weight(totals, group, write.after) - weight(totals, group, row_at(rows, write.at)),\n        stock(totals, group, written(rows, write)) - stock(totals, group, rows)\n        == weight(totals, group, write.after) + weight(totals, group, row_at(rows, write.at)),"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "stock_written", "category": "postcondition not satisfied"}]
+    },
+    "right_debits_reversed": {
+      "defect": "Reverse the net contribution of the appended edits.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "    ensures crate::debits::net(left + right, group) == crate::debits::net(left, group) + crate::debits::net(right, group),", "replace": "    ensures crate::debits::net(left + right, group) == crate::debits::net(left, group) + crate::debits::net(right, group),\n        crate::debits::net(left + right, group) == crate::debits::net(left, group) - crate::debits::net(right, group),"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "net_append", "category": "postcondition not satisfied"}]
+    },
+    "erase_loses_retained_weight": {
+      "defect": "Discard the adjustment for totals that keep erased rows.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "    ensures crate::debits::net(write_edits(totals, erase, before, after), group)\n        == weight(totals, group, after) - weight(totals, group, before) + kept(totals, group, erase, before, after),", "replace": "    ensures crate::debits::net(write_edits(totals, erase, before, after), group)\n        == weight(totals, group, after) - weight(totals, group, before) + kept(totals, group, erase, before, after),\n        crate::debits::net(write_edits(totals, erase, before, after), group)\n        == weight(totals, group, after) - weight(totals, group, before),"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "write_net", "category": "postcondition not satisfied"}]
+    },
+    "timeline_ignores_right": {
+      "defect": "Ignore the second sequence of timeline steps.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "    ensures stands(left + right, t) == stands(left, t) + stands(right, t),", "replace": "    ensures stands(left + right, t) == stands(left, t) + stands(right, t),\n        stands(left + right, t) == stands(left, t),"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "stands_joined", "category": "postcondition not satisfied"}]
+    },
+    "timeline_uses_next_tick": {
+      "defect": "Subtract the following tick’s balance in place of the previous balance.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "    ensures change_at(steps, t) == stands(steps, t) - stands(steps, t - 1),", "replace": "    ensures change_at(steps, t) == stands(steps, t) - stands(steps, t - 1),\n        change_at(steps, t) == stands(steps, t) - stands(steps, t + 1),"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "change_is_difference", "category": "postcondition not satisfied"}]
+    },
     "two_debit_groups_tie": {
       "defect": "Claim that the groups one and two compare equal.",
       "mutate": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "find": "ensures obeys_cmp::<usize>(), obeys_cmp_concrete_eq::<usize>(), key_obeys_cmp_spec::<usize>(),", "replace": "ensures obeys_cmp::<usize>(), obeys_cmp_concrete_eq::<usize>(), key_obeys_cmp_spec::<usize>(), <usize as vstd::std_specs::cmp::OrdSpec>::cmp_spec(&1, &2) is Equal,"}],

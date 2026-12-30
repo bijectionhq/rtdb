@@ -8,10 +8,40 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::hidden_rows_find_nothing": "verification/verus/page_windows/laws.rs",
+    "proof::laws::a_split_finds_the_same": "verification/verus/page_windows/laws.rs",
+    "proof::laws::a_full_page_finds_no_more": "verification/verus/page_windows/laws.rs",
+    "proof::laws::hidden_rows_change_no_answer": "verification/verus/page_windows/laws.rs",
+    "proof::laws::a_cursor_is_a_row_shown": "verification/verus/page_windows/laws.rs",
     "proof::after_window::after_window": "rust/crates/query/src/sections/read/after_window.rs",
     "proof::laws::page": "verification/verus/page_windows/laws.rs"
   },
   "controls": {
+    "filter_discards_held_rows": {
+      "defect": "Lose the rows already collected when filtering out hidden keys.",
+      "mutate": [{"file": "verification/verus/page_windows/laws.rs", "find": "    ensures found(keys, limit, held) == found(readable(keys), limit, held),", "replace": "    ensures found(keys, limit, held) == found(readable(keys), limit, held),\n        found(keys, limit, held) == found(readable(keys), limit, Seq::empty()),"}],
+      "expect": [{"file": "verification/verus/page_windows/laws.rs", "function": "hidden_rows_find_nothing", "category": "postcondition not satisfied"}]
+    },
+    "split_resets_page": {
+      "defect": "Restart the second window without the first window’s matches.",
+      "mutate": [{"file": "verification/verus/page_windows/laws.rs", "find": "    ensures found(first + rest, limit, held) == found(rest, limit, found(first, limit, held)),", "replace": "    ensures found(first + rest, limit, held) == found(rest, limit, found(first, limit, held)),\n        found(first + rest, limit, held) == found(rest, limit, held),"}],
+      "expect": [{"file": "verification/verus/page_windows/laws.rs", "function": "a_split_finds_the_same", "category": "postcondition not satisfied"}]
+    },
+    "full_page_trims_lookahead": {
+      "defect": "Discard the extra match that signals another page.",
+      "mutate": [{"file": "verification/verus/page_windows/laws.rs", "find": "    ensures found(keys, limit, held) == held,", "replace": "    ensures found(keys, limit, held) == held,\n        found(keys, limit, held) == held.take(limit as int),"}],
+      "expect": [{"file": "verification/verus/page_windows/laws.rs", "function": "a_full_page_finds_no_more", "category": "postcondition not satisfied"}]
+    },
+    "hidden_rows_force_empty_page": {
+      "defect": "Require an empty page whenever the two scans agree on readable keys.",
+      "mutate": [{"file": "verification/verus/page_windows/laws.rs", "find": "    ensures answer(one, limit) == answer(other, limit),", "replace": "    ensures answer(one, limit) == answer(other, limit),\n        answer(one, limit).0.len() == 0,"}],
+      "expect": [{"file": "verification/verus/page_windows/laws.rs", "function": "hidden_rows_change_no_answer", "category": "postcondition not satisfied"}]
+    },
+    "cursor_names_first_row": {
+      "defect": "Return the first displayed row as the continuation cursor.",
+      "mutate": [{"file": "verification/verus/page_windows/laws.rs", "find": "    ensures answer(keys, limit).1 matches Some(at) ==> answer(keys, limit).0.len() == limit && at == answer(keys, limit).0.last(),", "replace": "    ensures answer(keys, limit).1 matches Some(at) ==> answer(keys, limit).0.len() == limit && at == answer(keys, limit).0.last(),\n        answer(keys, limit).1 matches Some(at) ==> at == answer(keys, limit).0[0],"}],
+      "expect": [{"file": "verification/verus/page_windows/laws.rs", "function": "a_cursor_is_a_row_shown", "category": "postcondition not satisfied"}]
+    },
     "a_window_of_hidden_rows_ends_the_page": {
       "defect": "A window that found only hidden rows ends the page of a restricted reader, and the cursor names the last of them.",
       "mutate": [
