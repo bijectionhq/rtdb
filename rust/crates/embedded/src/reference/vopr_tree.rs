@@ -3612,13 +3612,13 @@ fn embedded_fork_cow_isolates_writes_and_retains_historical_reads() {
     for submit in [request(1, define_tables()), put(2, "earlier")] {
         assert!(matches!(complete(parent.submit(&submit)).unwrap(), Decision::Applied(_)));
     }
-    let earlier = parent.head().unwrap();
+    let earlier = parent.held(crate::Standalone::cut).unwrap();
     assert!(matches!(complete(parent.submit(&put(3, "shared"))).unwrap(), Decision::Applied(_)));
-    let shared = parent.head().unwrap();
+    let shared = parent.held(crate::Standalone::cut).unwrap();
     let mut child = parent.fork_cow().unwrap();
     assert_eq!(child.head(), shared);
     assert!(matches!(child.submit(&put(4, "child"), Timestamp(shared.system_time.0 + 1)).unwrap(), Decision::Applied(_)));
-    assert_eq!(parent.head().unwrap(), shared);
+    assert_eq!(parent.held(crate::Standalone::cut).unwrap(), shared);
     assert_eq!(read(&parent.fork_cow().unwrap(), None).1, "shared");
     assert!(matches!(complete(parent.submit(&put(4, "parent"))).unwrap(), Decision::Applied(_)));
     let current = parent.fork_cow().unwrap();
