@@ -16,6 +16,7 @@
 use vstd::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use rtdb_storage_encoding::hash::Digest;
 use rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind, Result}, timestamp::Timestamp};
 
 /// The part of an order digest carried beside its lifecycle issue stamp.
@@ -218,8 +219,8 @@ impl From<BoundedIdentity> for RetryIdentity {
 
 impl RetryIdentity {
     /// The key of the receipt that `principal`'s request under this key leaves, in the class and under the horizon of this one.
-    pub fn receipt(&self, domain: &[u8], principal: &rtdb_storage_encoding::hash::Digest) -> Result<Self> {
-        identity_result(receipt::derived(self, domain, principal))
+    pub fn receipt(&self, domain: &[u8], principal: &Digest) -> Result<Self> {
+        self.receipt_with(domain, principal, receipt::derived)
     }
 
     /// Constructs a perpetual retry identity from 16..=63 payload bytes with at least one nonzero byte.
@@ -235,6 +236,23 @@ impl RetryIdentity {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RetryIdentity {
+    /// The reply_inputs area checks the concrete derivation against the receipt layout.
+    /// For any such derivation, pass it the original inputs and translate only its refusals.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires forall|scope: &[u8], owner: &Digest| #[trigger] call_requires(derive, (self, scope, owner)),
+        ensures
+            out matches Ok(key) ==> call_ensures(derive, (self, domain, principal), Ok(key)),
+            out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY) && error.message is Some
+                && (exists|reason: ledger::Invalid| #[trigger] call_ensures(derive, (self, domain, principal), Err(reason))),
+    ))]
+    fn receipt_with<F>(&self, domain: &[u8], principal: &Digest, derive: F) -> Result<Self>
+    where
+        F: FnOnce(&Self, &[u8], &Digest) -> std::result::Result<Self, ledger::Invalid>,
+    {
+        let result = derive(self, domain, principal);
+        identity_result(result)
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == Self::Perpetual(value), out.wire() == value.wire(),
         out.valid() <==> ledger::is_perpetual(value.wire()),

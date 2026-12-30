@@ -667,7 +667,7 @@ class TrustShellTests(ShellCase):
             ("the bounded conversion passes the original identity to its constructor",
              "Self::from_bounded(value)", "Self::from_bounded(BoundedIdentity::minted(Timestamp(0), [1; 16]).unwrap())"),
             ("the receipt binds the original key, domain and principal and translates only ledger refusals",
-             "identity_result(receipt::derived(self, domain, principal))", "identity_result(receipt::derived(self, &[], principal))"),
+             "self.receipt_with(domain, principal, receipt::derived)", "self.receipt_with(&[], principal, receipt::derived)"),
             ("every owner gives its names and its key to the encoder of its kind",
              "issuer.as_bytes(), subject.as_bytes()", "subject.as_bytes(), subject.as_bytes()"),
             ("a receipt key comes from the retry key's own derivation",

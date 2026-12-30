@@ -50443,6 +50443,7 @@
         "rtdb_domain::retry_identity::ledger::RetryIdentity::into_perpetual": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::lifetime": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::perpetual_digest": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::receipt_with": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::bounded": "rust/crates/domain/src/retry_identity/ledger.rs",
         "rtdb_domain::retry_identity::ledger::decode": "rust/crates/domain/src/retry_identity/ledger.rs",
         "rtdb_domain::retry_identity::ledger::earlier_horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -53452,6 +53453,27 @@
           "file": "rust/crates/domain/src/retry_identity.rs",
           "find": "Self::Bounded(_) => RetryLifetime::Bounded,",
           "replace": "Self::Bounded(_) => RetryLifetime::Perpetual,"
+        },
+        "receipt_derivation_omits_domain": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::receipt_with",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "let result = derive(self, domain, principal);",
+          "replace": "let result = derive(self, &[], principal);",
+          "defect": "Derives a receipt under the empty domain instead of the caller's domain."
+        },
+        "receipt_derivation_substitutes_principal": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::receipt_with",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "let result = derive(self, domain, principal);",
+          "replace": "let result = derive(self, domain, &[0u8; 32]);",
+          "defect": "Derives every principal's receipt under the same identity."
+        },
+        "receipt_derivation_rejects_success": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::receipt_with",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "        identity_result(result)\n",
+          "replace": "        identity_result(Err(ledger::Invalid::ZeroNonce))\n",
+          "defect": "Reports a zero nonce even when the derivation returned a receipt."
         },
         "receipt_omits_the_original_word": {
           "function": "rtdb_domain::retry_identity::receipt::hash_parts",
