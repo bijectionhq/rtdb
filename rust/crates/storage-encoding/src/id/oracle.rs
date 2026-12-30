@@ -557,3 +557,55 @@ pub(super) fn corpus_count(tag: u8, draws: usize, total: usize) -> bool {
     let fixed = match tag { 0 => 15, 1 => 14, 2 => 21, 3 => 4, 4 => 9, _ => return false };
     total >= draws && total - draws == fixed
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if width == 16 { None } else { Some(width as u64) }),
+))]
+pub(super) fn iid_error_length(width: usize) -> Option<u64> {
+    if width != 16 { Some(width as u64) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (start <= end && end == start + 16 && end <= size),
+))]
+pub(super) fn iid_window(size: usize, start: usize, end: usize) -> bool {
+    end <= size && end >= start && end - start == 16
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires start <= 16, index < 16,
+    ensures out == start + index,
+))]
+pub(super) fn iid_window_byte(start: usize, index: usize) -> u8 {
+    iid_fixture_byte(start + index)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 15,
+    ensures out == (left@[index + 1] == right@[index as int]),
+))]
+pub(super) fn iid_overlap(left: &[u8; 16], right: &[u8; 16], index: usize) -> bool {
+    left[index + 1] == right[index]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((first < second) == less && (first == second) == equal && (first > second) == greater),
+))]
+pub(super) fn iid_window_order(first: usize, second: usize, less: bool, equal: bool, greater: bool) -> bool {
+    match (less, equal, greater) {
+        (true, false, false) => first < second,
+        (false, true, false) => first == second,
+        (false, false, true) => first > second,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 16,
+    ensures out == (derived@[index as int] ==
+        (if index < 8 { base@[index as int] } else { source@[index - 8] })),
+))]
+pub(super) fn iid_window_derived(base: &[u8; 16], source: &[u8; 16], derived: &[u8; 16], index: usize) -> bool {
+    let expected = if index >= 8 { source[index - 8] } else { base[index] };
+    derived[index] == expected
+}

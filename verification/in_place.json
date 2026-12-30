@@ -159439,6 +159439,26 @@
         "rtdb_storage_encoding::keyed::oracle::cursor_middle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::probe_span": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::probe_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guard_cases": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guard_matches": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guarded_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guarded_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guarded_change": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guarded_reply": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guard_replay": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::replay_reply": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guarded_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guarded_index_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guarded_read": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guarded_members": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guarded_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guarded_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::iid_error_length": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::iid_window": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::iid_window_byte": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::iid_overlap": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::iid_window_order": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::iid_window_derived": "rust/crates/storage-encoding/src/id/oracle.rs",
         "rtdb_storage_encoding::id::oracle::draw_short_octet": "rust/crates/storage-encoding/src/id/oracle.rs",
         "rtdb_storage_encoding::id::oracle::draw_uuid_octet": "rust/crates/storage-encoding/src/id/oracle.rs",
         "rtdb_storage_encoding::id::oracle::draw_integer_octet": "rust/crates/storage-encoding/src/id/oracle.rs",
@@ -168261,6 +168281,146 @@
           "find": "k == key && floor == ceiling && ceiling == hit",
           "replace": "k <= key && floor == ceiling && ceiling == hit",
           "defect": "Take a row under a lower key for the probed one."
+        },
+        "keyed_oracle_guard_cases_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guard_cases",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "[actual, None, Some(0), Some(u32::MAX)]",
+          "replace": "[actual, None, Some(1), Some(u32::MAX)]",
+          "defect": "Omit the zero payload guard."
+        },
+        "keyed_oracle_guard_matches_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guard_matches",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "slot_value(rows, guard) == expected",
+          "replace": "slot_value(rows, guard) != expected",
+          "defect": "Permit a mismatched guard."
+        },
+        "keyed_oracle_guarded_slots_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_slots",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if allow { slot_edit(rows, key, value) } else { rows }",
+          "replace": "if !allow { slot_edit(rows, key, value) } else { rows }",
+          "defect": "Update the model only on rejection."
+        },
+        "keyed_oracle_guarded_edit_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_edit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if read_value(map, guard) != expected",
+          "replace": "if read_value(map, key) != expected",
+          "defect": "Check the destination instead of the guard key."
+        },
+        "keyed_oracle_guarded_change_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_change",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "allow && odd_payload(prior).is_some() != odd_payload(value).is_some()",
+          "replace": "allow && prior != value",
+          "defect": "Count a same-parity replacement as an index change."
+        },
+        "keyed_oracle_guarded_reply_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_reply",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "allow && old == prior && changed == guarded_change",
+          "replace": "allow && old == value && changed == guarded_change",
+          "defect": "Return the new payload as the displaced row."
+        },
+        "keyed_oracle_guard_replay_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guard_replay",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "key != guard || expected == value",
+          "replace": "key == guard || expected == value",
+          "defect": "Allow a stale guard on the edited key."
+        },
+        "keyed_oracle_replay_reply_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::replay_reply",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "replay && prior == value && !changed",
+          "replace": "replay && prior == value && changed",
+          "defect": "Require the repeated edit to change membership."
+        },
+        "keyed_oracle_guarded_size_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_size",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(true, None, Some(_)) => after > before && after - before == 1",
+          "replace": "(true, None, Some(_)) => after > before && after - before == 2",
+          "defect": "Count a fresh insertion twice."
+        },
+        "keyed_oracle_guarded_index_size_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_index_size",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "guarded_size(before, after, odd_payload(prior), odd_payload(value), allow)",
+          "replace": "guarded_size(before, after, prior, value, allow)",
+          "defect": "Count even rows in the odd index."
+        },
+        "keyed_oracle_guarded_read_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_read",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "read_value(original, probe) == prior && read_value(live, probe) == current",
+          "replace": "read_value(live, probe) == prior && read_value(live, probe) == current",
+          "defect": "Read both observations from the live map."
+        },
+        "keyed_oracle_guarded_members_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_members",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "saved == odd_payload(prior).is_some() && local.holds(&probe) == live",
+          "replace": "saved == odd_payload(current).is_some() && local.holds(&probe) == live",
+          "defect": "Let the saved set follow the live edit."
+        },
+        "keyed_oracle_guarded_scan_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_scan",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "found == expected && first == row_key(found)",
+          "replace": "found == expected && first != row_key(found)",
+          "defect": "Accept a different first index key."
+        },
+        "keyed_oracle_guarded_empty_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_empty",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "saved == (prior_count == 0) && local == shared",
+          "replace": "saved == (count == 0) && local == shared",
+          "defect": "Infer snapshot emptiness from the current count."
+        },
+        "id_oracle_iid_error_length_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_error_length",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if width != 16 { Some(width as u64) } else { None }",
+          "replace": "if width < 16 { Some(width as u64) } else { None }",
+          "defect": "Drop the reported length for oversized slices."
+        },
+        "id_oracle_iid_window_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_window",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "end <= size && end >= start && end - start == 16",
+          "replace": "end < size && end >= start && end - start == 16",
+          "defect": "Reject a window ending at the buffer boundary."
+        },
+        "id_oracle_iid_window_byte_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_window_byte",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "iid_fixture_byte(start + index)",
+          "replace": "iid_fixture_byte(index)",
+          "defect": "Ignore the start of the subslice."
+        },
+        "id_oracle_iid_overlap_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_overlap",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "left[index + 1] == right[index]",
+          "replace": "left[index] == right[index]",
+          "defect": "Compare adjacent windows without shifting."
+        },
+        "id_oracle_iid_window_order_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_window_order",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(false, false, true) => first > second",
+          "replace": "(false, false, true) => first >= second",
+          "defect": "Accept equal offsets as descending."
+        },
+        "id_oracle_iid_window_derived_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_window_derived",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if index >= 8 { source[index - 8] } else { base[index] }",
+          "replace": "if index >= 8 { source[index] } else { base[index] }",
+          "defect": "Use the second half of the source for the derived suffix."
         },
         "id_oracle_draw_short_octet_fault": {
           "function": "rtdb_storage_encoding::id::oracle::draw_short_octet",

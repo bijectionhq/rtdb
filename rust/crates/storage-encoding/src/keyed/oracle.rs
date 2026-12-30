@@ -11838,3 +11838,133 @@ pub(super) fn prefix_after_max(size: usize, rank: usize, remaining: usize) -> bo
 pub(super) fn borrowed_tag_row(original: bool, alias: bool, sibling: bool, size: usize) -> bool {
     original == alias && borrowed_tag_column(alias, sibling, false, size)
 }
+
+// A guarded edit can read the key it writes, or a different key in the same snapshot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == actual, out@[1] == None, out@[2] == Some(0u32), out@[3] == Some(u32::MAX),
+))]
+pub(super) fn guard_cases(actual: Option<u32>) -> [Option<u32>; 4] {
+    [actual, None, Some(0), Some(u32::MAX)]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (slot_at_key(rows, guard) == expected),
+))]
+pub(super) fn guard_matches(rows: Slots, guard: u32, expected: Option<u32>) -> bool {
+    slot_value(rows, guard) == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if allow && key == 0 { value } else { rows.0 }),
+        out.1 == (if allow && key == 1 { value } else { rows.1 }),
+        out.2 == (if allow && key == u32::MAX { value } else { rows.2 }),
+))]
+pub(super) fn guarded_slots(rows: Slots, allow: bool, key: u32, value: Option<u32>) -> Slots {
+    if allow { slot_edit(rows, key, value) } else { rows }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if old(map).held(guard) == expected {
+            Some((old(map).held(key), old(set).has(key) != indexed(value)))
+        } else { None }),
+        forall|k: u32| #[trigger] final(map).held(k) ==
+            (if old(map).held(guard) == expected && k == key { value } else { old(map).held(k) }),
+        forall|k: u32| #[trigger] final(set).has(k) ==
+            (if old(map).held(guard) == expected && k == key { indexed(value) } else { old(set).has(k) }),
+))]
+pub(super) fn guarded_edit<M: Rows<u32, u32>, S: Members<u32>>(
+    map: &mut M, set: &mut S, guard: u32, expected: Option<u32>, key: u32, value: Option<u32>,
+) -> Option<(Option<u32>, bool)> {
+    if read_value(map, guard) != expected { return None; }
+    Some(indexed_edit(map, set, key, value))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (allow && (indexed(prior) != indexed(value))),
+))]
+pub(super) fn guarded_change(prior: Option<u32>, value: Option<u32>, allow: bool) -> bool {
+    allow && odd_payload(prior).is_some() != odd_payload(value).is_some()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (reply == (if allow { Some((prior, indexed(prior) != indexed(value))) } else { None })),
+))]
+pub(super) fn guarded_reply(
+    prior: Option<u32>, value: Option<u32>, allow: bool, reply: Option<(Option<u32>, bool)>,
+) -> bool {
+    match reply {
+        Some((old, changed)) => allow && old == prior && changed == guarded_change(prior, value, allow),
+        None => !allow,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if allow && guard == key { value == expected } else { allow }),
+))]
+pub(super) fn guard_replay(guard: u32, key: u32, expected: Option<u32>, value: Option<u32>, allow: bool) -> bool {
+    allow && (key != guard || expected == value)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (reply == (if replay { Some((value, false)) } else { None })),
+))]
+pub(super) fn replay_reply(value: Option<u32>, replay: bool, reply: Option<(Option<u32>, bool)>) -> bool {
+    match reply {
+        None => !replay,
+        Some((prior, changed)) => replay && prior == value && !changed,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (after + (if allow && prior is Some { 1int } else { 0int })
+        == before + (if allow && value is Some { 1int } else { 0int })),
+))]
+pub(super) fn guarded_size(before: usize, after: usize, prior: Option<u32>, value: Option<u32>, allow: bool) -> bool {
+    match (allow, prior, value) {
+        (true, None, Some(_)) => after > before && after - before == 1,
+        (true, Some(_), None) => before > after && before - after == 1,
+        _ => before == after,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (after + (if allow && indexed(prior) { 1int } else { 0int })
+        == before + (if allow && indexed(value) { 1int } else { 0int })),
+))]
+pub(super) fn guarded_index_size(before: usize, after: usize, prior: Option<u32>, value: Option<u32>, allow: bool) -> bool {
+    guarded_size(before, after, odd_payload(prior), odd_payload(value), allow)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (original.held(probe) == prior && live.held(probe) ==
+        (if allow && key == probe { value } else { prior })),
+))]
+pub(super) fn guarded_read<M: Tables<u32, u32>>(
+    original: &M, live: &M, probe: u32, prior: Option<u32>, allow: bool, key: u32, value: Option<u32>,
+) -> bool {
+    let current = if allow && probe == key { value } else { prior };
+    read_value(original, probe) == prior && read_value(live, probe) == current
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (local.has(probe) == indexed(current) && saved == indexed(prior) && live == indexed(current)),
+))]
+pub(super) fn guarded_members<S: super::Asked<u32>>(
+    local: &S, probe: u32, prior: Option<u32>, current: Option<u32>, saved: bool, live: bool,
+) -> bool {
+    saved == odd_payload(prior).is_some() && local.holds(&probe) == live && live == odd_payload(current).is_some()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (found == expected && first == (match expected { Some((k, _)) => Some(k), None => None })),
+))]
+pub(super) fn guarded_scan(expected: SlotHit, found: SlotHit, first: Option<u32>) -> bool {
+    found == expected && first == row_key(found)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved == (prior_count == 0) && local == (count == 0) && shared == (count == 0)),
+))]
+pub(super) fn guarded_empty(prior_count: usize, count: usize, saved: bool, local: bool, shared: bool) -> bool {
+    saved == (prior_count == 0) && local == shared && shared == (count == 0)
+}

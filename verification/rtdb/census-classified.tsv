@@ -28298,11 +28298,13 @@ rust/crates/storage-encoding/src/id.rs	derived	shell	joins the cell of the base 
 rust/crates/storage-encoding/src/id.rs	eq	shell	certified: keys_alike decides; compares the tables and the keyings
 rust/crates/storage-encoding/src/id.rs	fmt	shell	Formats IID bytes, table metadata, a redacted seed, a keyword or a qualified table name.
 rust/crates/storage-encoding/src/id.rs	from_handle_bytes	shell	certified: split and uuid_bytes decide; reads the text of a name
+rust/crates/storage-encoding/src/id.rs	from_slice	shell	Iid::exactly decides the width and copies the bytes. The wrapper reports INVALID_IID with the input length.
 rust/crates/storage-encoding/src/id.rs	from_subkey	shell	certified: seed_word and seed_half take the bytes; reads each as a number
 rust/crates/storage-encoding/src/id.rs	hll_hash	shell	certified: low_word takes the word; runs the keyed hash
 rust/crates/storage-encoding/src/id.rs	iid	shell	certified: of_row decides; words the refusal
 rust/crates/storage-encoding/src/id.rs	iid_at	shell	forwards the requested place and entity to TableIids::at
 rust/crates/storage-encoding/src/id.rs	iid_for_handle	shell	forwards the unchanged tag and payload to TableIids::of_handle
+rust/crates/storage-encoding/src/id.rs	invalid	shell	Formats the refused table reference and attaches the supplied spelling to INVALID_TABLE_REF.
 rust/crates/storage-encoding/src/id.rs	of	shell	TableIids forwards the tag and payload from handle_parts, and RowIids uses placing::locality to select the home, placed or missing result
 rust/crates/storage-encoding/src/id.rs	of_handle	shell	binds the table reference and passes the typed handle to LineageKeying::table_iid
 rust/crates/storage-encoding/src/id.rs	parse	shell	certified: keyword_spelled, at_most_once and part_spelled decide; splits the text
@@ -28310,6 +28312,7 @@ rust/crates/storage-encoding/src/id.rs	place	shell	RowKeying forwards to RowIids
 rust/crates/storage-encoding/src/id.rs	place_of	shell	TableIids forwards the class and locality to LineageKeying, where PlacementClass::place decides whether to request a prefix
 rust/crates/storage-encoding/src/id.rs	placed	shell	passes the supplied four-byte prefix and the home IID to Iid::placed
 rust/crates/storage-encoding/src/id.rs	retained_bytes	shell	reads the capacity of the value
+rust/crates/storage-encoding/src/id.rs	schema_and_table	shell	Formats the stored schema and table with a slash separator.
 rust/crates/storage-encoding/src/id.rs	states	shell	is_stated decides; reads the place where the locality is known
 rust/crates/storage-encoding/src/id.rs	uuid	shell	parse_str decides; words the refusal
 rust/crates/storage-encoding/src/index_key.rs	split_ordered_field	shell	gives the proved split of the key and the reader of ordered floats to the proved first value

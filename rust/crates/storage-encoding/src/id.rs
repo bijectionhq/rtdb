@@ -581,6 +581,44 @@ mod typed_range_tests {
     }
 
     #[test]
+    fn overlapping_iid_windows_report_the_slice_length_and_keep_their_own_cell() {
+        let bytes = std::array::from_fn::<_, 32, _>(oracle::iid_fixture_byte);
+        let mut rows = Vec::new();
+        for start in 0..=bytes.len() {
+            for end in start..=bytes.len() {
+                let input = &bytes[start..end];
+                let result = Iid::from_slice(input);
+                assert_eq!(result.is_ok(), oracle::iid_window(bytes.len(), start, end));
+                assert_eq!(
+                    result.as_ref().err().and_then(|e| e.context.get("length")?.as_u64()),
+                    oracle::iid_error_length(input.len()),
+                );
+                if let Ok(iid) = result {
+                    assert_eq!(iid.0, std::array::from_fn(|i| oracle::iid_window_byte(start, i)));
+                    rows.push(iid);
+                }
+            }
+        }
+        assert_eq!(rows.len(), 17);
+        for pair in rows.windows(2) {
+            for index in 0..15 {
+                assert!(oracle::iid_overlap(&pair[0].0, &pair[1].0, index));
+            }
+        }
+        for (first, base) in rows.iter().enumerate() {
+            for (second, source) in rows.iter().enumerate() {
+                let order = base.cell().cmp(&source.cell());
+                assert!(oracle::iid_window_order(first, second, order.is_lt(), order.is_eq(), order.is_gt()));
+                let derived = Iid::derived(base, source.as_bytes());
+                assert_eq!(derived.cell(), base.cell());
+                for index in 0..16 {
+                    assert!(oracle::iid_window_derived(&base.0, &source.0, &derived.0, index));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn iid_width_and_row_refusals_preserve_the_valid_bytes() {
         let bytes = std::array::from_fn::<_, 17, _>(oracle::iid_fixture_byte);
         for length in 0..=bytes.len() {
