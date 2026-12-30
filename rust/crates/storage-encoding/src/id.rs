@@ -484,6 +484,10 @@ impl fmt::Display for TableRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}.{}", self.schema, self.table) }
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "Only the identity tests call the verified corpus oracle."))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod oracle;
+
 #[cfg(test)]
 mod typed_range_tests {
     use std::cmp::Ordering;
@@ -515,17 +519,20 @@ mod typed_range_tests {
 
     /// `count` ids drawn from a fixed xorshift seed, spread over every type.
     fn drawn(count: usize) -> Vec<EntityId> {
+        use oracle::Kind;
+
         let mut state = 0x9e37_79b9_7f4a_7c15_u64;
-        let mut next = move || { state ^= state << 13; state ^= state >> 7; state ^= state << 17; state };
+        let mut next = move || { state = oracle::next_word(state); state };
         (0..count).map(|_| {
             let word = next();
-            let short = |word: u64| (0..word % 5).map(|shift| (word >> (8 * shift)) as u8).collect::<Vec<u8>>();
-            match word % 5 {
-                0 => EntityId::String(short(next()).into_iter().map(|byte| char::from(byte % 0x80)).collect()),
-                1 => EntityId::Keyword(Keyword::from_name(format!("k{}", next() % 1000))),
-                2 => EntityId::Integer(next() as i64 >> (next() % 64)),
-                3 => EntityId::Uuid([next().to_be_bytes(), next().to_be_bytes()].concat().try_into().unwrap()),
-                _ => EntityId::Binary(short(next())),
+            let short = |word: u64| (0..oracle::short_length(word))
+                .map(|index| oracle::short_byte(word, index)).collect::<Vec<u8>>();
+            match oracle::draw_kind(word) {
+                Kind::Text => EntityId::String(short(next()).into_iter().map(|byte| char::from(oracle::ascii_byte(byte))).collect()),
+                Kind::Keyword => EntityId::Keyword(Keyword::from_name(format!("k{}", oracle::keyword_suffix(next())))),
+                Kind::Integer => EntityId::Integer(oracle::draw_integer(next(), next())),
+                Kind::Uuid => EntityId::Uuid([next().to_be_bytes(), next().to_be_bytes()].concat().try_into().unwrap()),
+                Kind::Binary => EntityId::Binary(short(next())),
             }
         }).collect()
     }
@@ -557,12 +564,14 @@ mod typed_range_tests {
     fn a_typed_range_holds_exactly_the_ids_between_its_bounds() {
         let ids = boundaries();
         for lo in &ids {
-            for hi in ids.iter().filter(|hi| *hi > lo && std::mem::discriminant(*hi) == std::mem::discriminant(lo)) {
+            for hi in ids.iter().filter(|hi| {
+                oracle::valid_bounds(std::mem::discriminant(*hi) == std::mem::discriminant(lo), *hi > lo)
+            }) {
                 let range = TypedRange::between(lo, Some(hi)).unwrap();
                 let open = TypedRange::between(lo, None).unwrap();
                 for id in &ids {
-                    assert_eq!(range.contains(id), lo <= id && id < hi, "{id:?} in [{lo:?}, {hi:?})");
-                    assert_eq!(open.contains(id), lo <= id, "{id:?} in [{lo:?}, ..)");
+                    assert_eq!(range.contains(id), oracle::in_range(lo <= id, Some(id < hi)), "{id:?} in [{lo:?}, {hi:?})");
+                    assert_eq!(open.contains(id), oracle::in_range(lo <= id, None), "{id:?} in [{lo:?}, ..)");
                 }
             }
         }

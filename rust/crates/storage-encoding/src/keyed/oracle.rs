@@ -11094,3 +11094,43 @@ pub(super) fn prefix_tail_counts(size: usize, split: usize, rank: usize, lower: 
 pub(super) fn prefix_selection(key: PairKey, tag: u32) -> bool {
     key.0 == tag
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if 0 < rank && rank < page_size(left) + page_size(right) {
+        first == prefix_joined_hit(left, right, 0) && prior == prefix_joined_hit(left, right, rank - 1)
+    } else { first is None && prior is None }),
+))]
+pub(super) fn prefix_head_matches(left: SlotHits, right: SlotHits, rank: usize, first: PrefixHit, prior: PrefixHit) -> bool {
+    first == prefix_head_start(left, right, rank) && prior == prefix_previous(left, right, rank)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank + 1 < page_size(left) + page_size(right) {
+        next == prefix_joined_hit(left, right, rank + 1)
+            && last == prefix_joined_hit(left, right, page_size(left) + page_size(right) - 1)
+    } else { next is None && last is None }),
+))]
+pub(super) fn prefix_tail_matches(left: SlotHits, right: SlotHits, rank: usize, next: PrefixHit, last: PrefixHit) -> bool {
+    next == prefix_successor(left, right, rank) && last == prefix_tail_end(left, right, rank)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (read.0 == made && read.1 == retained),
+))]
+pub(super) fn prefix_edit_matches(read: (Option<u32>, Option<u32>), made: Option<u32>, retained: Option<u32>) -> bool {
+    read == (made, retained)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (kept == retained && held == (retained is Some)),
+))]
+pub(super) fn prefix_sibling_matches(kept: Option<u32>, held: bool, retained: Option<u32>) -> bool {
+    kept == retained && held == retained.is_some()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (1u32, key.1),
+))]
+pub(super) fn prefix_suffix_bound(key: PairKey) -> PairKey {
+    (1, key.1)
+}

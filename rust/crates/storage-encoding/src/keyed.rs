@@ -727,7 +727,6 @@ mod tests {
                         assert!(oracle::prefix_side(split, rank, found));
                         let prior = oracle::copy_prefix_hit(reverse.clone().next_back());
                         assert!(oracle::prefix_prior(rank, cut, found, prior));
-                        assert_eq!(prior, oracle::prefix_previous(left, right, rank));
                         assert!(oracle::prefix_step(
                             cut, oracle::prefix_next(rows, cut, through, odd), found,
                             oracle::copy_prefix_hit(eligible.next()),
@@ -738,9 +737,8 @@ mod tests {
                         let first = oracle::copy_prefix_hit(reverse.clone().next());
                         let next = oracle::copy_prefix_hit(eligible.clone().next());
                         let last = oracle::copy_prefix_hit(eligible.clone().next_back());
-                        assert_eq!(first, oracle::prefix_head_start(left, right, rank));
-                        assert_eq!(next, oracle::prefix_successor(left, right, rank));
-                        assert_eq!(last, oracle::prefix_tail_end(left, right, rank));
+                        assert!(oracle::prefix_head_matches(left, right, rank, first, prior));
+                        assert!(oracle::prefix_tail_matches(left, right, rank, next, last));
                         assert!(oracle::prefix_endpoints(before, first, prior));
                         assert!(oracle::prefix_endpoints(remaining, next, last));
                         assert!(oracle::prefix_crossing(split, rank, found, next));
@@ -812,18 +810,18 @@ mod tests {
                         let prior = oracle::prefix_value(rows, key);
                         match made {
                             Some(value) => {
-                                assert_eq!(oracle::prefix_write_pair(&mut shared, borrowed, sibling, value), (made, retained));
+                                let read = oracle::prefix_write_pair(&mut shared, borrowed, sibling, value);
                                 let (added, held) = oracle::prefix_enter_pair(&mut members, borrowed, sibling);
-                                assert_eq!(held, retained.is_some());
+                                assert!(oracle::prefix_edit_matches(read, made, retained));
+                                assert!(oracle::prefix_sibling_matches(read.1, held, retained));
                                 assert!(oracle::prefix_insert(
                                     prior, tree.insert(key, value), added, group.enter(borrowed),
                                 ));
                             }
                             None => {
                                 let (taken, kept) = oracle::prefix_take_pair(&mut shared, key, peer);
-                                assert_eq!(kept, retained);
                                 let (removed, held) = oracle::prefix_leave_pair(&mut members, borrowed, sibling);
-                                assert_eq!(held, retained.is_some());
+                                assert!(oracle::prefix_sibling_matches(kept, held, retained));
                                 assert!(oracle::prefix_remove(
                                     prior, (tree.remove(&key), taken), removed, group.leave(&borrowed),
                                 ));
@@ -832,10 +830,10 @@ mod tests {
                         rows = oracle::prefix_edit(rows, key, made);
                         assert!(oracle::prefix_saved_extent(before, saved.len(), saved_group.len()));
                         assert!(oracle::prefix_saved_empty(before, &saved_group));
-                        assert_eq!(oracle::prefix_read_pair(&tree, key, peer), (made, retained));
+                        assert!(oracle::prefix_edit_matches(oracle::prefix_read_pair(&tree, key, peer), made, retained));
                         for odd in [false, true] {
                             let suffix = key.1;
-                            let found = tree.first_where(None, Some(&(1, suffix)), |k, v| {
+                            let found = tree.first_where(None, Some(&oracle::prefix_suffix_bound(key)), |k, v| {
                                 oracle::prefix_suffix_match(*k, *v, suffix, odd)
                             });
                             assert_eq!(oracle::copy_prefix_hit(found), oracle::prefix_suffix_first(
