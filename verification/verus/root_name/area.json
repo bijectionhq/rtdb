@@ -43,6 +43,11 @@
       "mutate": [{"file": "verification/verus/root_name/laws.rs", "find": "let written = write(name);", "replace": "let written = write(&RootName::Birth);"}],
       "expect": [{"file": "verification/verus/root_name/laws.rs", "function": "written_root_reads_back", "category": "precondition not satisfied"}]
     },
+    "drop_written_root": {
+      "defect": "Discard the root after reading back its written name.",
+      "mutate": [{"file": "verification/verus/root_name/laws.rs", "find": "a_name_reads_back(name, written.as_str().as_bytes())", "replace": "let _ = a_name_reads_back(name, written.as_str().as_bytes()); None"}],
+      "expect": [{"file": "verification/verus/root_name/laws.rs", "function": "written_root_reads_back", "category": "postcondition not satisfied"}]
+    },
     "rewrite_as_birth": {
       "defect": "Replace every accepted root with the birth name.",
       "mutate": [{"file": "verification/verus/root_name/laws.rs", "find": "Some(write(&name))", "replace": "Some(write(&RootName::Birth))"}],
