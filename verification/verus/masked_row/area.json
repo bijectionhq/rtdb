@@ -30,6 +30,7 @@
     "proof::event_step::needs_columns": "rust/crates/fold-persisted/src/erasure/event_step.rs",
     "proof::event_step::seen_of": "rust/crates/fold-persisted/src/erasure/event_step.rs",
     "proof::event_step::opens_delete": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+    "proof::masked_row::mask_changes_row": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
     "proof::masked_row::masked_row": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
     "proof::laws::the_live_index_holds_what_the_mask_leaves": "verification/verus/masked_row/laws.rs",
     "proof::read_op::told": "rust/crates/fold-persisted/src/erasure/read_op.rs",
@@ -227,6 +228,16 @@
       "expect": [
         {"file": "rust/crates/fold-persisted/src/erasure/event_step.rs", "function": "seen_of", "category": "postcondition not satisfied"}
       ]
+    },
+    "fold_skip_stripped_units": {
+      "defect": "Reuse a batch even when stripping a delete removes its units.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/state/masked_row.rs", "find": "MaskedRow::Stripped { changed } => changed,", "replace": "MaskedRow::Stripped { changed: _ } => false,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/state/masked_row.rs", "function": "mask_changes_row", "category": "postcondition not satisfied"}]
+    },
+    "fold_rebuild_bare_delete": {
+      "defect": "Rebuild a batch for a delete that already carries nothing.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/state/masked_row.rs", "find": "MaskedRow::Stripped { changed } => changed,", "replace": "MaskedRow::Stripped { changed: _ } => true,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/state/masked_row.rs", "function": "mask_changes_row", "category": "postcondition not satisfied"}]
     },
     "a_stripped_delete_reads_as_unchanged": {
       "defect": "A delete that carried a unit name is not counted as changed, so the live index keeps the name.",

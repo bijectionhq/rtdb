@@ -39,9 +39,33 @@ pub(super) fn masked_row(mask: EventMask, deletes: bool, carries: bool) -> Maske
     }
 }
 
+/// Whether the batch needs rebuilding for this row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    mask is Kept ==> !out,
+    (mask is Erased || mask is Tombstone) ==> out,
+    mask matches MaskedRow::Stripped { changed } ==> out == changed,
+))]
+pub(super) fn mask_changes_row(mask: MaskedRow) -> bool {
+    match mask {
+        MaskedRow::Kept => false,
+        MaskedRow::Erased | MaskedRow::Tombstone { .. } => true,
+        MaskedRow::Stripped { changed } => changed,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_kept_row_or_an_already_bare_delete_can_stay_in_place() {
+        assert!(!mask_changes_row(MaskedRow::Kept));
+        assert!(!mask_changes_row(MaskedRow::Stripped { changed: false }));
+        assert!(mask_changes_row(MaskedRow::Stripped { changed: true }));
+        assert!(mask_changes_row(MaskedRow::Erased));
+        assert!(mask_changes_row(MaskedRow::Tombstone { redacted: false }));
+        assert!(mask_changes_row(MaskedRow::Tombstone { redacted: true }));
+    }
 
     #[test]
     fn a_delete_stays_a_delete_and_loses_only_what_it_carried() {

@@ -14861,6 +14861,7 @@ rust/crates/fold-persisted/src/live/state/table.rs	append_in_budget	shell	thin l
 rust/crates/fold-persisted/src/live/state/table.rs	apply_group_write	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	apply_row_mask	shell	Applies the masked_row decision to the event and records the original version for tombstones.
 rust/crates/fold-persisted/src/live/state/table.rs	batch_at	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
+rust/crates/fold-persisted/src/live/state/table.rs	batch_needs_masking	shell	Scans batch headers, probes erase slots via probe_erased_key and checks borrowed events with masked_row and mask_changes_row.
 rust/crates/fold-persisted/src/live/state/table.rs	batches	shell	gives back a field, or the same view of each entry of a field
 rust/crates/fold-persisted/src/live/state/table.rs	batches_from	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	binary_ids	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step

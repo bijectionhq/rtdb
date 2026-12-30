@@ -1,6 +1,6 @@
 #![allow(clippy::disallowed_types, reason = "Located leaves are looked up by address and never walked.")]
 
-use super::{*, masked_row::{MaskedRow, masked_row}, table_step, time_step::{may_follow, reached}};
+use super::{*, masked_row::{MaskedRow, mask_changes_row, masked_row}, table_step, time_step::{may_follow, reached}};
 
 /// What a rewrite leaves of a put that an erase named.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -461,7 +461,7 @@ impl LiveTable {
             let deletes = header.op == EventOp::Delete;
             let carries = table_step::mask_carries_payload(deletes, false, event.delete_units().is_some());
             let mask = masked_row(page_event_mask(erased, &self.table, &event, memory)?, deletes, carries);
-            if !matches!(mask, MaskedRow::Kept | MaskedRow::Stripped { changed: false }) {
+            if mask_changes_row(mask) {
                 return Ok(true);
             }
         }

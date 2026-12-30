@@ -67029,6 +67029,7 @@
         "rtdb_fold_persisted::live::state::layout_step::document_charge": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
         "rtdb_fold_persisted::live::state::layout_step::same_arity": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
         "rtdb_fold_persisted::live::state::layout_step::same_name": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+        "rtdb_fold_persisted::live::state::masked_row::mask_changes_row": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
         "rtdb_fold_persisted::live::state::masked_row::masked_row": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
         "rtdb_fold_persisted::live::state::rebind_step::changes_catalog": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
         "rtdb_fold_persisted::live::state::rebind_step::loses_nothing": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
@@ -69392,6 +69393,20 @@
           "find": "out = after(out, seen, generation);",
           "replace": "out = after(out, seen, 0);",
           "defect": "Apply every write as though the section began at position zero."
+        },
+        "fold_skip_stripped_units": {
+          "function": "rtdb_fold_persisted::live::state::masked_row::mask_changes_row",
+          "file": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
+          "find": "MaskedRow::Stripped { changed } => changed,",
+          "replace": "MaskedRow::Stripped { changed: _ } => false,",
+          "defect": "Reuse a batch even when stripping a delete removes its units."
+        },
+        "fold_rebuild_bare_delete": {
+          "function": "rtdb_fold_persisted::live::state::masked_row::mask_changes_row",
+          "file": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
+          "find": "MaskedRow::Stripped { changed } => changed,",
+          "replace": "MaskedRow::Stripped { changed: _ } => true,",
+          "defect": "Rebuild a batch for a delete that already carries nothing."
         },
         "fold_live_erase_kept": {
           "function": "rtdb_fold_persisted::live::state::masked_row::masked_row",
