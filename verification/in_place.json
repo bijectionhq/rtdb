@@ -207192,9 +207192,9 @@
         "default_effects_apply_changes": {
           "function": "rtdb_tx_derive::model::effects::Effects::default",
           "file": "rust/crates/tx-derive/src/model/effects.rs",
-          "find": "ensures out.applies_nothing()",
-          "replace": "ensures !out.applies_nothing()",
-          "defect": "Require the default effect set to change rows or the catalog."
+          "find": "Self { catalog: Vec::new(), rows: Vec::new() }",
+          "replace": "let table = TableRef { schema: String::new(), table: String::new() };\n        let mut ids = Vec::new();\n        ids.push(EntityId::Integer(0));\n        let mut rows = Vec::new();\n        rows.push(RowEffect::Erase { table, ids });\n        Self::rows(rows)",
+          "defect": "Stage an erase of entity zero in the default branch."
         },
         "canonical_request_loses_wire": {
           "function": "rtdb_tx_derive::family::request::canonical::CanonicalRequest::as_bytes",

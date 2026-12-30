@@ -58,8 +58,12 @@
       "expect": [{"file": "verification/verus/guarded_write/laws.rs", "function": "an_erase_is_told_wherever_it_stands", "category": "assertion failed"}]
     },
     "the_default_branch_writes_a_row": {
-      "defect": "Claim that the default branch has a row effect.",
-      "mutate": [{"file": "rust/crates/tx-derive/src/model/effects.rs", "find": "ensures out.applies_nothing()", "replace": "ensures out.applies_nothing(), out.rows@.len() > 0"}],
+      "defect": "Stage a row deletion in the default branch, which must need no write rights.",
+      "mutate": [{
+        "file": "rust/crates/tx-derive/src/model/effects.rs",
+        "find": "Self { catalog: Vec::new(), rows: Vec::new() }",
+        "replace": "let table = crate::Payload(Vec::new());\n        let mut ids = Vec::new();\n        ids.push(crate::Payload(Vec::new()));\n        let mut rows = Vec::new();\n        rows.push(RowEffect::Delete { table, ids, valid: None });\n        Self::rows(rows)"
+      }],
       "expect": [{"file": "rust/crates/tx-derive/src/model/effects.rs", "function": "default", "category": "postcondition not satisfied"}]
     },
     "default_branch_may_change_the_catalog": {
