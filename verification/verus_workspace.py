@@ -305,7 +305,42 @@ def strip_dev_sections(manifest: str) -> str:
         multiline_delim, bracket_depth = _scan_toml_line(line, multiline_delim, bracket_depth)
         if not skipping:
             out.append(line)
-    return "".join(out)
+    stripped = "".join(out)
+    try:
+        orig_doc = tomllib.loads(manifest)
+        new_doc = tomllib.loads(stripped)
+    except tomllib.TOMLDecodeError:
+        return stripped
+    dev_deps = set(orig_doc.get("dev-dependencies", ()))
+    for cfg in orig_doc.get("target", {}).values():
+        if isinstance(cfg, dict):
+            dev_deps.update(cfg.get("dev-dependencies", ()))
+    kept_deps = set(new_doc.get("dependencies", ())) | set(new_doc.get("build-dependencies", ()))
+    for cfg in new_doc.get("target", {}).values():
+        if isinstance(cfg, dict):
+            kept_deps.update(cfg.get("dependencies", ()))
+            kept_deps.update(cfg.get("build-dependencies", ()))
+    removed = dev_deps - kept_deps
+    if not removed or not new_doc.get("features"):
+        return stripped
+    bad_items = set()
+    for items in new_doc["features"].values():
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, str):
+                continue
+            dep = item.removeprefix("dep:").split("/", 1)[0].removesuffix("?")
+            if dep in removed:
+                bad_items.add(item)
+    if not bad_items:
+        return stripped
+    for item in sorted(bad_items, key=len, reverse=True):
+        quoted = re.escape(f'"{item}"')
+        stripped = re.sub(rf",\s*{quoted}", "", stripped)
+        stripped = re.sub(rf"{quoted}\s*,\s*", "", stripped)
+        stripped = re.sub(quoted, "", stripped)
+    return stripped
 
 
 def with_vstd(manifest: str) -> str:

@@ -323,9 +323,27 @@ class Workspace(unittest.TestCase):
             for cfg, tbl in orig.get("target", {}).items():
                 expected = {k: v for k, v in tbl.items() if k != "dev-dependencies"}
                 self.assertEqual(parsed.get("target", {}).get(cfg, {}), expected, f"{path} target.{cfg}")
-            for key in ("package", "lib", "bin", "dependencies", "build-dependencies", "features",
+            for key in ("package", "lib", "bin", "dependencies", "build-dependencies",
                         "workspace", "patch", "lints", "profile"):
                 self.assertEqual(parsed.get(key), orig.get(key), f"{path} [{key}]")
+            dev_deps = set(orig.get("dev-dependencies", ()))
+            for tbl in orig.get("target", {}).values():
+                if isinstance(tbl, dict):
+                    dev_deps.update(tbl.get("dev-dependencies", ()))
+            kept_deps = set(parsed.get("dependencies", ())) | set(parsed.get("build-dependencies", ()))
+            for tbl in parsed.get("target", {}).values():
+                if isinstance(tbl, dict):
+                    kept_deps.update(tbl.get("dependencies", ()))
+                    kept_deps.update(tbl.get("build-dependencies", ()))
+            removed = dev_deps - kept_deps
+            if "features" in orig:
+                expected_features = {
+                    fname: [item for item in items if item.removeprefix("dep:").split("/", 1)[0].removesuffix("?") not in removed]
+                    for fname, items in orig["features"].items()
+                }
+                self.assertEqual(parsed.get("features"), expected_features, f"{path} [features]")
+            else:
+                self.assertNotIn("features", parsed, f"{path} [features]")
         self.assertTrue(stripped_any)
 
 
