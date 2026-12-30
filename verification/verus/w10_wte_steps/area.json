@@ -120,6 +120,206 @@
     "proof::runner_step::due_destination": "rust/crates/cell/src/dues/due_runner/runner_step.rs"
   },
   "controls": {
+    "tx_absent_row_skipped": {
+      "defect": "Skip an absent row when no missing cells were recorded.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "    !in_rows || in_lacks\n", "replace": "    in_lacks\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "row_needs_read", "category": "postcondition not satisfied"}]
+    },
+    "tx_override_regresses_head": {
+      "defect": "Let a lower override move the predecessor behind its head.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "Some(t) => if t > head_through { t } else { head_through },", "replace": "Some(t) => t,"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "predecessor_through_max", "category": "postcondition not satisfied"}]
+    },
+    "tx_missing_override_resets_head": {
+      "defect": "Reset the predecessor to zero when there is no override.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "None => head_through,", "replace": "None => 0,"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "predecessor_through_max", "category": "postcondition not satisfied"}]
+    },
+    "tx_empty_ancestor_open": {
+      "defect": "Report an open ancestor even when the ancestor list is empty.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "    !ancestors_empty && !closed_ancestors\n", "replace": "    !closed_ancestors\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "open_ancestor_flag", "category": "postcondition not satisfied"}]
+    },
+    "tx_expiring_changes_shared": {
+      "defect": "Store changes for an expiring definition in the shared place cache.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "if !expires && share() { ChangeRead::Places }", "replace": "if share() { ChangeRead::Places }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "change_read_step", "category": "postcondition not satisfied"}]
+    },
+    "tx_unshareable_changes_shared": {
+      "defect": "Share every fresh nonexpiring read even when the erasure probe would refuse sharing.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "if !expires && share() { ChangeRead::Places }", "replace": "if !expires { ChangeRead::Places }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "change_read_step", "category": "postcondition not satisfied"}]
+    },
+    "tx_different_places_match": {
+      "defect": "Reuse a cache entry with different explicit places.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "    same_places && same_prefixes()\n", "replace": "    !same_places || same_prefixes()\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "place_match_step", "category": "postcondition not satisfied"}]
+    },
+    "tx_masked_changes_shared": {
+      "defect": "Permit sharing while the table still has an erasure mask.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "if masked { return false; }", "replace": "if masked { return true; }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "share_changes_step", "category": "postcondition not satisfied"}]
+    },
+    "tx_erased_rows_shared": {
+      "defect": "Treat a successful lookup containing erased rows as clear.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "matches!(rows, Ok(None))", "replace": "matches!(rows, Ok(_))"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "share_changes_step", "category": "postcondition not satisfied"}]
+    },
+    "tx_future_guard_available": {
+      "defect": "Evaluate an unchanged guard beyond the predecessor head.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "    since <= through\n", "replace": "    true\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "unchanged_guard_available", "category": "postcondition not satisfied"}]
+    },
+    "tx_expiry_outside_validity": {
+      "defect": "Fold an expired row outside its validity interval.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "    valid_contains && !live_at_time\n", "replace": "    !live_at_time\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "expiry_fold_row_matches", "category": "postcondition not satisfied"}]
+    },
+    "tx_definitions_wrong_cut": {
+      "defect": "Reuse snapshot definitions across cuts when the reads match.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "    cut_matches_head && reads_match_head\n", "replace": "    reads_match_head\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "definitions_cache_eligible", "category": "postcondition not satisfied"}]
+    },
+    "tx_definitions_absent_hit": {
+      "defect": "Count equal generations as a cache hit without a stored entry.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "    has_cached && cached_gen == current_gen\n", "replace": "    cached_gen == current_gen\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "definitions_cache_hit", "category": "postcondition not satisfied"}]
+    },
+    "tx_admitted_sample_blocked": {
+      "defect": "Block a visible sample even when its labels are admitted.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "    !hidden && !admitted\n", "replace": "    !hidden\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "series_sample_visible_and_blocked", "category": "postcondition not satisfied"}]
+    },
+    "tx_existing_index_staged": {
+      "defect": "Load staged coverage for an already defined ordered index.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "    !already_defined && is_ordered\n", "replace": "    is_ordered\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "staged_unique_index_eligible", "category": "postcondition not satisfied"}]
+    },
+    "tx_earlier_definition_hidden": {
+      "defect": "Hide earlier definition events at a different cut.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "    same_cut || !is_after\n", "replace": "    same_cut\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "function": "definition_event_visible", "category": "postcondition not satisfied"}]
+    },
+    "tx_non_staging_edits_lost": {
+      "defect": "Ignore stored edits when only non-staging metadata is present.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    has_non_staging || has_staging\n", "replace": "    has_staging\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "metadata_has_stored_edits", "category": "postcondition not satisfied"}]
+    },
+    "tx_definitions_lost": {
+      "defect": "Treat a definition-only edit as empty.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    !defines_empty || has_hold || has_globals || has_series || has_counter\n", "replace": "    has_hold || has_globals || has_series || has_counter\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "metadata_has_non_staging", "category": "postcondition not satisfied"}]
+    },
+    "tx_hold_lost": {
+      "defect": "Treat a hold-only edit as empty.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    !defines_empty || has_hold || has_globals || has_series || has_counter\n", "replace": "    !defines_empty || has_globals || has_series || has_counter\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "metadata_has_non_staging", "category": "postcondition not satisfied"}]
+    },
+    "tx_globals_lost": {
+      "defect": "Treat a globals-only edit as empty.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    !defines_empty || has_hold || has_globals || has_series || has_counter\n", "replace": "    !defines_empty || has_hold || has_series || has_counter\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "metadata_has_non_staging", "category": "postcondition not satisfied"}]
+    },
+    "tx_series_lost": {
+      "defect": "Treat a series-only edit as empty.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    !defines_empty || has_hold || has_globals || has_series || has_counter\n", "replace": "    !defines_empty || has_hold || has_globals || has_counter\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "metadata_has_non_staging", "category": "postcondition not satisfied"}]
+    },
+    "tx_registrations_lost": {
+      "defect": "Ignore series registrations without sample edits.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    !registrations_empty || !edits_empty\n", "replace": "    !edits_empty\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "instant_series_delta_non_empty", "category": "postcondition not satisfied"}]
+    },
+    "tx_framed_marker_rejected": {
+      "defect": "Reject a marker put even inside an adapter frame.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    has_adapter_frame || !has_marker_put\n", "replace": "    !has_marker_put\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "marker_put_admitted", "category": "postcondition not satisfied"}]
+    },
+    "tx_resolved_erase_rejected": {
+      "defect": "Reject a family erase even in its resolution record.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    !has_family_erase || is_family_erase_resolution\n", "replace": "    !has_family_erase\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "family_erase_admitted", "category": "postcondition not satisfied"}]
+    },
+    "tx_zero_owed_rejected": {
+      "defect": "Require an adapter frame when there are no owed rows.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "if owed_count == 0 {\n        true", "replace": "if owed_count == 0 {\n        has_adapter_frame"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "rows_owed_admitted", "category": "postcondition not satisfied"}]
+    },
+    "tx_owed_without_frame": {
+      "defect": "Allow a closing unit to owe rows outside an adapter frame.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "        has_adapter_frame && !closed_empty\n", "replace": "        !closed_empty\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "rows_owed_admitted", "category": "postcondition not satisfied"}]
+    },
+    "tx_owed_without_close": {
+      "defect": "Allow an adapter frame to owe rows without closing a unit.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "        has_adapter_frame && !closed_empty\n", "replace": "        has_adapter_frame\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "rows_owed_admitted", "category": "postcondition not satisfied"}]
+    },
+    "tx_orphan_series_ignored": {
+      "defect": "Accept a series section without a transaction batch.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    has_series || has_counter || has_binding\n", "replace": "    has_counter || has_binding\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "orphan_qualifier_without_batch", "category": "postcondition not satisfied"}]
+    },
+    "tx_orphan_counter_ignored": {
+      "defect": "Accept a counter section without a transaction batch.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    has_series || has_counter || has_binding\n", "replace": "    has_series || has_binding\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "orphan_qualifier_without_batch", "category": "postcondition not satisfied"}]
+    },
+    "tx_foreign_counter_discarded": {
+      "defect": "Silently discard a foreign counter edit instead of rejecting it.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "Some(_) => Err(()),", "replace": "Some(_) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "home_counter", "category": "postcondition not satisfied"}]
+    },
+    "tx_trust_without_authority": {
+      "defect": "Classify an entry without authority or a fingerprint as a trust carrier.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    authority && !fingerprint\n", "replace": "    !fingerprint\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "trust_carrier", "category": "postcondition not satisfied"}]
+    },
+    "tx_first_global_edit_lost": {
+      "defect": "Keep the old globals when there is exactly one new edit.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "if count > 0 { Some(changes) }", "replace": "if count > 1 { Some(changes) }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "globals_after", "category": "postcondition not satisfied"}]
+    },
+    "tx_carried_floor_too_low": {
+      "defect": "Accept a carried definition floor below the minimum.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "if floor != minimum { Err(()) }", "replace": "if floor > minimum { Err(()) }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "carried_definitions", "category": "postcondition not satisfied"}]
+    },
+    "tx_unframed_series": {
+      "defect": "Admit series qualifiers without an adapter frame.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    (!series || (framed && !refused)) && (!bound || recorded)\n", "replace": "    (!series || !refused) && (!bound || recorded)\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "qualifiers_admitted", "category": "postcondition not satisfied"}]
+    },
+    "tx_refused_series": {
+      "defect": "Admit series qualifiers on a refused adapter frame.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    (!series || (framed && !refused)) && (!bound || recorded)\n", "replace": "    (!series || framed) && (!bound || recorded)\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "qualifiers_admitted", "category": "postcondition not satisfied"}]
+    },
+    "tx_instant_events_lost": {
+      "defect": "Suppress instant application events on an accepted receipt.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "if instant { return true; }", "replace": "if instant { return false; }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "application_events", "category": "postcondition not satisfied"}]
+    },
+    "tx_row_events_inverted": {
+      "defect": "Reverse the row event decision when there are no instant edits.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    rows()\n}", "replace": "    !rows()\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "application_events", "category": "postcondition not satisfied"}]
+    },
+    "tx_release_without_close": {
+      "defect": "Accept a qualifying ledger change even when no unit closes.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    closes()\n}", "replace": "    true\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "erasure_release", "category": "postcondition not satisfied"}]
+    },
+    "tx_trust_routed_as_application": {
+      "defect": "Decode a trust batch as an application batch.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "else if trust { BatchRoute::Trust }", "replace": "else if trust { BatchRoute::Application }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "batch_route", "category": "postcondition not satisfied"}]
+    },
+    "tx_ordinary_error_carried": {
+      "defect": "Preserve an ordinary payload error as an unsupported extension.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "find": "    if unsupported { Some(error) } else { None }\n", "replace": "    Some(error)\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/entry/entry_step.rs", "function": "carried_error", "category": "postcondition not satisfied"}]
+    },
     "quota_rejects_exact_fit": {
       "defect": "Reject a quota equal to the unpublished bound.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    quota >= unpublished\n", "replace": "    quota > unpublished\n"}],

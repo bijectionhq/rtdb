@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- **test(bindings): challenge 40 transaction cache and entry decisions in w10_wte_steps (2026-12-30, unverified).**
+  The new controls target predecessor reads, erasure evidence, metadata retention and transaction admission.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py w10_wte_steps --full-controls` centrally.
+
 - **test(bindings): require SQL widening and SUM helpers in aggregate_types (2026-12-30, unverified).**
   Six mounted functions now require solver evidence in this area.
   The 14 new controls cover operand selection, numeric membership, decimal promotion, NULL totals and range checks.
