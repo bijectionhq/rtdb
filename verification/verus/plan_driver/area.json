@@ -19,6 +19,16 @@
     "proof::lent::Lent::step": "rust/crates/run-plan/src/lent.rs"
   },
   "controls": {
+    "dropped_runs_are_not_compared": {
+      "defect": "Claim that a change stands without the law of dropped runs.",
+      "mutate": [{"file": "verification/verus/plan_driver/dropped.rs", "find": "    same_end::<Change>(events, (false, start));\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/plan_driver/dropped.rs", "function": "a_change_stands_once", "category": "postcondition not satisfied"}]
+    },
+    "what_shows_is_not_compared": {
+      "defect": "Relate two histories without comparing what they show.",
+      "mutate": [{"file": "verification/verus/plan_driver/dropped.rs", "find": "    F::shows_the_same(after::<F>(events, start), after::<F>(undropped(events), start));\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/plan_driver/dropped.rs", "function": "same_end", "category": "postcondition not satisfied"}]
+    },
     "the_plan_asks_about_another_number": {
       "defect": "The plan of the law asks about 0.",
       "mutate": [

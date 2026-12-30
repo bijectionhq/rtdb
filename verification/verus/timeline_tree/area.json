@@ -69,6 +69,11 @@
     "proof::laws::a_place_has_its_own_key": "verification/verus/timeline_tree/laws.rs"
   },
   "controls": {
+    "the_earlier_points_are_unproved": {
+      "defect": "Compare two timelines by their last points alone.",
+      "mutate": [{"file": "verification/verus/timeline_tree/laws.rs", "find": "        one_list(one, other);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/timeline_tree/laws.rs", "function": "one_list", "category": "postcondition not satisfied"}]
+    },
     "a_digit_loses_a_bit": {
       "defect": "Two digits that differ in their highest bit read alike.",
       "mutate": [

@@ -16,6 +16,11 @@
     "proof::laws::only_keys": "verification/verus/frame_keys/laws.rs"
   },
   "controls": {
+    "the_earlier_keys_are_unproved": {
+      "defect": "Compare two ascending lists by their last keys alone.",
+      "mutate": [{"file": "verification/verus/frame_keys/laws.rs", "find": "        one_order(p, q);\n        assert(a =~= p.push(x));\n", "replace": "        assert(a =~= p.push(x));\n"}],
+      "expect": [{"file": "verification/verus/frame_keys/laws.rs", "function": "one_order", "category": "postcondition not satisfied"}]
+    },
     "one_set_of_keys_has_two_forms": {
       "defect": "Let two byte strings hold the same set of keys.",
       "mutate": [{"file": "verification/verus/frame_keys/laws.rs", "find": "assert(first@ == second@);", "replace": "assert(first@ != second@);"}],

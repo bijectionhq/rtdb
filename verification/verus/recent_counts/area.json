@@ -18,6 +18,11 @@
     "proof::bucket_totals_can_be_folded_in_batches": "verification/verus/recent_counts/proof.rs"
   },
   "controls": {
+    "a_live_count_is_forgotten": {
+      "defect": "Forget a count exactly while its stamp is live.",
+      "mutate": [{"file": "verification/verus/recent_counts/proof.rs", "find": "assert(reset == !visible);", "replace": "assert(reset == visible);"}],
+      "expect": [{"file": "verification/verus/recent_counts/proof.rs", "function": "replacement_preserves_all_live_demand", "category": "assertion failed"}]
+    },
     "an_expired_second_keeps_its_bucket": {
       "defect": "Claim a bucket of its own for a second that has left the window.",
       "mutate": [

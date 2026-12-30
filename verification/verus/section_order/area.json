@@ -18,6 +18,11 @@
     "proof::laws::addresses_of_places_are_ordered": "verification/verus/section_order/laws.rs"
   },
   "controls": {
+    "the_sections_are_unordered": {
+      "defect": "Order addresses without the order of their sections.",
+      "mutate": [{"file": "verification/verus/section_order/laws.rs", "find": "    broadcast use group_laws_cmp;\n    sections_are_ordered();\n", "replace": "    broadcast use group_laws_cmp;\n"}],
+      "expect": [{"file": "verification/verus/section_order/laws.rs", "function": "addresses_of_places_are_ordered", "category": "postcondition not satisfied"}]
+    },
     "two_generations_are_one": {
       "defect": "Two generations of one projection compare as equal.",
       "mutate": [

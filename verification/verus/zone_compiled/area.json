@@ -34,6 +34,11 @@
     "proof::laws::an_erasure_scan_opens_the_page_of_its_unit": "verification/verus/zone_compiled/laws.rs"
   },
   "controls": {
+    "no_page_is_passed_over": {
+      "defect": "Open every page, also one that keeps none of the rows.",
+      "mutate": [{"file": "verification/verus/zone_compiled/laws.rs", "find": "assert(out is MayMatch || keeps_none(case@, places));", "replace": "assert(out is MayMatch);"}],
+      "expect": [{"file": "verification/verus/zone_compiled/laws.rs", "function": "a_page_passed_over_has_no_kept_row", "category": "assertion failed"}]
+    },
     "an_erasure_scan_skips_the_page_of_its_unit": {
       "defect": "Expect the scan to skip the page that holds a row of its unit.",
       "mutate": [

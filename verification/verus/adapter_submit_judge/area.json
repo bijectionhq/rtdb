@@ -207,6 +207,16 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "rows_of_one_key_are_parted": {
+      "defect": "Give rows of one key different groups.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "(#[trigger] shares@[i] == #[trigger] shares@[j]) == crate::comparison::same(", "replace": "(#[trigger] shares@[i] == #[trigger] shares@[j]) != crate::comparison::same("}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "row_groups", "category": "assertion failed"}]
+    },
+    "a_write_that_fits_is_refused": {
+      "defect": "Refuse a write exactly where no instant passes the maximum.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(refused is Some == exists|n: int|", "replace": "assert(refused is None == exists|n: int|"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "timeline_refusal", "category": "assertion failed"}]
+    },
     "timeline_reads_previous_instant": {
       "defect": "Compare the timeline with stored exposure one instant before a boundary.",
       "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "ensures stands(steps_of(slices), t) == stored(slices, t),", "replace": "ensures stands(steps_of(slices), t) == stored(slices, t - 1),"}],

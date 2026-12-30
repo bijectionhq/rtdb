@@ -17,6 +17,11 @@
     "proof::parts::Misread::reason": "rust/crates/format/src/page_directory/parts.rs"
   },
   "controls": {
+    "a_digest_byte_without_a_page": {
+      "defect": "Read one digest byte more than the pages have.",
+      "mutate": [{"file": "verification/verus/directory_parts/laws.rs", "find": "assert(parts.digests@.len() == pages * DIGEST);", "replace": "assert(parts.digests@.len() == pages * DIGEST + 1);"}],
+      "expect": [{"file": "verification/verus/directory_parts/laws.rs", "function": "each_page_has_its_entries", "category": "assertion failed"}]
+    },
     "the_head_leaves_its_footer": {
       "defect": "Leave the footer unread behind the head.",
       "mutate": [{"file": "verification/verus/directory_parts/laws.rs", "find": "head.footer@ == footer@ && rest@ == after@", "replace": "head.footer@ == footer@ && rest@ == footer@ + after@"}],

@@ -34,6 +34,11 @@
     "proof::decimal_words::scaled": "rust/crates/storage-encoding/src/exact_sum/decimal_words.rs"
   },
   "controls": {
+    "the_total_has_no_bound": {
+      "defect": "Bound a total without the bound of its rows.",
+      "mutate": [{"file": "verification/verus/decimal_total/laws.rs", "find": "    within_its_rows(rows);\n    let (n, one)", "replace": "    let (n, one)"}],
+      "expect": [{"file": "verification/verus/decimal_total/laws.rs", "function": "no_partial_sum_is_too_large", "category": "postcondition not satisfied"}]
+    },
     "a_sum_forgets_what_it_held": {
       "defect": "A coefficient that is added leaves an empty sum.",
       "mutate": [

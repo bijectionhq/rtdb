@@ -51,6 +51,11 @@
     "proof::cell_cover::children_are_last": "datum/geometry/src/cells/cover.rs"
   },
   "controls": {
+    "a_meeting_shape_is_missed": {
+      "defect": "Leave the cell of a meeting shape out of the ranges.",
+      "mutate": [{"file": "verification/verus/spatial_key/laws.rs", "find": "assert(sought(ranges@, place(9, held@)));", "replace": "assert(!sought(ranges@, place(9, held@)));"}],
+      "expect": [{"file": "verification/verus/spatial_key/laws.rs", "function": "a_meeting_shape_is_sought", "category": "assertion failed"}]
+    },
     "a_sought_posting_is_passed_over": {
       "defect": "Pass over a posting whose key is sought.",
       "mutate": [{"file": "verification/verus/spatial_key/laws.rs", "find": "assert(passes);", "replace": "assert(!passes);"}],

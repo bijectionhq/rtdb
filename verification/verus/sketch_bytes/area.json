@@ -21,6 +21,11 @@
     "proof::laws::a_union_of_sketches_is_read": "verification/verus/sketch_bytes/laws.rs"
   },
   "controls": {
+    "a_union_is_no_sketch": {
+      "defect": "Write a union of two sketches that is no sketch of their size.",
+      "mutate": [{"file": "verification/verus/sketch_bytes/laws.rs", "find": "assert(sketch(both@, bits));", "replace": "assert(!sketch(both@, bits));"}],
+      "expect": [{"file": "verification/verus/sketch_bytes/laws.rs", "function": "a_union_of_sketches_is_read", "category": "assertion failed"}]
+    },
     "sketch_shape_blames_rank": {
       "defect": "A malformed sketch is reported as an out-of-range rank.",
       "mutate": [

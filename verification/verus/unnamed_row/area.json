@@ -43,6 +43,11 @@
     "proof::laws::a_shared_search_never_clears_an_unfinished_read": "verification/verus/unnamed_row/laws.rs"
   },
   "controls": {
+    "a_search_ends_over_a_file_in_use": {
+      "defect": "End the search while somebody reads a file that nobody searched.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "relative is Unsearched));\n        }\n    }\n    assert(!left);", "replace": "relative is Unsearched));\n        }\n    }\n    assert(left);"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "no_file_that_somebody_reads_escapes_its_search", "category": "assertion failed"}]
+    },
     "miss_goes_unreported": {
       "defect": "Report no miss despite a shared unnamed row.",
       "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "assert(found);", "replace": "assert(!found);"}],

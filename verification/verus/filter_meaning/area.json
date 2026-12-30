@@ -128,6 +128,11 @@
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "ids_of_other_bytes_tie": {
+      "defect": "Let two ids tie only where their bytes differ.",
+      "mutate": [{"file": "verification/verus/filter_meaning/leaf.rs", "find": "(right matches Value::Id(b) ==> a@ == b@)", "replace": "(right matches Value::Id(b) ==> a@ != b@)"}],
+      "expect": [{"file": "verification/verus/filter_meaning/leaf.rs", "function": "ties", "category": "postcondition not satisfied"}]
+    },
     "a_test_follows_any_instant": {
       "defect": "Claim that a test answers for an instant which the row does not hold.",
       "mutate": [

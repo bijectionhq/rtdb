@@ -285,6 +285,11 @@
     "proof::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
   },
   "controls": {
+    "the_later_receipts_are_unproved": {
+      "defect": "Recover a list of receipts from its first receipt alone.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/delay.rs", "find": "    recover_rows(x, y, next);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/delay.rs", "function": "recover_rows", "category": "assertion failed"}]
+    },
     "unappended_requires_a_later_end": {
       "defect": "Reject an unreplayed receipt at the acknowledged end itself.",
       "mutate": [

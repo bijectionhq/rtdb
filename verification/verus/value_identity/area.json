@@ -35,6 +35,11 @@
     "proof::laws::map_entry_keeps_both_halves": "verification/verus/value_identity/laws.rs"
   },
   "controls": {
+    "the_members_are_unproved": {
+      "defect": "Call a tree whole without judging its members.",
+      "mutate": [{"file": "verification/verus/value_identity/laws.rs", "find": "        each_node_names_a_whole_tree(nodes, child);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/value_identity/laws.rs", "function": "each_node_names_a_whole_tree", "category": "assertion failed"}]
+    },
     "identity_default_starts_with_a_tag": {
       "defect": "The default identity includes a byte before the first head.",
       "mutate": [

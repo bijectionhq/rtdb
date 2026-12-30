@@ -19,6 +19,11 @@
     "proof::link_projection::publication_verdict_follows_apply": "verification/verus/apply_before_observe/link_projection.rs"
   },
   "controls": {
+    "the_last_effect_is_lost": {
+      "defect": "Observe the entry as it stood before the last effect.",
+      "mutate": [{"file": "verification/verus/apply_before_observe/proof.rs", "find": "assert(value == 12);", "replace": "assert(value == 5);"}],
+      "expect": [{"file": "verification/verus/apply_before_observe/proof.rs", "function": "ordered_effects_replace_the_same_entry_in_order", "category": "assertion failed"}]
+    },
     "skip_the_first_effect": {
       "mutate": [
         {
