@@ -324,6 +324,7 @@
         "rtdb_adapter_api::typed::comparison_step::operator": "rust/crates/adapter-api/src/typed/comparison_step.rs",
         "rtdb_adapter_api::typed::comparison_step::tag": "rust/crates/adapter-api/src/typed/comparison_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::predicate_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+        "rtdb_adapter_api::typed::encode::shape_step::filter_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::row_page_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::join_source_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::series_direction_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
@@ -1158,6 +1159,27 @@
           "find": "matches!(shape, Shape::Fuse { .. })",
           "replace": "matches!(shape, Shape::Text { .. })",
           "defect": "Attach a request predicate to fusion and omit it from a text ranking."
+        },
+        "adapter_filter_requires_every_alternative": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::filter_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "FilterForm::Or(terms.as_slice())",
+          "replace": "FilterForm::And(terms.as_slice())",
+          "defect": "Turn a disjunction into a conjunction."
+        },
+        "adapter_filter_contains_as_prefix": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::filter_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "ColumnTest::Contains(value))",
+          "replace": "ColumnTest::Prefix(value))",
+          "defect": "Encode containment as a prefix test on the same column."
+        },
+        "adapter_filter_loses_upper_bound": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::filter_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "key, side: *side }",
+          "replace": "key, side: KeysetSide::After }",
+          "defect": "Encode an inclusive upper bound as an exclusive lower bound."
         },
         "adapter_row_page_drops_stamp": {
           "function": "rtdb_adapter_api::typed::encode::shape_step::row_page_step",

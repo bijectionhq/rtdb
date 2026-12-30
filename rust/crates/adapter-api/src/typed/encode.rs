@@ -50,36 +50,47 @@ fn order_to_wire(order: &[OrderKey]) -> Vec<proto::OrderKey> {
 }
 
 pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
-    proto::Filter { filter: column_filter(filter).or_else(|| compound_filter(filter)) }
-}
-
-fn column_filter(filter: &Filter) -> Option<proto::filter::Filter> {
-    use proto::filter::{Compare as WireCompare, Contains, Filter as Wire, In, Prefix};
-    Some(match filter {
-        Filter::Compare { column, op, value } => Wire::Compare(WireCompare {
-            column: Some(column_to_wire(column)),
-            op: Some(super::comparison_step::tag(*op)),
-            value: Some(value_to_wire(value)),
-        }),
-        Filter::In { column, values } => Wire::In(In {
-            column: Some(column_to_wire(column)),
-            values: values.iter().map(value_to_wire).collect(),
-        }),
-        Filter::Prefix { column, prefix } => Wire::Prefix(Prefix {
-            column: Some(column_to_wire(column)),
-            prefix: Some(value_to_wire(prefix)),
-        }),
-        Filter::Contains { column, value } => Wire::Contains(Contains {
-            column: Some(column_to_wire(column)),
-            value: Some(value_to_wire(value)),
-        }),
-        Filter::IsNull(column) => Wire::IsNull(column_to_wire(column)),
-        Filter::Spatial { column, area } => Wire::Spatial(proto::filter::Spatial {
+    use proto::filter::{Filter as Wire, Filters};
+    use shape_step::FilterForm;
+    let filters = |terms: &[Filter]| Filters {
+        filters: terms.iter().map(filter_to_wire).collect(),
+    };
+    let filter = match shape_step::filter_step(filter) {
+        FilterForm::Column(column, test) => column_filter(column, test),
+        FilterForm::Spatial(column, area) => Wire::Spatial(proto::filter::Spatial {
             column: column.clone(), area: Some(filter_area(area)),
         }),
-        Filter::Keyset { .. } | Filter::And(_) | Filter::Or(_) | Filter::Not(_)
-        | Filter::KeyIn { .. } => return None,
-    })
+        FilterForm::Keyset { order, key, side } => Wire::Keyset(keyset_bound_to_wire(order, key, side)),
+        FilterForm::And(terms) => Wire::And(filters(terms)),
+        FilterForm::Or(terms) => Wire::Or(filters(terms)),
+        FilterForm::Not(term) => Wire::Not(Box::new(filter_to_wire(term))),
+        FilterForm::KeyIn { union, residual } => Wire::KeyIn(proto::filter::KeyIn {
+            sources: union.selectors().map(selector_to_wire).collect(),
+            residual: residual.as_deref().map(|operand| filter_to_wire(operand).into()),
+        }.into()),
+    };
+    proto::Filter { filter: Some(filter) }
+}
+
+fn column_filter(column: &Column, test: shape_step::ColumnTest<'_>) -> proto::filter::Filter {
+    use proto::filter::{Compare as WireCompare, Contains, Filter as Wire, In, Prefix};
+    use shape_step::ColumnTest;
+    let column = column_to_wire(column);
+    match test {
+        ColumnTest::Compare(op, value) => Wire::Compare(WireCompare {
+            column: Some(column), op: Some(op), value: Some(value_to_wire(value)),
+        }),
+        ColumnTest::In(values) => Wire::In(In {
+            column: Some(column), values: values.iter().map(value_to_wire).collect(),
+        }),
+        ColumnTest::Prefix(prefix) => Wire::Prefix(Prefix {
+            column: Some(column), prefix: Some(value_to_wire(prefix)),
+        }),
+        ColumnTest::Contains(value) => Wire::Contains(Contains {
+            column: Some(column), value: Some(value_to_wire(value)),
+        }),
+        ColumnTest::IsNull => Wire::IsNull(column),
+    }
 }
 
 fn filter_area(area: &SpatialArea) -> proto::filter::spatial::Area {
@@ -103,25 +114,6 @@ fn filter_area(area: &SpatialArea) -> proto::filter::spatial::Area {
         }),
         SpatialArea::Knn { lon, lat } => Area::Knn(proto::Knn { lon: Some(lon.0), lat: Some(lat.0) }),
     }
-}
-
-fn compound_filter(filter: &Filter) -> Option<proto::filter::Filter> {
-    use proto::filter::{Filter as Wire, Filters};
-    let filters = |terms: &[Filter]| Filters {
-        filters: terms.iter().map(filter_to_wire).collect(),
-    };
-    Some(match filter {
-        Filter::Keyset { order, key, side } => Wire::Keyset(keyset_bound_to_wire(order, key, *side)),
-        Filter::And(terms) => Wire::And(filters(terms)),
-        Filter::Or(terms) => Wire::Or(filters(terms)),
-        Filter::Not(term) => Wire::Not(Box::new(filter_to_wire(term))),
-        Filter::KeyIn { union, residual } => Wire::KeyIn(proto::filter::KeyIn {
-            sources: union.selectors().map(selector_to_wire).collect(),
-            residual: residual.as_deref().map(|operand| filter_to_wire(operand).into()),
-        }.into()),
-        Filter::Compare { .. } | Filter::In { .. } | Filter::Prefix { .. }
-        | Filter::Contains { .. } | Filter::IsNull(_) | Filter::Spatial { .. } => return None,
-    })
 }
 
 const _: () = {
@@ -794,6 +786,27 @@ mod tests {
             assert!(matches!(continuation_step(requested, sealed, false), Err(ContinuationFault::Unpaged)));
         }
         assert!(matches!(continuation_step::<u8>(None, None, false), Ok(None)));
+    }
+
+    #[test]
+    fn nested_membership_preserves_boolean_structure_and_column_operands() {
+        use rtdb_read::filter::{Compare, KeyInputs};
+        let column = Column::Field("n".into());
+        let filter = Filter::KeyIn {
+            union: KeyInputs::new([KeySource::Literal(vec![3]), KeySource::Literal(vec![1])]).unwrap(),
+            residual: Some(Box::new(Filter::And(vec![
+                Filter::Compare { column: column.clone(), op: Compare::Ge, value: Value::Int64(7) },
+                Filter::Or(vec![
+                    Filter::In { column: column.clone(), values: vec![Value::Int64(9), Value::Int64(8)] },
+                    Filter::Not(Box::new(Filter::IsNull(column))),
+                ]),
+                Filter::Prefix { column: Column::Id, prefix: Value::Binary(vec![4]) },
+                Filter::Contains { column: Column::Units, value: Value::Binary(vec![5]) },
+            ]))),
+        };
+        let bytes = filter_to_wire(&filter).encode_to_vec();
+        let wire = proto::Filter::decode(bytes.as_slice()).unwrap();
+        assert_eq!(super::super::filter(&wire).unwrap(), filter);
     }
 
     #[test]

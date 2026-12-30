@@ -1,13 +1,75 @@
 //! Bind the wire decisions to the original typed query and filter variants.
 
 use rtdb_read::{
-    filter::{Keyset, KeysetSide, OrderKey},
-    query::{Projection, SeriesDirection, Shape},
+    filter::{Column, Filter, KeyInputs, Keyset, KeysetSide, OrderKey},
+    query::{Projection, SeriesDirection, Shape, SpatialArea},
 };
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use rtdb_schema::model::Value;
+use super::super::comparison_step;
 use super::encode_step::{self, JoinSource};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ColumnTest<'a> {
+    Compare(i32, &'a Value),
+    In(&'a [Value]),
+    Prefix(&'a Value),
+    Contains(&'a Value),
+    IsNull,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum FilterForm<'a> {
+    Column(&'a Column, ColumnTest<'a>),
+    Spatial(&'a String, &'a SpatialArea),
+    Keyset { order: &'a [OrderKey], key: &'a Keyset, side: KeysetSide },
+    And(&'a [Filter]),
+    Or(&'a [Filter]),
+    Not(&'a Filter),
+    KeyIn { union: &'a KeyInputs, residual: &'a Option<Box<Filter>> },
+}
+
+/// Every node selects exactly one wire arm, retaining its operands in source order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match *filter {
+        Filter::Compare { column, op, value } =>
+            out matches FilterForm::Column(c, ColumnTest::Compare(tag, v))
+                && *c == column && comparison_step::comparison_code(op, tag) && *v == value,
+        Filter::In { column, values } =>
+            out matches FilterForm::Column(c, ColumnTest::In(vs)) && *c == column && vs@ == values@,
+        Filter::Prefix { column, prefix } =>
+            out matches FilterForm::Column(c, ColumnTest::Prefix(p)) && *c == column && *p == prefix,
+        Filter::Contains { column, value } =>
+            out matches FilterForm::Column(c, ColumnTest::Contains(v)) && *c == column && *v == value,
+        Filter::IsNull(column) => out matches FilterForm::Column(c, ColumnTest::IsNull) && *c == column,
+        Filter::Spatial { column, area } => out matches FilterForm::Spatial(c, a) && *c == column && *a == area,
+        Filter::Keyset { order, key, side } =>
+            out matches FilterForm::Keyset { order: keys, key: k, side: s } && keys@ == order@ && *k == key && s == side,
+        Filter::And(terms) => out matches FilterForm::And(all) && all@ == terms@,
+        Filter::Or(terms) => out matches FilterForm::Or(any) && any@ == terms@,
+        Filter::Not(term) => out matches FilterForm::Not(t) && *t == *term,
+        Filter::KeyIn { union, residual } =>
+            out matches FilterForm::KeyIn { union: u, residual: r } && *u == union && *r == residual,
+    },
+))]
+pub(super) fn filter_step(filter: &Filter) -> FilterForm<'_> {
+    match filter {
+        Filter::Compare { column, op, value } =>
+            FilterForm::Column(column, ColumnTest::Compare(comparison_step::tag(*op), value)),
+        Filter::In { column, values } => FilterForm::Column(column, ColumnTest::In(values.as_slice())),
+        Filter::Prefix { column, prefix } => FilterForm::Column(column, ColumnTest::Prefix(prefix)),
+        Filter::Contains { column, value } => FilterForm::Column(column, ColumnTest::Contains(value)),
+        Filter::IsNull(column) => FilterForm::Column(column, ColumnTest::IsNull),
+        Filter::Spatial { column, area } => FilterForm::Spatial(column, area),
+        Filter::Keyset { order, key, side } => FilterForm::Keyset { order: order.as_slice(), key, side: *side },
+        Filter::And(terms) => FilterForm::And(terms.as_slice()),
+        Filter::Or(terms) => FilterForm::Or(terms.as_slice()),
+        Filter::Not(term) => FilterForm::Not(term),
+        Filter::KeyIn { union, residual } => FilterForm::KeyIn { union, residual },
+    }
+}
 
 /// Only fusion reads its predicates from the components instead of the request.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
