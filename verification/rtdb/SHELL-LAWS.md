@@ -347,7 +347,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`scoped-erase-publication`](shells/scoped-erase-publication.json) | 1 | 0 | - | `erasure` |
 | [`scoped-erase`](shells/scoped-erase.json) | 5 | 0 | - | `erasure`, `tx`, `writer` |
 | [`scoped-feed-frontier`](shells/scoped-feed-frontier.json) | 7 | 0 | - | `adapter-services`, `host`, `native-api` |
-| [`scoped-progress`](shells/scoped-progress.json) | 8 | 0 | - | `adapter-services`, `native-api`, `session` |
+| [`scoped-progress`](shells/scoped-progress.json) | 15 | 0 | - | `adapter-services`, `native-api`, `session` |
 | [`scoped-text-corpus`](shells/scoped-text-corpus.json) | 11 | 0 | - | `host`, `query`, `read`, `text-epochs`, `tx` |
 | [`seal-evidence`](shells/seal-evidence.json) | 137 | 2 | - | `adapter-api`, `adapter-services`, `cell-custody`, `cell-registers`, `cell`, `erasure`, `frame-evidence`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `submit`, `tx-contract`, `tx`, `unit-store`, `value`, `writer`, every crate |
 | [`sealed-changes`](shells/sealed-changes.json) | 78 | 4 | - | `adapter-feeds`, `adapter-services`, `catalog`, `cell`, `changes`, `flush-cut`, `fold-persisted`, `format`, `host`, `maintenance`, `query`, `writer` |
@@ -4369,6 +4369,14 @@ Its mutations bypass admission, open a writer outside the reporting helper, or s
 The cold follower law of `view-cache` follows the scoped pool log through both the seat and the cut views.
 It requires the follower to open the pool claim service before use and to pass that service and the cell's control records to the views.
 Three companion laws require recorded and live seats to ask for a claim and propagate a refusal for the database and tip they ask about.
+
+## Session floor installation
+
+The portable image law of `scoped-progress` used to stop at the call to `restore_progress`.
+It now follows the incoming floor through the merge with the session's current floor and the charge for the merged entries.
+The session installs that floor only after restoring the preparations and settings can no longer fail.
+For direct updates, the shell follows the authority check and charge into `charged_floor`, where a refusal must leave the held floor intact.
+An invalid await token must return its decoding error before the setter can clear the floor.
 
 ## Session floors after a restore
 
