@@ -489,6 +489,13 @@
     "proof::keyed::oracle::prefix_singleton": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_cut": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_restart": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::adjacency_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_divider": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_left_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_right_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_right_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_join": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_partition": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_span": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_page_at": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_ranked": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -3646,6 +3653,86 @@
       "defect": "Reject the empty continuation after the final hit.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    observed == next && (current.is_some() || next.is_none())", "replace": "    observed == next && (current.is_some() == next.is_some())"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_restart", "category": "postcondition not satisfied"}]
+    },
+    "adjacency_residue_rejects_final_pair": {
+      "defect": "Reject the last adjacent pair when no rows remain.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "rank < size && size - rank >= 2 && remaining == size - rank - 2", "replace": "rank < size && size - rank > 2 && remaining == size - rank - 2"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "adjacency_residue", "category": "postcondition not satisfied"}]
+    },
+    "adjacency_residue_allows_missing_rows": {
+      "defect": "Accept a scan that dropped rows after the pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "rank < size && size - rank >= 2 && remaining == size - rank - 2", "replace": "rank < size && size - rank >= 2 && remaining <= size - rank - 2"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "adjacency_residue", "category": "postcondition not satisfied"}]
+    },
+    "adjacency_residue_allows_repeats": {
+      "defect": "Accept extra rows after the pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "rank < size && size - rank >= 2 && remaining == size - rank - 2", "replace": "rank < size && size - rank >= 2 && remaining >= size - rank - 2"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "adjacency_residue", "category": "postcondition not satisfied"}]
+    },
+    "prefix_divider_drops_last_suffix": {
+      "defect": "Leave the largest suffix of prefix zero for the upper scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if cut.0 == 0 { (0, u32::MAX) } else { cut }", "replace": "if cut.0 == 0 { (0, u32::MAX - 1) } else { cut }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_divider", "category": "postcondition not satisfied"}]
+    },
+    "prefix_divider_rewinds_upper": {
+      "defect": "Restart the upper scan at suffix zero after a cut in prefix one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if cut.0 == 0 { (0, u32::MAX) } else { cut }", "replace": "if cut.0 == 0 { (0, u32::MAX) } else { (cut.0, 0) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_divider", "category": "postcondition not satisfied"}]
+    },
+    "prefix_left_hit_repeats_first": {
+      "defect": "Repeat the first lower hit at later ranks.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if rank < slot_hit_count(left) { prefix_page_at(0, left, rank) } else { None }", "replace": "if rank < slot_hit_count(left) { prefix_page_at(0, left, 0) } else { None }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_left_hit", "category": "postcondition not satisfied"}]
+    },
+    "prefix_left_hit_restarts_after_end": {
+      "defect": "Return the first lower hit again after exhausting the lower page.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if rank < slot_hit_count(left) { prefix_page_at(0, left, rank) } else { None }", "replace": "if rank < slot_hit_count(left) { prefix_page_at(0, left, rank) } else { prefix_page_at(0, left, 0) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_left_hit", "category": "postcondition not satisfied"}]
+    },
+    "prefix_right_rank_global_offset": {
+      "defect": "Use the global rank after crossing the split.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if rank > split { rank - split } else { 0 }", "replace": "if rank > split { rank } else { 0 }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_right_rank", "category": "postcondition not satisfied"}]
+    },
+    "prefix_right_rank_early_advance": {
+      "defect": "Advance the upper scan while the lower scan still has hits.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if rank > split { rank - split } else { 0 }", "replace": "if rank < split { rank } else { rank - split }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_right_rank", "category": "postcondition not satisfied"}]
+    },
+    "prefix_right_hit_wrong_tag": {
+      "defect": "Mark an upper hit as belonging to prefix zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "prefix_page_at(1, right, prefix_right_rank(split, rank))", "replace": "prefix_page_at(0, right, prefix_right_rank(split, rank))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_right_hit", "category": "postcondition not satisfied"}]
+    },
+    "prefix_right_hit_stuck_at_start": {
+      "defect": "Keep reading the first upper hit after the split.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "prefix_page_at(1, right, prefix_right_rank(split, rank))", "replace": "prefix_page_at(1, right, 0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_right_hit", "category": "postcondition not satisfied"}]
+    },
+    "prefix_join_loses_upper": {
+      "defect": "Lose the upper hit when the lower page is empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if left.is_some() { left } else { right }", "replace": "if left.is_some() { left } else { None }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_join", "category": "postcondition not satisfied"}]
+    },
+    "prefix_join_requires_both": {
+      "defect": "Drop a lone lower hit when the upper page is empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if left.is_some() { left } else { right }", "replace": "if left.is_some() && right.is_some() { left } else { right }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_join", "category": "postcondition not satisfied"}]
+    },
+    "prefix_partition_ignores_lower_tag": {
+      "defect": "Accept a lower hit with the wrong prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "lower && upper && prefix_join(left, right) == whole", "replace": "upper && prefix_join(left, right) == whole"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_partition", "category": "postcondition not satisfied"}]
+    },
+    "prefix_partition_ignores_upper_tag": {
+      "defect": "Accept an upper hit with the wrong prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "lower && upper && prefix_join(left, right) == whole", "replace": "lower && prefix_join(left, right) == whole"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_partition", "category": "postcondition not satisfied"}]
+    },
+    "prefix_partition_ignores_value": {
+      "defect": "Compare only hit presence and miss a changed row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "lower && upper && prefix_join(left, right) == whole", "replace": "lower && upper && prefix_join(left, right).is_some() == whole.is_some()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_partition", "category": "postcondition not satisfied"}]
     },
     "incorrect_prefix_span": {
       "defect": "Counts the first page twice.",
