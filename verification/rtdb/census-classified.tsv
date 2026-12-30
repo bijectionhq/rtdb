@@ -26114,12 +26114,12 @@ rust/crates/served/src/served/ledger.rs	open_databases	shell	Projects database I
 rust/crates/session/src/admission.rs	admit_database	shell	authorize_principal decides; then check_still_attached
 rust/crates/session/src/admission.rs	admit_exact_replica	shell	Checks replica_start and replica_tenant before replica_capability selects the authority.
 rust/crates/session/src/admission.rs	admitted_write	shell	Checks attachment and passes the authorization result and original write to authorized_request.
-rust/crates/session/src/admission.rs	advanced	shell	admission_step::attached_scope pairs the scope; advance decides
-rust/crates/session/src/admission.rs	authorize_database_request	shell	Projects the read-only grant code into request_verdict and constructs a concealed refusal when needed.
+rust/crates/session/src/admission.rs	advanced	shell	Passes the current capability and attachment scope through advance_scope before advancing the permit.
+rust/crates/session/src/admission.rs	authorize_database_request	shell	Projects the grant code into request_result, which conceals all but a read-only refusal.
 rust/crates/session/src/admission.rs	authorize_principal	shell	Delegates the requested rights to the capability under the attachment ceilings or to authorize_scoped on the attached name.
 rust/crates/session/src/admission.rs	authorize_write	shell	Passes native_rights to erasure_target and checks the resulting rights against the attachment.
 rust/crates/session/src/admission.rs	catalog_not_admitted	shell	constructs the error
-rust/crates/session/src/admission.rs	changes	shell	reads the page of its coordinates; admission_step::uncancelled reads the wait
+rust/crates/session/src/admission.rs	changes	shell	Passes the cancellable context wait to context_result and checks attachment and delivery around the read.
 rust/crates/session/src/admission.rs	check_access	shell	Uses page_capability before checking the permit or rechecks the configured read grant.
 rust/crates/session/src/admission.rs	check_attachment	shell	Supplies attachment_check with the capability check when present and delegates placement and cancellation to serving.
 rust/crates/session/src/admission.rs	check_delivery_after_read	shell	revalidates the principal and the attachment after a read
@@ -26129,9 +26129,10 @@ rust/crates/session/src/admission.rs	confirm_transact_reply	shell	Passes the att
 rust/crates/session/src/admission.rs	current_authority	shell	check_attachment decides; then advances the permit
 rust/crates/session/src/admission.rs	interrupted	shell	constructs the error
 rust/crates/session/src/admission.rs	query	shell	passes the read to the query of its coordinates
-rust/crates/session/src/admission.rs	recorded	shell	authorizes a repeated write and reads its receipt
+rust/crates/session/src/admission.rs	recorded	shell	Supplies replay_check with the repeated write and its authorization before comparing the recorded request.
 rust/crates/session/src/admission.rs	release_page	shell	releases under the current attachment of the catalog
 rust/crates/session/src/admission.rs	resolve_and_check	shell	Checks lookup_access and the named request before catalog_result conceals lookup, grant and attachment failures.
+rust/crates/session/src/admission.rs	session_rights	shell	Projects the three row effects into session_access::row_rights.
 rust/crates/session/src/admission.rs	transact	shell	admitted_write, transact and confirm_transact_reply in order
 rust/crates/session/src/admission.rs	transaction_writer	shell	puts each value in the writer of its coordinates
 rust/crates/session/src/admission.rs	tx_status	shell	Reads the receipt after checking attachment and releases it through confirm_transact_reply.
@@ -26545,6 +26546,7 @@ rust/crates/session/src/session/state.rs	abandon	shell	delegates pure session tr
 rust/crates/session/src/session/state.rs	admit_submission	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	allocation_overflow	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	append	shell	Reserves buffered_bytes before merging or appending the operation.
+rust/crates/session/src/session/state.rs	application_name	shell	Passes the optional setting to transaction_step::application_name for its default.
 rust/crates/session/src/session/state.rs	apply_characteristics_txn	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	apply_settings	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	apply_staged_once	shell	Passes the open writer and staged_application to application and executes the selected write or refusal.
@@ -26556,7 +26558,7 @@ rust/crates/session/src/session/state.rs	begin_lone	shell	delegates pure session
 rust/crates/session/src/session/state.rs	begin_statement	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	begin_unit	shell	Captures the settings once when start_unit admits a new rollback baseline.
 rust/crates/session/src/session/state.rs	begin_with	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/session/state.rs	build_read_only_txn	shell	Updates declared_options and charges the await token selected by retention.
+rust/crates/session/src/session/state.rs	build_read_only_txn	shell	Passes the declared floor through retention and retain_with to decode and charge only a new token.
 rust/crates/session/src/session/state.rs	build_read_write_txn	shell	Passes previous options and the declared key to write_settings and applies the option updates.
 rust/crates/session/src/session/state.rs	charge	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	check_begin	shell	Passes transaction usability and open state to idle_result with the nested BEGIN refusal.
@@ -26564,15 +26566,19 @@ rust/crates/session/src/session/state.rs	check_capture_not_undone	shell	Reads th
 rust/crates/session/src/session/state.rs	check_characteristics_shape	shell	Renders the refusal chosen by characteristic_access from the transaction phase and declaration.
 rust/crates/session/src/session/state.rs	check_usable	shell	revalidate and require_usable_transaction decide; open callees: revalidate (this file), require_usable_transaction (this file)
 rust/crates/session/src/session/state.rs	classify_looked_up_key	shell	Projects the decision and writer effect into lookup_result.
+rust/crates/session/src/session/state.rs	clock	shell	Reads the clock from the current settings.
+rust/crates/session/src/session/state.rs	clock_time	shell	Projects the fixed instant of the session clock.
 rust/crates/session/src/session/state.rs	close	shell	passes the call on with its own arguments
 rust/crates/session/src/session/state.rs	commit	shell	Checks manual_end before applying the commit result.
 rust/crates/session/src/session/state.rs	commit_tx	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/session/state.rs	commit_write_txn	shell	Submits with resolved_mode and restores settings through stand_after while the outcome is undecided.
+rust/crates/session/src/session/state.rs	commit_write_txn	shell	Installs the undecided baseline before submission and applies decided_settings to the writer reply.
 rust/crates/session/src/session/state.rs	confirm_writing	shell	does what the verified confirm says; open callees: stands (this file), open_writing (this file), reopen_writing_linearizable (this file)
 rust/crates/session/src/session/state.rs	copy	shell	Reserves the charge from basis_bytes, schema_bytes and snapshot_bytes and retains the captured read.
 rust/crates/session/src/session/state.rs	declaration	shell	Projects the access settings and key presence into Declares for shape, scope_access and refusal_key.
 rust/crates/session/src/session/state.rs	drop	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	effective_await_token	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	effective_read_floor	shell	Projects the value of the floor selected by session_state_step::read_floor.
+rust/crates/session/src/session/state.rs	effective_timezone	shell	Passes the optional scope zone and session timezone to effective_zone.
 rust/crates/session/src/session/state.rs	end_by_commit	shell	Revalidates and executes commit_target for the commit plan and the transaction taken from the session.
 rust/crates/session/src/session/state.rs	end_unit	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	ensure_open	shell	Checks connection_gate before asking the placement whether it is open.
@@ -26597,6 +26603,7 @@ rust/crates/session/src/session/state.rs	inspection_basis	shell	Copies the snaps
 rust/crates/session/src/session/state.rs	install_sql_preparation	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	judge_held_read	shell	Awaits the held read judgement when present and fails the transaction on snapshot_refused.
 rust/crates/session/src/session/state.rs	key_left_by	shell	Passes the declaration and unresolved key to refusal_key.
+rust/crates/session/src/session/state.rs	key_unasked	shell	Passes the scoped retry flag to transaction_step::scope_key.
 rust/crates/session/src/session/state.rs	lone_access	shell	Renders the typed refusal returned by lone_permission.
 rust/crates/session/src/session/state.rs	matches	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	names_own_user	shell	Projects the setting name and connected user comparison into own_identity.
@@ -26624,7 +26631,7 @@ rust/crates/session/src/session/state.rs	reopen_writing_linearizable	shell	deleg
 rust/crates/session/src/session/state.rs	replace_all	shell	Dispatches settings_change to clock refusal, zone validation or replacement.
 rust/crates/session/src/session/state.rs	replace_settings	shell	Charges and installs settings after settings_plan permits replacement or rebinding.
 rust/crates/session/src/session/state.rs	replace_zoned	shell	Applies the settings after zone_change permits the move.
-rust/crates/session/src/session/state.rs	require_accepted	shell	Renders the cause and retry key returned by request_access.
+rust/crates/session/src/session/state.rs	require_accepted	shell	Renders the cause through failure_reason and attaches the key from request_access.
 rust/crates/session/src/session/state.rs	require_access	shell	Maps write_access refusal to the read-only anomaly.
 rust/crates/session/src/session/state.rs	require_live_clock	shell	Maps live_write_clock refusal to the read-only transaction anomaly.
 rust/crates/session/src/session/state.rs	require_seen	shell	Passes the selected capture’s floor verdict to snapshot_access with the serialization refusal.
@@ -26661,6 +26668,7 @@ rust/crates/session/src/session/state.rs	set_timezone	shell	delegates pure sessi
 rust/crates/session/src/session/state.rs	set_transaction	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	shows_read_only	shell	Projects current and default access and the clock into visible_read_only.
 rust/crates/session/src/session/state.rs	snapshot	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	sql_binding	shell	Copies the session search path and supplied timezone into an unprepared binding with no resolved tables.
 rust/crates/session/src/session/state.rs	sql_preparation	shell	gives back what it holds
 rust/crates/session/src/session/state.rs	stage_bound_returning	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	stage_operation	shell	Applies stage_access before staging and records a failed operation before disarming the drop guard.
@@ -26675,11 +26683,12 @@ rust/crates/session/src/session/state.rs	told_undone_floor	shell	Checks placemen
 rust/crates/session/src/session/state.rs	unchecked_read_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	untold	shell	Supplies settings identity and the change calculation to settings_delta.
 rust/crates/session/src/session/state.rs	update_text	shell	Reserves retained_bytes only when retention requests new text.
-rust/crates/session/src/session/state.rs	updated_scope_for_characteristics	shell	Applies scope_access and normalizes and charges the zone requested by retention.
+rust/crates/session/src/session/state.rs	updated_scope_for_characteristics	shell	Applies scope_access and passes the zone through retention and retain_with for normalization and charging.
 rust/crates/session/src/session/state.rs	user	shell	gives back what it holds
 rust/crates/session/src/session/state.rs	watch_transaction	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	write_refusal	shell	Builds the read-only anomaly with the wording selected by refusal_message.
 rust/crates/session/src/session/state.rs	write_session_operation	shell	Uses executes_as_autocommit to submit or stage and requires executed_result for an immediate write.
+rust/crates/session/src/session/state.rs	writing	shell	Builds an unopened writer with default options, an empty buffer and the supplied scope.
 rust/crates/session/src/settings.rs	applying	shell	Replaces each field that the message carries by stated, stated_or, path_given and wire_duration, in the order of the fields.
 rust/crates/session/src/settings.rs	changed_from	shell	compares displayed values for typed and user settings and emits the values selected by notification
 rust/crates/session/src/settings.rs	charge	shell	reserves the retained bytes and keeps the reservation
@@ -26940,12 +26949,15 @@ rust/crates/session/src/statement_settings.rs	setting_token	shell	token_request 
 rust/crates/session/src/statement_settings.rs	setting_value	shell	reads a literal or a parameter and refuses each other form
 rust/crates/session/src/statement_settings.rs	stated	shell	is_stated decides; names the literal that is null
 rust/crates/session/src/statement_time.rs	check	shell	Supplies the sampled deadline and timeout constructor to deadline_result.
+rust/crates/session/src/statement_time.rs	child_token	shell	Delegates child cancellation to the statement work token.
+rust/crates/session/src/statement_time.rs	for_child	shell	Copies the existing deadline and shares the clock with the supplied child token.
 rust/crates/session/src/statement_time.rs	lapsed	shell	samples the monotonic clock for Limit::lapsed
 rust/crates/session/src/statement_time.rs	retold	shell	Passes the report_timeout decision and original anomaly to retold_error.
 rust/crates/session/src/statement_time.rs	run	shell	Returns reported_end for the step settled by run_step.
-rust/crates/session/src/statement_time.rs	run_step	shell	Races the step only when start_action selects a live deadline and waits for settlement after cancellation.
+rust/crates/session/src/statement_time.rs	run_step	shell	Races only a live deadline from start_action and cancels and awaits the step when race_end has no completed value.
 rust/crates/session/src/statement_time.rs	run_retold	shell	supplies the session error translator to run_retold_with
 rust/crates/session/src/statement_time.rs	run_retold_with	shell	Hands the completed step and protocol translator to translated_end.
+rust/crates/session/src/statement_time.rs	start	shell	Pairs Limit::of with the supplied monotonic clock and work token.
 rust/crates/session/src/statement_time.rs	timed_out	shell	constructs the fixed StatementTime stop with NotSent and STATEMENT_TIMEOUT
 rust/crates/session/src/txn.rs	admit	shell	Samples clocks and cancellation and translates Budget::send_gate into the corresponding refusal or admission.
 rust/crates/session/src/txn.rs	execute_action	shell	Executes RetryAction and charges elapsed time only after wait_completed accepts the sleep result.

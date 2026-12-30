@@ -175,7 +175,7 @@ pub(crate) fn authorize_database_request(principal: &Principal, name: &str, need
         admission_step::configured_answer(principal.authorize_scoped(name, needed))
     };
     let read_only = matches!(&result, Err(Some(reason)) if reason.code == rtdb_trust::principal::errors::READ_ONLY_GRANT);
-    admission_step::request_verdict(result, read_only).map_err(|reason| reason.unwrap_or_else(catalog_not_admitted))
+    admission_step::request_result(result, read_only, catalog_not_admitted)
 }
 
 /// Admits every right in `needed` on one attachment as one Permit, under one observation of the caller's authority.
@@ -234,8 +234,9 @@ impl Admitted<'_> {
     fn advanced(&self, permit: &Authorized<DatabaseTarget>) -> Result<Authorized<DatabaseTarget>> {
         let ports = &self.ports;
         let attachment = ports.database.serving().placed();
-        let (capability, (pool, birth_key)) = admission_step::attached_scope(ports.principal.role_session(), attachment.capability_scope())
-            .ok_or_else(catalog_not_admitted)?;
+        let (capability, (pool, birth_key)) = admission_step::advance_scope(
+            ports.principal.role_session(), attachment.capability_scope(), catalog_not_admitted,
+        )?;
         permit.advance(capability, pool, ports.database.database_id(), birth_key, WallTime::from_micros(ports.node.now().0))
     }
 
@@ -256,9 +257,9 @@ impl Admitted<'_> {
         let ports = &self.ports;
         self.check_still_attached()?;
         let cancellation = ports.cancellation;
-        let context = admission_step::uncancelled(cancellation.run_until_cancelled(ports.node.wire_query_context(
+        let context = admission_step::context_result(cancellation.run_until_cancelled(ports.node.wire_query_context(
             ports.database.name(), ports.principal, false, cancellation,
-        )).await).map_err(|refusal| refusal.unwrap_or_else(interrupted))?;
+        )).await, interrupted)?;
         self.check_still_attached()?;
         let answer = ports.database.serving().feed()
             .changes_with_delivery(change, context, self.reader_scope(), cancellation).await?;
@@ -306,8 +307,8 @@ impl Admitted<'_> {
     ) -> Result<rtdb_tx_contract::receipt::Receipt> {
         let ports = &self.ports;
         self.check_still_attached()?;
-        if let Some(write) = again {
-            self.authorize_write(write)?;
+        let replay = again.map(|write| (write, self.authorize_write(write).map(drop)));
+        if let Some(write) = admission_step::replay_check(replay)? {
             self.transaction_writer().require_recorded(key, write, ports.cancellation).await?;
         }
         let receipt = self.transaction_writer().receipt(key, anchor, ports.cancellation).await?;

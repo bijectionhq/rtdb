@@ -260,3 +260,73 @@ pub(super) fn page_capability<C, E, F: FnOnce() -> E>(current: Option<C>, denied
         None => Err(denied()),
     }
 }
+
+/// Conceal all but a read-only grant refusal, including a missing reason.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires answer is Err && (!read_only || answer == Err(None)) ==> call_requires(denied, ()),
+    ensures match answer {
+        Ok(()) => out is Ok,
+        Err(Some(reason)) => if read_only {
+            out == Err(reason)
+        } else {
+            out matches Err(hidden) && call_ensures(denied, (), hidden)
+        },
+        Err(None) => out matches Err(hidden) && call_ensures(denied, (), hidden),
+    },
+))]
+pub(super) fn request_result<E, F: FnOnce() -> E>(answer: Result<(), Option<E>>, read_only: bool, denied: F) -> Result<(), E> {
+    match request_verdict(answer, read_only) {
+        Ok(()) => Ok(()),
+        Err(Some(reason)) => Err(reason),
+        Err(None) => Err(denied()),
+    }
+}
+
+/// Only a cancelled wait synthesizes an interruption.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires answer is None ==> call_requires(interrupted, ()),
+    ensures match answer {
+        Some(result) => out == result,
+        None => out matches Err(reason) && call_ensures(interrupted, (), reason),
+    },
+))]
+pub(super) fn context_result<T, E, F: FnOnce() -> E>(answer: Option<Result<T, E>>, interrupted: F) -> Result<T, E> {
+    match uncancelled(answer) {
+        Ok(context) => Ok(context),
+        Err(Some(reason)) => Err(reason),
+        Err(None) => Err(interrupted()),
+    }
+}
+
+/// Missing either half of the permit binding produces the same public refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires (capability is None || scope is None) ==> call_requires(denied, ()),
+    ensures
+        out is Ok <==> capability is Some && scope is Some,
+        out matches Ok((permit, target)) ==> capability == Some(permit) && scope == Some(target),
+        out matches Err(reason) ==> call_ensures(denied, (), reason),
+))]
+pub(super) fn advance_scope<C, S, E, F: FnOnce() -> E>(
+    capability: Option<C>, scope: Option<S>, denied: F,
+) -> Result<(C, S), E> {
+    match attached_scope(capability, scope) {
+        Some(binding) => Ok(binding),
+        None => Err(denied()),
+    }
+}
+
+/// A receipt-only lookup needs no replay comparison. A repeated write must first be authorized.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match replay {
+        None => out == Ok(None),
+        Some((write, Ok(()))) => out == Ok(Some(write)),
+        Some((_, Err(reason))) => out == Err(reason),
+    },
+))]
+pub(super) fn replay_check<T, E>(replay: Option<(T, Result<(), E>)>) -> Result<Option<T>, E> {
+    match replay {
+        None => Ok(None),
+        Some((write, Ok(()))) => Ok(Some(write)),
+        Some((_, Err(reason))) => Err(reason),
+    }
+}

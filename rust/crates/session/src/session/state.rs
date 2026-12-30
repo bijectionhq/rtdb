@@ -377,10 +377,9 @@ impl SessionState {
     /// Refuses what a failed transaction does not accept.
     pub(crate) fn require_accepted(&self, asks: Asks) -> Result<()> {
         transaction_step::request_access(self.txn.failed_by(), asks, self.key_open()).map_err(|(cause, key)| {
-            let error = match cause {
-                FailedBy::Snapshot => crate::restart::superseded(),
-                FailedBy::Statement => Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received"),
-            };
+            let error = transaction_step::failure_reason(cause, crate::restart::superseded, || {
+                Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received")
+            });
             error.with_key(key)
         })
     }
@@ -400,7 +399,7 @@ impl SessionState {
         self.replace_settings(next)
     }
     /// The name the session's statements are observed under: its application name, `XTDB` when it set none.
-    pub fn application_name(&self) -> &str { session_state_step::setting_or(self.settings().application_name(), "XTDB") }
+    pub fn application_name(&self) -> &str { transaction_step::application_name(self.settings().application_name()) }
     pub fn set_application_name(&mut self, name: impl rtdb_value::error::Wording) -> Result<()> {
         let next = self.settings().clone().with_application_name(Some(name.worded()));
         self.replace_settings(next)
@@ -414,8 +413,8 @@ impl SessionState {
     }
     pub fn auto_commit(&self) -> bool { self.auto_commit }
     pub fn effective_timezone(&self) -> &str {
-        let zone = self.txn.scope().and_then(|scope| scope.timezone.as_deref());
-        session_state_step::setting_or(zone, self.settings().timezone())
+        let zone = self.txn.scope().map(|scope| scope.timezone.as_deref());
+        transaction_step::effective_zone(zone, self.settings().timezone())
     }
     pub fn session_timezone(&self) -> &str { self.settings().timezone() }
     pub fn effective_read_floor(&self) -> Option<&ReadFloor> {
@@ -690,18 +689,18 @@ impl SessionState {
     fn updated_scope_for_characteristics(&self, settings: &TransactionSettings, memory: &Arc<MemoryBudget>) -> Result<Scope> {
         let mut scope = self.scope();
         (scope.access, scope.key_open) = transaction_step::scope_access(scope.access, scope.key_open, declaration(&settings.access));
-        scope.timezone = match transaction_step::retention(&settings.timezone, scope.timezone) {
-            Retention::Ready(value) => value,
-            Retention::Acquire(timezone) => Some(RetainedText::new(rtdb_lang::normalize_timezone(timezone)?, memory)?),
-        };
+        let zone = transaction_step::retention(&settings.timezone, scope.timezone);
+        scope.timezone = transaction_step::retain_with(zone, |timezone| {
+            RetainedText::new(rtdb_lang::normalize_timezone(timezone)?, memory)
+        })?;
         Ok(scope)
     }
     fn build_read_only_txn(&self, settings: &crate::session::ReadOnlySettings, scope: Scope, memory: &Arc<MemoryBudget>) -> Result<TxnState> {
         let old = transaction_step::declared_options(self.txn.read_source()).cloned().unwrap_or_default();
-        let await_floor = match transaction_step::retention(&settings.await_token, old.await_floor) {
-            Retention::Ready(value) => value,
-            Retention::Acquire(token) => Some(HeldReadFloor::charge(self.service.decode_await_token(token)?, memory)?),
-        };
+        let floor = transaction_step::retention(&settings.await_token, old.await_floor);
+        let await_floor = transaction_step::retain_with(floor, |token| {
+            HeldReadFloor::charge(self.service.decode_await_token(token)?, memory)
+        })?;
         let options = ReadOptions {
             snapshot_token: update_text(&settings.snapshot_token, &old.snapshot_token, memory)?,
             snapshot_time: settings.snapshot_time.apply(&old.snapshot_time),
@@ -1298,7 +1297,8 @@ impl SessionState {
             default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata,
         }, resolved_mode, open, commit).await;
         drop(reservations);
-        if let Ok(decided) = &result { self.settings = stand_after(before, now, Ended::Decided { committed: decided.committed() }); }
+        let committed = result.as_ref().ok().map(|decided| decided.committed());
+        if let Some(settings) = transaction_step::decided_settings(before, now, committed) { self.settings = settings; }
         result
     }
 

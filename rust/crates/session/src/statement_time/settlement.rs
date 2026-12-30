@@ -162,3 +162,17 @@ pub(super) fn start_action<T, F: FnOnce() -> bool>(end: Option<T>, lapsed: F) ->
     };
     deadline_action(deadline)
 }
+
+/// Only a completed step may bypass cancellation and settlement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match completed {
+        Some(value) => out == Some(StepEnd::Finished(value)),
+        None => out is None,
+    },
+))]
+pub(super) fn race_end<T>(completed: Option<T>) -> Option<StepEnd<T>> {
+    match completed {
+        Some(done) => Some(StepEnd::Finished(done)),
+        None => None,
+    }
+}

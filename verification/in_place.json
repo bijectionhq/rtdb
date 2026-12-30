@@ -151768,6 +151768,16 @@
         "rust/crates/session/src/txn.rs"
       ],
       "required": {
+        "rtdb_session::session::state::transaction_step::effective_zone": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::application_name": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::retain_with": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::failure_reason": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::decided_settings": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::admission::admission_step::request_result": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::admission::admission_step::context_result": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::admission::admission_step::advance_scope": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::admission::admission_step::replay_check": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::statement_time::settlement::race_end": "rust/crates/session/src/statement_time/settlement.rs",
         "rtdb_session::session::state::transaction_step::idle_result": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::refresh_reply": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::clock_reply": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -152279,6 +152289,76 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_effective_zone_defect": {
+          "function": "rtdb_session::session::state::transaction_step::effective_zone",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(zone) => super::session_state_step::setting_or(zone, session),",
+          "replace": "Some(_) => session,",
+          "defect": "Ignore a transaction timezone override."
+        },
+        "session_application_name_defect": {
+          "function": "rtdb_session::session::state::transaction_step::application_name",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "super::session_state_step::setting_or(supplied, \"XTDB\")",
+          "replace": "super::session_state_step::setting_or(supplied, \"\")",
+          "defect": "Report an empty application name for an unset setting."
+        },
+        "session_retain_with_defect": {
+          "function": "rtdb_session::session::state::transaction_step::retain_with",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Retention::Ready(previous) => Ok(previous),",
+          "replace": "Retention::Ready(_) => Ok(None),",
+          "defect": "Discard a retained setting on an unchanged update."
+        },
+        "session_failure_reason_defect": {
+          "function": "rtdb_session::session::state::transaction_step::failure_reason",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "FailedBy::Snapshot => snapshot(),",
+          "replace": "FailedBy::Snapshot => statement(),",
+          "defect": "Report snapshot loss as a statement failure."
+        },
+        "session_decided_settings_defect": {
+          "function": "rtdb_session::session::state::transaction_step::decided_settings",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(stand_after(before, now, Ended::Decided { committed: applied }))",
+          "replace": "Some(stand_after(before, now, Ended::Decided { committed: !applied }))",
+          "defect": "Keep rolled-back settings and undo committed settings."
+        },
+        "session_request_result_defect": {
+          "function": "rtdb_session::admission::admission_step::request_result",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "match request_verdict(answer, read_only) {",
+          "replace": "match request_verdict(answer, true) {",
+          "defect": "Expose a concealed grant refusal."
+        },
+        "session_context_result_defect": {
+          "function": "rtdb_session::admission::admission_step::context_result",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "match uncancelled(answer) {\n        Ok(context) => Ok(context),\n        Err(Some(reason)) => Err(reason),",
+          "replace": "match uncancelled(answer) {\n        Ok(context) => Ok(context),\n        Err(Some(_)) => Err(interrupted()),",
+          "defect": "Replace a context error with a cancellation."
+        },
+        "session_advance_scope_defect": {
+          "function": "rtdb_session::admission::admission_step::advance_scope",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "match attached_scope(capability, scope) {",
+          "replace": "match attached_scope(None::<C>, scope) {",
+          "defect": "Lose the capability even when the binding is complete."
+        },
+        "session_replay_check_defect": {
+          "function": "rtdb_session::admission::admission_step::replay_check",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Some((_, Err(reason))) => Err(reason),",
+          "replace": "Some((_, Err(_))) => Ok(None),",
+          "defect": "Read a receipt after replay authorization failed."
+        },
+        "session_race_end_defect": {
+          "function": "rtdb_session::statement_time::settlement::race_end",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "Some(done) => Some(StepEnd::Finished(done)),",
+          "replace": "Some(done) => Some(StepEnd::AfterCancellation(done)),",
+          "defect": "Mark a completed step as cancelled."
+        },
         "session_idle_result_defect": {
           "function": "rtdb_session::session::state::transaction_step::idle_result",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",

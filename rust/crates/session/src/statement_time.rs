@@ -52,15 +52,16 @@ impl StatementTime {
         use settlement::DeadlineAction;
         let action = settlement::start_action(self.limit.end(), || self.lapsed());
         let mut step = std::pin::pin!(step);
-        match action {
-            DeadlineAction::Unbounded => return StepEnd::Finished(step.await),
-            DeadlineAction::Cancel => {}
+        let completed = match action {
+            DeadlineAction::Unbounded => Some((&mut step).await),
+            DeadlineAction::Cancel => None,
             DeadlineAction::Race(end) => tokio::select! {
                 biased;
-                () = self.monotonic.sleep_until(end) => {}
-                done = &mut step => return StepEnd::Finished(done),
+                () = self.monotonic.sleep_until(end) => None,
+                done = &mut step => Some(done),
             },
-        }
+        };
+        if let Some(end) = settlement::race_end(completed) { return end; }
         self.work.cancel();
         StepEnd::AfterCancellation(step.await)
     }

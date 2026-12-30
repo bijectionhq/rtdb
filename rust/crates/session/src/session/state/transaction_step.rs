@@ -931,3 +931,81 @@ pub(super) fn write_settings<O, K>(writing: Option<(O, Option<K>)>, defaults: O,
 pub(super) fn settings_delta<T, F: FnOnce() -> Vec<T>>(same: bool, diff: F) -> Vec<T> {
     if same { Vec::new() } else { diff() }
 }
+
+/// Only an explicit transaction zone overrides the session setting.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match scoped {
+        Some(Some(zone)) => out == zone,
+        Some(None) | None => out == session,
+    },
+))]
+pub(super) fn effective_zone<'a>(scoped: Option<Option<&'a str>>, session: &'a str) -> &'a str {
+    match scoped {
+        Some(zone) => super::session_state_step::setting_or(zone, session),
+        None => session,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    supplied matches Some(name) ==> out == name,
+    supplied is None ==> out == "XTDB",
+))]
+pub(super) fn application_name(supplied: Option<&str>) -> &str {
+    super::session_state_step::setting_or(supplied, "XTDB")
+}
+
+/// A new value is installed only if acquisition succeeds, with its exact refusal otherwise.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires plan matches Retention::Acquire(input) ==> call_requires(acquire, (input,)),
+    ensures match plan {
+        Retention::Ready(previous) => out == Ok(previous),
+        Retention::Acquire(input) => match out {
+            Ok(Some(value)) => call_ensures(acquire, (input,), Ok::<T, E>(value)),
+            Ok(None) => false,
+            Err(reason) => call_ensures(acquire, (input,), Err::<T, E>(reason)),
+        },
+    },
+))]
+pub(super) fn retain_with<T, U, E, F: FnOnce(U) -> Result<T, E>>(
+    plan: Retention<T, U>, acquire: F,
+) -> Result<Option<T>, E> {
+    match plan {
+        Retention::Ready(previous) => Ok(previous),
+        Retention::Acquire(input) => match acquire(input) {
+            Ok(value) => Ok(Some(value)),
+            Err(reason) => Err(reason),
+        },
+    }
+}
+
+/// Snapshot loss must stay distinguishable from a failed statement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        cause is Snapshot ==> call_requires(snapshot, ()),
+        cause is Statement ==> call_requires(statement, ()),
+    ensures
+        cause is Snapshot ==> call_ensures(snapshot, (), out),
+        cause is Statement ==> call_ensures(statement, (), out),
+))]
+pub(super) fn failure_reason<E, S: FnOnce() -> E, F: FnOnce() -> E>(cause: FailedBy, snapshot: S, statement: F) -> E {
+    match cause {
+        FailedBy::Snapshot => snapshot(),
+        FailedBy::Statement => statement(),
+    }
+}
+
+/// No writer decision leaves the already installed rollback baseline in place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match committed {
+        None => out is None,
+        Some(true) => out == Some(now),
+        Some(false) => out == Some(before),
+    },
+))]
+pub(super) fn decided_settings<T>(before: T, now: T, committed: Option<bool>) -> Option<T> {
+    use super::end_step::{Ended, stand_after};
+    match committed {
+        Some(applied) => Some(stand_after(before, now, Ended::Decided { committed: applied })),
+        None => None,
+    }
+}
