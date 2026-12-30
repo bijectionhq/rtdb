@@ -23,6 +23,23 @@
     "proof::limits::same_continuation": "rust/crates/erase-ledger/src/erase_ledger/limits.rs"
   },
   "controls": {
+    "a_grown_ledger_is_measured_as_empty": {
+      "defect": "The room of the grown ledger is measured as if it were empty.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_limits/laws.rs",
+          "find": "LedgerRoom::of(more, limit)",
+          "replace": "LedgerRoom::of(0, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_limits/laws.rs",
+          "function": "a_growing_ledger_gains_no_room",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_punctual_erase_is_taken_as_backdated": {
       "defect": "An erase whose deadline runs from its commit is judged as one that runs from before.",
       "mutate": [

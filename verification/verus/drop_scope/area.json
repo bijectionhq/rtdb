@@ -1,5 +1,5 @@
 {
-  "summary": "A retirement pass runs for a new end above the recorded position or for debt left by an earlier pass.",
+  "summary": "A retirement pass runs for a new end above the recorded position or for debt left by an earlier pass. A parked drop ends where its root was consumed, within what the reads released. Which segments the log itself still protects is not claimed here.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/flush.rs"
   ],
@@ -7,7 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::laws::the_tail_drop_ends_at_a_protected_root": "verification/verus/drop_scope/laws.rs",
+    "proof::laws::a_parked_drop_is_owed_and_within_the_limit": "verification/verus/drop_scope/laws.rs",
     "proof::drop_scope::owes_retirement": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
     "proof::drop_scope::ends_packet": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
     "proof::drop_scope::within_limit": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
@@ -15,6 +15,23 @@
     "proof::drop_scope::parked_end": "rust/crates/writer/src/pipeline/flush/drop_scope.rs"
   },
   "controls": {
+    "a_parked_drop_ignores_its_end": {
+      "defect": "The read limit is asked about the recorded position, and not about the end of the drop.",
+      "mutate": [
+        {
+          "file": "verification/verus/drop_scope/laws.rs",
+          "find": "within_limit(end, limit)",
+          "replace": "within_limit(given_up, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drop_scope/laws.rs",
+          "function": "a_parked_drop_is_owed_and_within_the_limit",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "defer_parked_condition": {
       "defect": "Blocks wake when the log is unavailable.",
       "mutate": [

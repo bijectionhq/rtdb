@@ -1,5 +1,5 @@
 {
-  "summary": "What an answer about an object proves: whether it holds the expected content, whether a deletion left its key empty, whether a response holds the bytes that were asked for, and whether a name that a walk did not meet is absent. Premises: a digest that a provider states is the digest of the bytes that it holds, and an adapter gives the outcome that the provider answered.",
+  "summary": "What an answer about an object proves: whether it holds the expected content, whether a deletion left its key empty, and whether a name that a walk did not meet is absent. Premises: a digest that a provider states is the digest of the bytes that it holds, and an adapter gives the outcome that the provider answered.",
   "caller_sources": [
     "rust/crates/blob/src/object.rs",
     "rust/crates/blob/src/publish.rs",
@@ -33,10 +33,77 @@
     "proof::laws::a_told_deletion_left_nothing": "verification/verus/blob_evidence/laws.rs",
     "proof::laws::a_gap_never_proves_an_absence": "verification/verus/blob_evidence/laws.rs",
     "proof::laws::a_no_is_whole": "verification/verus/blob_evidence/laws.rs",
-    "proof::laws::an_accepted_range_is_the_asked_one": "verification/verus/blob_evidence/laws.rs",
     "proof::walked::Walked::default": "rust/crates/blob/src/object/walked.rs"
   },
   "controls": {
+    "a_no_is_given_over_a_gap": {
+      "defect": "The gap of a walk is dropped before it answers no.",
+      "mutate": [
+        {
+          "file": "verification/verus/blob_evidence/laws.rs",
+          "find": "let walked = Walked::new(found, gap);",
+          "replace": "let walked = Walked::new(found, None::<G>);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/blob_evidence/laws.rs",
+          "function": "a_no_is_whole",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_walk_forgets_its_gap": {
+      "defect": "A walk that could not follow a link is begun without its gap.",
+      "mutate": [
+        {
+          "file": "verification/verus/blob_evidence/laws.rs",
+          "find": "let walked = Walked::new(seen, gap);",
+          "replace": "let walked = Walked::new(seen, None::<G>);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/blob_evidence/laws.rs",
+          "function": "a_gap_never_proves_an_absence",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_absent_object_is_told_as_deleted_here": {
+      "defect": "An object that was already missing is told as deleted by this call.",
+      "mutate": [
+        {
+          "file": "verification/verus/blob_evidence/laws.rs",
+          "find": "(outcome.is_deleted(), outcome.is_absent())",
+          "replace": "(outcome.is_absent(), outcome.is_absent())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/blob_evidence/laws.rs",
+          "function": "a_told_deletion_left_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_bytes_are_read_without_their_length": {
+      "defect": "The bytes are compared without the expected length, and the metadata with it.",
+      "mutate": [
+        {
+          "file": "verification/verus/blob_evidence/laws.rs",
+          "find": "holds(wanted, length, digest, size)",
+          "replace": "holds(wanted, None, digest, size)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/blob_evidence/laws.rs",
+          "function": "metadata_and_bytes_agree",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "blob_reply_ignores_request": {
       "defect": "Accepts a reply for a different request on the same handle.",
       "mutate": [

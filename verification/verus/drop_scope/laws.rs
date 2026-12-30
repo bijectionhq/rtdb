@@ -1,17 +1,18 @@
-// Which log segments a writer lets go (`rtdb_writer` `FlushWriter::drop_prepared_segments`).
-use crate::drop_scope::{Boundary, drop_end, drop_through, needed_by_no_one};
+// Which end of the log a parked root lets go (`rtdb_writer` `FlushWriter::give_up_parked`).
+use crate::drop_scope::{owes_retirement, parked_end, within_limit};
 use vstd::prelude::*;
 
 verus! {
 
-/// The writer's own tail loses only segments that nobody needs, and the log then begins right after a root that the
-/// register keeps.
-pub fn the_tail_drop_ends_at_a_protected_root(boundaries: &[Boundary], covered: u64, read: u64)
-{
-    let limit = drop_end(covered, read);
-    let through = drop_through(boundaries, limit);
-    assert(through matches Some(end) ==> needed_by_no_one(end, covered, read)
-        && exists|i: int| 0 <= i < boundaries@.len() && (#[trigger] boundaries@[i]).end == end && boundaries@[i].protected);
+/// A parked drop ends where its root was consumed, after the first record and within what the reads released. It runs only
+/// for an end above the recorded position or for a debt that an earlier pass left.
+pub fn a_parked_drop_is_owed_and_within_the_limit(through: u64, limit: u64, owed: bool, given_up: u64) {
+    if let Some(end) = parked_end(through) {
+        if within_limit(end, limit) && owes_retirement(owed, Some(end), given_up) {
+            assert(end == through && 0 < end <= limit);
+            assert(owed || given_up < end);
+        }
+    }
 }
 
 }

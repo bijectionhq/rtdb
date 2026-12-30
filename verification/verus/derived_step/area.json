@@ -18,6 +18,23 @@
     "proof::laws::a_judgement_of_another_head_is_made_again": "verification/verus/derived_step/laws.rs"
   },
   "controls": {
+    "a_refused_record_is_judged_as_applied": {
+      "defect": "A record that the catalog refused is judged as one that it took.",
+      "mutate": [
+        {
+          "file": "verification/verus/derived_step/laws.rs",
+          "find": "derived_step(applied, lacks_sketches, root)",
+          "replace": "derived_step(true, lacks_sketches, root)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/derived_step/laws.rs",
+          "function": "only_a_current_record_is_published",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_refused_record_is_taken_as_applied": {
       "defect": "A record that the catalog refused is taken as applied.",
       "mutate": [

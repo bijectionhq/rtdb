@@ -1,5 +1,5 @@
 {
-  "summary": "What a provider's text says of a response: the range that a partial one holds, whether a body says where it ends, whether an entity tag names exact bytes, and what a page of children left unsaid. A text is refused or read as exactly what it says. Premises: the caller passes the header as it came and refuses a second one, and it asks from_provider_listing for the name of an entry.",
+  "summary": "What a provider's page of children left unsaid: a name that is not told is counted, or the page says that names are missing. Premise: the caller asks from_provider_listing for the name of an entry.",
   "caller_sources": [
     "rust/crates/blob/src/object.rs"
   ],
@@ -13,11 +13,8 @@
   "required_functions": {
     "proof::provider_text::Unsaid::object": "rust/crates/blob/src/object/provider_text.rs",
     "proof::provider_text::Unsaid::directory": "rust/crates/blob/src/object/provider_text.rs",
-    "proof::laws::a_part_is_taken_for_what_it_says": "verification/verus/provider_text/laws.rs",
-    "proof::laws::one_reading": "verification/verus/provider_text/laws.rs",
     "proof::laws::a_silent_page_told_every_name": "verification/verus/provider_text/laws.rs",
-    "proof::laws::a_debt_of_a_page_stays": "verification/verus/provider_text/laws.rs",
-    "proof::laws::an_open_body_is_not_taken_as_whole": "verification/verus/provider_text/laws.rs"
+    "proof::laws::a_debt_of_a_page_stays": "verification/verus/provider_text/laws.rs"
   },
   "controls": {
     "a_name_given_twice_is_dropped_in_silence": {
@@ -71,23 +68,6 @@
         }
       ]
     },
-    "the_range_law_answers_true_on_none": {
-      "defect": "The partial-response law accepts a response without a range header.",
-      "mutate": [
-        {
-          "file": "verification/verus/provider_text/laws.rs",
-          "find": "        None => false,",
-          "replace": "        None => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/provider_text/laws.rs",
-          "function": "a_part_is_taken_for_what_it_says",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_silent_page_law_returns_zero_told": {
       "defect": "The silent-page law reports zero names told.",
       "mutate": [
@@ -105,20 +85,20 @@
         }
       ]
     },
-    "the_open_body_law_answers_true": {
-      "defect": "The open-body law answers true for every coding list.",
+    "a_page_forgets_its_debt": {
+      "defect": "The next entry is taken by a page that has forgotten what it owed.",
       "mutate": [
         {
           "file": "verification/verus/provider_text/laws.rs",
-          "find": "            assert(is_letter(codings@[at], 99));\n        }\n    }\n    whole\n}",
-          "replace": "            assert(is_letter(codings@[at], 99));\n        }\n    }\n    let _ = whole;\n    true\n}"
+          "find": "let mut page = before;",
+          "replace": "let mut page = Unsaid { unreadable: 0, missing: false };"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/provider_text/laws.rs",
-          "function": "an_open_body_is_not_taken_as_whole",
-          "category": "postcondition not satisfied"
+          "function": "a_debt_of_a_page_stays",
+          "category": "assertion failed"
         }
       ]
     }

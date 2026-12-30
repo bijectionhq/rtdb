@@ -16,6 +16,40 @@
     "proof::laws::no_doubt_without_silence": "verification/verus/control_heard/laws.rs"
   },
   "controls": {
+    "a_request_begins_in_doubt": {
+      "defect": "A request that no process left unanswered begins in doubt.",
+      "mutate": [
+        {
+          "file": "verification/verus/control_heard/laws.rs",
+          "find": "Doubt(false).hears(reply)",
+          "replace": "Doubt(true).hears(reply)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/control_heard/laws.rs",
+          "function": "no_doubt_without_silence",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_silence_is_not_heard": {
+      "defect": "The silence of the first process is replaced with the next reply.",
+      "mutate": [
+        {
+          "file": "verification/verus/control_heard/laws.rs",
+          "find": "before.hears(Reply::Silent)",
+          "replace": "before.hears(next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/control_heard/laws.rs",
+          "function": "a_silent_process_stays_in_doubt",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_refusal_forgets_the_silent_one": {
       "defect": "A refusal is told as sure although an earlier process can have acted.",
       "mutate": [

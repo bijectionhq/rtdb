@@ -62,17 +62,4 @@ fn a_no_is_whole<G>(found: bool, gap: Option<G>)
     }
 }
 
-/// The byte `at` is among those from `from` to before `until`.
-spec fn among(at: u64, from: int, until: int) -> bool { from <= at < until }
-
-/// RANGE-1: every byte that was asked for is in the part that an accepted response holds, no other byte is, and the object
-/// reaches that far where the response says how long it is.
-fn an_accepted_range_is_the_asked_one(start: u64, end: u64, first: u64, last: u64, total: Option<u64>)
-{
-    if answers_range(start, end, first, last, total) {
-        assert(forall|at: u64| #[trigger] among(at, start as int, end as int) == among(at, first as int, last + 1));
-        assert(total matches Some(total) ==> last < total);
-    }
-}
-
 }

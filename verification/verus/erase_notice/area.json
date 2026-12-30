@@ -30,6 +30,23 @@
     "proof::erase_notice::reaches_table": "rust/crates/changes/src/changes/erase_notice.rs"
   },
   "controls": {
+    "a_holder_is_taken_as_a_reader_from_genesis": {
+      "defect": "A reader who may hold an erased row passes as one from before the first commit.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_notice/laws.rs",
+          "find": "erases.ends().0 < erases.list()[i].at <= erases.ends().1,\n        erases.list()[i].reads || erases.list()[i].may_read,\n{\n    let past = PastRestore::new(false, erases);",
+          "replace": "erases.ends().0 < erases.list()[i].at <= erases.ends().1,\n        erases.list()[i].reads || erases.list()[i].may_read,\n{\n    let past = PastRestore::new(true, erases);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_notice/laws.rs",
+          "function": "no_reader_passes_a_restore_over_an_erase_it_may_hold",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "second_restore_discards_prior_images": {
       "defect": "Treat the reader as empty at the second restore and hide an erase from the first interval.",
       "mutate": [{"file": "verification/verus/erase_notice/laws.rs", "find": "first < erases.ends().1,\n        erases.list()[i].reads || erases.list()[i].may_read,\n{\n    let past = PastRestore::new(false, erases);", "replace": "first < erases.ends().1,\n        erases.list()[i].reads || erases.list()[i].may_read,\n{\n    let past = PastRestore::new(true, erases);"}],

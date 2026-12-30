@@ -30,6 +30,23 @@
     "proof::laws::an_end_keeps_it": "verification/verus/erase_relatives/laws.rs"
   },
   "controls": {
+    "the_head_does_not_move": {
+      "defect": "The next entry is looked for under the head from before it.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
+          "find": "let retired = reached(Some(next), position);",
+          "replace": "let retired = reached(head, position);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
+          "function": "the_next_entry_retires",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "use_the_frontier_as_an_older_receipt": {
       "defect": "An older erase takes the digest and count of the newest retirement.",
       "mutate": [{"file":"rust/crates/erase-ledger/src/retirement/head_step.rs","find":"if position == record.through { Lookup::Head(record) }","replace":"if position <= record.through { Lookup::Head(record) }"}],

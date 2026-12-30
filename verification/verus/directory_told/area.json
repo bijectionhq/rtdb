@@ -17,6 +17,40 @@
     "proof::laws::only_corruption_is_lost_history": "verification/verus/directory_told/laws.rs"
   },
   "controls": {
+    "every_fault_is_told_as_corruption": {
+      "defect": "A fault that is no corruption is told as one.",
+      "mutate": [
+        {
+          "file": "verification/verus/directory_told/laws.rs",
+          "find": "feed_told(fault)",
+          "replace": "feed_told(FeedFault::Corrupted)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/directory_told/laws.rs",
+          "function": "only_corruption_is_lost_history",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unknown_end_is_told_as_gone": {
+      "defect": "A database whose end nobody knows is told as gone.",
+      "mutate": [
+        {
+          "file": "verification/verus/directory_told/laws.rs",
+          "find": "archive_told(unopened)",
+          "replace": "archive_told(Unopened::Gone)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/directory_told/laws.rs",
+          "function": "what_nobody_knows_is_no_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_failed_read_is_told_as_a_missing_decision": {
       "defect": "A database that could not be read is told as never sealed.",
       "mutate": [

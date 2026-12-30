@@ -14,6 +14,40 @@
     "proof::laws::an_arm_with_the_right_tells_of_a_row": "verification/verus/arm_row_support/laws.rs"
   },
   "controls": {
+    "a_silent_arm_is_said_to_tell": {
+      "defect": "An arm that rests on its request alone is said to tell of a row.",
+      "mutate": [
+        {
+          "file": "verification/verus/arm_row_support/laws.rs",
+          "find": "let out = tells_of_rows(arm);\n    proof {\n        if out {",
+          "replace": "let out = !tells_of_rows(arm);\n    proof {\n        if out {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arm_row_support/laws.rs",
+          "function": "an_arm_with_the_right_tells_of_a_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_arm_is_judged_backwards": {
+      "defect": "An arm that rests on a stored row is taken as one that tells of none.",
+      "mutate": [
+        {
+          "file": "verification/verus/arm_row_support/laws.rs",
+          "find": "let out = tells_of_rows(arm);\n    proof {\n        if !out {",
+          "replace": "let out = !tells_of_rows(arm);\n    proof {\n        if !out {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arm_row_support/laws.rs",
+          "function": "an_arm_without_the_right_learns_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_stored_row_is_free": {
       "defect": "Reading a stored row is treated as a request-only decision.",
       "mutate": [

@@ -19,6 +19,23 @@
     "proof::laws::a_live_create_is_never_forgotten": "verification/verus/create_doubt/laws.rs"
   },
   "controls": {
+    "a_register_that_is_there_is_read_as_absent": {
+      "defect": "A read that shows the register is taken as one that shows none.",
+      "mutate": [
+        {
+          "file": "verification/verus/create_doubt/laws.rs",
+          "find": "doubt.read(present, unanswered)",
+          "replace": "doubt.read(false, unanswered)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/create_doubt/laws.rs",
+          "function": "a_live_create_is_never_forgotten",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_failed_read_forgets_the_last_send": {
       "defect": "The last unanswered replacement is forgotten if no earlier create was outstanding.",
       "mutate": [{
