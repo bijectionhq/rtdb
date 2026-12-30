@@ -34,6 +34,11 @@
     "proof::laws::an_erasure_scan_opens_the_page_of_its_unit": "verification/verus/zone_compiled/laws.rs"
   },
   "controls": {
+    "one_tag_accounts_for_every_mark": {
+      "defect": "Reduce the marks of the whole list to the selected tag's mark.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "find": "ensures marked(raised_by(unions(), 0u64, marks(tags)), tag),", "replace": "ensures marked(raised_by(unions(), 0u64, marks(tags)), tag), raised_by(unions(), 0u64, marks(tags)) == mark(tag[0]),"}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "function": "a_listed_tag_is_marked", "category": "postcondition not satisfied"}]
+    },
     "no_page_is_passed_over": {
       "defect": "Open every page, also one that keeps none of the rows.",
       "mutate": [{"file": "verification/verus/zone_compiled/laws.rs", "find": "assert(out is MayMatch || keeps_none(case@, places));", "replace": "assert(out is MayMatch);"}],

@@ -29,6 +29,26 @@
     "proof::directory::Unsound::reason": "rust/crates/format/src/entity_history/directory.rs"
   },
   "controls": {
+    "reject_field_at_exact_end": {
+      "defect": "Refuse a field whose last byte ends exactly at the input boundary.",
+      "mutate": [{"file": "rust/crates/format/src/entity_history/directory.rs", "find": "from + width > input.len() ==> taken(input.skip(from), width) is None,", "replace": "from + width > input.len() ==> taken(input.skip(from), width) is None, from + width == input.len() ==> taken(input.skip(from), width) is None,"}],
+      "expect": [{"file": "rust/crates/format/src/entity_history/directory.rs", "function": "field_at", "category": "postcondition not satisfied"}]
+    },
+    "discard_entry_offset": {
+      "defect": "Read a relocated entry at the beginning of the original buffer.",
+      "mutate": [{"file": "rust/crates/format/src/entity_history/directory.rs", "find": "ensures stands_at(range, bytes, at),", "replace": "ensures stands_at(range, bytes, at), stands_at(range, bytes, 0),"}],
+      "expect": [{"file": "rust/crates/format/src/entity_history/directory.rs", "function": "an_entry_moves", "category": "postcondition not satisfied"}]
+    },
+    "read_last_id_as_first": {
+      "defect": "Decode the first identifier from the last identifier's bytes.",
+      "mutate": [{"file": "rust/crates/format/src/entity_history/directory.rs", "find": "ensures laid(range).len() == ENTRY_BYTES, stands_at(range, laid(range), 0),", "replace": "ensures laid(range).len() == ENTRY_BYTES, stands_at(range, laid(range), 0), range.first.0@ == laid(range).subrange(16, 32),"}],
+      "expect": [{"file": "rust/crates/format/src/entity_history/directory.rs", "function": "a_laid_range_stands", "category": "postcondition not satisfied"}]
+    },
+    "root_digest_overlaps_length": {
+      "defect": "Start the root digest at the length field.",
+      "mutate": [{"file": "rust/crates/format/src/entity_history/directory.rs", "find": "laid_root(root).subrange(12, 44) == root.digest@,", "replace": "laid_root(root).subrange(12, 44) == root.digest@, laid_root(root).subrange(8, 40) == root.digest@,"}],
+      "expect": [{"file": "rust/crates/format/src/entity_history/directory.rs", "function": "a_laid_root_stands", "category": "postcondition not satisfied"}]
+    },
     "equal_images_name_single_key_ranges": {
       "defect": "Conflate the first key of one copy with the last key of the other.",
       "mutate": [

@@ -21,6 +21,16 @@
     "proof::laws::a_later_entry_lies_past_the_range": "verification/verus/run_read/laws.rs"
   },
   "controls": {
+    "ignore_shared_key_prefix": {
+      "defect": "Use only the suffix as the decoded key even when it shares a prefix.",
+      "mutate": [{"file": "rust/crates/index-section/src/section/run_read.rs", "find": "ensures spells(bytes, read.push(one), left),", "replace": "ensures spells(bytes, read.push(one), left), one.key == one.suffix,"}],
+      "expect": [{"file": "rust/crates/index-section/src/section/run_read.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+    },
+    "require_strict_key_increase": {
+      "defect": "Reject equal consecutive keys in a nondecreasing run.",
+      "mutate": [{"file": "rust/crates/index-section/src/section/run_read.rs", "find": "ensures rising(read.push(one)),", "replace": "ensures rising(read.push(one)), read.len() > 0 ==> lex::before(last_key(read), one.key),"}],
+      "expect": [{"file": "rust/crates/index-section/src/section/run_read.rs", "function": "one_more_rises", "category": "postcondition not satisfied"}]
+    },
     "a_kept_entry_is_dropped": {
       "defect": "The first entry of a range is read and not given back.",
       "mutate": [

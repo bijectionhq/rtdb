@@ -44,6 +44,26 @@
     "proof::filter_frame::bits_for": "rust/crates/format-keys/src/trie/filter_frame.rs"
   },
   "controls": {
+    "count_filter_bits_as_bytes": {
+      "defect": "Allocate a byte for every bit of a filter word.",
+      "mutate": [{"file": "rust/crates/format-keys/src/trie/filter_frame.rs", "find": "ensures each_has(entries(words), 8), laid_out(words).len() == 8 * words.len(),", "replace": "ensures each_has(entries(words), 8), laid_out(words).len() == 8 * words.len(), laid_out(words).len() == 64 * words.len(),"}],
+      "expect": [{"file": "rust/crates/format-keys/src/trie/filter_frame.rs", "function": "laid_out_length", "category": "postcondition not satisfied"}]
+    },
+    "bit_count_equals_capacity": {
+      "defect": "Treat all bits of the last word as used.",
+      "mutate": [{"file": "rust/crates/format-keys/src/trie/filter_frame.rs", "find": "taken(stored(bits, words), 4) == Some((bytes32(bits), laid_out(words))),", "replace": "taken(stored(bits, words), 4) == Some((bytes32(bits), laid_out(words))), bits as int == 64 * words.len(),"}],
+      "expect": [{"file": "rust/crates/format-keys/src/trie/filter_frame.rs", "function": "stored_parts", "category": "postcondition not satisfied"}]
+    },
+    "equal_filters_have_one_word": {
+      "defect": "Infer a single word from equality of filter images.",
+      "mutate": [{"file": "rust/crates/format-keys/src/trie/filter_frame.rs", "find": "requires laid_out(a) == laid_out(b),\n    ensures a == b,", "replace": "requires laid_out(a) == laid_out(b),\n    ensures a == b, a.len() == 1,"}],
+      "expect": [{"file": "rust/crates/format-keys/src/trie/filter_frame.rs", "function": "same_words", "category": "postcondition not satisfied"}]
+    },
+    "prepend_filter_word": {
+      "defect": "Place the appended word before the existing filter words.",
+      "mutate": [{"file": "rust/crates/format-keys/src/trie/filter_frame.rs", "find": "ensures laid_out(words.push(next)) == laid_out(words) + spec_u64_to_le_bytes(next),", "replace": "ensures laid_out(words.push(next)) == laid_out(words) + spec_u64_to_le_bytes(next), laid_out(words.push(next)) == spec_u64_to_le_bytes(next) + laid_out(words),"}],
+      "expect": [{"file": "rust/crates/format-keys/src/trie/filter_frame.rs", "function": "one_more_word", "category": "postcondition not satisfied"}]
+    },
     "a_filter_is_written_shorter": {
       "defect": "Write a filter in fewer bytes than were read.",
       "mutate": [{"file": "verification/verus/packed_bits/laws.rs", "find": "assert(bytes@ == input@);", "replace": "assert(bytes@.len() < input@.len());"}],

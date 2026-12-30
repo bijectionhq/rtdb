@@ -30,6 +30,31 @@
     "proof::laws::a_folded_page_skipped_by_its_stems_has_no_answer": "verification/verus/page_facts/laws.rs"
   },
   "controls": {
+    "coverage_requires_strict_start": {
+      "defect": "Exclude rows that start at the page's lower bound.",
+      "mutate": [{"file": "rust/crates/format/src/page_facts.rs", "find": "ensures next.covers_one(row),", "replace": "ensures next.covers_one(row), next.first < row.from,"}],
+      "expect": [{"file": "rust/crates/format/src/page_facts.rs", "function": "still_covers", "category": "postcondition not satisfied"}]
+    },
+    "held_tag_must_be_first": {
+      "defect": "Require the held tag to occupy the first position.",
+      "mutate": [{"file": "rust/crates/format/src/page_facts.rs", "find": "ensures names_of(tags).contains(tag),", "replace": "ensures names_of(tags).contains(tag), names_of(tags)[0] == tag,"}],
+      "expect": [{"file": "rust/crates/format/src/page_facts.rs", "function": "a_held_tag_is_named", "category": "postcondition not satisfied"}]
+    },
+    "old_marks_absorb_all_additions": {
+      "defect": "Assume every new mark was already set.",
+      "mutate": [{"file": "rust/crates/format/src/page_facts.rs", "find": "join(unions(), held, more) & more == more,", "replace": "join(unions(), held, more) & more == more, join(unions(), held, more) == held,"}],
+      "expect": [{"file": "rust/crates/format/src/page_facts.rs", "function": "marks_only_grow", "category": "postcondition not satisfied"}]
+    },
+    "first_flag_includes_second": {
+      "defect": "Read the first flag with a mask that also includes the second.",
+      "mutate": [{"file": "rust/crates/format/src/page_facts.rs", "find": "(a | b | c | d | e | f | g) & 64 == g,", "replace": "(a | b | c | d | e | f | g) & 64 == g, (a | b | c | d | e | f | g) & 3 == a,"}],
+      "expect": [{"file": "rust/crates/format/src/page_facts.rs", "function": "each_flag_reads_back", "category": "postcondition not satisfied"}]
+    },
+    "pushed_label_must_be_new": {
+      "defect": "Forbid pushing a label twice.",
+      "mutate": [{"file": "rust/crates/format/src/page_facts.rs", "find": "holds(tags.push(tag), tag@),", "replace": "holds(tags.push(tag), tag@), !holds(tags, tag@),"}],
+      "expect": [{"file": "rust/crates/format/src/page_facts.rs", "function": "a_pushed_label_joins_the_rest", "category": "postcondition not satisfied"}]
+    },
     "slots_read_back_as_other_units": {
       "defect": "Claim that a summary with slots reads back, whatever units are stored beside it.",
       "mutate": [

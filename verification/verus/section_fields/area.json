@@ -86,6 +86,41 @@
     "proof::laws::repeated_after_a_head": "verification/verus/section_fields/laws.rs"
   },
   "controls": {
+    "first_field_identifies_tuple": {
+      "defect": "Infer equality of all three fields from the first field alone.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "find": "one(a.0) == one(b.0) ==> a.0 == b.0,", "replace": "one(a.0) == one(b.0) ==> a.0 == b.0, one(a.0) == one(b.0) ==> a == b,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "function": "one_form", "category": "postcondition not satisfied"}]
+    },
+    "field_number_irrelevant": {
+      "defect": "Treat a field encoded under any number as a first field.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "find": "requires 0 < number <= 15, a.image(number) == b.image(number),\n    ensures a == b,", "replace": "requires 0 < number <= 15, a.image(number) == b.image(number),\n    ensures a == b, a.image(number) == b.image(1),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "function": "ends", "category": "postcondition not satisfied"}]
+    },
+    "matching_optional_fields_present": {
+      "defect": "Exclude two absent fields from matching optional images.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "find": "requires maybe_one(a) == maybe_one(b),\n    ensures a == b,", "replace": "requires maybe_one(a) == maybe_one(b),\n    ensures a == b, a is Some,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "function": "maybe_form", "category": "postcondition not satisfied"}]
+    },
+    "scan_drops_all_rows": {
+      "defect": "Return an empty body list after scanning a nonempty repeated field.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "find": "ensures scan(bytes_key(number), rows_at(number, rows), Seq::empty()) == Some((bodies(rows), Seq::<u8>::empty())),", "replace": "ensures scan(bytes_key(number), rows_at(number, rows), Seq::empty()) == Some((bodies(rows), Seq::<u8>::empty())), scan(bytes_key(number), rows_at(number, rows), Seq::empty()) == Some((Seq::empty(), Seq::<u8>::empty())),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "function": "scanned", "category": "postcondition not satisfied"}]
+    },
+    "one_byte_per_row": {
+      "defect": "Use the encoded byte length as the decoded row count.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "find": "requires rows_at(number, a) == rows_at(number, b), rows_at(number, a).len() <= u64::MAX,\n    ensures a == b,", "replace": "requires rows_at(number, a) == rows_at(number, b), rows_at(number, a).len() <= u64::MAX,\n    ensures a == b, a.len() == rows_at(number, b).len(),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "function": "rows_form", "category": "postcondition not satisfied"}]
+    },
+    "repeated_field_is_singleton": {
+      "defect": "Require exactly one row in every repeated field.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "find": "requires many(a) == many(b), many(a).len() <= u64::MAX,\n    ensures a == b,", "replace": "requires many(a) == many(b), many(a).len() <= u64::MAX,\n    ensures a == b, a.len() == 1,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "function": "many_form", "category": "postcondition not satisfied"}]
+    },
+    "header_counts_as_row": {
+      "defect": "Require a row whenever a header is present.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "find": "requires headed(a.0, a.1) == headed(b.0, b.1), headed(a.0, a.1).len() <= u64::MAX,\n    ensures a == b,", "replace": "requires headed(a.0, a.1) == headed(b.0, b.1), headed(a.0, a.1).len() <= u64::MAX,\n    ensures a == b, a.1.len() > 0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/fields.rs", "function": "headed_form", "category": "postcondition not satisfied"}]
+    },
     "optional_always_present": {
       "defect": "Require an omitted field to decode as present.",
       "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "assert(read matches Ok(back) && back == held);", "replace": "assert(read matches Ok(back) && back.is_some());"}],

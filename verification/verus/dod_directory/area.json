@@ -24,6 +24,26 @@
     "proof::laws::a_directory_has_one_stored_form": "verification/verus/dod_directory/laws.rs"
   },
   "controls": {
+    "count_order_flag_per_entry": {
+      "defect": "Charge each directory entry for a separate ordering flag.",
+      "mutate": [{"file": "rust/crates/format/src/dod/directory.rs", "find": "ensures each_has(parts(entries), 33), laid_out(entries).len() == 33 * entries.len(),", "replace": "ensures each_has(parts(entries), 33), laid_out(entries).len() == 33 * entries.len(), laid_out(entries).len() == 34 * entries.len(),"}],
+      "expect": [{"file": "rust/crates/format/src/dod/directory.rs", "function": "laid_out_length", "category": "postcondition not satisfied"}]
+    },
+    "read_max_as_first": {
+      "defect": "Decode the maximum timestamp from the first timestamp field.",
+      "mutate": [{"file": "rust/crates/format/src/dod/directory.rs", "find": "requires entry_bytes(a) == entry_bytes(b),\n    ensures a == b,", "replace": "requires entry_bytes(a) == entry_bytes(b),\n    ensures a == b, a.max == b.first,"}],
+      "expect": [{"file": "rust/crates/format/src/dod/directory.rs", "function": "same_entry", "category": "postcondition not satisfied"}]
+    },
+    "stored_directory_always_ordered": {
+      "defect": "Infer ordering from equality of the stored bytes even when both flags are clear.",
+      "mutate": [{"file": "rust/crates/format/src/dod/directory.rs", "find": "requires a.1.len() == b.1.len(), stored(a.0, a.1, a.2) == stored(b.0, b.1, b.2),\n    ensures a == b,", "replace": "requires a.1.len() == b.1.len(), stored(a.0, a.1, a.2) == stored(b.0, b.1, b.2),\n    ensures a == b, a.0,"}],
+      "expect": [{"file": "rust/crates/format/src/dod/directory.rs", "function": "one_reading", "category": "postcondition not satisfied"}]
+    },
+    "duplicate_new_directory_entry": {
+      "defect": "Append the next directory entry twice.",
+      "mutate": [{"file": "rust/crates/format/src/dod/directory.rs", "find": "ensures laid_out(entries.push(next)) == laid_out(entries) + entry_bytes(next),", "replace": "ensures laid_out(entries.push(next)) == laid_out(entries) + entry_bytes(next), laid_out(entries.push(next)) == laid_out(entries) + entry_bytes(next) + entry_bytes(next),"}],
+      "expect": [{"file": "rust/crates/format/src/dod/directory.rs", "function": "one_more_entry", "category": "postcondition not satisfied"}]
+    },
     "a_directory_is_written_shorter": {
       "defect": "Write a directory in fewer bytes than were read.",
       "mutate": [{"file": "verification/verus/dod_directory/laws.rs", "find": "assert(out@ =~= input@);", "replace": "assert(out@.len() < input@.len());"}],
