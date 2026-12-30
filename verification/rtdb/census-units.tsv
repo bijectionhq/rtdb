@@ -130,7 +130,6 @@ rust/crates/tx-derive	kernel	1188	278	50	129	0	0	0	506	178	47	47.46	328	34.06	0
 rust/crates/typed-index	kernel	97	27	10	6	0	0	0	39	12	3	52.44	37	45.12	0
 rust/crates/typed-plan	kernel	115	56	0	5	0	0	0	21	6	27	74.39	56	68.29	0
 rust/crates/unit-contract	kernel	236	97	0	15	0	0	0	69	34	21	61.88	97	53.59	0
-
 rust/crates/unit-store	kernel	1951	351	23	120	0	0	7	900	414	136	35.26	370	26.41	0
 rust/crates/value	kernel	474	239	25	32	0	0	0	73	63	42	80.22	243	65.85	0
 rust/crates/wire	kernel	261	74	10	8	0	0	4	94	43	28	48.42	84	44.21	0
