@@ -169717,6 +169717,181 @@
           "find": "returning_access(schema, key.is_some(), missing, retry)",
           "replace": "returning_access(true, key.is_some(), missing, retry)",
           "defect": "Permit RETURNING without a schema."
+        },
+        "missing_scope_updates": {
+          "function": "rtdb_session::session::state::session_state_step::characteristics_target",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "CharacteristicsTarget::OpenFromScope",
+          "replace": "CharacteristicsTarget::UpdateScope",
+          "defect": "Update an absent scope instead of opening one."
+        },
+        "unread_lookup_invents_decision": {
+          "function": "rtdb_session::session::state::session_state_step::classify_key_lookup",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        KeyLookupClass::Unread\n",
+          "replace": "        KeyLookupClass::Decided { committed }\n",
+          "defect": "Report a decision for an unsuccessful lookup with an uncertain outcome."
+        },
+        "fresh_clock_uses_absent_session": {
+          "function": "rtdb_session::session::state::session_state_step::pin_clock_source",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        PinClockSource::FreshQueryInstant",
+          "replace": "        PinClockSource::SessionClock",
+          "defect": "Select the session clock when neither clock was supplied."
+        },
+        "fresh_capture_reuses_token": {
+          "function": "rtdb_session::session::state::session_state_step::pin_fetch_action",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "PinFetchAction::FreshSnapshot {\n            default_sql_clock: is_newest,\n        }",
+          "replace": "PinFetchAction::TokenOnly",
+          "defect": "Skip snapshot capture for a read without a token."
+        },
+        "fresh_read_reuses_absent_pin": {
+          "function": "rtdb_session::session::state::session_state_step::read_basis_dispatch",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        ReadBasisDispatch::PinFresh",
+          "replace": "        ReadBasisDispatch::ReusePinned",
+          "defect": "Reuse a pinned basis when no staged or pinned basis exists."
+        },
+        "fixed_read_reopens_transaction": {
+          "function": "rtdb_session::session::state::session_state_step::fixed_pin_target",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        FixedPinTarget::UpdateReadingPin",
+          "replace": "        FixedPinTarget::OpenNewPinned",
+          "defect": "Open a second pinned transaction when a read transaction is already open."
+        },
+        "unopened_plain_write_applies": {
+          "function": "rtdb_session::session::state::session_state_step::stage_apply_action",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        StageApplyAction::NoOpUnopened",
+          "replace": "        StageApplyAction::ApplyPlain",
+          "defect": "Apply a plain write before its snapshot opens."
+        },
+        "unknown_submission_decides": {
+          "function": "rtdb_session::session::state::session_state_step::classify_submit_reply",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        SubmitReplyClass::Unknown",
+          "replace": "        SubmitReplyClass::Decided",
+          "defect": "Report an uncertain submission as decided."
+        },
+        "writing_finishes_as_read": {
+          "function": "rtdb_session::session::state::session_state_step::commit_action",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "CommitPhase::Writing => CommitAction::CommitWrite,",
+          "replace": "CommitPhase::Writing => CommitAction::FinishRead,",
+          "defect": "Finish a write transaction without committing its writes."
+        },
+        "unchanged_database_rebinds": {
+          "function": "rtdb_session::session::state::session_state_step::database_change_gate",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        DatabaseChangeGate::SameDatabase",
+          "replace": "        DatabaseChangeGate::Rebind",
+          "defect": "Rebind a session that already names the requested database."
+        },
+        "unkeyed_returning_reports_missing_schema": {
+          "function": "rtdb_session::session::state::session_state_step::returning_gate",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        ReturningGate::Proceed",
+          "replace": "        ReturningGate::MissingSchema",
+          "defect": "Refuse an unkeyed RETURNING statement despite its prepared schema."
+        },
+        "read_only_keeps_write_access": {
+          "function": "rtdb_session::session::state::transaction_step::scope_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Declares::ReadOnly => (Opens::ReadOnly, unresolved),",
+          "replace": "Declares::ReadOnly => (access, unresolved),",
+          "defect": "Keep prior write access after a read-only declaration."
+        },
+        "lookup_drops_decided_status": {
+          "function": "rtdb_session::session::state::transaction_step::lookup_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "KeyLookupClass::Decided { committed } => Found::Decided { committed },",
+          "replace": "KeyLookupClass::Decided { .. } => Found::Nothing,",
+          "defect": "Report a recorded decision as a miss while retaining its ID."
+        },
+        "newest_treated_as_token": {
+          "function": "rtdb_session::session::state::transaction_step::snapshot_fetch",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "pin_fetch_action(matches!(source, Rows::Token),",
+          "replace": "pin_fetch_action(matches!(source, Rows::Token | Rows::Newest),",
+          "defect": "Skip capture for a newest read as if a token supplied the basis."
+        },
+        "staged_read_bypasses_writer": {
+          "function": "rtdb_session::session::state::transaction_step::read_plan",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "read_basis_dispatch(matches!(at, ReadAt::Staged),",
+          "replace": "read_basis_dispatch(false,",
+          "defect": "Fetch a fresh basis for a read that must see staged writes."
+        },
+        "idle_phase_fails": {
+          "function": "rtdb_session::session::state::transaction_step::commit_phase",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Stands::Idle => CommitPhase::Idle,",
+          "replace": "Stands::Idle => CommitPhase::Failed,",
+          "defect": "Report an idle session as a failed transaction."
+        },
+        "missing_failure_implies_overtaken": {
+          "function": "rtdb_session::session::state::transaction_step::commit_plan",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "commit_action(commit_phase(stands), overtaken)",
+          "replace": "commit_action(commit_phase(stands), overtaken || failure.is_none())",
+          "defect": "Report a snapshot loss when a failed transaction has no recorded cause."
+        },
+        "standalone_write_ignores_pin": {
+          "function": "rtdb_session::session::state::transaction_step::write_permission",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "lone_permission(Lone::Writes, pinned, default_ro)",
+          "replace": "lone_permission(Lone::Writes, false, default_ro)",
+          "defect": "Ignore the pinned clock when checking a standalone write."
+        },
+        "statement_failure_blames_snapshot": {
+          "function": "rtdb_session::session::state::transaction_step::request_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Reply::Failed => Err((FailedBy::Statement, unasked(unresolved))),",
+          "replace": "Reply::Failed => Err((FailedBy::Snapshot, unasked(unresolved))),",
+          "defect": "Blame a failed statement on snapshot loss."
+        },
+        "accepted_change_reports_fixed": {
+          "function": "rtdb_session::session::state::transaction_step::characteristic_reply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Shape::Takes => Ok(()),",
+          "replace": "Shape::Takes => Err(fixed),",
+          "defect": "Reject an accepted change as already fixed."
+        },
+        "stopped_writer_buffers": {
+          "function": "rtdb_session::session::state::transaction_step::application",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "(StageApplyAction::StoppedWriting, _) | (StageApplyAction::ApplyPlain | StageApplyAction::ApplyReturning, None) => Application::Stopped,",
+          "replace": "(StageApplyAction::StoppedWriting, _) => Application::Buffered,\n        (StageApplyAction::ApplyPlain | StageApplyAction::ApplyReturning, None) => Application::Stopped,",
+          "defect": "Buffer an operation after writing has stopped."
+        },
+        "empty_commit_reports_phase_change": {
+          "function": "rtdb_session::session::state::transaction_step::commit_target",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "(CommitAction::ReturnNoTransaction, _) => CommitTarget::Empty,",
+          "replace": "(CommitAction::ReturnNoTransaction, _) => CommitTarget::Changed,",
+          "defect": "Report a changed phase when the commit plan explicitly returns no transaction."
+        },
+        "failed_key_loses_open_flag": {
+          "function": "rtdb_session::session::state::transaction_step::failed_key",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "(open, unasked(open), report)",
+          "replace": "(false, unasked(open), report)",
+          "defect": "Clear the unresolved flag while still reporting an uncompared key."
+        },
+        "open_read_only_hidden": {
+          "function": "rtdb_session::session::state::transaction_step::visible_read_only",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "reported_read_only(txn_open, current, matches!(next, Opens::ReadOnly))",
+          "replace": "reported_read_only(txn_open, false, matches!(next, Opens::ReadOnly))",
+          "defect": "Show an open read-only transaction as writable."
+        },
+        "failed_lookup_reports_stale_id": {
+          "function": "rtdb_session::session::state::transaction_step::failed_lookup",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "(unresolved, reported_id(recorded, unresolved))",
+          "replace": "(unresolved, reported_id(recorded, scoped))",
+          "defect": "Report a recorded ID after a definite miss closes the scoped key."
         }
       }
     },
