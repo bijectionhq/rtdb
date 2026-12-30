@@ -14966,7 +14966,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **test(bindings): 118 planted errors challenge six contracted functions (2026-12-30, by reading).** Each of the six functions already had at least one control. The new edits are in `verification/in_place.json`.
   They cover `conflict_leaf` in `adapter-api`, `refused` in `read`, `is_reading` in `series`, and `same_kind`, `same_conflict` and `same_route` in `value`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no single edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the four crates.
+  At `c93aaee888c` on 2026-12-30, Verus rejected all 38 `value` controls in this group.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 3 crates.
 - **fix(preflight): seven shell laws follow text that moved into named steps (2026-12-30, by reading).** They belong to `authz-read-release` (2), `global-expectation`, `pool-due-move`, `suspension`, `temporal-adapters` and `window-pending`. `SHELL-LAWS.md` lists them, and four planted errors are new.
   A throwaway text search found the words that a required law names and its own files lack, and matched the seven new patterns with their sources. Nothing was compiled, tested or proved, and no gate ran.
   Left red, because the source and not the law may have to change: the law of `log-progress-coordinates` that the writer publishes the applied LSN from the installed state.
@@ -15023,7 +15024,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **test(in-place): 49 planted errors, one in each of 49 required functions that had no control in `in_place.json` (2026-12-30, by reading).** Each edit changes a clause of the function's contract, because a control counts only when a postcondition fails.
   The crates are `bounds`, `crypto`, `domain`, `fold-core`, `fold-persisted`, `format`, `lang`, `plan`, `query::operators`, `query-scan`, `read`, `reclaim-ledger`, `scalar`, `schema`, `trust`, `tx`, `tx-derive`, `unit-store`, `value`.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 19 crates.
+  At `c93aaee888c` on 2026-12-30, Verus rejected the `value` control `blank_diagnostics_carry_a_busy_code`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 18 crates.
 - **fix(preflight): the bounded withdrawal law of `RTDB.Cell.Membership` leaves two names that Lean 4.35 deprecates (2026-12-30, by reading).** `if_pos` and `if_neg` are `ite_eq_left` and `ite_eq_right`, and a warning is an error here. The statement is unchanged.
   In the pinned Lean source each old name is defined as the new one. A text search for the names of `preflight_deprecated.tsv` found no other use in the Lean files of `verification/`. Nothing was compiled or proved, and no gate ran.
   - [ ] Run `python3 -B verification/preflight.py --all`, and check the Lean module `RTDB.Cell.Membership`.
