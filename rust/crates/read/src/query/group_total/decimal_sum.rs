@@ -20,8 +20,8 @@ use vstd::prelude::*;
 /// Used in fixed-scale mode by `Reduction::DecimalSum` and `MeasureFold::DecimalSum`
 /// (via [`Self::change`]), and in dynamically widening/contracting scale mode by
 /// `Reduction::Sum` / `Reduction::Average` (via [`Self::change_widening`]).
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct DecimalGroup {
     scale: u8,
     total: DecimalSum,

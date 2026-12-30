@@ -20,8 +20,8 @@ use vstd::{
 };
 
 /// `held`, compared by the bytes alone.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Debug)]
 pub struct Shown<T> {
     held: T,
     bytes: Vec<u8>,
