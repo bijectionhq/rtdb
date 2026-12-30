@@ -13988,6 +13988,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
     These checks do not prove the collection implementations below.
     At `d3be0e2a7b9`, Verus rejected 179 planted errors at their named functions.
     They cover all 72 identity oracles, all 49 new keyed oracles with 90 errors, and 17 functions in `keyed.rs`.
+    At `54193546c1f`, Verus rejected five more mutations in `stored_key`, `accept_entry`, `enter_persistent`, `leave_persistent` and `calendar::physical::encode`.
+    The two runs cover 143 distinct functions with 184 mutations.
   - [ ] The 12 adapters of `keyed::believed` still owe their trait contracts.
     `BTreeMap::get` and the three methods of `BTreeSet` need a lawful order and `btree_map_inv` or `btree_set_inv` in the traits, and so in their callers in `erase-ledger`, `reclaim-ledger`, `tx`, `fold-core` and `fold-persisted`.
     `first_where` and the seven `imbl` methods need verified range and persistent collection operations.
