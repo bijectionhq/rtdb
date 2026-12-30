@@ -14584,3 +14584,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Two older controls of `window_events` have new names, because the history is newest first: the walk that stops early misses the newest event, and the other control names an event outside the page.
   A text search found each edit once in its file. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py <area> --full-controls` for the 24 areas.
+- **test(in-place): 49 planted errors, one in each of 49 required functions that had no control in `in_place.json` (2026-12-30, by reading).** Each edit changes a clause of the function's contract, because a control counts only when a postcondition fails.
+  The crates are `bounds`, `crypto`, `domain`, `fold-core`, `fold-persisted`, `format`, `lang`, `plan`, `query-operators`, `query-scan`, `read`, `reclaim-ledger`, `scalar`, `schema`, `trust`, `tx`, `tx-derive`, `unit-store`, `value`.
+  A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 19 crates.

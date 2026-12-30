@@ -15764,6 +15764,41 @@
           "find": "ensures missing(listed).len() > 0,",
           "replace": "ensures missing(listed).len() == listed.len(),",
           "defect": "Count every listed block as missing when one is unread."
+        },
+        "listed_total_is_one_too_high": {
+          "function": "rtdb_bounds::bound::exposure::listed_values",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
+          "find": "ensures totals(map, sum(values.unref()) as int),",
+          "replace": "ensures totals(map, sum(values.unref()) as int + 1),",
+          "defect": "Count one more than the listed values hold."
+        },
+        "scalars_read_back_in_reverse": {
+          "function": "rtdb_bounds::bound::scope::list_injects",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "ensures a == b,\n        decreases a.len(),",
+          "replace": "ensures a == b.reverse(),\n        decreases a.len(),",
+          "defect": "Read the scalars of one encoding back in reverse order."
+        },
+        "sized_text_is_its_own_rest": {
+          "function": "rtdb_bounds::bound::scope::sized_split",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "b.len() <= u64::MAX,\n        ensures a == b, x == y,",
+          "replace": "b.len() <= u64::MAX,\n        ensures a == b, x == a,",
+          "defect": "Take the sized text for what stands behind it."
+        },
+        "one_encoding_orders_two_words": {
+          "function": "rtdb_bounds::bound::scope::word_injects",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "requires word(a) == word(b),\n        ensures a == b,",
+          "replace": "requires word(a) == word(b),\n        ensures a < b,",
+          "defect": "Order two words that have one encoding."
+        },
+        "shared_digits_reach_one_deeper": {
+          "function": "rtdb_bounds::bound::timeline::place::one_digit_less",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "ensures prefix(a, depth) == prefix(b, depth),\n{",
+          "replace": "ensures prefix(a, depth + 2) == prefix(b, depth + 2),\n{",
+          "defect": "Extend the agreement one digit past the shared ones."
         }
       }
     },
@@ -42731,6 +42766,13 @@
           "find": "requires domain + one == domain + other,\n    ensures one == other,",
           "replace": "requires domain + one == domain + other,\n    ensures one != other,",
           "defect": "Reads two messages behind one domain."
+        },
+        "absent_version_is_required": {
+          "function": "rtdb_crypto::der_step::has_version",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "ensures exists|v: Option<Seq<u8>>| (v matches Some(w) ==> fits(w))",
+          "replace": "ensures exists|v: Option<Seq<u8>>| (v matches Some(w) && fits(w))",
+          "defect": "Require a version also of an input that has none."
         }
       }
     },
@@ -48250,6 +48292,13 @@
           "find": "fence(at, bound) > i64::MAX ==> fence(at, longer) > i64::MAX,",
           "replace": "fence(at, longer) > i64::MAX ==> fence(at, bound) > i64::MAX,",
           "defect": "Let an overflow of the longer bound imply one of the shorter bound."
+        },
+        "table_names_compare_backwards": {
+          "function": "rtdb_domain::typed_tables::table_name::table_name_specs",
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "x.cmp_spec(&y) == name_order(x, y),",
+          "replace": "x.cmp_spec(&y) == name_order(y, x),",
+          "defect": "Compare two table names in the opposite order."
         }
       },
       "areas_only": [
@@ -58341,6 +58390,13 @@
           "find": "== if lower.0 <= point < upper.0 { from.0 } else { ends_in(old_bounds, old_ends, point) },\n",
           "replace": "== if lower.0 <= point <= upper.0 { from.0 } else { ends_in(old_bounds, old_ends, point) },\n",
           "defect": "Overwrite the ceiling at the excluded upper end too."
+        },
+        "equal_digests_are_unequal": {
+          "function": "rtdb_fold_core::erasure::attachment_step::array32_eq_ext",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "<==> (*a == *b),",
+          "replace": "<==> (*a != *b),",
+          "defect": "Call two digests equal exactly where they differ."
         }
       },
       "left_out": {
@@ -74305,6 +74361,27 @@
           "find": "== (masked(sealed, later, slot, cut) || new as int == slot),",
           "replace": "== masked(sealed, later, slot, cut),",
           "defect": "Ignore a slot that is newly sealed."
+        },
+        "covered_answer_is_inverted": {
+          "function": "rtdb_fold_persisted::census::restated::total_covered_projects",
+          "file": "rust/crates/fold-persisted/src/census/restated.rs",
+          "find": "==> held == erased_of(covered)(version),\n{",
+          "replace": "==> held != erased_of(covered)(version),\n{",
+          "defect": "Project the opposite of what the closure answers."
+        },
+        "restated_version_is_unchanged": {
+          "function": "rtdb_fold_persisted::census::restated::total_restate_projects",
+          "file": "rust/crates/fold-persisted/src/census/restated.rs",
+          "find": "==> new == to_of(restate)(start as int, version),\n{",
+          "replace": "==> new == version,\n{",
+          "defect": "Take the restated version for the one before it."
+        },
+        "name_part_is_its_own_rest": {
+          "function": "rtdb_fold_persisted::history::group_counts::name_parts::one_part",
+          "file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+          "find": "ensures a == b, x == y,",
+          "replace": "ensures a == b, x == a,",
+          "defect": "Take the framed part for what stands behind it."
         }
       }
     },
@@ -83549,6 +83626,20 @@
           "find": "inserted(deltas, at, delta).len() == deltas.len() + 1,\n            forall |k: int| 0 <= k <= deltas.len() ==> #[trigger] inserted(deltas, at, delta)[k]",
           "replace": "inserted(deltas, at, delta).len() == deltas.len(),\n            forall |k: int| 0 <= k <= deltas.len() ==> #[trigger] inserted(deltas, at, delta)[k]",
           "defect": "Leave the number of deltas unchanged after an insertion."
+        },
+        "put_leg_is_inverted": {
+          "function": "rtdb_format::batch::page_rules::is_form",
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "ensures exists|r: bool| legs == #[trigger] form(put, r),",
+          "replace": "ensures exists|r: bool| legs == #[trigger] form(!put, r),",
+          "defect": "Give the page a put leg exactly where it has none."
+        },
+        "naming_retraction_leaves_the_row": {
+          "function": "rtdb_format::timeseries::retraction_cut::hides",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "ensures hidden(deltas, names, cut),",
+          "replace": "ensures !hidden(deltas, names, cut),",
+          "defect": "Leave a row visible behind a retraction that names it at or before the cut."
         }
       },
       "features": [
@@ -107318,6 +107409,27 @@
           "find": "ensures inside(s.subrange(a, b), from, to, runs) == inside(s, a + from, a + to, runs),",
           "replace": "ensures inside(s.subrange(a, b), from, to, runs) == inside(s, from, to, runs),",
           "defect": "Forget where the part begins in the whole text."
+        },
+        "missing_end_is_still_like": {
+          "function": "rtdb_lang::like_runs::an_end_is_needed",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "ensures !is_like(s, first, Some((middle, last))),",
+          "replace": "ensures is_like(s, first, Some((middle, last))),",
+          "defect": "Match a text that the last run does not end."
+        },
+        "earlier_span_is_reversed": {
+          "function": "rtdb_lang::like_runs::earlier",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "ensures inside(s, from, to, runs),",
+          "replace": "ensures inside(s, to, from, runs),",
+          "defect": "Place the runs between the end of the text and its start."
+        },
+        "percent_owns_at_least_one_byte": {
+          "function": "rtdb_lang::regex_step::percent_unfold",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "== starts_from(input, pattern, at, next + 1),",
+          "replace": "== starts_from(input, pattern, at + 1, next + 1),",
+          "defect": "Make a percent own at least one byte."
         }
       }
     },
@@ -116543,6 +116655,34 @@
           "find": "out == 0 || exists|i: int| 0 <= i < nodes@.len()",
           "replace": "exists|i: int| 0 <= i < nodes@.len()",
           "defect": "Says that the bound comes from a node even where there is none."
+        },
+        "taken_inputs_uncover_the_old_stack": {
+          "function": "rtdb_plan::node_walk::the_stack_holds_the_inputs",
+          "file": "rust/crates/plan/src/node_walk.rs",
+          "find": "waiting(after) =~= within_first(node, taken) + waiting(after.take(after.len() - taken)),",
+          "replace": "waiting(after) =~= within_first(node, taken) + waiting(before),",
+          "defect": "Drop the inputs that are not yet taken from the stack."
+        },
+        "node_follows_its_inputs": {
+          "function": "rtdb_plan::node_walk::within_head",
+          "file": "rust/crates/plan/src/node_walk.rs",
+          "find": "ensures within(node) == seq![node] + within_first(node, node.inputs().len()),",
+          "replace": "ensures within(node) == within_first(node, node.inputs().len()) + seq![node],",
+          "defect": "Write a node behind its inputs."
+        },
+        "failing_test_passes_an_operator_that_leaves_rows_out": {
+          "function": "rtdb_plan::selection_step::a_step_keeps_the_answer",
+          "file": "rust/crates/plan/src/selection_step.rs",
+          "find": "!(can_fail && leaves_out),\n        describes(",
+          "replace": "can_fail || leaves_out,\n        describes(",
+          "defect": "Let a test that can fail move beneath an operator that leaves rows out."
+        },
+        "writes_stay_below_the_square": {
+          "function": "rtdb_plan::test_stages::written_at_most_squared",
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "written(held, count) <= count * count,",
+          "replace": "written(held, count) < count * count,",
+          "defect": "Keep the writes strictly below the square, also for no test."
         }
       },
       "in_part": [
@@ -130192,6 +130332,27 @@
           "find": "        body_of(extent_of(from, has_marker, length).0, extent_of(from, has_marker, length).1, file) == Some(length),",
           "replace": "        body_of(extent_of(from, has_marker, length).0, extent_of(from, has_marker, length).1, file) == Some(length + 8),",
           "defect": "Reads the bytes of the length as a part of the body."
+        },
+        "full_word_knows_only_its_last_row": {
+          "function": "rtdb_query_operators::truth_rows::every_row_is_known",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "ensures (!0u64 >> row) & 1u64 == 1u64,",
+          "replace": "ensures (!0u64 >> row) == 1u64,",
+          "defect": "Know a row of the full word only where it is the last."
+        },
+        "pushed_out_bits_arrive_at_the_top": {
+          "function": "rtdb_query_operators::truth_rows::moved_over",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "(j < by && (word >> ((j + rest) as u64))",
+          "replace": "(by <= j && (word >> ((j + rest) as u64))",
+          "defect": "Place the bits that were pushed out above the move instead of below it."
+        },
+        "first_moved_bit_is_lost": {
+          "function": "rtdb_query_operators::truth_rows::moved_up",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "(by <= j && (word >> ((j - by) as u64))",
+          "replace": "(by < j && (word >> ((j - by) as u64))",
+          "defect": "Lose the lowest bit of the word that moves up."
         }
       },
       "left_out": {
@@ -131331,6 +131492,20 @@
           "find": "ensures pages.filter(meets(ranges, part)).contains(pages[at]),",
           "replace": "ensures !pages.filter(meets(ranges, part)).contains(pages[at]),",
           "defect": "Leaves out a page that holds an identity of the part."
+        },
+        "any_test_needs_every_part": {
+          "function": "rtdb_query_scan::page_skip::a_joined_test_holds",
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "find": "test matches SkipTest::Any(tests) ==> holds(test, accepts) == some_holds(tests@, accepts),",
+          "replace": "test matches SkipTest::Any(tests) ==> holds(test, accepts) == each_holds(tests@, accepts),",
+          "defect": "Make a test for any part need every part."
+        },
+        "never_test_holds": {
+          "function": "rtdb_query_scan::page_skip::constant_tests",
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "find": "!#[trigger] holds(SkipTest::Never, accepts),",
+          "replace": "#[trigger] holds(SkipTest::Never, accepts),",
+          "defect": "Let the test that never holds accept every page."
         }
       }
     },
@@ -135280,6 +135455,20 @@
           "find": "LeafRange { first: bounds.0, last: bounds.1 }",
           "replace": "LeafRange { first: bounds.0, last: bounds.0 }",
           "defect": "Every range of a cover ends at its first leaf."
+        },
+        "joined_parts_come_back_swapped": {
+          "function": "rtdb_read::query::binding::a_joined_text_gives_its_parts",
+          "file": "rust/crates/read/src/query/binding.rs",
+          "find": "ensures a == c, b == d,",
+          "replace": "ensures a == d, b == c,",
+          "defect": "Give the two parts of a joined text back swapped."
+        },
+        "row_key_swaps_place_and_id": {
+          "function": "rtdb_read::query::binding::one_key_names_one_row",
+          "file": "rust/crates/read/src/query/binding.rs",
+          "find": "ensures place == other, id == named,",
+          "replace": "ensures place == named, id == other,",
+          "defect": "Read the place of a row key as its row and the row as its place."
         }
       }
     },
@@ -140473,6 +140662,13 @@
           "find": "self.history.checkpoint(through, &self.required)",
           "replace": "self.history.checkpoint(0, &self.required)",
           "defect": "A checkpoint freezes the cut zero, whatever cut was asked for."
+        },
+        "longer_prefix_holds_only_repeats": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::one_more",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "== (items.take(at).contains(x) || x == items[at]),",
+          "replace": "== (items.take(at).contains(x) && x == items[at]),",
+          "defect": "Keep an item only where it stood in the shorter prefix already."
         }
       },
       "areas_only": [
@@ -145891,6 +146087,62 @@
           "find": "        (n - 1) * one() == n * one() - one(),",
           "replace": "        (n - 1) * one() == n * one() + one(),",
           "defect": "The integer below `n` lies above it."
+        },
+        "heads_and_rests_are_swapped": {
+          "function": "rtdb_scalar::big_endian::heads",
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "requires a + x == b + y, a.len() == b.len(),\n    ensures a == b, x == y,",
+          "replace": "requires a + x == b + y, a.len() == b.len(),\n    ensures a == y, x == b,",
+          "defect": "Match the head of each string with the rest of the other."
+        },
+        "packed_bits_stand_one_place_later": {
+          "function": "rtdb_scalar::packed_bits::PackedBits::its_bits_stand_in_its_words",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "#[trigger] self.bits()[at] == bit(self.packed(), at),",
+          "replace": "#[trigger] self.bits()[at] == bit(self.packed(), at + 1),",
+          "defect": "Read every bit one place too far."
+        },
+        "packed_words_hold_one_bit_more": {
+          "function": "rtdb_scalar::packed_bits::PackedBits::its_words_are_the_one_form",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "ensures one_form(self.packed(), self.size()),",
+          "replace": "ensures one_form(self.packed(), self.size() + 1),",
+          "defect": "Give the words room for one bit more than they pack."
+        },
+        "empty_tail_has_every_bit": {
+          "function": "rtdb_scalar::packed_bits::empty_tail",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "ensures (word >> j) & 1u64 != 1u64,",
+          "replace": "ensures (word >> j) & 1u64 == 1u64,",
+          "defect": "Set every bit of an empty tail."
+        },
+        "timestamps_compare_backwards": {
+          "function": "rtdb_scalar::timestamp_order::time_cmp_is_order",
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
+          "find": "a.cmp_spec(&b) == time_order(a, b),",
+          "replace": "a.cmp_spec(&b) == time_order(b, a),",
+          "defect": "Compare two timestamps in the opposite order."
+        },
+        "undecided_chain_stays": {
+          "function": "rtdb_scalar::truth::a_decided_chain_stays",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "matches Some(held) && absorbing(conjunctive, held),",
+          "replace": "matches Some(held) && !absorbing(conjunctive, held),",
+          "defect": "Ignore the remaining operands of a chain that is still open."
+        },
+        "chain_of_one_is_another_operand": {
+          "function": "rtdb_scalar::truth::a_short_chain",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "chained(conjunctive, seq![first]) == first,",
+          "replace": "chained(conjunctive, seq![first]) == second,",
+          "defect": "Give a chain of one operand the value of another one."
+        },
+        "one_dropped_bit_is_kept": {
+          "function": "rtdb_scalar::word_bits::kept_below",
+          "file": "rust/crates/scalar/src/word_bits.rs",
+          "find": "<==> (j < kept && (word >> j) & 1u64 == 1u64),\n{",
+          "replace": "<==> (j <= kept && (word >> j) & 1u64 == 1u64),\n{",
+          "defect": "Keep the first bit past the cut."
         }
       }
     },
@@ -146285,6 +146537,13 @@
           "file": "rust/crates/schema/src/errors_step.rs",
           "find": "    match page {\n        Page::Ceiling(_) => None,\n        Page::FirstRow { needed, .. } => Some(needed),\n    }\n",
           "replace": "    None\n"
+        },
+        "only_repeated_units_are_charged": {
+          "function": "rtdb_schema::model::charge::distinct_step",
+          "file": "rust/crates/schema/src/model/charge.rs",
+          "find": "+ if repeated(units, n) { 0nat }",
+          "replace": "+ if !repeated(units, n) { 0nat }",
+          "defect": "Charge a unit only where it is a repeat."
         }
       }
     },
@@ -181694,6 +181953,41 @@
           "find": "        return Some(None);",
           "replace": "        return None;",
           "defect": "Refuses every session where no signer is configured."
+        },
+        "empty_set_erases_what_it_joins": {
+          "function": "rtdb_trust::access::bits::nothing_meets_no_bit",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "ensures bits & 0u16 == 0,",
+          "replace": "ensures bits | 0u16 == 0,",
+          "defect": "Let the empty set of bits erase every bit it is joined with."
+        },
+        "joined_rights_need_both_sides": {
+          "function": "rtdb_trust::rights::set::joined",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "<==> held & (1u16 << at) == 1u16 << at || more & (1u16 << at) == 1u16 << at,",
+          "replace": "<==> held & (1u16 << at) == 1u16 << at && more & (1u16 << at) == 1u16 << at,",
+          "defect": "Join two sets of rights to those that both have."
+        },
+        "shared_rights_need_one_side": {
+          "function": "rtdb_trust::rights::set::shared",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "<==> held & (1u16 << at) == 1u16 << at && more & (1u16 << at) == 1u16 << at,",
+          "replace": "<==> held & (1u16 << at) == 1u16 << at || more & (1u16 << at) == 1u16 << at,",
+          "defect": "Share a right that only one of the sets has."
+        },
+        "one_right_grants_those_above_it": {
+          "function": "rtdb_trust::rights::set::single",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "== 1u16 << at <==> one == at,",
+          "replace": "== 1u16 << at <==> one <= at,",
+          "defect": "Let one right grant every right above it."
+        },
+        "taken_rights_are_the_ones_kept": {
+          "function": "rtdb_trust::rights::set::taken",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "&& less & (1u16 << at) != 1u16 << at,",
+          "replace": "&& less & (1u16 << at) == 1u16 << at,",
+          "defect": "Keep exactly the rights that are taken away."
         }
       },
       "areas_only": [
@@ -187699,6 +187993,20 @@
           "find": "ensures tail(suffix(fields)) == Some(fields),",
           "replace": "ensures tail(suffix(fields)) == Some(Fields { intent: None, ..fields }),",
           "defect": "Loses the intent of a receipt."
+        },
+        "next_free_row_is_skipped": {
+          "function": "rtdb_tx::transact::adapter_resolve::page_step::no_earlier",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+          "find": "ensures next <= at[write] < rows,",
+          "replace": "ensures next < at[write] < rows,",
+          "defect": "Exclude the first row that the write may take."
+        },
+        "shorter_placing_counts_one_write_more": {
+          "function": "rtdb_tx::transact::adapter_resolve::page_step::shorter",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+          "find": "ensures placed(at.take(first), rows, first, says),",
+          "replace": "ensures placed(at.take(first), rows, first + 1, says),",
+          "defect": "Count one write more than the shorter placing has."
         }
       }
     },
@@ -190858,6 +191166,27 @@
           "find": "if transact_step::proves_since(since, through)",
           "replace": "if transact_step::proves_since(through, since)",
           "defect": "Proves a guard only where the prefix ends before it."
+        },
+        "field_is_read_at_the_start": {
+          "function": "rtdb_tx_derive::record_codec::record_frame::field",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
+          "find": "ensures n == big_endian::value(data.subrange(p, p + 8)),",
+          "replace": "ensures n == big_endian::value(data.take(8)),",
+          "defect": "Read the field from the start of the record and not from its place."
+        },
+        "longer_frame_counts_one_row_more": {
+          "function": "rtdb_tx_derive::record_codec::record_frame::keep_prefix",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
+          "find": "count(after) == count(before),",
+          "replace": "count(after) == count(before) + 1,",
+          "defect": "Count one row more once bytes follow the frame."
+        },
+        "last_row_swaps_its_times": {
+          "function": "rtdb_tx_derive::record_codec::record_frame::last_row",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
+          "find": "+ big_endian::bytes(w.2 as u64), n) == w,",
+          "replace": "+ big_endian::bytes(w.2 as u64), n) == (w.0, w.2, w.1),",
+          "defect": "Swap the last two fields of the row read back."
         }
       },
       "areas_only": [
@@ -194727,6 +195056,13 @@
           "find": "Self::Settled => self.wire().len() == 1,",
           "replace": "Self::Settled => self.wire().len() == 2,",
           "defect": "Counts a second byte for a settled record."
+        },
+        "page_remainder_is_strictly_smaller": {
+          "function": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::next_page_is_whole",
+          "file": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
+          "find": "least % page <= least,",
+          "replace": "least % page < least,",
+          "defect": "Require a whole page below the least size, also where there is none."
         }
       },
       "left_out": {
@@ -197146,6 +197482,13 @@
           "find": "key == crate::float_bits::key(widened_bits)",
           "replace": "key != crate::float_bits::key(widened_bits)",
           "defect": "A component matches where narrowing changed its order word."
+        },
+        "blank_diagnostics_carry_a_busy_code": {
+          "function": "rtdb_value::error::diagnostics::Diagnostics::blank_fields",
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "&& self.busy_code is None),",
+          "replace": "&& self.busy_code is Some),",
+          "defect": "Call diagnostics blank only where they have a busy code."
         }
       }
     },
