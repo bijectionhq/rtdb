@@ -1336,6 +1336,13 @@
           "replace": "KeysetSide::Through => false,",
           "defect": "Switch an inclusive upper bound to an exclusive lower bound."
         },
+        "wire_keyset_after_as_through": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::wire_keyset_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "KeysetSide::After => false,",
+          "replace": "KeysetSide::After => true,",
+          "defect": "Include the row after which the page starts."
+        },
         "adapter_series_swaps_order": {
           "function": "rtdb_adapter_api::typed::encode::shape_step::series_direction_step",
           "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
@@ -1516,6 +1523,13 @@
           "replace": "if !matches!(kind, Kind::Unsupported(_)) { Some(name) }",
           "defect": "Expose a diagnostic code as a missing feature on an ordinary refusal."
         },
+        "evidence_feature_names_every_refusal": {
+          "function": "rtdb_adapter_api::status::refusal_step::evidence_feature",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "{ Some(name) } else { None }",
+          "replace": "{ Some(name) } else { Some(name) }",
+          "defect": "Name an unsupported feature for a refusal of another kind."
+        },
         "adapter_strict_upper_bound_inclusive": {
           "function": "rtdb_adapter_api::typed::comparison_step::tag",
           "file": "rust/crates/adapter-api/src/typed/comparison_step.rs",
@@ -1550,6 +1564,13 @@
           "find": "Kind::Unavailable(UnavailableKind::KeyMissing) => Some(ServiceLeaf::KeyMissing),",
           "replace": "Kind::Unavailable(UnavailableKind::KeyMissing) => Some(ServiceLeaf::ReplicationDiffers),",
           "defect": "Report a missing key as a replication policy mismatch."
+        },
+        "service_leaf_others_withdrawn": {
+          "function": "rtdb_adapter_api::status::refusal_step::service_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(ServiceLeaf::VectorUncalibrated),\n        _ => None,",
+          "replace": "Some(ServiceLeaf::VectorUncalibrated),\n        _ => Some(ServiceLeaf::Withdrawn),",
+          "defect": "Report every other service refusal as a withdrawn request."
         },
         "adapter_discloses_claimed_id": {
           "function": "rtdb_adapter_api::status::refusal_step::forbidden_leaf",
@@ -1653,6 +1674,13 @@
           "find": "if pins { Limit::Pins }",
           "replace": "if !pins { Limit::Pins }",
           "defect": "Disclose pin exhaustion without its class or account."
+        },
+        "limit_vector_rows_as_page": {
+          "function": "rtdb_adapter_api::status::refusal_step::limit_step",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "LimitKind::RowCount if vector => Limit::Vector,",
+          "replace": "LimitKind::RowCount if vector => Limit::Page,",
+          "defect": "Name the page for a row limit that the vector search reached."
         },
         "adapter_pressure_dimension": {
           "function": "rtdb_adapter_api::status::refusal_step::pressure",
@@ -1865,6 +1893,13 @@
           "replace": "(NotFoundKind::NotRetained, _) => Some(Missing::Gone),",
           "defect": "Tell a basis that is no longer retained as a database that is gone."
         },
+        "missing_leaf_every_absence_gone": {
+          "function": "rtdb_adapter_api::status::refusal_step::missing_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "_ if absent_database(missing, detail) => Some(Missing::Gone),\n        _ => None,",
+          "replace": "_ if absent_database(missing, detail) => Some(Missing::Gone),\n        _ => Some(Missing::Gone),",
+          "defect": "Report any absent item as a missing database."
+        },
         "floor_chain_remembers_log_position": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::step_back",
           "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
@@ -2028,6 +2063,13 @@
           "find": "Requirement::Primary => columnar || key,",
           "replace": "Requirement::Primary => columnar,"
         },
+        "permits_strategy_refuses_any": {
+          "function": "rtdb_adapter_api::typed::work::work_step::permits_strategy",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Requirement::Any => true,\n        Requirement::IndexCount => grouped,",
+          "replace": "Requirement::Any => false,\n        Requirement::IndexCount => grouped,",
+          "defect": "Refuse a strategy although the method requires none."
+        },
         "query_work_count_as_rows": {
           "function": "rtdb_adapter_api::typed::work::work_step::requirement_step",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -2073,6 +2115,13 @@
           "find": "Requirement::Scan => whole,",
           "replace": "Requirement::Scan => primary,"
         },
+        "permits_access_refuses_any": {
+          "function": "rtdb_adapter_api::typed::work::work_step::permits_access",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Requirement::Any => true,\n        Requirement::IndexCount | Requirement::IndexRows => ordered,",
+          "replace": "Requirement::Any => false,\n        Requirement::IndexCount | Requirement::IndexRows => ordered,",
+          "defect": "Refuse an access although the method requires none."
+        },
         "query_work_lost_refused_access": {
           "function": "rtdb_adapter_api::typed::work::work_step::refused_access_step",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -2091,6 +2140,13 @@
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "let both = fused || (distance && join);",
           "replace": "let both = fused || distance;"
+        },
+        "precision_exact_needs_fallback_reason": {
+          "function": "rtdb_adapter_api::typed::work::work_step::precision",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "!fallback || vector_exact || both",
+          "replace": "vector_exact || both",
+          "defect": "Refuse an exact answer that used no fallback."
         },
         "query_work_total_from_rows": {
           "function": "rtdb_adapter_api::typed::work::work_step::supports_access",
@@ -2132,6 +2188,13 @@
           "find": "exact, fallback, join, matches!(choice, Choice::Distance)",
           "replace": "exact, fallback, true, matches!(choice, Choice::Distance)"
         },
+        "plan_matches_malformed_exact": {
+          "function": "rtdb_adapter_api::typed::work::work_step::plan_matches",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "formed && supports_access(access, choice)",
+          "replace": "(formed || exact) && supports_access(access, choice)",
+          "defect": "Accept a malformed plan of an exact answer."
+        },
         "query_work_malformed_as_mismatch": {
           "function": "rtdb_adapter_api::typed::work::work_step::checked_plan_step",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -2160,11 +2223,25 @@
           "replace": "Err(TagFault::Unknown) => Ok(None),",
           "defect": "Discard an unknown executor or fallback as if it were unspecified."
         },
+        "optional_tag_refuses_absence": {
+          "function": "rtdb_adapter_api::typed::work::work_step::optional_tag_step",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Err(TagFault::Unspecified) => Ok(None),",
+          "replace": "Err(TagFault::Unspecified) => Err(TagFault::Unspecified),",
+          "defect": "Refuse an optional tag that the peer left out."
+        },
         "query_work_unknown_tag": {
           "function": "rtdb_adapter_api::typed::work::work_step::required",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "Err(_) => Err(TagFault::Unknown),",
           "replace": "Err(_) => Err(TagFault::Unspecified),"
+        },
+        "required_absent_tag_as_unknown": {
+          "function": "rtdb_adapter_api::typed::work::work_step::required",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Ok(None) => Err(TagFault::Unspecified),",
+          "replace": "Ok(None) => Err(TagFault::Unknown),",
+          "defect": "Report an unspecified tag as an unknown one."
         },
         "query_work_unprobed": {
           "function": "rtdb_adapter_api::typed::work::work_step::joined_step",
@@ -2816,6 +2893,13 @@
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
           "find": "_ if matches!(kind, IncorrectKind::RowPageUnbounded) => QueryLeaf::Unbounded,",
           "replace": "_ if matches!(kind, IncorrectKind::RowPageUnbounded) => QueryLeaf::Witness,"
+        },
+        "query_leaf_forgets_predicate": {
+          "function": "rtdb_adapter_api::status::refusal_step::query_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(public::INVALID_PREDICATE) => QueryLeaf::Predicate,",
+          "replace": "Some(public::INVALID_PREDICATE) => QueryLeaf::Invalid,",
+          "defect": "Hide that the predicate made the query invalid."
         },
         "unexplained_lower_live_floor": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::live_floor",
@@ -4736,6 +4820,13 @@
           "replace": "10 => Some(Access::Spatial),",
           "defect": "Reads the tag of a fusion as a spatial access."
         },
+        "access_class_unknown_as_empty": {
+          "function": "rtdb_adapter_api::typed::work::work_step::access_class",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "11 => Some(Access::Total),\n        _ => None,",
+          "replace": "11 => Some(Access::Total),\n        _ => Some(Access::Empty),",
+          "defect": "Read an unknown access tag as an empty access."
+        },
         "fork_spent_confuses_key": {
           "function": "rtdb_adapter_api::v1::tables::causes_w50_step::fork_spent",
           "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
@@ -4917,12 +5008,26 @@
           "replace": "(_, Some(public::CUT_RETIRED)) => Absence::Retired,",
           "defect": "Calls a cut that is no longer retained invalid when no detail repeats it."
         },
+        "absence_incomplete_as_retired": {
+          "function": "rtdb_adapter_api::status::refusal_step::absence",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(public::CUT_UNSEALABLE | public::INCOMPLETE_HISTORY)) => Absence::Incomplete,",
+          "replace": "Some(public::CUT_UNSEALABLE | public::INCOMPLETE_HISTORY)) => Absence::Retired,",
+          "defect": "Report incomplete history as a retired cut."
+        },
         "an_interrupted_call_is_an_internal_fault": {
           "function": "rtdb_adapter_api::status::refusal_step::fallback",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
           "find": "Kind::Interrupted(_) => Fallback::Cancelled,",
           "replace": "Kind::Interrupted(_) => Fallback::Internal,",
           "defect": "Reports a cancelled call as a fault of the server."
+        },
+        "fallback_departed_route_retries": {
+          "function": "rtdb_adapter_api::status::refusal_step::fallback",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => Fallback::Gone,",
+          "replace": "Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => Fallback::Unavailable,",
+          "defect": "Tell the caller to retry a route that has left for good."
         },
         "drifted_configuration_reads_as_a_missing_actor": {
           "function": "rtdb_adapter_api::status::refusal_step::forbidden_leaf",
@@ -4931,6 +5036,13 @@
           "replace": "Some(public::CONFIGURATION_DRIFT) => ForbiddenLeaf::NoStableActor,",
           "defect": "Blames the caller's identity for a drifted configuration."
         },
+        "forbidden_actor_as_drift": {
+          "function": "rtdb_adapter_api::status::refusal_step::forbidden_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(public::NO_STABLE_ACTOR) => ForbiddenLeaf::NoStableActor,",
+          "replace": "Some(public::NO_STABLE_ACTOR) => ForbiddenLeaf::ConfigurationDrift,",
+          "defect": "Report an unstable actor as configuration drift."
+        },
         "a_publication_of_another_database_is_a_bad_query": {
           "function": "rtdb_adapter_api::status::refusal_step::incorrect_step",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -4938,12 +5050,26 @@
           "replace": "Some(public::PUBLICATION_WRONG_DATABASE) => IncorrectLeaf::Query(query_leaf(detail, kind)),",
           "defect": "Hides that a publication belongs to another database."
         },
+        "incorrect_member_address_as_founder": {
+          "function": "rtdb_adapter_api::status::refusal_step::incorrect_step",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(public::MEMBER_IPV4) => IncorrectLeaf::MemberIpv4,",
+          "replace": "Some(public::MEMBER_IPV4) => IncorrectLeaf::NotAFounder,",
+          "defect": "Report a member address fault as a missing founder."
+        },
         "a_fenced_erasure_is_only_behind": {
           "function": "rtdb_adapter_api::status::refusal_step::pressure",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
           "find": "Some(public::ERASURE_FENCED) => Pressure::ErasureFenced,",
           "replace": "Some(public::ERASURE_FENCED) => Pressure::ErasureBehind,",
           "defect": "Reports a fenced erasure as one that is late."
+        },
+        "pressure_birth_pool_as_staging": {
+          "function": "rtdb_adapter_api::status::refusal_step::pressure",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(public::NO_BIRTH_POOL) => Pressure::NoBirthPool,",
+          "replace": "Some(public::NO_BIRTH_POOL) => Pressure::StagingExhausted,",
+          "defect": "Report a missing birth pool as exhausted staging."
         },
         "a_zero_ceiling_is_a_page_budget": {
           "function": "rtdb_adapter_api::typed::analytical::analytical_step::page_budget",
@@ -5175,6 +5301,13 @@
           "find": "(false, Some(_)) => Receipt::Unexpected,",
           "replace": "(false, Some(_)) => Receipt::Described,",
           "defect": "Accept a plan that nobody asked for."
+        },
+        "receipt_demands_unasked_plan": {
+          "function": "rtdb_adapter_api::typed::work::work_step::receipt",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "(false, None) => Receipt::Described,",
+          "replace": "(false, None) => Receipt::Missing,",
+          "defect": "Report a missing plan that nobody asked for."
         },
         "completion_skips_fallback_reason": {
           "function": "rtdb_adapter_api::typed::work::work_step::completion",
@@ -5463,12 +5596,26 @@
           "replace": "29 => Some(Choice::Fusion),",
           "defect": "Take a text strategy for a fusion."
         },
+        "strategy_class_unknown_as_empty": {
+          "function": "rtdb_adapter_api::typed::work::work_step::strategy_class",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "30 => Some(Choice::Fusion),\n        _ => None,",
+          "replace": "30 => Some(Choice::Fusion),\n        _ => Some(Choice::Empty),",
+          "defect": "Read an unknown strategy tag as an empty strategy."
+        },
         "completed_receipt_misses_what_it_did_not_expect": {
           "function": "rtdb_adapter_api::typed::work::work_step::completed_receipt_step",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "Receipt::Unexpected => Err(ReceiptFault::Unexpected),",
           "replace": "Receipt::Unexpected => Err(ReceiptFault::Missing),",
           "defect": "Report an unexpected receipt as a missing one."
+        },
+        "completed_receipt_refuses_described": {
+          "function": "rtdb_adapter_api::typed::work::work_step::completed_receipt_step",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Receipt::Described => Ok(None),",
+          "replace": "Receipt::Described => Err(ReceiptFault::Missing),",
+          "defect": "Refuse a complete answer that owes no plan."
         },
         "audited_boolean_is_negated": {
           "function": "rtdb_adapter_api::evidence::audit::value_step::project",
@@ -5490,6 +5637,13 @@
           "find": "Shape::Spatial { .. } => JoinSource::Spatial(shape),",
           "replace": "Shape::Spatial { .. } => JoinSource::Vector(shape),",
           "defect": "Take a spatial join source for a vector source."
+        },
+        "join_source_other_as_vector": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::join_source_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "| Shape::CorrelatedSpatialJoin { .. } => JoinSource::Other,",
+          "replace": "| Shape::CorrelatedSpatialJoin { .. } => JoinSource::Vector(shape),",
+          "defect": "Join on a shape without ranking as a vector source."
         }
       },
       "in_part": [
@@ -11017,6 +11171,13 @@
           "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
           "find": "    if encoded > limit { first }",
           "replace": "    if encoded >= limit { first }"
+        },
+        "oversized_item_within_limit": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::subscription_step::oversized_item",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
+          "find": "if encoded > limit { first } else { None }",
+          "replace": "if encoded > limit { first } else { first }",
+          "defect": "Report an item within the limit as oversized."
         },
         "w14_c09_subscription_step_past_cut": {
           "function": "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::subscription_step::past_cut",
@@ -18055,6 +18216,13 @@
           "replace": "fn entries(&self) -> usize { self.entries / 2 }",
           "defect": "Report only half the available entries."
         },
+        "room_entries_reads_zero": {
+          "function": "rtdb_budget::memory::room::Room::entries",
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "fn entries(&self) -> usize { self.entries }",
+          "replace": "fn entries(&self) -> usize { 0 }",
+          "defect": "Report a room without entries whatever it holds."
+        },
         "room_omits_moving_buffer": {
           "function": "rtdb_budget::memory::room::Room::make",
           "file": "rust/crates/budget/src/memory/room.rs",
@@ -20969,6 +21137,13 @@
           "find": "Some(rows) => rows == tally.read, None => true }",
           "replace": "Some(rows) => rows == tally.read, None => false }",
           "defect": "Refuses a tally whose source records no row count."
+        },
+        "account_marked_without_grant": {
+          "function": "rtdb_catalog::account::agrees",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "(tally.marked == 0 || grants.marker)",
+          "replace": "true",
+          "defect": "Drop marked rows that no marker permits."
         },
         "a_record_above_the_kept_rows_closes": {
           "function": "rtdb_catalog::account::closes",
@@ -26346,6 +26521,13 @@
           "replace": "AttachmentAccessTag::Restricted => TenantAccessTag::Open,",
           "defect": "Open a tenant that inherits a restricted attachment."
         },
+        "inherited_open_access_hidden": {
+          "function": "rtdb_cell::lifecycle::acts::birth::birth_step::inherited_access_kind",
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "find": "AttachmentAccessTag::Open => TenantAccessTag::Open,",
+          "replace": "AttachmentAccessTag::Open => TenantAccessTag::Hidden,",
+          "defect": "Hide an attachment that stands open."
+        },
         "w12_bir_standing_pub_drops_left_pool": {
           "function": "rtdb_cell::lifecycle::acts::birth::birth_step::standing_publish_ignores_error",
           "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
@@ -31443,6 +31625,13 @@
           "replace": "StandingBoundTag::Sealed => BoundHeadKind::Lost,",
           "defect": "Report a sealed head as lost."
         },
+        "bound_head_live_as_dropped": {
+          "function": "rtdb_cell::lifecycle::acts::birth::birth_step::bound_head_kind",
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "find": "StandingBoundTag::Live => BoundHeadKind::Living,",
+          "replace": "StandingBoundTag::Live => BoundHeadKind::Dropped,",
+          "defect": "Read a living head as a dropped one."
+        },
         "spent_fork_reports_its_refusal": {
           "function": "rtdb_cell::lifecycle::acts::birth::birth_step::fork_refusal",
           "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
@@ -32440,6 +32629,13 @@
           "file": "rust/crates/cell-membership/src/membership/snapshot_step.rs",
           "find": "        Some(cur) => incoming_version >= cur,",
           "replace": "        Some(cur) => incoming_version > cur,"
+        },
+        "first_snapshot_refused": {
+          "function": "rtdb_cell_membership::membership::snapshot_step::should_install_snapshot",
+          "file": "rust/crates/cell-membership/src/membership/snapshot_step.rs",
+          "find": "Some(cur) => incoming_version >= cur,\n        None => true,",
+          "replace": "Some(cur) => incoming_version >= cur,\n        None => false,",
+          "defect": "Refuse the first snapshot."
         },
         "live_lease_is_absent": {
           "function": "rtdb_cell_membership::membership::absence_step::exact_negative",
@@ -36334,6 +36530,13 @@
           "find": "fence.position <= at.position && at.position <= verified_through\n}",
           "replace": "fence.position <= at.position\n}",
           "defect": "Accepts a place beyond what was verified under the suspension."
+        },
+        "suspension_excludes_fence_position": {
+          "function": "rtdb_cell_registers::standing::witness_step::suspension_holds",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
+          "find": "fence.position <= at.position && at.position <= verified_through",
+          "replace": "fence.position < at.position && at.position <= verified_through",
+          "defect": "Release a suspension that stands at the fence itself."
         },
         "an_annex_crosses_suspensions": {
           "function": "rtdb_cell_registers::standing::lawful_step::annex_keeps",
@@ -55219,6 +55422,13 @@
           "find": "-> bool { relied <= entries }",
           "replace": "-> bool { relied <= entries || entries == 0 }"
         },
+        "runs_reaches_excludes_last_entry": {
+          "function": "rtdb_erase_ledger::closed_units::runs::reaches",
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "{ relied <= entries }",
+          "replace": "{ relied < entries }",
+          "defect": "Refuse a reliance on exactly the recorded entries."
+        },
         "window_elapsed_allows_early": {
           "function": "rtdb_erase_ledger::retirement::window::elapsed",
           "file": "rust/crates/erase-ledger/src/retirement/window.rs",
@@ -71793,6 +72003,13 @@
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "{ self.frontier.is_none() }",
           "replace": "{ self.frontier.is_none() || self.frontier == Some(0) }"
+        },
+        "top_tail_empty_with_frontier": {
+          "function": "rtdb_fold_persisted::catalog_image::pages::pages_step::TopTail::is_empty",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+          "find": "self.frontier.is_none()",
+          "replace": "self.frontier.is_some()",
+          "defect": "Report a tail that holds a frontier as empty."
         },
         "catalog_tail_reads_retired_slot": {
           "function": "rtdb_fold_persisted::catalog_image::pages::pages_step::absent_slot",
@@ -158603,6 +158820,13 @@
           "find": "Some(ServedRecord::Claim { db, epoch, base, position })\n        } else {\n",
           "replace": "Some(ServedRecord::Claim { db, epoch, base: position, position })\n        } else {\n",
           "defect": "A claim states its position as the base."
+        },
+        "served_claim_hides_position": {
+          "function": "rtdb_served::served::ledger::rows::ServedLedger::claim",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Some(position) => Some(ServedClaim { position }),\n            None => None,\n        }\n    }",
+          "replace": "Some(_) => None,\n            None => None,\n        }\n    }",
+          "defect": "Claim nothing although the ledger serves a position."
         },
         "w37_c06_ledger_claimed": {
           "function": "rtdb_served::served::ledger::rows::State::claimed",
