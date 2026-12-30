@@ -1,6 +1,7 @@
 {
-  "summary": "Cache lifetimes and peer admission, stored columns, incident and wall metrics, declared keys and dated expiry.",
+  "summary": "Cache lifetimes and peer admission, stored columns, incident and wall metrics, and dated expiry.",
   "caller_sources": [
+    "rust/crates/read-tiers/src/disk_cache/lifetime.rs",
     "rust/crates/cell/src/zone_peers.rs",
     "rust/crates/columnar/src/documents/stored.rs",
     "rust/crates/telemetry/src/metrics/incidents.rs",
@@ -58,6 +59,41 @@
     "proof::laws::a_larger_window_cannot_recover_an_overflow": "verification/verus/w26_c20_steps/laws.rs"
   },
   "controls": {
+    "copy_undercharges_rows": {
+      "defect": "Charge eight bytes per row as though each row were a field descriptor.",
+      "mutate": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "find": "let Some(cells) = rows.checked_mul(64)", "replace": "let Some(cells) = rows.checked_mul(8)"}],
+      "expect": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "function": "base_charge", "category": "postcondition not satisfied"}]
+    },
+    "copy_discards_prior_charge": {
+      "defect": "Start the estimate at zero for every cell.",
+      "mutate": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "find": "prior.checked_add(estimate)", "replace": "Some(estimate)"}],
+      "expect": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "function": "add_estimate", "category": "postcondition not satisfied"}]
+    },
+    "upper_sentinel_is_finite": {
+      "defect": "Allow the unbounded upper endpoint as a finite timestamp.",
+      "mutate": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "find": "time != i64::MIN && time != i64::MAX", "replace": "time != i64::MIN"}],
+      "expect": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "function": "finite", "category": "postcondition not satisfied"}]
+    },
+    "expiry_reaches_lower_sentinel": {
+      "defect": "Return a finite expiry for a window ending at the lower sentinel.",
+      "mutate": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "find": "if end <= i64::MIN as i128", "replace": "if end < i64::MIN as i128"}],
+      "expect": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "function": "fixed_expiry", "category": "postcondition not satisfied"}]
+    },
+    "request_loses_full_lifetime": {
+      "defect": "Reject a request whose duration exactly matches its lifetime.",
+      "mutate": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "find": "expires as i128 - issued as i128 <= lifetime as i128", "replace": "expires as i128 - (issued as i128) < lifetime as i128"}],
+      "expect": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "function": "request_window", "category": "postcondition not satisfied"}]
+    },
+    "origin_excludes_immediate_predecessor": {
+      "defect": "Refuse a same-line mint at the deciding predecessor itself.",
+      "mutate": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "find": "(!same_line || predecessor >= position)", "replace": "(!same_line || predecessor > position)"}],
+      "expect": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "function": "committed_origin", "category": "postcondition not satisfied"}]
+    },
+    "expiry_ignores_shorter_admissions": {
+      "defect": "Return the first expiry even when a unit admission ends earlier.",
+      "mutate": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "find": "if until > lower { Some(until) }", "replace": "if until > lower { Some(first) }"}],
+      "expect": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "function": "earliest_end", "category": "postcondition not satisfied"}]
+    },
     "w26_c20_a_published_identity_is_reused": {
       "defect": "Recovery treats a published identity as a missing identity.",
       "mutate": [{"file": "verification/verus/w26_c20_steps/laws.rs", "find": "recovery(Some(Some(saved)))", "replace": "recovery(Some(None::<u128>))"}],
