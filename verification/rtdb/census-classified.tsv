@@ -26559,7 +26559,7 @@ rust/crates/session/src/session/state.rs	begin_lone	shell	delegates pure session
 rust/crates/session/src/session/state.rs	begin_statement	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	begin_unit	shell	Captures the settings once when start_unit admits a new rollback baseline.
 rust/crates/session/src/session/state.rs	begin_with	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/session/state.rs	build_read_only_txn	shell	Decodes and charges the await token selected by retention and applies the read options.
+rust/crates/session/src/session/state.rs	build_read_only_txn	shell	Updates declared_options and charges the await token selected by retention.
 rust/crates/session/src/session/state.rs	build_read_write_txn	shell	Uses write_key for retry identity and effective_async_flag for submission mode.
 rust/crates/session/src/session/state.rs	charge	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	check_begin	shell	Passes transaction usability and open state to begin_gate and translates a nested BEGIN refusal.
@@ -26599,10 +26599,10 @@ rust/crates/session/src/session/state.rs	fixed_timezone	shell	delegates pure ses
 rust/crates/session/src/session/state.rs	follow_session_zone	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	handed_context	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	handed_read_floor	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/session/state.rs	held_read	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	held_read	shell	Projects the held read from the pinned basis or staged writer supplied by read_source.
 rust/crates/session/src/session/state.rs	held_read_judged_until	shell	takes the time of the held read, if there is one; open callees: held_read (this file)
 rust/crates/session/src/session/state.rs	image	shell	Copies settings and preparations after image_gate and exports only the floor selected by portable_floor.
-rust/crates/session/src/session/state.rs	inspection_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	inspection_basis	shell	Copies the snapshot selected by pinned_basis or samples a fresh inspection snapshot.
 rust/crates/session/src/session/state.rs	install_sql_preparation	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	judge_held_read	shell	Awaits the held read judgement when present and fails the transaction on snapshot_refused.
 rust/crates/session/src/session/state.rs	key_left_by	shell	Passes the declaration and unresolved key to refusal_key.
@@ -26615,9 +26615,9 @@ rust/crates/session/src/session/state.rs	names_undone	shell	delegates pure sessi
 rust/crates/session/src/session/state.rs	new	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	of_transaction	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	open_writing	shell	Opens the snapshot selected by first_write after clock and submission checks.
-rust/crates/session/src/session/state.rs	opened	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/session/state.rs	opened_prepare_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/session/state.rs	opened_read_basis	shell	Revalidates and serves read_plan from staged writes, a retained basis or a fresh pin.
+rust/crates/session/src/session/state.rs	opened	shell	Constructs the transaction selected by opening_phase for the supplied scope.
+rust/crates/session/src/session/state.rs	opened_prepare_basis	shell	Prepares against the writer, reuses the pin or fetches a basis with the options supplied by read_source.
+rust/crates/session/src/session/state.rs	opened_read_basis	shell	Executes read_plan using pinned_basis for reuse and declared_options for a fresh pin.
 rust/crates/session/src/session/state.rs	opened_unchecked_basis	shell	Uses unchecked_read to select a read-only basis, confirmation of staged writes or a fresh pin.
 rust/crates/session/src/session/state.rs	pin	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	pin_mode	shell	Places the floor selected by read_floor and passes pin_floor to snapshot admission.
@@ -26627,6 +26627,7 @@ rust/crates/session/src/session/state.rs	query_admission	shell	delegates pure se
 rust/crates/session/src/session/state.rs	read_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	read_in_transaction	shell	Confirms writes and renders the refusal or reads the basis selected by read_access.
 rust/crates/session/src/session/state.rs	read_only	shell	Renders the transaction-specific write refusal.
+rust/crates/session/src/session/state.rs	read_source	shell	Borrows the declaration, retained basis or open writer from the current transaction for the read steps.
 rust/crates/session/src/session/state.rs	record_submit_decision	shell	Passes the earlier decision and writer reply to submission_decision.
 rust/crates/session/src/session/state.rs	record_tx_error	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	renew_work	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step

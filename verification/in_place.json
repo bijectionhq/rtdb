@@ -150126,6 +150126,9 @@
         "rust/crates/session/src/txn.rs"
       ],
       "required": {
+        "rtdb_session::session::state::transaction_step::opening_phase": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::declared_options": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::pinned_basis": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::txn::SubmittingMachine::key": "rust/crates/session/src/txn.rs",
         "rtdb_session::txn::SubmittingMachine::not_after": "rust/crates/session/src/txn.rs",
         "rtdb_session::txn::SubmittingMachine::standing": "rust/crates/session/src/txn.rs",
@@ -150611,6 +150614,27 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_opening_phase": {
+          "function": "rtdb_session::session::state::transaction_step::opening_phase",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Opens::ReadOnly => Opening::DeclareRead,",
+          "replace": "Opens::ReadOnly => Opening::BeginWrite,",
+          "defect": "Start a write transaction for a read-only declaration."
+        },
+        "session_declared_options": {
+          "function": "rtdb_session::session::state::transaction_step::declared_options",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ReadSource::Declared(options) => Some(options),",
+          "replace": "ReadSource::Declared(_) => None,",
+          "defect": "Discard declared read options before the first pin."
+        },
+        "session_pinned_basis": {
+          "function": "rtdb_session::session::state::transaction_step::pinned_basis",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ReadSource::Pinned(basis) => Some(basis),",
+          "replace": "ReadSource::Pinned(_) => None,",
+          "defect": "Forget the retained basis when inspecting a pinned transaction."
+        },
         "session_machine_key": {
           "function": "rtdb_session::txn::SubmittingMachine::key",
           "file": "rust/crates/session/src/txn.rs",

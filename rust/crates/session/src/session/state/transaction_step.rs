@@ -298,6 +298,58 @@ pub(super) fn snapshot_fetch(token: bool, time: bool, clock: bool, prepare: bool
     pin_fetch_action(source == Rows::Token, source == Rows::Newest, prepare)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum Opening {
+    DeclareRead,
+    BeginWrite,
+    AwaitStatement,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is DeclareRead <==> access is ReadOnly,
+    out is BeginWrite <==> access is ReadWrite,
+    out is AwaitStatement <==> access is Undeclared,
+))]
+pub(super) fn opening_phase(access: Opens) -> Opening {
+    match access {
+        Opens::ReadOnly => Opening::DeclareRead,
+        Opens::ReadWrite => Opening::BeginWrite,
+        Opens::Undeclared => Opening::AwaitStatement,
+    }
+}
+
+/// What the transaction already supplies before a statement requests a basis.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum ReadSource<D, P, W> {
+    Fresh,
+    Declared(D),
+    Pinned(P),
+    Staged(W),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> source is Declared,
+    source matches ReadSource::Declared(options) ==> out == Some(options),
+))]
+pub(super) fn declared_options<D, P, W>(source: ReadSource<D, P, W>) -> Option<D> {
+    match source {
+        ReadSource::Declared(options) => Some(options),
+        ReadSource::Fresh | ReadSource::Pinned(_) | ReadSource::Staged(_) => None,
+    }
+}
+
+/// Inspection can reuse a pinned snapshot but must never resolve staged writes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> source is Pinned,
+    source matches ReadSource::Pinned(basis) ==> out == Some(basis),
+))]
+pub(super) fn pinned_basis<D, P, W>(source: ReadSource<D, P, W>) -> Option<P> {
+    match source {
+        ReadSource::Pinned(basis) => Some(basis),
+        ReadSource::Fresh | ReadSource::Declared(_) | ReadSource::Staged(_) => None,
+    }
+}
+
 /// Only a fresh read that fixes the transaction's basis needs retention.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.0 is ReadStaged <==> stands is Unopened || stands is Staged,

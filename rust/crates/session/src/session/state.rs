@@ -36,7 +36,7 @@ mod session_state_step;
 mod transaction_step;
 
 use phase::ReadPin;
-use transaction_step::{PinInstall, Retention};
+use transaction_step::{Opening, PinInstall, ReadSource, Retention};
 use session_state_step::{
     CharacteristicsTarget, CommitAction, SettingsPlan,
     PinFetchAction, ReadBasisDispatch,
@@ -148,13 +148,22 @@ impl TxnState {
     }
     /// A transaction that begins with the access that its scope says.
     fn opened(scope: Scope) -> Self {
-        match scope.access {
-            Opens::ReadOnly => Self::reading(ReadPin::Declared(ReadOptions::default()), scope),
-            Opens::ReadWrite => Self::writing(scope),
-            Opens::Undeclared => Self::reading(ReadPin::Undeclared, scope),
+        match transaction_step::opening_phase(scope.access) {
+            Opening::DeclareRead => Self::reading(ReadPin::Declared(ReadOptions::default()), scope),
+            Opening::BeginWrite => Self::writing(scope),
+            Opening::AwaitStatement => Self::reading(ReadPin::Undeclared, scope),
         }
     }
     fn reading(pin: ReadPin, scope: Scope) -> Self { Self::Reading(ReadTxn { pin, scope }) }
+    fn read_source(&self) -> ReadSource<&ReadOptions, &RetainedBasis, &OpenWrite> {
+        match self {
+            Self::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => ReadSource::Declared(options),
+            Self::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) => ReadSource::Pinned(basis),
+            Self::Writing(WriteTxn { open: Some(open), .. }) => ReadSource::Staged(open),
+            Self::Idle | Self::Failed(_) | Self::Reading(ReadTxn { pin: ReadPin::Undeclared, .. })
+                | Self::Writing(WriteTxn { open: None, .. }) => ReadSource::Fresh,
+        }
+    }
     fn scope_mut(&mut self) -> Option<&mut Scope> {
         match self {
             Self::Idle => None,
@@ -675,7 +684,7 @@ impl SessionState {
         Ok(scope)
     }
     fn build_read_only_txn(&self, settings: &crate::session::ReadOnlySettings, scope: Scope, memory: &Arc<MemoryBudget>) -> Result<TxnState> {
-        let old = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(), _ => ReadOptions::default() };
+        let old = transaction_step::declared_options(self.txn.read_source()).cloned().unwrap_or_default();
         let await_floor = match transaction_step::retention(&settings.await_token, old.await_floor) {
             Retention::Ready(value) => value,
             Retention::Acquire(token) => Some(HeldReadFloor::charge(self.service.decode_await_token(token)?, memory)?),
@@ -763,10 +772,10 @@ impl SessionState {
         }
     }
     fn held_read(&self) -> Option<&Arc<HeldTransactionRead<Database>>> {
-        match &self.txn {
-            TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) => basis.held.as_ref(),
-            TxnState::Writing(WriteTxn { open: Some(open), .. }) => Some(open.held_read()),
-            _ => None,
+        match self.txn.read_source() {
+            ReadSource::Pinned(basis) => basis.held.as_ref(),
+            ReadSource::Staged(open) => Some(open.held_read()),
+            ReadSource::Fresh | ReadSource::Declared(_) => None,
         }
     }
     /// When the read the open transaction keeps between statements must be judged again ([`Self::judge_held_read`]).
@@ -882,12 +891,14 @@ impl SessionState {
         self.require_usable_transaction()?;
         if read_begins(self.txn.is_open(), self.auto_commit, self.scope().access) { self.txn = TxnState::opened(self.scope()); }
         let (dispatch, fixed) = transaction_step::read_plan(self.txn.stands(), self.auto_commit);
-        let pinned = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) => Some(&basis.basis), _ => None };
         match dispatch {
             ReadBasisDispatch::ReadStaged => self.read_in_transaction().await,
-            ReadBasisDispatch::ReusePinned => self.at_pinned(pinned.ok_or_else(allocation_overflow)?, self.effective_timezone().to_owned()),
+            ReadBasisDispatch::ReusePinned => {
+                let retained = transaction_step::pinned_basis(self.txn.read_source()).ok_or_else(allocation_overflow)?;
+                self.at_pinned(&retained.basis, self.effective_timezone().to_owned())
+            }
             ReadBasisDispatch::PinFresh => {
-                let options = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(), _ => ReadOptions::default() };
+                let options = transaction_step::declared_options(self.txn.read_source()).cloned().unwrap_or_default();
                 let judgement = HeldJudgement::new(self.service.monotonic());
                 let basis = self.pin(&options).await?;
                 self.retain_fixed_pin(&basis, judgement, options, fixed)?;
@@ -902,13 +913,13 @@ impl SessionState {
     async fn opened_prepare_basis(&self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
-        let options = match &self.txn {
-            TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(),
-            TxnState::Writing(WriteTxn { open: Some(open), .. }) => return require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.settings().search_path().to_vec(), self.effective_read_floor())?),
-            TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) => {
+        let options = match self.txn.read_source() {
+            ReadSource::Declared(options) => options.clone(),
+            ReadSource::Staged(open) => return require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.settings().search_path().to_vec(), self.effective_read_floor())?),
+            ReadSource::Pinned(basis) => {
                 return self.at_pinned(&basis.basis, self.effective_timezone().to_owned());
             }
-            _ => ReadOptions::default(),
+            ReadSource::Fresh => ReadOptions::default(),
         };
         self.pin_mode(&options, true).await
     }
@@ -937,7 +948,7 @@ impl SessionState {
     /// Callers revalidate the session before executing the inspection; failed transactions remain inspectable.
     pub fn inspection_basis(&self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.ensure_open()?;
-        if let TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) = &self.txn {
+        if let Some(basis) = transaction_step::pinned_basis(self.txn.read_source()) {
             let mut basis = basis.basis.clone();
             basis.timezone = self.effective_timezone().to_owned();
             basis.search_path = self.settings().search_path().to_vec();
