@@ -13,6 +13,11 @@
     "proof::join_order::further_tests": "rust/crates/plan/src/join_order.rs"
   },
   "controls": {
+    "an_empty_run_holds_an_input": {
+      "defect": "Claim that a run without inputs holds one.",
+      "mutate": [{"file": "rust/crates/plan/src/join_order.rs", "find": "Seq::<usize>::empty().to_multiset() == Multiset::<usize>::empty(),", "replace": "Seq::<usize>::empty().to_multiset() == Multiset::<usize>::empty(), Seq::<usize>::empty().to_multiset().len() == 1,"}],
+      "expect": [{"file": "rust/crates/plan/src/join_order.rs", "function": "nothing_is_held", "category": "postcondition not satisfied"}]
+    },
     "an_empty_stack_has_no_plan": {
       "defect": "Claim that a plan without pending nodes has no nodes.",
       "mutate": [{"file": "rust/crates/plan/src/join_order.rs", "find": "        held_size(nodes, pending) == 0,", "replace": "        held_size(nodes, pending) == 0, nodes.len() == 0,"}],

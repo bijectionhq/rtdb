@@ -56295,6 +56295,11 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::sections::catalog::cut_wire::with_version": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+        "rtdb_fold_persisted::sections::catalog::cut::FlushCut::exact": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+        "rtdb_fold_persisted::sections::catalog::cut::FlushCut::same_wire": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+        "rtdb_fold_persisted::sections::catalog::head_wire::with_optional": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+        "rtdb_fold_persisted::sections::catalog::head_wire::installed": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
         "rtdb_fold_persisted::catalog::retirement::retirement_step::run_objects": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
         "rtdb_fold_persisted::catalog::retirement::retirement_step::identity": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
         "rtdb_fold_persisted::catalog::retirement::retirement_step::retired": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
@@ -58315,6 +58320,41 @@
         "rtdb_fold_persisted::witness::reopened": "rust/crates/fold-persisted/src/witness.rs"
       },
       "controls": {
+        "cut_tip_read_as_version": {
+          "function": "rtdb_fold_persisted::sections::catalog::cut_wire::with_version",
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "find": "requires v.is_some() || (tip.len() > 0 && tip[0] != 8),",
+          "replace": "requires v.is_some() || tip.len() > 0,",
+          "defect": "Read an absent version in front of bytes that state one."
+        },
+        "cut_wire_holds_one_number": {
+          "function": "rtdb_fold_persisted::sections::catalog::cut::FlushCut::exact",
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "find": "2 <= self.wire().len() <= 22,",
+          "replace": "2 <= self.wire().len() <= 11,",
+          "defect": "Bound a cut by the length of one number, although it can state two."
+        },
+        "cut_wire_without_boundary": {
+          "function": "rtdb_fold_persisted::sections::catalog::cut::FlushCut::same_wire",
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "find": "ensures *self == *other,",
+          "replace": "ensures *self == *other, self.parts().1 is None,",
+          "defect": "Claim that only cuts without a boundary share their bytes."
+        },
+        "head_tail_read_as_field": {
+          "function": "rtdb_fold_persisted::sections::catalog::head_wire::with_optional",
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "find": "            tail.len() == 0 || tail[0] != tag,\n",
+          "replace": "",
+          "defect": "Read an absent field in front of bytes that carry its tag."
+        },
+        "head_always_has_pending_cut": {
+          "function": "rtdb_fold_persisted::sections::catalog::head_wire::installed",
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "find": "ensures parse(wire(values, cut(pending), last)) == Some((values, cut(pending), last)),",
+          "replace": "ensures parse(wire(values, cut(pending), last)) == Some((values, cut(pending), last)), pending is Some,",
+          "defect": "Claim that every catalog head has a pending cut."
+        },
         "restore_projects_extra_record": {
           "function": "rtdb_fold_persisted::history::restore::chain::total_named_projects",
           "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
@@ -82142,6 +82182,13 @@
     },
     "rust/crates/frame-evidence": {
       "required": {
+        "rtdb_frame_evidence::chain_page::RestoreContinuation::names": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::chain_page::prefix": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::closed": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+        "rtdb_frame_evidence::frame_header::restored::extend": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+        "rtdb_frame_evidence::frame_header::restored::decided": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+        "rtdb_frame_evidence::writer_evidence::commit::advances": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+        "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::endpoint": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
         "rtdb_frame_evidence::audit::bound_step::anchor_for_database": "rust/crates/frame-evidence/src/audit/bound_step.rs",
         "rtdb_frame_evidence::audit::bound_step::anchor_holds": "rust/crates/frame-evidence/src/audit/bound_step.rs",
         "rtdb_frame_evidence::audit::bound_step::canonical_f32_bits": "rust/crates/frame-evidence/src/audit/bound_step.rs",
@@ -82450,6 +82497,55 @@
         "rust/crates/frame-evidence/src/writer_evidence/path.rs"
       ],
       "controls": {
+        "restore_continuation_names_nothing": {
+          "function": "rtdb_frame_evidence::chain_page::RestoreContinuation::names",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "rows.last().named() == Some(self.next()),\n    {",
+          "replace": "rows.last().named() is None,\n    {",
+          "defect": "Claim that the last entry before an issued marker names no earlier marker."
+        },
+        "restore_chain_only_whole": {
+          "function": "rtdb_frame_evidence::chain_page::prefix",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "ensures chain(origin, rows.take(count)),",
+          "replace": "ensures chain(origin, rows.take(count)), count == rows.len(),",
+          "defect": "Claim that only the whole of a chain is a prefix of it."
+        },
+        "restored_image_refuses_itself": {
+          "function": "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::closed",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "requires self.admitted(), extra.len() > 0,",
+          "replace": "requires self.admitted(),",
+          "defect": "Refuse an image with nothing after it."
+        },
+        "restored_history_keeps_marker_as_cap": {
+          "function": "rtdb_frame_evidence::frame_header::restored::extend",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "        caps(rows.push(next)) == caps(rows).push(next.cap_position.0),\n        linked(",
+          "replace": "        caps(rows.push(next)) == caps(rows).push(next.marker_version.0),\n        linked(",
+          "defect": "Append the version of the marker to the caps instead of its cap."
+        },
+        "restored_first_entry_undecided": {
+          "function": "rtdb_frame_evidence::frame_header::restored::decided",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "newer, next.projected(), next.named(), next.marker_position.0, caps(rows),\n        ) == edge(rows.push(next), rows.len() as int),",
+          "replace": "newer, next.projected(), next.named(), next.marker_position.0, caps(rows),\n        ) == edge(rows.push(next), rows.len() as int),\n        rows.len() > 0,",
+          "defect": "Claim that no first entry of a history is judged."
+        },
+        "commit_end_advances_without_link": {
+          "function": "rtdb_frame_evidence::writer_evidence::commit::advances",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+          "find": "ensures seal.last.0 <= end_of(segment, seal, links, n).last.0,",
+          "replace": "ensures seal.last.0 < end_of(segment, seal, links, n).last.0,",
+          "defect": "Claim that the end lies past the seal although no link follows it."
+        },
+        "seal_tip_keeps_previous_chain": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::endpoint",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "self.tip().chain == self.value().chain,",
+          "replace": "self.tip().chain == self.value().previous,",
+          "defect": "End a sealed batch at the chain that it started from."
+        },
         "extension_preserves_caps": {
           "function": "rtdb_frame_evidence::chain_page::extend_chain",
           "file": "rust/crates/frame-evidence/src/chain_page.rs",
@@ -132492,6 +132588,9 @@
     },
     "rust/crates/reclaim-ledger": {
       "required": {
+        "rtdb_reclaim_ledger::collection::register::RootRegister::lengths": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::register::RegisteredEntry::realizable": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::root_history::search::digest_eq_spec": "rust/crates/reclaim-ledger/src/root_history/search.rs",
         "rtdb_reclaim_ledger::collection::register::RegisteredEntry::is_birth": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::register::RegisteredEntry::valid_entry": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::register::RegisteredEntry::seal": "rust/crates/reclaim-ledger/src/collection/register.rs",
@@ -132858,6 +132957,27 @@
         "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
       },
       "controls": {
+        "register_length_fits_one_byte": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::lengths",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "ensures self.covered@.len() <= u64::MAX, self.pending@.len() <= u64::MAX,",
+          "replace": "ensures self.covered@.len() <= u64::MAX, self.pending@.len() <= u8::MAX,",
+          "defect": "Claim that the number of pending roots fits one byte."
+        },
+        "register_entry_of_malformed_record": {
+          "function": "rtdb_reclaim_ledger::collection::register::RegisteredEntry::realizable",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "(exists|record: CoveredRoot| record.well_formed() && #[trigger] record.observation() == self),",
+          "replace": "(exists|record: CoveredRoot| #[trigger] record.observation() == self),",
+          "defect": "Admit an entry that only a malformed record shows."
+        },
+        "root_digest_starts_with_zero": {
+          "function": "rtdb_reclaim_ledger::root_history::search::digest_eq_spec",
+          "file": "rust/crates/reclaim-ledger/src/root_history/search.rs",
+          "find": "requires #[trigger] left.eq_spec(&right),\n    ensures left == right,",
+          "replace": "requires #[trigger] left.eq_spec(&right),\n    ensures left == right, left@[0] == 0,",
+          "defect": "Claim that equal digests start with zero."
+        },
         "a_root_past_zero_is_a_birth": {
           "function": "rtdb_reclaim_ledger::collection::register::RegisteredEntry::is_birth",
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",

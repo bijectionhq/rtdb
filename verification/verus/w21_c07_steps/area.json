@@ -78,6 +78,21 @@
     "proof::laws::one_counter_has_one_tenure_and_actor": "verification/verus/w21_c07_steps/laws.rs"
   },
   "controls": {
+    "all_tenures_have_one_epoch": {
+      "defect": "Claim that all tenures have one epoch.",
+      "mutate": [{"file": "rust/crates/bounds/src/owner_counter/address.rs", "find": "ensures obeys_cmp::<Tenure>(), obeys_cmp_concrete_eq::<Tenure>(),", "replace": "ensures obeys_cmp::<Tenure>(), obeys_cmp_concrete_eq::<Tenure>(), forall|a: Tenure, b: Tenure| (#[trigger] a.epoch) == (#[trigger] b.epoch),"}],
+      "expect": [{"file": "rust/crates/bounds/src/owner_counter/address.rs", "function": "tenures_are_ordered", "category": "postcondition not satisfied"}]
+    },
+    "all_counter_keys_are_one": {
+      "defect": "Claim that all counter keys are one key.",
+      "mutate": [{"file": "rust/crates/bounds/src/owner_counter/address.rs", "find": "forall|a: Key, b: Key| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> one_key(a, b),", "replace": "forall|a: Key, b: Key| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> one_key(a, b), forall|a: Key, b: Key| #[trigger] one_key(a, b),"}],
+      "expect": [{"file": "rust/crates/bounds/src/owner_counter/address.rs", "function": "keys_are_ordered", "category": "postcondition not satisfied"}]
+    },
+    "all_counter_addresses_are_one": {
+      "defect": "Claim that all addresses name one counter.",
+      "mutate": [{"file": "rust/crates/bounds/src/owner_counter/address.rs", "find": "        forall|a: Address, b: Address| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> one_address(a, b),", "replace": "        forall|a: Address, b: Address| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> one_address(a, b), forall|a: Address, b: Address| #[trigger] one_address(a, b),"}],
+      "expect": [{"file": "rust/crates/bounds/src/owner_counter/address.rs", "function": "addresses_are_ordered", "category": "postcondition not satisfied"}]
+    },
     "only_the_first_epoch_is_between_itself": {
       "defect": "Claim that a tenure that stands between itself has epoch zero.",
       "mutate": [{"file": "rust/crates/bounds/src/owner_counter/address.rs", "find": "    ensures other == tenure,", "replace": "    ensures other == tenure, tenure.epoch == 0,"}],

@@ -14,6 +14,16 @@
     "proof::laws::a_unit_that_the_batch_closes_is_refused": "verification/verus/open_units/laws.rs"
   },
   "controls": {
+    "every_unit_closes": {
+      "defect": "Claim that the erase closes every unit.",
+      "mutate": [{"file": "rust/crates/query/src/erase/open_units.rs", "find": "forall|unit: &U, held: bool| #[trigger] call_ensures(closing, (unit,), held) ==> held == closes_of(closing)(*unit),", "replace": "forall|unit: &U, held: bool| #[trigger] call_ensures(closing, (unit,), held) ==> held == closes_of(closing)(*unit), forall|unit: &U, held: bool| #[trigger] call_ensures(closing, (unit,), held) ==> held,"}],
+      "expect": [{"file": "rust/crates/query/src/erase/open_units.rs", "function": "total_closing_projects", "category": "postcondition not satisfied"}]
+    },
+    "the_unit_ledger_always_answers": {
+      "defect": "Claim that no reading of the ledger fails.",
+      "mutate": [{"file": "rust/crates/query/src/erase/open_units.rs", "find": "            ==> held->Ok_0 == closed_of(ledger)(*unit),", "replace": "            ==> held->Ok_0 == closed_of(ledger)(*unit), forall|unit: &U, held: Result<bool, E>| #[trigger] call_ensures(ledger, (unit,), held) ==> held is Ok,"}],
+      "expect": [{"file": "rust/crates/query/src/erase/open_units.rs", "function": "total_ledger_projects", "category": "postcondition not satisfied"}]
+    },
     "unit_left_open_by_the_ledger": {
       "defect": "Refuse a unit that the ledger did not close.",
       "mutate": [{"file": "verification/verus/open_units/laws.rs", "find": "units.len(), closed(units[at]),", "replace": "units.len(),"}],

@@ -29,6 +29,11 @@
     "proof::laws::no_scope_is_every_scope": "verification/verus/key_leases/laws.rs"
   },
   "controls": {
+    "all_leases_read_alike": {
+      "defect": "Claim that a reading gives every lease the same answer.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "ensures projects(f, result_of(f)),", "replace": "ensures projects(f, result_of(f)), forall|d: D, e: D| #[trigger] result_of(f)(d) == #[trigger] result_of(f)(e),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "total_projects", "category": "postcondition not satisfied"}]
+    },
     "the_merge_omits_incoming_leases": {
       "defect": "The merge reads the held leases twice and drops new claims.",
       "mutate": [

@@ -59,6 +59,11 @@
     "proof::gather::a_sum_forgets_the_order": "rust/crates/storage-encoding/src/gather.rs"
   },
   "controls": {
+    "two_key_heads_are_one": {
+      "defect": "Claim that two heads that are judged together are one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "ensures meets_on(group_rule(rest), key_ways(rest, among), x, y, z),", "replace": "ensures meets_on(group_rule(rest), key_ways(rest, among), x, y, z), x == y,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "function": "key_heads_meet_on", "category": "postcondition not satisfied"}]
+    },
     "only_keys_exchange": {
       "defect": "Claim that a head that exchanges with another is a key and never a field name.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/order/node.rs", "find": "    ensures exchanges(place_rule(rest), a, b),", "replace": "    ensures exchanges(place_rule(rest), a, b), a is Key,"}],

@@ -30,6 +30,11 @@
     "proof::local_time::LocalTime::reading": "rust/crates/storage-encoding/src/order/local_time.rs"
   },
   "controls": {
+    "no_local_time_is_skipped": {
+      "defect": "Claim that no local time was skipped.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/local_time.rs", "find": "ensures self.shown() == self.reading, self.resolved() == self.instant, self.skipped() == self.skipped_at,", "replace": "ensures self.shown() == self.reading, self.resolved() == self.instant, self.skipped() == self.skipped_at, self.skipped() is None,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/local_time.rs", "function": "shows_its_parts", "category": "postcondition not satisfied"}]
+    },
     "storage_instant_text_instant_default": {
       "defect": "The default instant is one nanosecond past the Unix epoch.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/instant_text/instant.rs", "find": "fn default() -> Self { Self::whole(0) }", "replace": "fn default() -> Self { Self { seconds: 0, nanos: 1 } }"}],

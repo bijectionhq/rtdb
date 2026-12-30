@@ -80,6 +80,11 @@
     "proof::write_end::WriteEnd::into_anomaly": "rust/crates/value/src/error/write_end.rs"
   },
   "controls": {
+    "an_equal_detail_is_zero": {
+      "defect": "Claim that only the detail zero is equal to itself.",
+      "mutate": [{"file": "rust/crates/value/src/error/public.rs", "find": "#[trigger] Detail::of_wire(a) == #[trigger] Detail::of_wire(b) ==> a == b,", "replace": "#[trigger] Detail::of_wire(a) == #[trigger] Detail::of_wire(b) ==> a == b && a == 0,"}],
+      "expect": [{"file": "rust/crates/value/src/error/public.rs", "function": "of_wire_injective", "category": "postcondition not satisfied"}]
+    },
     "one_code_differs_from_itself": {
       "defect": "Tell two codes apart that have the same kind.",
       "mutate": [{"file": "verification/verus/error_codes/laws.rs", "find": "|| !one_kind(declared.kind, other.kind),", "replace": "|| one_kind(declared.kind, other.kind),"}],

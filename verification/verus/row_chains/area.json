@@ -34,6 +34,11 @@
     "proof::laws::a_known_key_grows_by_its_row": "verification/verus/row_chains/laws.rs"
   },
   "controls": {
+    "an_unchanged_index_is_empty": {
+      "defect": "Claim that an index whose ends stay has no row.",
+      "mutate": [{"file": "rust/crates/query-operators/src/row_chains.rs", "find": "ensures now.sound(), forall|row: int| #[trigger] now.starts(row) == before.starts(row),", "replace": "ensures now.sound(), forall|row: int| #[trigger] now.starts(row) == before.starts(row), now.rows.count() == 0,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/row_chains.rs", "function": "the_ends_stay", "category": "postcondition not satisfied"}]
+    },
     "sound_runs_hold_no_row": {
       "defect": "Claim that a sound index holds no row.",
       "mutate": [{"file": "rust/crates/query-operators/src/row_chains.rs", "find": "        ensures self.chains().sound(),", "replace": "        ensures self.chains().sound(), self.chains().count() == 0,"}],

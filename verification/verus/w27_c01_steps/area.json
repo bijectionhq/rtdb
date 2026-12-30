@@ -48,6 +48,11 @@
     "proof::merkle_bounds::merkle_run_end": "rust/crates/storage-encoding/src/merkle_bounds.rs"
   },
   "controls": {
+    "a_joined_run_starts_its_subtree": {
+      "defect": "Claim that a run always starts at the first leaf of the subtree.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/merkle/opening.rs", "find": "    ensures agrees(leaves, lo, run, first),\n{\n    cut_is(", "replace": "    ensures agrees(leaves, lo, run, first), first == lo,\n{\n    cut_is("}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/merkle/opening.rs", "function": "joins", "category": "postcondition not satisfied"}]
+    },
     "each_tree_is_cut_in_half": {
       "defect": "Promise that the left subtree holds half of the leaves.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/merkle/opening.rs", "find": "ensures cut(n) == at,", "replace": "ensures cut(n) == at, n == 2 * at,"}],

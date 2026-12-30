@@ -18,6 +18,11 @@
     "proof::window_rows::a_window_cuts_once": "rust/crates/query/src/sections/read/window_rows.rs"
   },
   "controls": {
+    "every_window_key_is_empty": {
+      "defect": "Claim that the key of every row is empty.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/window_rows.rs", "find": "forall|row: &T, said: Vec<u8>| #[trigger] call_ensures(key, (row,), said) ==> said@ == key_of(key)(*row),", "replace": "forall|row: &T, said: Vec<u8>| #[trigger] call_ensures(key, (row,), said) ==> said@ == key_of(key)(*row), forall|row: &T, said: Vec<u8>| #[trigger] call_ensures(key, (row,), said) ==> said@.len() == 0,"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/window_rows.rs", "function": "total_key_projects", "category": "postcondition not satisfied"}]
+    },
     "window_reverses_the_outer_pair": {
       "defect": "Reverses the order of the first and third coordinates in an ordered triple.",
       "mutate": [{"file": "rust/crates/query/src/sections/read/window_rows.rs", "find": "ensures precedes_in(reverse, a, c),", "replace": "ensures precedes_in(reverse, c, a),"}],

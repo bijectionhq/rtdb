@@ -32,6 +32,11 @@
     "proof::laws::the_newest_version_is_looked_at": "verification/verus/feed_watch/laws.rs"
   },
   "controls": {
+    "all_watched_keys_are_one": {
+      "defect": "Claim that any two watched keys compare equal.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs", "find": "forall|a: K, b: K, c: K| #[trigger] same(a, b) && #[trigger] same(b, c) ==> same(a, c),", "replace": "forall|a: K, b: K, c: K| #[trigger] same(a, b) && #[trigger] same(b, c) ==> same(a, c), forall|a: K, b: K| #[trigger] same(a, b),"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs", "function": "comparison", "category": "postcondition not satisfied"}]
+    },
     "a_watched_map_holds_one_key": {
       "defect": "Promise that a map with the key holds no other key.",
       "mutate": [{"file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs", "find": "    ensures forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) ==> other == held,\n", "replace": "    ensures forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) ==> other == held, map@.len() == 1,\n"}],

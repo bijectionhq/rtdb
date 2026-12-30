@@ -108,6 +108,11 @@
     "proof::partner_step::stands_on_birth_root": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs"
   },
   "controls": {
+    "all_unit_digests_are_one": {
+      "defect": "Claim that any two compared digests are equal.",
+      "mutate": [{"file": "rust/crates/fold-core/src/erasure/attachment_step.rs", "find": "                <==> (*a == *b),", "replace": "                <==> (*a == *b), *a == *b,"}],
+      "expect": [{"file": "rust/crates/fold-core/src/erasure/attachment_step.rs", "function": "array32_eq_ext", "category": "postcondition not satisfied"}]
+    },
     "replacement_ignores_occupied_identifier": {
       "defect": "The replacement check treats the source identifier as available.",
       "mutate": [{"file": "verification/verus/w19_c17_steps/laws.rs", "find": "partner_step::replacement_spec(replacement, named)", "replace": "partner_step::replacement_spec(replacement, false)"}],

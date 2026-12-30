@@ -52,6 +52,16 @@
     "proof::relation::a_prefix_holds_no_more": "rust/crates/fold-persisted/src/live/relation.rs"
   },
   "controls": {
+    "a_live_write_names_no_table": {
+      "defect": "Claim that no write names a table.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "find": "forall|write: &S, list: Vec<(K, W)>| #[trigger] named.ensures((write,), list) ==> list@ == names_of_fn(named)(*write),", "replace": "forall|write: &S, list: Vec<(K, W)>| #[trigger] named.ensures((write,), list) ==> list@ == names_of_fn(named)(*write), forall|write: &S, list: Vec<(K, W)>| #[trigger] named.ensures((write,), list) ==> list@.len() == 0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "function": "total_named_projects", "category": "postcondition not satisfied"}]
+    },
+    "a_live_write_holds_no_batch": {
+      "defect": "Claim that no write holds a batch.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "find": "forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held) ==> held == model_of(batch)(*write),", "replace": "forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held) ==> held == model_of(batch)(*write), forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held) ==> held is None,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "function": "total_batch_projects", "category": "postcondition not satisfied"}]
+    },
     "a_group_lists_no_table": {
       "defect": "Claim that the writes of a group are listed under no table.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "find": "            ensures self.keys().len() == self.lists(),", "replace": "            ensures self.keys().len() == self.lists(), self.lists() == 0,"}],

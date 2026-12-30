@@ -41,6 +41,11 @@
     "proof::laws::cursor_questions_obey_eq": "verification/verus/paging/laws.rs"
   },
   "controls": {
+    "two_copies_merge_to_one": {
+      "defect": "Claim that merging any rows with themselves drops every second copy.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "find": "ensures shared(Seq::<(K, R)>::empty(), Seq::<(K, R)>::empty(), Seq::<(K, R)>::empty()),", "replace": "ensures shared(Seq::<(K, R)>::empty(), Seq::<(K, R)>::empty(), Seq::<(K, R)>::empty()), forall|rows: Seq<(K, R)>| #[trigger] shared(rows, rows, rows),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "function": "nothing_is_shared", "category": "postcondition not satisfied"}]
+    },
     "a_page_past_the_cursor_has_a_row": {
       "defect": "Claim that a page behind the cursor is never empty.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/page_merge.rs", "find": "    ensures past(rows, after, first),", "replace": "    ensures past(rows, after, first), rows.len() > 0,"}],

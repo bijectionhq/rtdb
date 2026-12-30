@@ -18,6 +18,11 @@
     "proof::laws::a_negative_zero_is_below_the_other": "verification/verus/w28_c01_steps/laws.rs"
   },
   "controls": {
+    "a_member_stands_alone": {
+      "defect": "Claim that a list of zeros has only one member.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/zeros.rs", "find": "ensures is_smaller_than(members@[at], zeros),", "replace": "ensures is_smaller_than(members@[at], zeros), members@.len() == 1,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/zeros.rs", "function": "member_decreases", "category": "postcondition not satisfied"}]
+    },
     "keys_that_tie_are_scalars": {
       "defect": "Claim that keys that tie have no members.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/order/zeros.rs", "find": "    requires order(tied_rule(rest), key_tree(a), key_tree(b)) == Order::Equal, shaped(a, left), shaped(b, right),\n    ensures one_shape(left, right, 0),", "replace": "    requires order(tied_rule(rest), key_tree(a), key_tree(b)) == Order::Equal, shaped(a, left), shaped(b, right),\n    ensures one_shape(left, right, 0), left is Scalar,"}],

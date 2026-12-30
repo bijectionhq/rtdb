@@ -25,6 +25,11 @@
     "proof::laws::no_run_serves_a_shard_twice_at_a_time": "verification/verus/due_director/laws.rs"
   },
   "controls": {
+    "all_shards_are_one": {
+      "defect": "Claim that any two shard names compare equal.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "find": "forall|a: K, b: K, c: K| #[trigger] same(a, b) && #[trigger] same(b, c) ==> same(a, c),", "replace": "forall|a: K, b: K, c: K| #[trigger] same(a, b) && #[trigger] same(b, c) ==> same(a, c), forall|a: K, b: K| #[trigger] same(a, b),"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "function": "comparison", "category": "postcondition not satisfied"}]
+    },
     "a_running_director_can_start_empty": {
       "defect": "The initial empty set of effects is claimed for a director that already started some.",
       "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "find": "        requires director.sound(), director.at_first(),", "replace": "        requires director.sound(),"}],

@@ -38,6 +38,11 @@
     "proof::laws::no_erase_is_overwritten": "verification/verus/page_chain/laws.rs"
   },
   "controls": {
+    "two_erase_versions_tie": {
+      "defect": "Claim that the versions one and two compare equal.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs", "find": "ensures obeys_cmp::<u64>(), obeys_cmp::<&u64>(), obeys_cmp_concrete_eq::<u64>(),", "replace": "ensures obeys_cmp::<u64>(), obeys_cmp::<&u64>(), obeys_cmp_concrete_eq::<u64>(), <u64 as vstd::std_specs::cmp::OrdSpec>::cmp_spec(&1, &2) is Equal,"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs", "function": "versions_are_ordered", "category": "postcondition not satisfied"}]
+    },
     "a_hidden_drop_leaves_the_schema_quiet": {
       "defect": "Claim that a changed drop stamp tells the reader of no schema event.",
       "mutate": [{"file": "verification/verus/page_chain/laws.rs", "find": "assert(!told <==> old == new && dropped == gone && same_visibility);", "replace": "assert(!told <==> old == new && same_visibility);"}],

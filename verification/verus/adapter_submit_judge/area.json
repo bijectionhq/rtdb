@@ -224,6 +224,26 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "two_debit_groups_tie": {
+      "defect": "Claim that the groups one and two compare equal.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "find": "ensures obeys_cmp::<usize>(), obeys_cmp_concrete_eq::<usize>(), key_obeys_cmp_spec::<usize>(),", "replace": "ensures obeys_cmp::<usize>(), obeys_cmp_concrete_eq::<usize>(), key_obeys_cmp_spec::<usize>(), <usize as vstd::std_specs::cmp::OrdSpec>::cmp_spec(&1, &2) is Equal,"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "function": "usize_keys", "category": "postcondition not satisfied"}]
+    },
+    "all_columns_have_one_name": {
+      "defect": "Claim that all columns have one name.",
+      "mutate": [{"file": "rust/crates/index/src/sum_coverage.rs", "find": "ensures obeys_cmp::<String>(), obeys_cmp_deep_eq::<String>(),", "replace": "ensures obeys_cmp::<String>(), obeys_cmp_deep_eq::<String>(), forall|a: String, b: String| (#[trigger] a@) == (#[trigger] b@),"}],
+      "expect": [{"file": "rust/crates/index/src/sum_coverage.rs", "function": "columns_compare", "category": "postcondition not satisfied"}]
+    },
+    "a_judged_group_has_no_history": {
+      "defect": "Claim that a judged group has no debit in its history.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "find": "                == (forall|n: int| 0 <= n < ops.len() ==> !#[trigger] overruns(ops, group, exposure, n)),\n    {\n        reveal(history);\n        let (steps, old, earlier)", "replace": "                == (forall|n: int| 0 <= n < ops.len() ==> !#[trigger] overruns(ops, group, exposure, n)), history(ops, group).len() == 0,\n    {\n        reveal(history);\n        let (steps, old, earlier)"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "function": "same_verdict", "category": "postcondition not satisfied"}]
+    },
+    "every_row_is_chosen": {
+      "defect": "Claim that a filter chooses every row.",
+      "mutate": [{"file": "rust/crates/query/src/judge/unchanged.rs", "find": "ensures tells(reads, chooses, seen_of(reads), chosen_of(chooses)),", "replace": "ensures tells(reads, chooses, seen_of(reads), chosen_of(chooses)), forall|row: R| #[trigger] chosen_of(chooses)(row),"}],
+      "expect": [{"file": "rust/crates/query/src/judge/unchanged.rs", "function": "total_tells", "category": "postcondition not satisfied"}]
+    },
     "only_the_zero_word_is_its_own": {
       "defect": "Claim that two equal words are zero.",
       "mutate": [{"file": "rust/crates/bounds/src/bound/scope.rs", "find": "        requires word(a) == word(b),\n        ensures a == b,", "replace": "        requires word(a) == word(b),\n        ensures a == b, a == 0,"}],

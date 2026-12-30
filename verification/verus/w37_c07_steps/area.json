@@ -59,6 +59,16 @@
     "proof::rows::ServedLedger::settlement": "rust/crates/served/src/served/ledger/rows.rs"
   },
   "controls": {
+    "all_served_rows_have_one_epoch": {
+      "defect": "Claim that all rows of the ledger have one epoch.",
+      "mutate": [{"file": "rust/crates/served/src/served/ledger/rows.rs", "find": "ensures #[trigger] obeys_cmp::<Index>(),", "replace": "ensures #[trigger] obeys_cmp::<Index>(), forall|a: Index, b: Index| (#[trigger] a.1) == (#[trigger] b.1),"}],
+      "expect": [{"file": "rust/crates/served/src/served/ledger/rows.rs", "function": "index_obeys_cmp", "category": "postcondition not satisfied"}]
+    },
+    "equal_served_rows_share_every_epoch": {
+      "defect": "Claim beside the equality of the ledger that all its rows have one epoch.",
+      "mutate": [{"file": "rust/crates/served/src/served/ledger/rows.rs", "find": "ensures #[trigger] obeys_cmp_concrete_eq::<Index>(),", "replace": "ensures #[trigger] obeys_cmp_concrete_eq::<Index>(), forall|a: Index, b: Index| (#[trigger] a.1) == (#[trigger] b.1),"}],
+      "expect": [{"file": "rust/crates/served/src/served/ledger/rows.rs", "function": "index_obeys_cmp_concrete_eq", "category": "postcondition not satisfied"}]
+    },
     "reset_tail_base": {
       "defect": "Construct a served tail at zero instead of the recorded segment base.",
       "mutate": [{"file": "rust/crates/served/src/served/ledger/rows.rs", "find": "tail(epoch, base, state).snapshot() == (epoch, base, state)", "replace": "tail(epoch, Lsn(0), state).snapshot() == (epoch, base, state)"}],

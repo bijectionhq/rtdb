@@ -29,6 +29,16 @@
     "proof::directory::Unsound::reason": "rust/crates/format/src/entity_history/directory.rs"
   },
   "controls": {
+    "a_history_directory_is_empty": {
+      "defect": "Claim that a directory ends where it starts.",
+      "mutate": [{"file": "rust/crates/format/src/entity_history/directory.rs", "find": "ensures self.stored() == laid_root(self), self.ends() == (self.offset as int, self.offset + self.length),", "replace": "ensures self.stored() == laid_root(self), self.ends() == (self.offset as int, self.offset + self.length), self.ends().0 == self.ends().1,"}],
+      "expect": [{"file": "rust/crates/format/src/entity_history/directory.rs", "function": "says", "category": "postcondition not satisfied"}]
+    },
+    "a_history_range_is_empty": {
+      "defect": "Claim that a range of rows ends where it starts.",
+      "mutate": [{"file": "rust/crates/format/src/entity_history/directory.rs", "find": "    pub(super) proof fn says(self)\n        ensures self.ends() == (self.offset as int, self.offset + self.length),", "replace": "    pub(super) proof fn says(self)\n        ensures self.ends() == (self.offset as int, self.offset + self.length), self.ends().0 == self.ends().1,"}],
+      "expect": [{"file": "rust/crates/format/src/entity_history/directory.rs", "function": "says", "category": "postcondition not satisfied"}]
+    },
     "reject_field_at_exact_end": {
       "defect": "Refuse a field whose last byte ends exactly at the input boundary.",
       "mutate": [{"file": "rust/crates/format/src/entity_history/directory.rs", "find": "from + width > input.len() ==> taken(input.skip(from), width) is None,", "replace": "from + width > input.len() ==> taken(input.skip(from), width) is None, from + width == input.len() ==> taken(input.skip(from), width) is None,"}],

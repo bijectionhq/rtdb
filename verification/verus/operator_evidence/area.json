@@ -13,6 +13,11 @@
     "proof::laws::a_repeated_keeper_is_refused": "verification/verus/operator_evidence/laws.rs"
   },
   "controls": {
+    "two_keeper_ids_tie": {
+      "defect": "Claim that the keeper ids one and two compare equal.",
+      "mutate": [{"file": "rust/crates/cell/src/decide/evidence_step.rs", "find": "ensures obeys_cmp::<u128>(), obeys_cmp_concrete_eq::<u128>(),", "replace": "ensures obeys_cmp::<u128>(), obeys_cmp_concrete_eq::<u128>(), <u128 as vstd::std_specs::cmp::OrdSpec>::cmp_spec(&1, &2) is Equal,"}],
+      "expect": [{"file": "rust/crates/cell/src/decide/evidence_step.rs", "function": "ids_are_plain", "category": "postcondition not satisfied"}]
+    },
     "two_keepers_are_named": {
       "defect": "The operator named two different keepers.",
       "mutate": [

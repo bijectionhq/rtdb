@@ -91,6 +91,11 @@
     "proof::laws::the_parts_come_one_by_one": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "all_events_make_one_offer": {
+      "defect": "Claim that all events make the same offer.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs", "find": "ensures reads(project, view_of(project)),", "replace": "ensures reads(project, view_of(project)), forall|one: E, other: E| #[trigger] view_of(project)(one) == #[trigger] view_of(project)(other),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs", "function": "total_project_reads", "category": "postcondition not satisfied"}]
+    },
     "every_slice_start_has_a_newer_version": {
       "defect": "Claim that a newer version always bounds the start of a slice.",
       "mutate": [{"file": "rust/crates/changes/src/changes/window_step.rs", "find": "    ensures exists|start: int| #[trigger] starts_at(history, kept, p, from, start),", "replace": "    ensures exists|start: int| #[trigger] starts_at(history, kept, p, from, start), bound is Some,"}],

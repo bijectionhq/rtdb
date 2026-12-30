@@ -54,6 +54,11 @@
     "proof::laws::a_restored_book_admits_no_earlier_turn": "verification/verus/reservation_book/laws.rs"
   },
   "controls": {
+    "two_sequences_tie": {
+      "defect": "Claim that the sequences one and two compare equal.",
+      "mutate": [{"file": "rust/crates/tx/src/reservation/book.rs", "find": "ensures obeys_cmp::<u64>(), obeys_cmp::<&u64>(), obeys_cmp_concrete_eq::<u64>(), key_obeys_cmp_spec::<u64>(),", "replace": "ensures obeys_cmp::<u64>(), obeys_cmp::<&u64>(), obeys_cmp_concrete_eq::<u64>(), key_obeys_cmp_spec::<u64>(), <u64 as vstd::std_specs::cmp::OrdSpec>::cmp_spec(&1, &2) is Equal,"}],
+      "expect": [{"file": "rust/crates/tx/src/reservation/book.rs", "function": "sequences_are_ordered", "category": "postcondition not satisfied"}]
+    },
     "a_walk_of_turns_is_empty": {
       "defect": "Claim that the walk of a reservation book lists no turn.",
       "mutate": [{"file": "rust/crates/tx/src/reservation/book.rs", "find": "    ensures walks(all, turns),", "replace": "    ensures walks(all, turns), all.len() == 0,"}],
