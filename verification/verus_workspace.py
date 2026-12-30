@@ -17,13 +17,17 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+import ctypes
 import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import sys
+import tempfile
 import tomllib
 
 GIT = "https://github.com/verus-lang/verus.git"
@@ -32,7 +36,145 @@ REVISION = "9da409bde488f7e8c74c66116249d817629f96fa"  # the release of Verus th
 BROUGHT = {("convert_case", "0.4.0")}
 PLACE = "target/verus-workspace"
 UPSTREAM = "target/verus-upstream"  # not below PLACE, where its crates would be members of that workspace
+SYNC_STATE = ".verus-sync-state.json"
 VERUS = re.compile(r'verus-lang/verus|^\s*vstd\s*[.=]|^name = "(?:vstd|verus_\w+)"', re.M)
+OFFLINE_MISS_MARKERS = (
+    "no matching package",
+    "with --offline",
+    "because --offline",
+    "in offline mode",
+    "offline mode",
+    "without network",
+    "network access",
+    "not cached",
+    "failed to load source",
+    "failed to get `",
+    "cannot fetch",
+    "attempting to make an http request",
+)
+_FICLONE = 0x40049409
+_CLONEFILE = None
+if sys.platform == "darwin":
+    try:
+        _libc = ctypes.CDLL(None)
+        if hasattr(_libc, "clonefile"):
+            _CLONEFILE = _libc.clonefile
+            _CLONEFILE.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
+            _CLONEFILE.restype = ctypes.c_int
+    except OSError:
+        _CLONEFILE = None
+
+
+def cargo_home(env: dict[str, str] | None = None) -> Path:
+    source = os.environ if env is None else env
+    if configured := source.get("CARGO_HOME"):
+        return Path(configured)
+    if home := source.get("HOME"):
+        return Path(home) / ".cargo"
+    return Path.home() / ".cargo"
+
+
+def vstd_cached(env: dict[str, str] | None = None) -> bool:
+    """Whether `$CARGO_HOME` already holds the pinned `vstd` checkout and crates registry cache."""
+    home = cargo_home(env)
+    registry = home / "registry"
+    if not any((registry / part).is_dir() for part in ("cache", "index", "src")):
+        return False
+    checkouts = home / "git" / "checkouts"
+    if not checkouts.is_dir():
+        return False
+    for repo in checkouts.glob("verus-*"):
+        if not repo.is_dir():
+            continue
+        try:
+            for entry in repo.iterdir():
+                if entry.is_dir() and len(entry.name) >= 7 and REVISION.startswith(entry.name):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def offline_enabled(env: dict[str, str] | None = None) -> bool:
+    source = os.environ if env is None else env
+    if source.get("BIJECTION_VERUS_ONLINE") == "1":
+        return False
+    return vstd_cached(source)
+
+
+def with_offline(command: list[str]) -> list[str]:
+    if "--offline" in command:
+        return list(command)
+    updated = list(command)
+    if "--locked" in updated:
+        updated.insert(updated.index("--locked") + 1, "--offline")
+    elif "--" in updated:
+        updated.insert(updated.index("--"), "--offline")
+    else:
+        updated.append("--offline")
+    return updated
+
+
+def is_offline_cache_miss(output: str) -> bool:
+    lowered = output.lower()
+    return any(marker in lowered for marker in OFFLINE_MISS_MARKERS)
+
+
+def run_cargo(command: list[str], *, cwd: Path, env: dict[str, str] | None = None,
+              offline: bool | None = None, **kwargs):
+    """Run a Cargo command with `--offline` by default when cached, falling back online once on cache miss."""
+    use_offline = offline_enabled(env) if offline is None else offline
+    run_kwargs = dict(kwargs)
+    if env is not None:
+        run_kwargs["env"] = env
+    if not use_offline:
+        return subprocess.run(command, cwd=cwd, **run_kwargs)
+    offline_cmd = with_offline(command)
+    offline_kwargs = dict(run_kwargs)
+    injected_stderr = False
+    if "stderr" not in offline_kwargs and not offline_kwargs.get("capture_output"):
+        offline_kwargs["stderr"] = subprocess.PIPE
+        offline_kwargs.setdefault("text", True)
+        injected_stderr = True
+    try:
+        result = subprocess.run(offline_cmd, cwd=cwd, **offline_kwargs)
+    except subprocess.CalledProcessError as error:
+        diagnostic = (error.stderr or "") + (error.stdout or "")
+        if isinstance(diagnostic, bytes):
+            diagnostic = diagnostic.decode("utf-8", errors="replace")
+        if is_offline_cache_miss(diagnostic):
+            return subprocess.run(command, cwd=cwd, **run_kwargs)
+        if injected_stderr and error.stderr:
+            sys.stderr.write(error.stderr if isinstance(error.stderr, str) else error.stderr.decode("utf-8", errors="replace"))
+        raise
+    if isinstance(result, subprocess.CompletedProcess) and result.returncode != 0:
+        diagnostic = (result.stderr or "") + (result.stdout or "")
+        if isinstance(diagnostic, bytes):
+            diagnostic = diagnostic.decode("utf-8", errors="replace")
+        if is_offline_cache_miss(diagnostic):
+            return subprocess.run(command, cwd=cwd, **run_kwargs)
+        if injected_stderr and result.stderr:
+            sys.stderr.write(result.stderr if isinstance(result.stderr, str) else result.stderr.decode("utf-8", errors="replace"))
+    return result
+
+
+def copy_file_cow(source: Path, target: Path) -> None:
+    """Copy a file using CoW reflink when available (`clonefile` / `FICLONE`), falling back to `shutil.copy2`."""
+    if _CLONEFILE is not None:
+        try:
+            if _CLONEFILE(os.fsencode(source), os.fsencode(target), 0) == 0:
+                return
+        except OSError:
+            pass
+    elif sys.platform.startswith("linux"):
+        try:
+            with source.open("rb") as src_fd, target.open("wb") as dst_fd:
+                fcntl.ioctl(dst_fd.fileno(), _FICLONE, src_fd.fileno())
+            shutil.copystat(source, target)
+            return
+        except OSError:
+            target.unlink(missing_ok=True)
+    shutil.copy2(source, target)
 
 
 def listed(root: Path) -> list[str]:
@@ -79,8 +221,8 @@ def taken_from_git(root: Path, rust: str) -> dict[str, dict[str, Path]]:
     lock = root / "Cargo.lock"
     if not any(source.startswith("git+") for _, _, source, _ in packages(lock.read_text())):
         return {}
-    answer = subprocess.run(["cargo", f"+{rust}", "metadata", "--locked", "--format-version", "1"], cwd=root, check=True,
-                            stdout=subprocess.PIPE, text=True)
+    answer = run_cargo(["cargo", f"+{rust}", "metadata", "--locked", "--format-version", "1"], cwd=root, check=True,
+                       stdout=subprocess.PIPE, text=True)
     return opted_from_git(json.loads(answer.stdout))
 
 
@@ -150,12 +292,38 @@ def fill_upstream(root: Path, sources: dict[str, dict[str, Path]]) -> tuple[str,
     return "".join(patches), identity.hexdigest()
 
 
+def _load_sync_state(place: Path) -> dict[str, list[int]]:
+    state_path = place / SYNC_STATE
+    if not state_path.is_file():
+        return {}
+    try:
+        data = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    files = data.get("files") if isinstance(data, dict) else None
+    return files if isinstance(files, dict) else {}
+
+
+def _save_sync_state(place: Path, files: dict[str, list[int]]) -> None:
+    state_path = place / SYNC_STATE
+    with tempfile.NamedTemporaryFile("w", dir=place, delete=False, encoding="utf-8") as out:
+        json.dump({"version": 1, "files": files}, out, separators=(",", ":"), sort_keys=True)
+        out.write("\n")
+    Path(out.name).replace(state_path)
+
+
 def fill(root: Path, place: Path, patches: str = "") -> str:
     """Bring the copy up to the checkout, with `patches` at the end of its root manifest. Returns the identity of what its
     lock file depends on."""
     identity = hashlib.sha256()
-    kept = {"Cargo.lock"}
+    kept = {"Cargo.lock", SYNC_STATE}
+    prev_state = _load_sync_state(place)
+    next_state: dict[str, list[int]] = {}
+    root_res, place_res = root.resolve(), place.resolve()
+    place_prefix = (place_res.relative_to(root_res).as_posix() + "/") if place_res.is_relative_to(root_res) and place_res != root_res else ""
     for name in sorted(listed(root)):
+        if place_prefix and name.startswith(place_prefix):
+            continue
         source, target = root / name, place / name
         if name == "Cargo.lock":
             identity.update(source.read_bytes())
@@ -169,8 +337,8 @@ def fill(root: Path, place: Path, patches: str = "") -> str:
                 target.unlink(missing_ok=True)
                 target.symlink_to(os.readlink(source))
             continue
-        content = source.read_bytes()
         if target.name == "Cargo.toml":
+            content = source.read_bytes()
             text = with_vstd(content.decode())
             if name == "Cargo.toml" and patches:
                 for section in patches.split("\n[patch."):
@@ -184,9 +352,26 @@ def fill(root: Path, place: Path, patches: str = "") -> str:
                         text = text + "\n" + hdr + "\n" + body
             content = text.encode()
             identity.update(name.encode() + b"\0" + content)
-        if not target.is_file() or target.is_symlink() or target.read_bytes() != content:
-            target.unlink(missing_ok=True)
-            target.write_bytes(content)
+            if not target.is_file() or target.is_symlink() or target.read_bytes() != content:
+                target.unlink(missing_ok=True)
+                target.write_bytes(content)
+            continue
+        src_st = source.stat()
+        if target.is_file() and not target.is_symlink():
+            dst_st = target.stat()
+            recorded = [src_st.st_size, src_st.st_mtime_ns, dst_st.st_size, dst_st.st_mtime_ns]
+            if prev_state.get(name) == recorded:
+                next_state[name] = recorded
+                continue
+            if dst_st.st_size == src_st.st_size and target.read_bytes() == source.read_bytes():
+                next_state[name] = recorded
+                continue
+        target.unlink(missing_ok=True)
+        copy_file_cow(source, target)
+        dst_st = target.stat()
+        next_state[name] = [src_st.st_size, src_st.st_mtime_ns, dst_st.st_size, dst_st.st_mtime_ns]
+    if next_state != prev_state or not (place / SYNC_STATE).is_file():
+        _save_sync_state(place, next_state)
     for folder, folders, files in os.walk(place):
         if Path(folder) == place and "target" in folders:
             folders.remove("target")
@@ -236,8 +421,8 @@ def workspace(root: Path, rust: str) -> Iterator[Path]:
             product = (root / "Cargo.lock").read_text()
             lock.write_text(product)
             # Cargo adds what is missing from the lock file and keeps the rest.
-            subprocess.run(["cargo", f"+{rust}", "metadata", "--format-version", "1"], cwd=place, check=True,
-                           stdout=subprocess.DEVNULL)
+            run_cargo(["cargo", f"+{rust}", "metadata", "--format-version", "1"], cwd=place, check=True,
+                      stdout=subprocess.DEVNULL)
             if moved := strayed(product, lock.read_text(), copied):
                 raise SystemExit("the lock file of the Verus workspace differs from the product's in " + ", ".join(moved))
             stamp.write_text(identity)

@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
@@ -204,13 +204,14 @@ def target_dir(root: Path, crate: str) -> str:
     return "target"
 
 
-def command(name: str, entry: dict, target: str, *arguments: str) -> list[str]:
+def command(name: str, entry: dict, target: str, *arguments: str, offline: bool = False) -> list[str]:
     # Never prefix with `name/`: Cargo resolves `name/feature` to a self-dev-dependency when one exists,
     # leaving the target crate's own `verus` feature off during `cargo check`.
     features = ",".join(["verus", *entry.get("features", [])])
     # `focus` proves this crate alone. Of the crates below it, it takes the exported contracts.
-    return ["cargo", f"+{RUST}", "verus", "focus", "--locked", "--package", name,
-            "--features", features, "--target-dir", target, "--", *arguments]
+    return ["cargo", f"+{RUST}", "verus", "focus", "--locked",
+            *(["--offline"] if offline else []),
+            "--package", name, "--features", features, "--target-dir", target, "--", *arguments]
 
 
 def execute(root: Path, crate: str, entry: dict, *arguments: str, solver: Solver = Solver()) -> tuple[int, str]:
@@ -219,12 +220,30 @@ def execute(root: Path, crate: str, entry: dict, *arguments: str, solver: Solver
     env = verus_env()
     target = target_dir(root, crate)
     flags = [] if "--no-verify" in arguments else solver.flags(env)
-    invocation = command(name, entry, target, *flags, *arguments)
-    subprocess.run(["cargo", f"+{RUST}", "clean", "--locked", "--package", name, "--target-dir",
-                    f"{target}/verus-partial"],  # where `focus` puts what it builds
-                   cwd=root, check=True, capture_output=True, env=env)
+    use_offline = verus_workspace.offline_enabled(env)
+    clean_cmd = ["cargo", f"+{RUST}", "clean", "--locked", "--package", name, "--target-dir",
+                 f"{target}/verus-partial"]  # where `focus` puts what it builds
+    if use_offline:
+        try:
+            subprocess.run(verus_workspace.with_offline(clean_cmd), cwd=root, check=True,
+                           capture_output=True, text=True, env=env)
+        except subprocess.CalledProcessError as error:
+            diag = (error.stderr or "") + (error.stdout or "")
+            if verus_workspace.is_offline_cache_miss(diag):
+                use_offline = False
+                subprocess.run(clean_cmd, cwd=root, check=True, capture_output=True, env=env)
+            else:
+                raise
+    else:
+        subprocess.run(clean_cmd, cwd=root, check=True, capture_output=True, env=env)
+    invocation = command(name, entry, target, *flags, *arguments, offline=use_offline)
     result = subprocess.run(invocation, cwd=root, text=True, check=False, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if (use_offline and isinstance(result.returncode, int) and result.returncode != 0
+            and isinstance(result.stdout, str) and verus_workspace.is_offline_cache_miss(result.stdout)):
+        result = subprocess.run(command(name, entry, target, *flags, *arguments, offline=False),
+                                cwd=root, text=True, check=False, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return result.returncode, result.stdout
 
 
@@ -240,23 +259,276 @@ def report_of(output: str) -> dict | None:
     return None
 
 
-def verify(root: Path, crate: str, entry: dict, required: dict, *flags: str, solver: Solver = Solver()) -> None:
+DEFAULT_RLIMIT_STEPS = (20, 40, 80)
+RLIMIT_RE = re.compile(r"resource limit \(rlimit\) exceeded", re.I)
+ERROR_HEADER_RE = re.compile(r"^error(?:\[[^\n]*\])?:\s*(.+)$", re.M)
+SPAN_PATH_RE = re.compile(r"^\s*-->\s+(.+?):\d+:\d+", re.M)
+
+
+class _VerifyFailed(SystemExit):
+    def __init__(self, message: str, report: dict | None = None, output: str = ""):
+        super().__init__(message)
+        self.report = report
+        self.output = output
+
+
+@contextmanager
+def _with_env(updates: dict[str, str]):
+    if not updates:
+        yield
+        return
+    saved = {k: os.environ.get(k) for k in updates}
+    os.environ.update(updates)
+    try:
+        yield
+    finally:
+        for k, prev in saved.items():
+            if prev is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = prev
+
+
+def rlimit_db_path(env: dict[str, str] | None = None) -> Path:
+    source = os.environ if env is None else env
+    if configured := source.get("BIJECTION_VERUS_RLIMIT_DB"):
+        return Path(configured)
+    return Path.home() / ".cache/bijection/rlimit-overrides.json"
+
+
+def rlimit_steps(env: dict[str, str] | None = None) -> list[int]:
+    source = os.environ if env is None else env
+    raw = source.get("BIJECTION_VERUS_RLIMIT_STEPS")
+    if raw is None:
+        return list(DEFAULT_RLIMIT_STEPS)
+    steps = []
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            value = int(part)
+        except ValueError:
+            raise SystemExit("BIJECTION_VERUS_RLIMIT_STEPS must be comma-separated positive integers") from None
+        if value < 1:
+            raise SystemExit("BIJECTION_VERUS_RLIMIT_STEPS must be comma-separated positive integers")
+        steps.append(value)
+    if not steps:
+        raise SystemExit("BIJECTION_VERUS_RLIMIT_STEPS must be comma-separated positive integers")
+    return steps
+
+
+def adaptive_rlimit_enabled(flag: bool | None = None, env: dict[str, str] | None = None) -> bool:
+    if flag is not None:
+        return flag
+    source = os.environ if env is None else env
+    setting = source.get("BIJECTION_VERUS_ADAPTIVE_RLIMIT")
+    if setting is None:
+        return True
+    if setting not in ("0", "1"):
+        raise SystemExit("BIJECTION_VERUS_ADAPTIVE_RLIMIT must be 0 or 1")
+    return setting == "1"
+
+
+def load_rlimit_db(path: Path | None = None) -> dict[str, dict[str, dict[str, int]]]:
+    db_path = path or rlimit_db_path()
+    if not db_path.is_file():
+        return {}
+    try:
+        data = json.loads(db_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    overrides = data.get("overrides") if isinstance(data, dict) else None
+    return overrides if isinstance(overrides, dict) else {}
+
+
+def lookup_rlimit_override(crate: str, mod: str, fn_name: str | None = None, path: Path | None = None) -> int | None:
+    mod_map = load_rlimit_db(path).get(crate, {}).get(mod, {})
+    if not isinstance(mod_map, dict) or not mod_map:
+        return None
+    if fn_name is not None:
+        val = mod_map.get(fn_name)
+        return val if isinstance(val, int) and val > 0 else None
+    vals = [v for v in mod_map.values() if isinstance(v, int) and v > 0]
+    return max(vals) if vals else None
+
+
+def save_rlimit_override(crate: str, mod: str, fn_name: str, limit: int, path: Path | None = None) -> None:
+    db_path = path or rlimit_db_path()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    overrides = load_rlimit_db(db_path)
+    crate_map = overrides.setdefault(crate, {})
+    mod_map = crate_map.setdefault(mod, {})
+    mod_map[fn_name] = limit
+    document = {"version": 1, "overrides": overrides}
+    with tempfile.NamedTemporaryFile("w", dir=db_path.parent, delete=False, encoding="utf-8") as out:
+        json.dump(document, out, indent=2, sort_keys=True)
+        out.write("\n")
+    Path(out.name).replace(db_path)
+
+
+def parse_rlimit_failures(output: str, report: dict | None) -> list[str]:
+    """Return failed Verus function names iff every non-summary error in the run is an rlimit failure."""
+    if report is None:
+        return []
+    results = report.get("verification-results")
+    if not isinstance(results, dict) or results.get("encountered-vir-error"):
+        return []
+    headers = [m.group(1).strip() for m in ERROR_HEADER_RE.finditer(output)]
+    non_summary = [h for h in headers if not h.startswith(("aborting due to", "could not compile"))]
+    if not non_summary or not all(RLIMIT_RE.search(h) for h in non_summary):
+        return []
+    failed: list[str] = []
+    seen: set[str] = set()
+    times = report.get("times-ms")
+    smt = times.get("smt") if isinstance(times, dict) else None
+    modules = smt.get("smt-run-module-times") if isinstance(smt, dict) else None
+    if isinstance(modules, list):
+        for mod in modules:
+            if not isinstance(mod, dict):
+                continue
+            for row in mod.get("function-breakdown") or []:
+                if isinstance(row, dict) and row.get("success") is False and isinstance(row.get("function"), str):
+                    owner, sep, leaf = row["function"].rpartition("::")
+                    name = owner + sep + leaf.removeprefix("_VERUS_VERIFIED_")
+                    if name not in seen:
+                        seen.add(name)
+                        failed.append(name)
+    return failed
+
+
+def merge_reports(base: dict, retry: dict) -> dict:
+    """Merge verified function rows from `retry` into `base`'s SMT module breakdown."""
+    verified_rows: dict[str, dict] = {}
+    for mod in (retry.get("times-ms") or {}).get("smt", {}).get("smt-run-module-times", []):
+        if not isinstance(mod, dict):
+            continue
+        for row in mod.get("function-breakdown") or []:
+            if isinstance(row, dict) and row.get("success") is True and isinstance(row.get("function"), str):
+                owner, sep, leaf = row["function"].rpartition("::")
+                norm = owner + sep + leaf.removeprefix("_VERUS_VERIFIED_")
+                verified_rows[norm] = dict(row)
+    if not verified_rows:
+        return base
+    replaced: set[str] = set()
+    base_mods = base.setdefault("times-ms", {}).setdefault("smt", {}).setdefault("smt-run-module-times", [])
+    for mod in base_mods:
+        if not isinstance(mod, dict):
+            continue
+        rows = mod.get("function-breakdown")
+        if not isinstance(rows, list):
+            continue
+        for idx, row in enumerate(rows):
+            if isinstance(row, dict) and isinstance(row.get("function"), str):
+                owner, sep, leaf = row["function"].rpartition("::")
+                norm = owner + sep + leaf.removeprefix("_VERUS_VERIFIED_")
+                if norm in verified_rows:
+                    rows[idx] = verified_rows[norm]
+                    replaced.add(norm)
+    extra = [row for name, row in verified_rows.items() if name not in replaced]
+    if extra:
+        if base_mods and isinstance(base_mods[0], dict) and isinstance(base_mods[0].get("function-breakdown"), list):
+            base_mods[0]["function-breakdown"].extend(extra)
+        else:
+            base_mods.append({"function-breakdown": extra})
+    return base
+
+
+def _preapplied_rlimit_flags(crate: str, flags: tuple[str, ...]) -> tuple[str, ...]:
+    if "--rlimit" in flags:
+        return flags
+    mod: str | None = None
+    fn_name: str | None = None
+    i = 0
+    while i < len(flags):
+        if flags[i] == "--verify-only-module" and i + 1 < len(flags):
+            mod = flags[i + 1]
+            i += 2
+        elif flags[i] == "--verify-root":
+            mod = ""
+            i += 1
+        elif flags[i] == "--verify-function" and i + 1 < len(flags):
+            fn_name = flags[i + 1]
+            i += 2
+        else:
+            i += 1
+    if mod is None:
+        return flags
+    override = lookup_rlimit_override(crate, mod, fn_name)
+    return (*flags, "--rlimit", str(override)) if override is not None else flags
+
+
+def _module_for_function(crate: str, library: str, fn_name: str, required: dict[str, str]) -> str:
+    if fn_name in required:
+        return module_path_of(crate, required[fn_name])
+    tail = fn_name.removeprefix(library + "::")
+    if "::" in tail:
+        return tail.rpartition("::")[0]
+    return ""
+
+
+def verify(root: Path, crate: str, entry: dict, required: dict, *flags: str, solver: Solver = Solver(),
+           adaptive_rlimit: bool | None = None) -> dict:
+    effective_flags = _preapplied_rlimit_flags(crate, flags)
     status, output = execute(root, crate, entry, "--output-json", "--time-expanded", "--multiple-errors", "5",
-                             *flags, solver=solver)
+                             *effective_flags, solver=solver)
     print(output, end="")
     report = report_of("\n" + output)
     if report is None:
-        raise SystemExit(f"{crate}: the run left no report, so nothing is verified")
+        raise _VerifyFailed(f"{crate}: the run left no report, so nothing is verified", None, output)
     if status or not report["verification-results"].get("success"):
-        raise SystemExit(f"{crate}: Verus refused the crate")
+        if adaptive_rlimit_enabled(adaptive_rlimit):
+            rlimit_failed = parse_rlimit_failures(output, report)
+            if rlimit_failed:
+                library = manifest(root, crate)["package"]["name"].replace("-", "_")
+                steps = rlimit_steps()
+                recovered = 0
+                for fn_name in rlimit_failed:
+                    mod = _module_for_function(crate, library, fn_name, required)
+                    leaf = fn_name.rpartition("::")[2]
+                    fn_passed = False
+                    for idx, limit in enumerate(steps):
+                        is_final = idx == len(steps) - 1
+                        retry_flags = focus(mod) + ("--verify-function", leaf, "--rlimit", str(limit))
+                        with _with_env({"BIJECTION_Z3_HEDGE": "1"} if is_final else {}):
+                            r_status, r_output = execute(
+                                root, crate, entry, "--output-json", "--time-expanded", "--multiple-errors", "5",
+                                *retry_flags, solver=solver)
+                        print(r_output, end="")
+                        r_report = report_of("\n" + r_output)
+                        if r_status == 0 and r_report and r_report["verification-results"].get("success"):
+                            merge_reports(report, r_report)
+                            save_rlimit_override(crate, mod, leaf, limit)
+                            fn_passed = True
+                            break
+                    if fn_passed:
+                        recovered += 1
+                if recovered == len(rlimit_failed):
+                    report["verification-results"]["success"] = True
+                    report["verification-results"]["errors"] = 0
+                    status = 0
+        if status or not report["verification-results"].get("success"):
+            raise _VerifyFailed(f"{crate}: Verus refused the crate", report, output)
     try:
         require_verified_functions(report, required, crate)
     except ValueError as missing:
-        raise SystemExit(str(missing)) from None
+        raise _VerifyFailed(str(missing), report, output) from None
     print(f"{crate}: {len(required)} required functions verified")
+    return report
 
 
+SCHEMA = 6
+SUPPORTED_SCHEMAS = (0, 2, 3, 4, 5, 6)
 WORD = re.compile(r"[A-Za-z0-9_]+")
+IDENT_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+RUST_KEYWORDS = frozenset({
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "false",
+    "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return",
+    "self", "Self", "static", "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while",
+    "spec", "proof", "exec", "open", "closed", "broadcast", "tracked", "ghost", "requires", "ensures",
+    "recommends", "decreases", "invariant", "assert", "assume", "forall", "exists", "by", "via", "when",
+    "uninterp", "axiom", "verus",
+})
 RAW = re.compile(r'(?<![A-Za-z0-9_])[bc]?r(#*)"')
 QUOTE = re.compile(r'''(?<![A-Za-z0-9_])(?:[bc]"|b')|"|'(?=\\|[^']')''')
 CLOSE = {"(": ")", "[": "]", "{": "}"}
@@ -409,7 +681,7 @@ def normalize_private_uses(tokens: list[str]) -> list[str]:
     return result
 
 
-def live_tokens(source: str, *, schema=5) -> list[str]:
+def live_tokens(source: str, *, schema=SCHEMA) -> list[str]:
     tokens = rust_tokens(source)
     pairs = brackets(tokens)
     live = []
@@ -430,7 +702,7 @@ def live_tokens(source: str, *, schema=5) -> list[str]:
         else:
             i = pairs[i] + 1 if tokens[i] == "{" else i + 1
     # Outer attributes separate import runs even when the attribute itself is ignored.
-    return strip_ignored_rust_attrs(normalize_private_uses(live)) if schema == 5 else live
+    return strip_ignored_rust_attrs(normalize_private_uses(live)) if schema >= 5 else live
 
 
 KEEP = {"const", "spec", "proof", "open", "closed", "broadcast", "uninterp", "tracked"}
@@ -606,7 +878,328 @@ def item_digest(value) -> str:
     return sha(json.dumps(value, separators=(",", ":")).encode())
 
 
-def index_module(mod: str, files: dict[str, list[str]], *, schema=5) -> ModuleIndex:
+def ident_tokens(tokens: list[str]) -> frozenset[str]:
+    return frozenset(tok for tok in tokens if IDENT_WORD.fullmatch(tok) and tok not in RUST_KEYWORDS)
+
+
+def _use_bound_names(tokens: list[str]) -> frozenset[str]:
+    if not tokens or "*" in tokens:
+        return frozenset()
+    bound: set[str] = set()
+    n = len(tokens)
+    for i, tok in enumerate(tokens):
+        if tok == "as" and i + 1 < n and IDENT_WORD.fullmatch(tokens[i + 1]):
+            if tokens[i + 1] != "_":
+                bound.add(tokens[i + 1])
+            continue
+        if IDENT_WORD.fullmatch(tok) and tok not in ("as", "crate", "super"):
+            if i > 0 and tokens[i - 1] == "as":
+                continue
+            nxt = tokens[i + 1] if i + 1 < n else ""
+            if nxt in ("", ",", "}"):
+                if tok == "self":
+                    # `foo::{self}` binds `foo`.
+                    j = i - 1
+                    while j >= 0 and tokens[j] in ("{", ",", " "):
+                        j -= 1
+                    if j >= 2 and tokens[j - 1:j + 1] == [":", ":"] and IDENT_WORD.fullmatch(tokens[j - 2]):
+                        bound.add(tokens[j - 2])
+                elif tok != "_":
+                    bound.add(tok)
+    return frozenset(bound)
+
+
+def _enum_variant_names(tokens: list[str], pairs: dict[int, int], brace: int) -> frozenset[str]:
+    variants: set[str] = set()
+    stop = pairs[brace]
+    i = brace + 1
+    while i < stop:
+        while i < stop and tokens[i:i + 2] == ["#", "["] and (i + 1) in pairs:
+            i = pairs[i + 1] + 1
+        if i < stop and IDENT_WORD.fullmatch(tokens[i]):
+            variants.add(tokens[i])
+            i += 1
+        while i < stop and tokens[i] != ",":
+            i = pairs[i] + 1 if i in pairs and tokens[i] in CLOSE else i + 1
+        if i < stop and tokens[i] == ",":
+            i += 1
+    return frozenset(variants)
+
+
+def _partition_dep_items(tokens: list[str], pairs: dict[int, int], start: int, stop: int, prefix: str,
+                         ambient: list[tuple[str, list[str]]],
+                         named: list[tuple[str, frozenset[str], list[str]]],
+                         amb_counter: Counter, named_counter: Counter) -> None:
+    def add_ambient(item_toks: list[str]) -> None:
+        idx = amb_counter[prefix]
+        amb_counter[prefix] += 1
+        ambient.append((f"{prefix}ambient#{idx}", item_toks))
+
+    def add_named(base_key: str, syms: frozenset[str], item_toks: list[str]) -> None:
+        c = named_counter[base_key]
+        named_counter[base_key] += 1
+        named.append((base_key if c == 0 else f"{base_key}#{c}", syms, item_toks))
+
+    i = start
+    while i < stop:
+        if tokens[i:i + 3] == ["#", "!", "["] and (i + 2) in pairs:
+            end = pairs[i + 2] + 1
+            add_ambient(tokens[i:end])
+            i = end
+            continue
+        item_start = i
+        attr_words: set[str] = set()
+        while i < stop and tokens[i:i + 2] == ["#", "["] and (i + 1) in pairs:
+            end = pairs[i + 1] + 1
+            attr_words.update(tokens[i + 2:end - 1])
+            i = end
+        if i >= stop:
+            add_ambient(tokens[item_start:stop])
+            break
+        if (tokens[i] in ("verus", "verus_") and i + 2 < stop and tokens[i + 1] == "!"
+                and tokens[i + 2] in CLOSE and (i + 2) in pairs):
+            if item_start < i:
+                add_ambient(tokens[item_start:i])
+            _partition_dep_items(tokens, pairs, i + 3, pairs[i + 2], prefix, ambient, named, amb_counter, named_counter)
+            i = pairs[i + 2] + 1
+            continue
+        if (tokens[i] == "macro_rules" and i + 3 < stop and tokens[i + 1] == "!"
+                and tokens[i + 3] in CLOSE and (i + 3) in pairs):
+            end = pairs[i + 3] + 1
+            if end < stop and tokens[end] == ";":
+                end += 1
+            add_ambient(tokens[item_start:end])
+            i = end
+            continue
+        qualifiers: set[str] = set()
+        k = i
+        while k < stop:
+            tok = tokens[k]
+            if tok == "pub":
+                qualifiers.add("pub")
+                k += 1
+                if k < stop and tokens[k] == "(" and k in pairs:
+                    k = pairs[k] + 1
+            elif tok in ("async", "unsafe", "default", "auto", "open", "closed", "spec", "proof",
+                         "exec", "broadcast", "uninterp", "tracked", "ghost", "axiom", "safe"):
+                qualifiers.add(tok)
+                k += 1
+            elif tok == "extern":
+                qualifiers.add("extern")
+                k += 1
+                if k < stop and tokens[k].startswith('"'):
+                    k += 1
+            elif tok == "const":
+                if k + 1 < stop and tokens[k + 1] in ("fn", "unsafe", "extern", "async"):
+                    qualifiers.add("const")
+                    k += 1
+                else:
+                    break
+            else:
+                break
+        if k >= stop:
+            add_ambient(tokens[item_start:stop])
+            break
+        kw = tokens[k]
+        force_ambient = bool(
+            ("broadcast" in qualifiers)
+            or ("axiom" in qualifiers)
+            or (attr_words & {"broadcast", "broadcast_forall", "macro_export",
+                              "proc_macro", "proc_macro_derive", "proc_macro_attribute", "global_allocator"})
+        )
+        if kw == "mod" and k + 1 < stop and IDENT_WORD.fullmatch(tokens[k + 1]):
+            mod_name = tokens[k + 1]
+            m = k + 2
+            if m < stop and tokens[m] == "{" and m in pairs:
+                if item_start < k:
+                    add_ambient(tokens[item_start:k] + ["mod", mod_name])
+                _partition_dep_items(tokens, pairs, m + 1, pairs[m], f"{prefix}{mod_name}::",
+                                     ambient, named, amb_counter, named_counter)
+                i = pairs[m] + 1
+                continue
+            while m < stop and tokens[m] != ";":
+                m = pairs[m] + 1 if m in pairs and tokens[m] in CLOSE else m + 1
+            end = min(stop, m + 1)
+            add_ambient(tokens[item_start:end])
+            i = max(end, i + 1)
+            continue
+        if kw == "use":
+            m = k + 1
+            while m < stop and tokens[m] != ";":
+                m = pairs[m] + 1 if m in pairs and tokens[m] in CLOSE else m + 1
+            end = min(stop, m + 1)
+            if "pub" in qualifiers or force_ambient:
+                add_ambient(tokens[item_start:end])
+            else:
+                bound = _use_bound_names(tokens[k + 1:m])
+                if not bound:
+                    add_ambient(tokens[item_start:end])
+                else:
+                    add_named(f"{prefix}use:{','.join(sorted(bound))}", bound, tokens[item_start:end])
+            i = max(end, i + 1)
+            continue
+        if kw == "fn" and k + 1 < stop and IDENT_WORD.fullmatch(tokens[k + 1]):
+            fn_name = tokens[k + 1]
+            opening = body_start(tokens, pairs, k)
+            if opening is not None and opening < stop and opening in pairs:
+                end = pairs[opening] + 1
+            else:
+                m = k + 2
+                while m < stop and tokens[m] != ";":
+                    m = pairs[m] + 1 if m in pairs and tokens[m] in CLOSE else m + 1
+                end = min(stop, m + 1)
+            if force_ambient:
+                add_ambient(tokens[item_start:end])
+            else:
+                add_named(f"{prefix}fn:{fn_name}", frozenset({fn_name}), tokens[item_start:end])
+            i = max(end, i + 1)
+            continue
+        if kw in ("struct", "enum", "union", "type", "const", "static") and k + 1 < stop and IDENT_WORD.fullmatch(tokens[k + 1]):
+            name = tokens[k + 1]
+            brace_idx = None
+            m = k + 2
+            end = stop
+            while m < stop:
+                if tokens[m] == ";":
+                    end = m + 1
+                    break
+                if tokens[m] == "{" and m in pairs and kw in ("struct", "enum", "union"):
+                    brace_idx = m
+                    end = pairs[m] + 1
+                    break
+                m = pairs[m] + 1 if m in pairs and tokens[m] in CLOSE else m + 1
+            syms = {name}
+            if kw == "enum" and brace_idx is not None:
+                syms |= _enum_variant_names(tokens, pairs, brace_idx)
+            if force_ambient:
+                add_ambient(tokens[item_start:end])
+            else:
+                add_named(f"{prefix}{kw}:{name}", frozenset(syms), tokens[item_start:end])
+            i = max(end, i + 1)
+            continue
+        if kw in ("trait", "impl"):
+            m = k + 1
+            end = stop
+            while m < stop:
+                if tokens[m] == ";":
+                    end = m + 1
+                    break
+                if tokens[m] == "{" and m in pairs:
+                    end = pairs[m] + 1
+                    break
+                m = pairs[m] + 1 if m in pairs and tokens[m] in CLOSE else m + 1
+            add_ambient(tokens[item_start:end])
+            i = max(end, i + 1)
+            continue
+        if kw == "{" and k in pairs:
+            end = pairs[k] + 1
+            add_ambient(tokens[item_start:end])
+            i = max(end, i + 1)
+            continue
+        # Macro invocation or other unrecognized top-level item -> ambient
+        m = k
+        end = stop
+        while m < stop:
+            if tokens[m] == ";":
+                end = m + 1
+                break
+            if tokens[m] == "!" and m + 1 < stop and tokens[m + 1] in CLOSE and (m + 1) in pairs:
+                end = pairs[m + 1] + 1
+                if end < stop and tokens[end] == ";":
+                    end += 1
+                break
+            if tokens[m] == "{" and m in pairs:
+                end = pairs[m] + 1
+                break
+            m = pairs[m] + 1 if m in pairs and tokens[m] in CLOSE else m + 1
+        add_ambient(tokens[item_start:end])
+        i = max(end, i + 1)
+
+
+def dep_file_items(tokens: list[str]) -> tuple[list[tuple[str, list[str]]], list[tuple[str, frozenset[str], list[str]]]]:
+    """Partition dependency file interface tokens into ambient items and standalone named items."""
+    pairs = brackets(tokens)
+    if not pairs and any(tok in CLOSE or tok in CLOSE.values() for tok in tokens):
+        return [("ambient#raw", tokens)], []
+    ambient: list[tuple[str, list[str]]] = []
+    named: list[tuple[str, frozenset[str], list[str]]] = []
+    _partition_dep_items(tokens, pairs, 0, len(tokens), "", ambient, named, Counter(), Counter())
+    return ambient, named
+
+
+def _parsed_dep_v6(root: Path, dep: str, cache: dict):
+    key = ("v6_dep", dep)
+    if key in cache:
+        return cache[key]
+    ambient_entries: list[tuple[str, str, str, frozenset[str]]] = []
+    named_entries: list[tuple[str, str, frozenset[str], str, frozenset[str]]] = []
+    by_sym: dict[str, list[int]] = defaultdict(list)
+    for file in visible_files(root, dep):
+        path = root / file
+        if path.name == "Cargo.toml" or (path.name == "build.rs" and (path.parent / "Cargo.toml").is_file()):
+            raw = sha(path.read_bytes().replace(b"\r\n", b"\n"))
+            ambient_entries.append((file, "manifest", raw, frozenset()))
+            continue
+        live = live_tokens(path.read_bytes().decode(), schema=6)
+        dep_toks = interface_tokens(live, dependency=True)
+        amb, nam = dep_file_items(dep_toks)
+        for item_key, toks in amb:
+            ambient_entries.append((file, item_key, sha("\x1f".join(toks).encode()), ident_tokens(toks)))
+        for item_key, syms, toks in nam:
+            idx = len(named_entries)
+            named_entries.append((file, item_key, syms, sha("\x1f".join(toks).encode()), ident_tokens(toks)))
+            for sym in syms:
+                by_sym[sym].append(idx)
+    parsed = (ambient_entries, named_entries, by_sym)
+    cache[key] = parsed
+    return parsed
+
+
+def referenced_dep_digests(root: Path, own_tokens: dict[Path, list[str]], dep_list: list[str],
+                           cache: dict) -> tuple[list, dict[str, list[str]]]:
+    """Schema v6 dependency digests: hash ambient items plus only transitively referenced named items."""
+    needed: set[str] = set()
+    for toks in own_tokens.values():
+        needed.update(ident_tokens(toks))
+    dep_parsed = {dep: _parsed_dep_v6(root, dep, cache) for dep in dep_list}
+    for ambient_entries, _, _ in dep_parsed.values():
+        for _, _, _, idents in ambient_entries:
+            needed.update(idents)
+    included: dict[str, set[int]] = {dep: set() for dep in dep_list}
+    frontier = set(needed)
+    while frontier:
+        next_frontier: set[str] = set()
+        for dep in dep_list:
+            _, named_entries, by_sym = dep_parsed[dep]
+            dep_inc = included[dep]
+            for ident in frontier:
+                for idx in by_sym.get(ident, ()):
+                    if idx not in dep_inc:
+                        dep_inc.add(idx)
+                        new_idents = named_entries[idx][4] - needed
+                        if new_idents:
+                            needed.update(new_idents)
+                            next_frontier.update(new_idents)
+        frontier = next_frontier
+    deps_hash_input = []
+    used_deps: dict[str, list[str]] = {}
+    for dep in dep_list:
+        ambient_entries, named_entries, _ = dep_parsed[dep]
+        items = [(file, item_key, item_sha) for file, item_key, item_sha, _ in ambient_entries]
+        syms_used: set[str] = set()
+        for idx in sorted(included[dep]):
+            file, item_key, syms, item_sha, _ = named_entries[idx]
+            items.append((file, item_key, item_sha))
+            syms_used.update(syms)
+        items.sort()
+        deps_hash_input.append([dep, compact(items)])
+        if syms_used:
+            used_deps[dep] = sorted(syms_used)
+    return deps_hash_input, used_deps
+
+
+def index_module(mod: str, files: dict[str, list[str]], *, schema=SCHEMA) -> ModuleIndex:
+    version = 5 if schema >= 5 else max(4, schema)
     interfaces, bodies, safe, kinds, counts = [], {}, set(), {}, Counter()
     for file, tokens in sorted(files.items()):
         pairs = brackets(tokens)
@@ -630,13 +1223,13 @@ def index_module(mod: str, files: dict[str, list[str]], *, schema=5) -> ModuleIn
                 kinds[key] = kind
                 closing = pairs[opening]
                 body = tokens[opening:closing + 1]
-                bodies[key] = item_digest([schema, kind, body])
+                bodies[key] = item_digest([version, kind, body])
                 if modes | attrs <= {"proof"}:
                     safe.add(key)
                     kept.extend(tokens[start:opening + 1])
                     start = closing
         interfaces.append([file, sha("\x1f".join(kept + tokens[start:]).encode())])
-    return ModuleIndex(item_digest([schema, mod, interfaces]), bodies, safe, kinds, any(n > 1 for n in counts.values()))
+    return ModuleIndex(item_digest([version, mod, interfaces]), bodies, safe, kinds, any(n > 1 for n in counts.values()))
 
 
 def module_index(root: Path, crate: str, mod: str, files: list[str] | None = None) -> ModuleIndex:
@@ -656,7 +1249,7 @@ def module_fn_bodies(root: Path, crate: str, mod: str, files: list[str] | None =
     return index.bodies, index.kinds, index.ambiguous
 
 
-def file_digests(file: Path, *, tokens=None, schema=5) -> tuple[str, str, str]:
+def file_digests(file: Path, *, tokens=None, schema=SCHEMA) -> tuple[str, str, str]:
     """Body, defining crate interface and downstream interface, from one read."""
     data = file.read_bytes().replace(b"\r\n", b"\n")
     if file.name == "Cargo.toml" or (file.name == "build.rs" and (file.parent / "Cargo.toml").is_file()):
@@ -682,7 +1275,7 @@ def dep_interface_digest(file: Path) -> str:
 
 
 def module_path_of(crate: str, file: str) -> str:
-    rel = Path(file).relative_to(crate, "src").as_posix()
+    rel = Path(file).relative_to(Path(crate) / "src").as_posix()
     if rel in ("lib.rs", "main.rs"):
         return ""
     return rel.removesuffix(".rs").removesuffix("/mod").replace("/", "::")
@@ -726,28 +1319,33 @@ def dependencies(root: Path, crate: str) -> list[str]:
     return sorted(seen - {crate})
 
 
-def module_body_digest(root: Path, crate: str, mod: str, files: list[str], *, bodies=None, schema=5) -> str:
+def module_body_digest(root: Path, crate: str, mod: str, files: list[str], *, bodies=None, schema=SCHEMA) -> str:
     if bodies is None:
         bodies = {file: file_digests(root / file, schema=schema)[0] for file in files}
-    return compact([5 if schema == 5 else 2, mod, [[file, bodies[file]] for file in sorted(files)]])
+    return compact([5 if schema >= 5 else 2, mod, [[file, bodies[file]] for file in sorted(files)]])
 
 
 class Snapshot:
     """One checkout read, sharing file digests across the census's overlapping dependency closures."""
 
-    def __init__(self, root: Path, crate: str, cache=None, *, schema=5):
+    def __init__(self, root: Path, crate: str, cache=None, *, schema=SCHEMA):
         cache = {} if cache is None else cache
 
         tokens = {}
         own = {file: file_digests(root / file, tokens=tokens, schema=schema) for file in visible_files(root, crate)}
         cache[schema, crate] = own
-        deps = []
-        for dep in dependencies(root, crate):
-            if (schema, dep) not in cache:
-                cache[schema, dep] = {file: file_digests(root / file, schema=schema)
-                                      for file in visible_files(root, dep)}
-            deps.append([dep, [[file, digests[1 if schema == 2 else 2]]
-                               for file, digests in cache[schema, dep].items()]])
+        dep_list = dependencies(root, crate)
+        self.used_deps: dict[str, list[str]] = {}
+        if schema >= 6:
+            deps, self.used_deps = referenced_dep_digests(root, tokens, dep_list, cache)
+        else:
+            deps = []
+            for dep in dep_list:
+                if (schema, dep) not in cache:
+                    cache[schema, dep] = {file: file_digests(root / file, schema=schema)
+                                          for file in visible_files(root, dep)}
+                deps.append([dep, [[file, digests[1 if schema == 2 else 2]]
+                                   for file, digests in cache[schema, dep].items()]])
         interfaces = [[file, digests[1]] for file, digests in own.items()]
         self.interface = compact([3 if schema == 4 else schema, interfaces, deps, []])
         self.bodies = {file: digests[0] for file, digests in own.items()}
@@ -763,7 +1361,7 @@ class Snapshot:
         self.proof_interface = item_digest([schema, inputs, module_interfaces, deps])
         self.modules = {mod: module_body_digest(root, crate, mod, files, bodies=self.bodies, schema=schema)
                         for mod, files in sorted(groups.items())}
-        self.source = compact([5 if schema == 5 else 2, self.interface, list(self.modules.items())])
+        self.source = compact([5 if schema >= 5 else 2, self.interface, list(self.modules.items())])
 
 
 def crate_interface_digest(root: Path, crate: str) -> str:
@@ -858,19 +1456,20 @@ def recorded(root: Path, path: Path) -> dict[str, tuple[frozenset[tuple[str, int
     document = json.loads(path.read_text())
     cache = {}
     found = {}
-    schema = document.get("schema")
-    for crate, run in document["crates"].items():
+    doc_schema = document.get("schema", 0)
+    for crate, run in document.get("crates", {}).items():
         fresh = set()
         modules = run.get("modules")
-        if schema in (2, 3, 4, 5) and modules and (root / crate / "Cargo.toml").is_file():
-            current = Snapshot(root, crate, cache, schema=schema)
-            if run.get("interface") == current.interface or (schema >= 4 and matching_interface(current, run)):
+        crate_schema = run.get("_legacy_schema", doc_schema)
+        if crate_schema in (2, 3, 4, 5, 6) and modules and (root / crate / "Cargo.toml").is_file():
+            current = Snapshot(root, crate, cache, schema=crate_schema)
+            if run.get("interface") == current.interface or (crate_schema >= 4 and matching_interface(current, run)):
                 for mod, item in modules.items():
                     if mod not in current.modules:
                         continue
                     if item.get("body") == current.modules[mod]:
                         fresh.update(locations(item["functions"]))
-                    elif schema >= 4 and (dirty := dirty_functions(current.indexes[mod], item)):
+                    elif crate_schema >= 4 and (dirty := dirty_functions(current.indexes[mod], item)):
                         changed = {function_id(key) for key in dirty}
                         for file, lines in item["functions"].items():
                             live = declaration_lines(mutants.Source(file, (root / file).read_text()))
@@ -878,15 +1477,25 @@ def recorded(root: Path, path: Path) -> dict[str, tuple[frozenset[tuple[str, int
                                 leaf = name.rpartition("::")[2]
                                 if (file, leaf) not in changed and leaf in live:
                                     fresh.add((file, live[leaf]))
-        found[crate] = frozenset(fresh), len(locations(run["functions"])) - len(fresh)
+        found[crate] = frozenset(fresh), len(locations(run.get("functions", {}))) - len(fresh)
     return found
 
 
 def records(path: Path) -> dict:
     if path.is_file():
         document = json.loads(path.read_text())
-        if document.get("schema") in (2, 3, 4, 5):
-            return document["crates"]
+        doc_schema = document.get("schema", 0)
+        if doc_schema in SUPPORTED_SCHEMAS:
+            crates = document.get("crates", {})
+            if doc_schema < SCHEMA:
+                preserved = {}
+                for crate, run in crates.items():
+                    if isinstance(run, dict):
+                        entry = dict(run)
+                        entry.setdefault("_legacy_schema", doc_schema)
+                        preserved[crate] = entry
+                return preserved
+            return crates
     return {}
 
 
@@ -908,13 +1517,16 @@ def record(root: Path, crate: str, current: Snapshot, version: str, modules: dic
                               capture_output=True, check=True).stdout.strip()
     functions = {file: lines for item in modules.values() for file, lines in item["functions"].items()}
     crates = records(path)
-    crates[crate] = {"revision": revision, "verus": version, "source": current.source,
-                     "interface": current.interface, "proof_interface": current.proof_interface,
-                     "modules": modules, "functions": functions,
-                     "controls": controls}
+    entry_record = {"revision": revision, "verus": version, "source": current.source,
+                    "interface": current.interface, "proof_interface": current.proof_interface,
+                    "modules": modules, "functions": functions,
+                    "controls": controls}
+    if current.used_deps:
+        entry_record["used_deps"] = current.used_deps
+    crates[crate] = entry_record
     document = {
         "$comment": "Written by in_place.py after a run whose report named each of these functions. Never edit it.",
-        "schema": 5, "crates": dict(sorted(crates.items()))}
+        "schema": SCHEMA, "crates": dict(sorted(crates.items()))}
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as out:
         json.dump(document, out, indent=2, ensure_ascii=False)
         out.write("\n")
@@ -970,8 +1582,89 @@ def focused_contracts(whole, contracts, selection):
     return selected
 
 
+def passing_modules_from_report(report: dict | None, required_by_mod: dict[str, dict[str, str]],
+                                output: str = "", library: str = "") -> set[str]:
+    """Modules whose required functions all have solver evidence and zero failures in that module."""
+    if not isinstance(report, dict):
+        return set()
+    results = report.get("verification-results")
+    if not isinstance(results, dict) or results.get("encountered-vir-error"):
+        return set()
+    verified_fns: set[str] = set()
+    failed_fns: set[str] = set()
+    failed_smt_modules: set[str] = set()
+    times = report.get("times-ms")
+    smt = times.get("smt") if isinstance(times, dict) else None
+    smt_modules = smt.get("smt-run-module-times") if isinstance(smt, dict) else None
+    if isinstance(smt_modules, list):
+        for mod_entry in smt_modules:
+            if not isinstance(mod_entry, dict):
+                continue
+            mod_failed = False
+            for row in mod_entry.get("function-breakdown") or []:
+                if not isinstance(row, dict) or not isinstance(row.get("function"), str):
+                    continue
+                owner, sep, leaf = row["function"].rpartition("::")
+                names = {row["function"], owner + sep + leaf.removeprefix("_VERUS_VERIFIED_")}
+                if row.get("success") is True and row.get("mode:") in ("exec", "proof"):
+                    verified_fns.update(names)
+                elif row.get("success") is False:
+                    failed_fns.update(names)
+                    mod_failed = True
+            if mod_failed and isinstance(mod_entry.get("module"), str):
+                failed_smt_modules.add(mod_entry["module"])
+    error_files: set[str] = set()
+    for block in re.split(r"(?m)^error(?:\[[^\n]*\])?: ", output)[1:]:
+        for match in SPAN_PATH_RE.finditer(block):
+            error_files.add(match.group(1).strip())
+    other_mods = {m for m in required_by_mod if m}
+    passed: set[str] = set()
+    for mod, contracts in required_by_mod.items():
+        if not contracts:
+            continue
+        if not (contracts.keys() <= verified_fns):
+            continue
+        if not contracts.keys().isdisjoint(failed_fns):
+            continue
+        if mod in failed_smt_modules or (library and f"{library}::{mod}" in failed_smt_modules):
+            continue
+        if library:
+            if mod:
+                prefix = f"{library}::{mod}::"
+                if any(fn.startswith(prefix) for fn in failed_fns):
+                    continue
+            else:
+                if any(fn.startswith(f"{library}::")
+                       and not any(fn.startswith(f"{library}::{other}::") for other in other_mods)
+                       for fn in failed_fns):
+                    continue
+        mod_files = set(contracts.values())
+        if any(err_file == mf or err_file.endswith("/" + mf) for err_file in error_files for mf in mod_files):
+            continue
+        passed.add(mod)
+    return passed
+
+
+def _build_module_records(root: Path, crate: str, entry: dict, current: Snapshot,
+                          required: dict[str, dict[str, str]], selected_mods: set[str] | None = None) -> dict:
+    modules = {}
+    named = places(root, crate, entry, current)
+    for mod in sorted(required):
+        if selected_mods is not None and mod not in selected_mods:
+            continue
+        files = set(required[mod].values())
+        index = current.indexes[mod]
+        modules[mod] = {"body": current.modules[mod], "mod_interface": index.interface,
+                        "fn_bodies": index.bodies,
+                        "functions": {file: lines for file, lines in named.items() if file in files}}
+        if index.ambiguous:
+            modules[mod]["fn_granular"] = False
+    return modules
+
+
 def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, controls=None, path=VERIFIED,
-          solver: Solver = Solver(), batch_size=1) -> int:
+          solver: Solver = Solver(), batch_size=1, adaptive_rlimit: bool | None = None,
+          keep_passing_modules: bool = True) -> int:
     current = Snapshot(root, crate)
     before = records(path).get(crate, {})
     required = {}
@@ -1003,13 +1696,28 @@ def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, contro
     pending = [name for name in controls or () if name not in cached]
     if not dirty and not pending:
         return 0
+    library = manifest(root, crate)["package"]["name"].replace("-", "_")
     with verus_workspace.workspace(root, RUST) as tree:
         if crate_source_digest(root, crate) != current.source:
             raise SystemExit(f"{crate} changed while copying the workspace")
         if whole_crate:
-            verify(tree, crate, entry, entry["required"], solver=solver)
+            try:
+                verify(tree, crate, entry, entry["required"], solver=solver, adaptive_rlimit=adaptive_rlimit)
+            except _VerifyFailed as failure:
+                if keep_passing_modules:
+                    passed_mods = passing_modules_from_report(failure.report, required, failure.output, library)
+                    if passed_mods:
+                        partial = _build_module_records(root, crate, entry, current, required, passed_mods)
+                        record(root, crate, current, version, partial, cached, path)
+                        print(f"{crate}: checkpointed {len(passed_mods)} passing module(s); "
+                              f"{len(required) - len(passed_mods)} module(s) still failing")
+                        return 1
+                raise
         elif dirty:
             homes = {}
+            already_fresh = set(required) - set(dirty)
+            newly_passed: set[str] = set()
+            first_failure: _VerifyFailed | None = None
             for mod in dirty:
                 # The digest uses filesystem paths. Verus follows Rust's #[path] overrides.
                 selected = focused.get(mod)
@@ -1022,18 +1730,29 @@ def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, contro
                     if selected:
                         flags += ("--verify-function", name.rpartition("::")[2])
                     by_home.setdefault(flags, {})[name] = file
+                mod_ok = True
                 for flags, contracts in by_home.items():
-                    verify(tree, crate, entry, contracts, *flags, solver=solver)
-        modules = {}
-        named = places(root, crate, entry, current)
-        for mod in sorted(required):
-            files = set(required[mod].values())
-            index = current.indexes[mod]
-            modules[mod] = {"body": current.modules[mod], "mod_interface": index.interface,
-                            "fn_bodies": index.bodies,
-                            "functions": {file: lines for file, lines in named.items() if file in files}}
-            if index.ambiguous:
-                modules[mod]["fn_granular"] = False
+                    try:
+                        verify(tree, crate, entry, contracts, *flags, solver=solver, adaptive_rlimit=adaptive_rlimit)
+                    except _VerifyFailed as failure:
+                        mod_ok = False
+                        if first_failure is None:
+                            first_failure = failure
+                        if not keep_passing_modules:
+                            raise
+                        break
+                if mod_ok:
+                    newly_passed.add(mod)
+            if first_failure is not None:
+                if keep_passing_modules and newly_passed:
+                    keep_mods = already_fresh | newly_passed
+                    partial = _build_module_records(root, crate, entry, current, required, keep_mods)
+                    record(root, crate, current, version, partial, cached, path)
+                    print(f"{crate}: checkpointed {len(keep_mods)} passing module(s); "
+                          f"{len(required) - len(keep_mods)} module(s) still failing")
+                    return 1
+                raise first_failure
+        modules = _build_module_records(root, crate, entry, current, required)
         passed = run_controls(tree, crate, entry, pending, solver, batch_size)
         cached.update({name: keys[name] for name in passed})
         record(root, crate, current, version, modules, cached, path)
@@ -1248,8 +1967,8 @@ def check_datum(args, entry: dict) -> int:
         lock = tree / "Cargo.lock"
         shutil.copyfile(ROOT / "Cargo.lock", lock)
         product = verus_workspace.packages(lock.read_text())
-        subprocess.run(["cargo", f"+{RUST}", "metadata", "--format-version", "1"], cwd=tree,
-                       check=True, stdout=subprocess.DEVNULL)
+        verus_workspace.run_cargo(["cargo", f"+{RUST}", "metadata", "--format-version", "1"], cwd=tree,
+                                  check=True, stdout=subprocess.DEVNULL)
         local = ("bijection-geometry", manifest(tree, crate)["package"]["version"], "", "")
         for dep in verus_workspace.packages(lock.read_text()) - product:
             name, version, source, _ = dep
@@ -1257,10 +1976,10 @@ def check_datum(args, entry: dict) -> int:
                     or (name, version) in verus_workspace.BROUGHT):
                 continue
             raise SystemExit(f"{crate}: unexpected dependency {name} {version} from {source}")
-        if args.names:
+        if args.names or args.no_verify:
             return check_names(tree, crate, entry)
         solver = Solver(args.spinoff_all, args.num_threads)
-        verify(tree, crate, entry, entry["required"], solver=solver)
+        verify(tree, crate, entry, entry["required"], solver=solver, adaptive_rlimit=args.adaptive_rlimit)
         selected = args.controls or list(entry.get("controls", {}))
         if args.verify:
             return 0
@@ -1283,6 +2002,8 @@ def main() -> int:
     mode.add_argument("--names", action="store_true")
     mode.add_argument("--verify", action="store_true")
     mode.add_argument("--controls", nargs="*", metavar="NAME")
+    parser.add_argument("--no-verify", action="store_true",
+                        help="VIR-only preflight check (passes --no-verify to Verus without writing proof stamps)")
     parser.add_argument("--batch-controls", action="store_true", help="group independent negative controls")
     parser.add_argument("--batch-size", type=int, default=8, metavar="K", help="maximum controls per batch (default 8)")
     mode.add_argument("--dirty-modules", "--plan", dest="plan", action="store_true",
@@ -1292,6 +2013,10 @@ def main() -> int:
                         help="isolate each function in Z3 (BIJECTION_VERUS_SPINOFF_ALL=0/1, automatic with verus-z3-cache)")
     parser.add_argument("--num-threads", type=int, metavar="N",
                         help="Verus worker count (BIJECTION_VERUS_THREADS, default CPU count capped at 8)")
+    parser.add_argument("--adaptive-rlimit", action=argparse.BooleanOptionalAction, default=None,
+                        help="retry rlimit-only function failures with stepped --rlimit (default on, BIJECTION_VERUS_ADAPTIVE_RLIMIT=0 to disable)")
+    parser.add_argument("--keep-passing-modules", action=argparse.BooleanOptionalAction, default=True,
+                        help="persist 100%-passing modules even when other modules fail (default on)")
     args = parser.parse_args()
     if args.batch_size < 1:
         parser.error("--batch-size must be a positive integer")
@@ -1300,7 +2025,7 @@ def main() -> int:
     if args.num_threads is not None and args.num_threads < 1:
         parser.error("--num-threads must be a positive integer")
     if args.full:
-        if args.names or args.complete or args.plan:
+        if args.names or args.no_verify or args.complete or args.plan:
             parser.error("--full requires proof mode")
         args.verify = args.controls is None
     crates = json.loads(REGISTRY.read_text())["crates"]
@@ -1329,16 +2054,17 @@ def main() -> int:
         return 1 if rest else 0
     if found := problems(ROOT, args.crate, entry):
         raise SystemExit("\n".join(found))
-    if not args.names and not args.verify and args.controls is None:
+    if not args.names and not args.no_verify and not args.verify and args.controls is None:
         print(f"{args.crate}: {len(entry['required'])} required functions, {len(entry.get('controls', {}))} controls")
         return 0
-    if args.names:
+    if args.names or args.no_verify:
         require_one_commit()
         with verus_workspace.workspace(ROOT, RUST) as tree:
             return check_names(tree, args.crate, entry)
     selected = None if args.verify else args.controls or list(entry["controls"])
     return prove(ROOT, args.crate, entry, full=args.full, controls=selected,
-                 solver=Solver(args.spinoff_all, args.num_threads), batch_size=args.batch_size if args.batch_controls else 1)
+                 solver=Solver(args.spinoff_all, args.num_threads), batch_size=args.batch_size if args.batch_controls else 1,
+                 adaptive_rlimit=args.adaptive_rlimit, keep_passing_modules=args.keep_passing_modules)
 
 
 if __name__ == "__main__":

@@ -71,7 +71,7 @@ class InPlace(unittest.TestCase):
 
     def test_a_pass_is_recorded_and_counts_while_the_crate_keeps_its_interface(self):
         self.stamp()
-        self.assertEqual(in_place.json.loads(self.kept.read_text())["schema"], 5)
+        self.assertEqual(in_place.json.loads(self.kept.read_text())["schema"], in_place.SCHEMA)
         self.assertEqual(in_place.recorded(self.root, self.kept), {CRATE: (frozenset({(FILE, 3)}), 0)})
         (self.root / CRATE / "src/lib.rs").write_text("mod rule;\n")
         self.assertEqual(in_place.recorded(self.root, self.kept), {CRATE: (frozenset(), 1)})
@@ -284,6 +284,7 @@ class InPlace(unittest.TestCase):
             (self.root / dep / "src").mkdir(parents=True)
         (self.root / "a/Cargo.toml").write_text('[dependencies]\nb = { path = "../b" }\n')
         (self.root / "b/Cargo.toml").write_text('[package]\nname = "b"\n')
+        (self.root / FILE).write_text(SOURCE + "pub fn use_dep() { f(); }\n")
         file = self.root / "b/src/lib.rs"
         file.write_text("pub fn f() { x() }")
         before = in_place.crate_interface_digest(self.root, CRATE)
@@ -297,6 +298,7 @@ class InPlace(unittest.TestCase):
             out.write('[dependencies]\ndep = { path = "../../../dep" }\n')
         (self.root / "dep/src").mkdir(parents=True)
         (self.root / "dep/Cargo.toml").write_text('[package]\nname = "dep"\n')
+        (self.root / FILE).write_text(SOURCE + "pub fn use_dep() { let _ = f(); }\n")
         file = self.root / "dep/src/lib.rs"
         head = "#[opaque] pub(crate) closed spec fn f() -> int recommends true "
         file.write_text(head + "{ if true { 1 } else { 2 } }")
@@ -431,7 +433,7 @@ class InPlace(unittest.TestCase):
 
     def test_focus_reuses_dependencies_and_wrapper(self):
         env = {"RUSTC_WRAPPER": "sccache", "BIJECTION_VERUS_TARGET_DIR": "target/shared",
-               "BIJECTION_VERUS_THREADS": "2"}
+               "BIJECTION_VERUS_THREADS": "2", "BIJECTION_VERUS_ONLINE": "1"}
         tools = {"verus-z3-cache": "/bin/verus-z3-cache", "z3": "/bin/z3"}
         with patch.object(in_place, "ROOT", self.root), patch.dict(in_place.os.environ, env, clear=True), \
                 patch.object(in_place.shutil, "which", side_effect=tools.get), patch.object(subprocess, "run") as run:
@@ -614,6 +616,325 @@ impl From<u16> for Pair { fn from(n: u16) -> Self { Pair(n as u8) } }
         self.assertTrue(in_place.judged(self.failure("postcondition not satisfied", 4), self.root, name, FILE))
         self.assertFalse(in_place.judged(self.failure("precondition not satisfied", 4), self.root, name, FILE))
         self.assertFalse(in_place.judged(self.failure("postcondition not satisfied", 7), self.root, name, FILE))
+
+    def test_offline_cargo_detection_and_single_online_fallback(self):
+        cargo_home = self.root / "cargo-home"
+        self.assertFalse(in_place.verus_workspace.offline_enabled({"CARGO_HOME": str(cargo_home)}))
+        (cargo_home / "registry/cache").mkdir(parents=True)
+        (cargo_home / "git/checkouts/verus-abc123" / in_place.verus_workspace.REVISION[:7]).mkdir(parents=True)
+        env = {"CARGO_HOME": str(cargo_home), "BIJECTION_Z3_CACHE_DISABLE": "1"}
+        self.assertTrue(in_place.verus_workspace.offline_enabled(env))
+        self.assertFalse(in_place.verus_workspace.offline_enabled(dict(env, BIJECTION_VERUS_ONLINE="1")))
+
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(list(cmd))
+            if "clean" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            if "--offline" in cmd:
+                return subprocess.CompletedProcess(cmd, 101, "error: no matching package named `foo` found\n", "")
+            return subprocess.CompletedProcess(cmd, 0, "ok\n", "")
+
+        with patch.dict(in_place.os.environ, env, clear=True), patch.object(subprocess, "run", side_effect=fake_run):
+            status, out = in_place.execute(self.root, CRATE, self.entry, "--verify-root")
+        self.assertEqual((status, out), (0, "ok\n"))
+        self.assertEqual(len(calls), 3)
+        self.assertIn("--offline", calls[0])
+        self.assertIn("--offline", calls[1])
+        self.assertNotIn("--offline", calls[2])
+
+        # run_cargo also falls back online once on CalledProcessError cache miss.
+        meta_calls = []
+
+        def fake_meta(cmd, **kwargs):
+            meta_calls.append(list(cmd))
+            if "--offline" in cmd:
+                raise subprocess.CalledProcessError(101, cmd, "", "cannot update index because --offline")
+            return subprocess.CompletedProcess(cmd, 0, "{}", "")
+
+        with patch.dict(in_place.os.environ, env, clear=True), \
+                patch.object(in_place.verus_workspace.subprocess, "run", side_effect=fake_meta):
+            res = in_place.verus_workspace.run_cargo(["cargo", "metadata"], cwd=self.root, check=True)
+        self.assertEqual(res.returncode, 0)
+        self.assertEqual(len(meta_calls), 2)
+        self.assertIn("--offline", meta_calls[0])
+        self.assertNotIn("--offline", meta_calls[1])
+
+    def test_verus_workspace_cow_reflink_and_sync_state(self):
+        (self.root / ".gitignore").write_text("target/\n")
+        (self.root / "Cargo.lock").write_text("")
+        (self.root / "Cargo.toml").write_text("[workspace]\n")
+        place = self.root / "target/verus-workspace"
+        place.mkdir(parents=True)
+        (place / "target").mkdir()
+        (place / "target/keep").write_text("warm")
+        in_place.verus_workspace.fill(self.root, place)
+        state_path = place / in_place.verus_workspace.SYNC_STATE
+        self.assertTrue(state_path.is_file())
+        self.assertEqual((place / "target/keep").read_text(), "warm")
+        kept_mtime = (place / FILE).stat().st_mtime_ns
+        with patch.object(in_place.verus_workspace, "copy_file_cow") as copier:
+            in_place.verus_workspace.fill(self.root, place)
+            copier.assert_not_called()
+        self.assertEqual((place / FILE).stat().st_mtime_ns, kept_mtime)
+        # Tampering with target forces re-sync.
+        (place / FILE).write_text("tampered")
+        in_place.verus_workspace.fill(self.root, place)
+        self.assertEqual((place / FILE).read_text(), SOURCE)
+        self.assertEqual((place / "target/keep").read_text(), "warm")
+
+    def test_v6_referenced_symbol_interface_digest(self):
+        with (self.root / CRATE / "Cargo.toml").open("a") as out:
+            out.write('[dependencies]\ndep = { path = "../../../dep" }\n')
+        (self.root / "dep/src").mkdir(parents=True)
+        (self.root / "dep/Cargo.toml").write_text('[package]\nname = "dep"\n')
+        (self.root / FILE).write_text(
+            SOURCE + "pub fn caller() { let _ = used_fn(1); let _ = used_spec(1); let _ = VariantA; }\n"
+        )
+        dep_file = self.root / "dep/src/lib.rs"
+        base_dep = """
+pub fn used_fn(x: u8) -> u8 { x + 1 }
+pub fn unused_fn(x: u8) -> u8 { x + 2 }
+pub struct UnusedStruct { pub a: u8 }
+pub const UNUSED_CONST: u32 = 1;
+pub enum UsedEnum { VariantA, VariantB }
+verus! {
+    pub open spec fn used_spec(x: int) -> int { transitive_helper(x) }
+    pub open spec fn transitive_helper(x: int) -> int { x + 10 }
+    pub open spec fn unused_spec(x: int) -> int { x + 99 }
+    pub broadcast proof fn ambient_law() ensures true {}
+}
+pub trait AmbientTrait { fn m(&self); }
+impl UnusedStruct { pub fn ambient_impl() {} }
+macro_rules! ambient_mac { () => { 1 } }
+pub use core::option::Option as AmbientAlias;
+"""
+        dep_file.write_text(base_dep)
+        snap_v6 = in_place.Snapshot(self.root, CRATE, schema=6)
+        snap_v5 = in_place.Snapshot(self.root, CRATE, schema=5)
+        self.assertIn("used_fn", snap_v6.used_deps["dep"])
+        self.assertIn("transitive_helper", snap_v6.used_deps["dep"])
+        self.assertNotIn("unused_fn", snap_v6.used_deps["dep"])
+
+        # Adding & editing unreferenced public items leaves schema v6 digest unchanged, while v5 changes!
+        dep_file.write_text(base_dep.replace("unused_fn(x: u8) -> u8", "unused_fn(x: u16) -> u64")
+                            .replace("unused_spec(x: int) -> int { x + 99 }", "unused_spec(x: int) -> int { x + 777 }")
+                            .replace("UNUSED_CONST: u32 = 1;", "UNUSED_CONST: u64 = 2;")
+                            + "\npub fn brand_new_unreferenced() -> u32 { 0 }\n")
+        self.assertEqual(in_place.Snapshot(self.root, CRATE, schema=6).interface, snap_v6.interface)
+        self.assertNotEqual(in_place.Snapshot(self.root, CRATE, schema=5).interface, snap_v5.interface)
+
+        # Editing exec body of referenced fn leaves v6 interface unchanged; editing its signature changes it.
+        dep_file.write_text(base_dep.replace("x + 1 }", "x + 2 }"))
+        self.assertEqual(in_place.Snapshot(self.root, CRATE, schema=6).interface, snap_v6.interface)
+        dep_file.write_text(base_dep.replace("used_fn(x: u8) -> u8", "used_fn(x: u16) -> u16"))
+        self.assertNotEqual(in_place.Snapshot(self.root, CRATE, schema=6).interface, snap_v6.interface)
+
+        # Editing transitively referenced open spec helper changes v6 interface.
+        dep_file.write_text(base_dep.replace("x + 10 }", "x + 20 }"))
+        self.assertNotEqual(in_place.Snapshot(self.root, CRATE, schema=6).interface, snap_v6.interface)
+
+        # Editing enum referenced via variant changes v6 interface.
+        dep_file.write_text(base_dep.replace("VariantB", "VariantC"))
+        self.assertNotEqual(in_place.Snapshot(self.root, CRATE, schema=6).interface, snap_v6.interface)
+
+        # Editing ambient items (broadcast, trait, impl, macro_rules!, pub use) changes v6 interface.
+        for old, new in (
+            ("ensures true", "ensures 1 == 1"),
+            ("fn m(&self);", "fn m2(&self);"),
+            ("pub fn ambient_impl() {}", "pub fn ambient_impl2() {}"),
+            ("() => { 1 }", "() => { 2 }"),
+            ("AmbientAlias;", "AmbientAlias2;"),
+        ):
+            dep_file.write_text(base_dep.replace(old, new))
+            self.assertNotEqual(in_place.Snapshot(self.root, CRATE, schema=6).interface, snap_v6.interface, old)
+
+    def test_adaptive_rlimit_retry_merges_hedges_and_persists_override(self):
+        self.add_other()
+        db_path = self.root / "rlimit-db.json"
+        env = {"BIJECTION_VERUS_RLIMIT_DB": str(db_path), "BIJECTION_VERUS_RLIMIT_STEPS": "20,40,80"}
+
+        def rlimit_fail_report():
+            return (
+                "error: function body check: resource limit (rlimit) exceeded; consider rerunning with `--profile`\n"
+                f"  --> {FILE}:3:1\n"
+                + in_place.json.dumps({
+                    "times-ms": {"smt": {"smt-run-module-times": [{"function-breakdown": [
+                        {"function": "rtdb_small::rule::small", "mode:": "exec", "success": False},
+                        {"function": "rtdb_small::rule::other", "mode:": "exec", "success": True},
+                    ]}]}},
+                    "verification-results": {"success": False, "errors": 1},
+                }, indent=2) + "\n"
+            )
+
+        seen_calls = []
+
+        def fake_execute(root, crate, entry, *flags, solver=None):
+            seen_calls.append((flags, in_place.os.environ.get("BIJECTION_Z3_HEDGE")))
+            if len(seen_calls) == 1:
+                return 1, rlimit_fail_report()
+            if "--rlimit" in flags and flags[flags.index("--rlimit") + 1] == "80":
+                return 0, report("rtdb_small::rule::small")
+            return 1, rlimit_fail_report()
+
+        with patch.dict(in_place.os.environ, env, clear=False), \
+                patch.object(in_place, "execute", side_effect=fake_execute):
+            in_place.verify(self.root, CRATE, self.entry, self.entry["required"])
+        self.assertEqual(len(seen_calls), 4)
+        self.assertEqual(seen_calls[1][0][-4:], ("--verify-function", "small", "--rlimit", "20"))
+        self.assertIsNone(seen_calls[1][1])
+        self.assertEqual(seen_calls[2][0][-4:], ("--verify-function", "small", "--rlimit", "40"))
+        self.assertIsNone(seen_calls[2][1])
+        self.assertEqual(seen_calls[3][0][-4:], ("--verify-function", "small", "--rlimit", "80"))
+        self.assertEqual(seen_calls[3][1], "1")
+        self.assertEqual(in_place.lookup_rlimit_override(CRATE, "rule", "small", db_path), 80)
+
+        # Future focused run pre-applies recorded override.
+        with patch.dict(in_place.os.environ, env, clear=False), \
+                patch.object(in_place, "execute", return_value=(0, report("rtdb_small::rule::small"))) as run:
+            in_place.verify(self.root, CRATE, self.entry, {"rtdb_small::rule::small": FILE},
+                            "--verify-only-module", "rule", "--verify-function", "small")
+            self.assertEqual(run.call_args.args[-2:], ("--rlimit", "80"))
+
+        # Mixed non-rlimit error is NOT retried; opt-out disables retry.
+        mixed = "error: postcondition not satisfied\n" + rlimit_fail_report()
+        with patch.dict(in_place.os.environ, env, clear=False), \
+                patch.object(in_place, "execute", return_value=(1, mixed)) as run:
+            with self.assertRaisesRegex(SystemExit, "refused"):
+                in_place.verify(self.root, CRATE, self.entry, self.entry["required"])
+            self.assertEqual(run.call_count, 1)
+
+        with patch.dict(in_place.os.environ, dict(env, BIJECTION_VERUS_ADAPTIVE_RLIMIT="0"), clear=False), \
+                patch.object(in_place, "execute", return_value=(1, rlimit_fail_report())) as run:
+            with self.assertRaisesRegex(SystemExit, "refused"):
+                in_place.verify(self.root, CRATE, self.entry, self.entry["required"])
+            self.assertEqual(run.call_count, 1)
+
+    def test_no_verify_preflight_does_not_write_stamp(self):
+        registry = self.root / "registry.json"
+        registry.write_text(in_place.json.dumps({"crates": {CRATE: self.entry}}))
+        for argv in (["in_place.py", CRATE, "--no-verify"], ["in_place.py", CRATE, "--verify", "--no-verify"]):
+            with patch.object(sys, "argv", argv), patch.object(in_place, "REGISTRY", registry), \
+                    patch.object(in_place, "ROOT", self.root), patch.object(in_place, "VERIFIED", self.kept), \
+                    patch.object(in_place, "problems", return_value=[]), \
+                    patch.object(in_place, "require_one_commit", return_value="v1"), \
+                    patch.object(in_place.verus_workspace, "workspace", return_value=nullcontext(self.root)), \
+                    patch.object(in_place, "execute", return_value=(0, "ok\n")) as run:
+                self.assertEqual(in_place.main(), 0)
+                self.assertIn("--no-verify", run.call_args.args)
+        self.assertFalse(self.kept.exists())
+
+    def test_keep_passing_modules_partial_checkpoint_whole_crate_and_incremental(self):
+        extra = f"{CRATE}/src/extra.rs"
+        (self.root / extra).write_text("pub fn extra_fn(x: u8) -> bool { x < 4 }\n")
+        (self.root / CRATE / "src/lib.rs").write_text(
+            f"{in_place.HYGIENE}\n{in_place.in_place_gates.MODULE}\nmod rule;\nmod extra;\n"
+        )
+        self.entry["required"]["rtdb_small::extra::extra_fn"] = extra
+
+        # 1. Whole-crate run: rule passes cleanly, extra fails -> checkpoint rule, exit 1.
+        partial_output = (
+            f"error: postcondition not satisfied\n  --> {extra}:1:1\n"
+            + in_place.json.dumps({
+                "times-ms": {"smt": {"smt-run-module-times": [
+                    {"module": "rule", "function-breakdown": [
+                        {"function": "rtdb_small::rule::small", "mode:": "exec", "success": True}]},
+                    {"module": "extra", "function-breakdown": [
+                        {"function": "rtdb_small::extra::extra_fn", "mode:": "exec", "success": False}]},
+                ]}},
+                "verification-results": {"success": False, "errors": 1},
+            }, indent=2) + "\n"
+        )
+        with patch.object(in_place, "require_one_commit", return_value="v1"), \
+                patch.object(in_place.verus_workspace, "workspace", return_value=nullcontext(self.root)), \
+                patch.object(in_place, "execute", return_value=(1, partial_output)):
+            rc = in_place.prove(self.root, CRATE, self.entry, path=self.kept, keep_passing_modules=True)
+        self.assertEqual(rc, 1)
+        doc = in_place.json.loads(self.kept.read_text())
+        self.assertEqual(set(doc["crates"][CRATE]["modules"]), {"rule"})
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], (frozenset({(FILE, 3)}), 0))
+
+        # Next run skips `rule` and verifies ONLY `extra`!
+        with patch.object(in_place, "require_one_commit", return_value="v1"), \
+                patch.object(in_place.verus_workspace, "workspace", return_value=nullcontext(self.root)), \
+                patch.object(in_place, "execute", return_value=(0, report("rtdb_small::extra::extra_fn"))) as run:
+            self.assertEqual(in_place.prove(self.root, CRATE, self.entry, path=self.kept), 0)
+            self.assertEqual(run.call_args.args[-2:], ("--verify-only-module", "extra"))
+        self.assertEqual(set(in_place.json.loads(self.kept.read_text())["crates"][CRATE]["modules"]), {"rule", "extra"})
+
+        # 2. Incremental multi-module run: both dirty; extra passes, rule fails -> checkpoint extra, exit 1.
+        (self.root / FILE).write_text(SOURCE.replace("n < 8\n", "n < 7\n"))
+        (self.root / extra).write_text("pub fn extra_fn(x: u8) -> bool { x < 3 }\n")
+
+        def inc_exec(root, crate, entry, *flags, solver=None):
+            if "extra" in flags:
+                return 0, report("rtdb_small::extra::extra_fn")
+            return 1, self.failure("postcondition not satisfied", 4)
+
+        with patch.object(in_place, "require_one_commit", return_value="v1"), \
+                patch.object(in_place.verus_workspace, "workspace", return_value=nullcontext(self.root)), \
+                patch.object(in_place, "execute", side_effect=inc_exec):
+            self.assertEqual(in_place.prove(self.root, CRATE, self.entry, path=self.kept), 1)
+        self.assertEqual(set(in_place.json.loads(self.kept.read_text())["crates"][CRATE]["modules"]), {"extra"})
+
+        # 3. --no-keep-passing-modules disables partial checkpointing.
+        self.kept.unlink()
+        with patch.object(in_place, "require_one_commit", return_value="v1"), \
+                patch.object(in_place.verus_workspace, "workspace", return_value=nullcontext(self.root)), \
+                patch.object(in_place, "execute", return_value=(1, partial_output)):
+            with self.assertRaisesRegex(SystemExit, "refused"):
+                in_place.prove(self.root, CRATE, self.entry, path=self.kept, keep_passing_modules=False)
+        self.assertFalse(self.kept.exists())
+
+    def test_graceful_v0_and_v5_to_v6_upgrade_preserves_untouched_crates(self):
+        # Case A: legacy schema 0 (no top-level "schema" key) with untouched crate.
+        legacy_v0 = {
+            "$comment": "legacy",
+            "crates": {
+                "rust/crates/untouched": {
+                    "source": "deadbeef",
+                    "functions": {"rust/crates/untouched/src/lib.rs": {"10": "untouched::f"}},
+                }
+            },
+        }
+        self.kept.write_text(in_place.json.dumps(legacy_v0))
+        self.stamp()
+        upgraded = in_place.json.loads(self.kept.read_text())
+        self.assertEqual(upgraded["schema"], 6)
+        self.assertIn(CRATE, upgraded["crates"])
+        self.assertNotIn("_legacy_schema", upgraded["crates"][CRATE])
+        self.assertIn("rust/crates/untouched", upgraded["crates"])
+        self.assertEqual(upgraded["crates"]["rust/crates/untouched"]["_legacy_schema"], 0)
+        self.assertEqual(upgraded["crates"]["rust/crates/untouched"]["source"], "deadbeef")
+
+        # Case B: schema 5 file with a real sibling crate -> stamping CRATE keeps sibling fresh under v5!
+        sibling = "rust/crates/sibling"
+        sib_file = f"{sibling}/src/lib.rs"
+        (self.root / sibling / "src").mkdir(parents=True)
+        (self.root / sibling / "Cargo.toml").write_text('[package]\nname = "rtdb-sibling"\n')
+        (self.root / sib_file).write_text("pub fn sib() -> bool { true }\n")
+        sib_v5 = in_place.Snapshot(self.root, sibling, schema=5)
+        self.kept.write_text(in_place.json.dumps({
+            "schema": 5,
+            "crates": {
+                sibling: {
+                    "verus": "v1",
+                    "source": sib_v5.source,
+                    "interface": sib_v5.interface,
+                    "proof_interface": sib_v5.proof_interface,
+                    "modules": {"": {"body": sib_v5.modules[""], "functions": {sib_file: {"1": "rtdb_sibling::sib"}}}},
+                    "functions": {sib_file: {"1": "rtdb_sibling::sib"}},
+                }
+            },
+        }))
+        self.stamp()
+        upgraded = in_place.json.loads(self.kept.read_text())
+        self.assertEqual(upgraded["schema"], 6)
+        self.assertEqual(upgraded["crates"][sibling]["_legacy_schema"], 5)
+        rec = in_place.recorded(self.root, self.kept)
+        self.assertEqual(rec[CRATE], (frozenset({(FILE, 3)}), 0))
+        self.assertEqual(rec[sibling], (frozenset({(sib_file, 1)}), 0))
 
 
 if __name__ == "__main__":
