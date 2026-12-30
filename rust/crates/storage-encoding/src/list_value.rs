@@ -656,7 +656,7 @@ impl ListBuilder {
 
     pub fn push(&mut self, value: Value) {
         if matches!(&self.0, BuildingList::Empty(_) | BuildingList::Numeric(_))
-            && NumericCell::from_value(&value).is_some_and(|number| self.try_push_numeric(number))
+            && list_value_step::numeric_push_step(NumericCell::from_value(&value), |cell| self.try_push_numeric(cell))
         {
             return;
         }
@@ -667,8 +667,7 @@ impl ListBuilder {
                 values.push(value);
                 self.0 = BuildingList::Values(values);
             }
-            BuildingList::Values(values) => values.push(value),
-            BuildingList::Mixed { tail, .. } => tail.push(value),
+            BuildingList::Values(values) | BuildingList::Mixed { tail: values, .. } => values.push(value),
             BuildingList::Numeric(builder) => {
                 let builder = std::mem::replace(builder, NumericListBuilder::new(0));
                 self.0 = BuildingList::Mixed { prefix: finish_numeric(builder), tail: vec![value] };
@@ -818,6 +817,18 @@ mod tests {
         assert_eq!(packed.into_values(), raw);
         assert_eq!(ListView::Values(&raw).float_component(0), None);
         assert_eq!(ListView::Values(&[]).float_component(0), None);
+    }
+
+    #[test]
+    fn a_rejected_numeric_append_leaves_the_value_for_the_unpacked_list() {
+        assert!(!list_value_step::numeric_push_step(None::<u8>, |_| panic!()));
+        assert!(!list_value_step::numeric_push_step(Some(5), |cell| cell != 5));
+        assert!(list_value_step::numeric_push_step(Some(5), |cell| cell == 5));
+
+        let mut builder = ListBuilder::with_capacity(0);
+        builder.push(Value::Utf8("first".into()));
+        builder.push(Value::I32(7));
+        assert_eq!(builder.finish().into_values(), vec![Value::Utf8("first".into()), Value::I32(7)]);
     }
 
     #[test]

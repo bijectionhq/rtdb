@@ -193,6 +193,20 @@ pub fn both_packed_numeric(left_packed: bool, right_packed: bool) -> bool {
     left_packed && right_packed
 }
 
+/// A list can stay packed only when the numeric builder actually consumed this value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires number matches Some(cell) ==> call_requires(append, (cell,)),
+    ensures
+        out ==> number is Some,
+        number matches Some(cell) ==> call_ensures(append, (cell,), out),
+))]
+pub fn numeric_push_step<N, F: FnOnce(N) -> bool>(number: Option<N>, append: F) -> bool {
+    match number {
+        Some(cell) => append(cell),
+        None => false,
+    }
+}
+
 /// Storage packing mode selected by `From<Vec<Value>> for ListValue`.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

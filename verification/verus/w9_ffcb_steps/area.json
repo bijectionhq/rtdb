@@ -26,6 +26,7 @@
     "proof::laws::list_value_state_machine_invariants_hold": "verification/verus/w9_ffcb_steps/laws.rs",
     "proof::list_value_step::float_union_leg": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::list_value_step::admits_float_union": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::numeric_push_step": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::list_value_step::read_float": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::funded_step::allocation_bytes": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::retained_total": "rust/crates/columnar/src/funded_step.rs",
@@ -262,6 +263,40 @@
         {
           "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "admits_float_union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "list_discards_non_numeric_value": {
+      "defect": "Treat a nonnumeric value as already consumed by the packed builder.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "Some(cell) => append(cell),\n        None => false,",
+          "replace": "Some(cell) => append(cell),\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "function": "numeric_push_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "list_ignores_rejected_append": {
+      "defect": "Discard the original value after the numeric builder declined it.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "Some(cell) => append(cell),",
+          "replace": "Some(cell) => { append(cell); true },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "function": "numeric_push_step",
           "category": "postcondition not satisfied"
         }
       ]
