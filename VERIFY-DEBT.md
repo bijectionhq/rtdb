@@ -15163,6 +15163,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **test(session): 39 planted errors in `in_place.json`, over 37 decision functions of `transaction_step`, `admission_step` and `settlement` (2026-12-30, by reading).** A text search over `in_place.json`, the `area.json` files under `verification/verus` and the `verus_spec` contracts under `rust/crates` found no contracted function with a body in a shipped build that lacks a control.
   So each edit goes to a function that has a control already, and breaks an arm, argument or clause that no register breaks in the same way.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  On 2026-12-30 the mounted `session_transactions` area verified all 88 functions of `transaction_step` and rejected its four controls on the sources at `4a02f89763b`.
+  Cargo Verus stopped before checking the session crate at Logkeeper `7adab900279a` (`src/refusal_rule.rs:180` and `src/handles/reader_w1_step.rs:225`).
   - [ ] Run `python3 verification/in_place.py rust/crates/session --controls`.
 - **test(in-place): 50 planted errors in `in_place.json`, over 42 functions of `session`, `storage-encoding`, `adapter-services`, `erasure` and `writer` (2026-12-30, by reading).** Each required function already has a control, in `in_place.json` or an `area.json`.
   So each edit goes to a function with a single control in `in_place.json`, and breaks another arm, argument or clause of its contract. No register holds an edit with the same result.

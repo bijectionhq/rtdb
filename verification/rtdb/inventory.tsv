@@ -2441,6 +2441,7 @@ rust/crates/domain/src/cut_selection.rs	position_holder	verus	keep	r-w1-core	Whi
 rust/crates/domain/src/cut_selection.rs	receipt_lifetime	verus	keep	r-w1-log-link	Shared receipt and erase origins on inherited histories [N-T, P7-05]	design	active
 rust/crates/domain/src/cut_selection.rs	receipt_visibility	verus	keep	r-w1-core	Shared receipt and erase origins on inherited histories [N-T, P7-05]	design	active
 rust/crates/domain/src/cut_selection.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome placement of an inherited origin for AcknowledgedEnd::holds	design	active
+rust/crates/domain/src/cut_selection.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/domain/src/cut_selection.rs	slot_end	verus	keep	r-w2-fold	Shared input of slot_end: the Lean-linked cut selection and retired predicate used for series admission	inferred	active
 rust/crates/domain/src/cut_selection.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
 rust/crates/domain/src/endpoint_step.rs	w16_c03_steps	verus	keep	r-w1-core	Member endpoint syntax, listener admission and advertised addresses (w16_c03_steps)	design	active
@@ -8122,6 +8123,7 @@ rust/crates/scalar/src/word_bits.rs	truth_rows	verus	keep	r-w4-query	RTDB.Query.
 rust/crates/scalar/src/word_bits.rs	w23_c07_steps	verus	keep	r-w1-core	W23-C07: Pure decisions for the claims of a draining node and for the halves, places and stated size of an IID filter. (w23_c07_steps)	design	active
 rust/crates/scalar/src/word_bits.rs	xor_window	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
 rust/crates/schema-vocab/src/built_in_schema.rs	coord_engine_steps	verus	keep	r-w1-core	Built-in schema ids identify their schema uniquely and lie below the first allocated id.	design	active
+rust/crates/schema-vocab/src/control_modes.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/schema-vocab/src/control_modes.rs	w16_c09_steps	verus	retire	r-w4-query	Area no longer reads this source. Former target: Plan access, durability and discard options in control binding (w16_c09_steps).	design	retired
 rust/crates/schema-vocab/src/index_declaration.rs	w16_c10_steps	verus	keep	r-w1-core	W16-C10: Pure decisions for timeline segments, derived indexes, key slots, change columns, applied plans and operator openings. (w16_c10_steps)	inferred	active
 rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs	w16_c10_steps	verus	keep	r-w1-core	W16-C10: Pure decisions for timeline segments, derived indexes, key slots, change columns, applied plans and operator openings. (w16_c10_steps)	design	active
@@ -8237,7 +8239,9 @@ rust/crates/session/src/serving/multi/cut_step.rs	w21_c04_steps	verus	keep	r-w1-
 rust/crates/session/src/session.rs	session_values	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	inferred	active
 rust/crates/session/src/session.rs	token_of_statement	verus	keep	r-w4-query	TOKEN-OF-STATEMENT	design	active
 rust/crates/session/src/session.rs	w35_c07_steps	verus	keep	r-w1-core	W35-C07: Statement snapshots, receipt retention, range access and ordered record entries. (w35_c07_steps)	inferred	active
+rust/crates/session/src/session/commit_result.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/session/src/session/commit_result.rs	session_values	verus	keep	r-w1-core	An idle commit succeeds without a write. Both submission modes preserve successful outcomes and return the exact aborted result.	design	active
+rust/crates/session/src/session/option_update.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/session/src/session/option_update.rs	session_values	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	design	active
 rust/crates/session/src/query_basis.rs	session_values	verus	keep	r-w1-core	Whether an applied history covers the time a reader asks for, and whether an admitted read is the one a snapshot token names.	inferred	active
 rust/crates/session/src/session/session_w35_step.rs	w35_c07_steps	verus	keep	r-w1-core	W35-C07: Statement snapshots, receipt retention, range access and ordered record entries. (w35_c07_steps)	design	active
@@ -8245,16 +8249,20 @@ rust/crates/session/src/session/state.rs	infra_engine_steps	verus	keep	r-w1-core
 rust/crates/session/src/session/state.rs	key_doubt	verus	keep	r-w4-query	A transaction under a client key that ends before its commit leaves the key open (key_doubt)	design	active
 rust/crates/session/src/session/state.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
 rust/crates/session/src/session/state.rs	session_floor	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
+rust/crates/session/src/session/state.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/session/src/session/state.rs	session_values	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	inferred	active
 rust/crates/session/src/session/state.rs	settings_end	verus	keep	r-w4-query	Which settings stand after each end of a transaction (settings_end)	design	active
 rust/crates/session/src/session/state.rs	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	inferred	active
 rust/crates/session/src/query_basis/applied.rs	session_values	verus	keep	r-w1-core	Whether an applied history covers the time a reader asks for, and whether an admitted read is the one a snapshot token names.	design	active
+rust/crates/session/src/session/state/end_step.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/session/src/session/state/end_step.rs	settings_end	verus	keep	r-w4-query	Which settings stand after each end of a transaction (settings_end)	design	active
 rust/crates/session/src/session/state/phase.rs	session_values	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	design	active
 rust/crates/session/src/session/state/session_state_step.rs	infra_engine_steps	verus	keep	r-w1-core	INFRA-ENGINE-STEPS-1..6: pure verified unit-store, lineage, and session-state transition steps (infra_engine_steps)	design	active
+rust/crates/session/src/session/state/session_state_step.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/session/src/session/state/transaction_step.rs	infra_engine_steps	verus	keep	r-w1-core	The session maps transaction state to pin, staging, retry and commit decisions.	design	active
 rust/crates/session/src/session/state/transaction_step.rs	key_doubt	verus	keep	r-w4-query	Key lookup determines whether a refusal or rollback must preserve doubt about an earlier commit.	design	active
 rust/crates/session/src/session/state/transaction_step.rs	session_access	verus	keep	r-w4-query	The session checks write permission and reports read-only access from the clock and transaction defaults.	design	active
+rust/crates/session/src/session/state/transaction_step.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/session/src/session/state/transaction_step.rs	transaction_basis	verus	keep	r-w1-core	The transaction basis determines the read plan, whether a staged write can retry and how a commit handles failure.	design	active
 rust/crates/session/src/settings.rs	carried_settings	verus	keep	r-w4-query	Only changed fields replace session settings at commit. SHOW and SET acknowledge the same access mode, and notifications carry changed displayed values only.	design	active
 rust/crates/session/src/settings.rs	session_values	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	inferred	active
@@ -8312,7 +8320,9 @@ rust/crates/session/src/txn.rs	segment_boundary	verus	keep	r-w2-fold	Caller arms
 rust/crates/session/src/txn.rs	session_values	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	inferred	active
 rust/crates/session/src/txn.rs	w17_c02_steps	verus	keep	r-w1-core	W17-C02: Pure decisions for flush turns, packed trees, index sections, recovery shipments, followed reads and minted keys. (w17_c02_steps)	inferred	active
 rust/crates/session/src/txn/access_step.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
+rust/crates/session/src/txn/access_step.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/session/src/txn/basis.rs	found_writes	verus	keep	r-w4-query	FOUND-WRITES	design	active
+rust/crates/session/src/txn/basis.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/session/src/txn/basis.rs	session_values	verus	keep	r-w1-core	Shared input of session_values: the basis at which the statements of a session's transaction read and its commit is judged	inferred	active
 rust/crates/session/src/txn/basis.rs	transaction_basis	verus	keep	r-w1-core	A successful RETURNING or any earlier read pins the basis through commit and conflict. A draw or RETURNING starts confirmed, and only an empty or failed unsettled resolution needs a fresh basis. A lost snapshot takes precedence over inspection, staged writes fix the zone and a token selects its own cut.	design	active
 rust/crates/session/src/txn/budget.rs	retry_identity	verus	keep	r-w1-core	Bounded retry distance, necessity for every microsecond and tight capped backoff cost (call_at_key, remaining_is_necessary, retry_prefix, earliest_retry)	design	active
@@ -8320,6 +8330,7 @@ rust/crates/session/src/txn/characteristics.rs	session_values	verus	keep	r-w1-co
 rust/crates/session/src/txn/client_step.rs	w17_c02_steps	verus	keep	r-w1-core	W17-C02: Pure decisions for flush turns, packed trees, index sections, recovery shipments, followed reads and minted keys. (w17_c02_steps)	design	active
 rust/crates/session/src/txn/submission_key.rs	session_values	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	design	active
 rust/crates/session/src/txn/unasked_step.rs	key_doubt	verus	keep	r-w4-query	A transaction under a client key that ends before its commit leaves the key open (key_doubt)	design	active
+rust/crates/session/src/txn/unasked_step.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/session/src/txn/undecided.rs	transaction_basis	verus	keep	r-w1-core	A commit takes a key as taken only from a definite refusal, and sends again only what did nothing or what is in doubt under its key.	design	active
 rust/crates/sim/src/clock.rs	sim_values	verus	keep	eg-w2-sim	Clock port and sleeper registration under the line lock. [rtdb-sim]	design	active
 rust/crates/sim/src/clock/step.rs	sim_values	verus	keep	eg-w2-sim	Inclusive deadlines, stable sleeper seats and signed wall time with saturation at each addition. [rtdb-sim]	design	active
@@ -8504,6 +8515,7 @@ rust/crates/value/src/database/identity.rs	section_order	verus	keep	r-w1-core	Da
 rust/crates/value/src/database/identity.rs	segment_boundary	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	segment_collection	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	serving_cut	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
+rust/crates/value/src/database/identity.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/value/src/database/identity.rs	session_values	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	signed_header	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	slot_end	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
@@ -8605,6 +8617,7 @@ rust/crates/value/src/record_field.rs	section_order	verus	keep	r-w1-core	Databas
 rust/crates/value/src/record_field.rs	segment_boundary	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/value/src/record_field.rs	segment_collection	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/value/src/record_field.rs	serving_cut	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
+rust/crates/value/src/record_field.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/value/src/record_field.rs	session_values	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/value/src/record_field.rs	slot_end	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/value/src/record_field.rs	stepped_line	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
@@ -8646,6 +8659,7 @@ rust/crates/storage-encoding/src/index_key/component.rs	w24_c16_steps	verus	keep
 rust/crates/storage-encoding/src/index_key/ordered.rs	cursor_binding	verus	keep	r-w4-query	Shared input of cursor_binding	design	active
 rust/crates/storage-encoding/src/index_key/ordered.rs	w22_c04_steps	verus	keep	r-w1-core	W22-C04: Pure steps for local files, table schemas, Arrow pages, row charges, pins at a time and key services. (w22_c04_steps)	inferred	active
 rust/crates/storage-encoding/src/index_key/ordered.rs	w24_c16_steps	verus	keep	r-w1-core	Shared input of w24_c16_steps	design	active
+rust/crates/storage-encoding/src/position/key.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/storage-encoding/src/position/key.rs	session_values	verus	keep	r-w1-core	Shared input of session_values: transaction identifiers and the key that orders the batches of a log	inferred	active
 rust/crates/storage-encoding/src/time/event_op.rs	w22_c01_steps	verus	keep	r-w2-fold	Shared input of projected recovery, the operation of the retained version	inferred	active
 rust/crates/store-fs/src/blob_store.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
@@ -8920,6 +8934,7 @@ rust/crates/tx-contract/src/transaction_api/settlement.rs	system_time	verus	keep
 rust/crates/tx-contract/src/transaction_api/submission.rs	w27_c08_steps	verus	keep	r-w1-core	W27-C08: Joined key ranges, the owed page of a due tenure, the end that a typed cell tells and the memory charge of transaction metadata. (w27_c08_steps)	inferred	active
 rust/crates/tx-contract/src/transaction_api/submission_step.rs	w27_c08_steps	verus	keep	r-w1-core	W27-C08: Joined key ranges, the owed page of a due tenure, the end that a typed cell tells and the memory charge of transaction metadata. (w27_c08_steps)	design	active
 rust/crates/tx-contract/src/transaction_result.rs	session_values	verus	keep	r-w1-core	Both error views use the same retained anomaly and preserve encoding failures.	design	active
+rust/crates/tx-contract/src/transaction_result/outcome.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/tx-contract/src/transaction_result/outcome.rs	session_values	verus	keep	r-w1-core	Both outcomes preserve the submitted transaction ID and only an abort can expose its original optional refusal.	design	active
 rust/crates/tx-contract/src/unexplained.rs	w24_c19_steps	verus	keep	r-w1-core	W24-C19: Replay counters, resampling, retirement reachability, point transitions and ordered range scratch. (w24_c19_steps)	inferred	active
 rust/crates/tx-contract/src/unexplained_step.rs	w24_c19_steps	verus	keep	r-w1-core	W24-C19: Replay counters, resampling, retirement reachability, point transitions and ordered range scratch. (w24_c19_steps)	design	active
@@ -11039,6 +11054,7 @@ rust/crates/value/src/error/facts.rs	w18_c04_steps	verus	keep	r-w1-core	W18-C04:
 rust/crates/value/src/error/facts/facts_step.rs	w18_c04_steps	verus	keep	r-w1-core	W18-C04: Pure decisions for maintained text lists, revocation news, patched pages, facts of refusals, node pacing and overlays. (w18_c04_steps)	design	active
 rust/crates/value/src/error/key.rs	error_codes	verus	keep	r-w1-core	Anomalies keep their reason and preserve doubt across a chain of writes (error_codes)	design	active
 rust/crates/value/src/error/key.rs	key_doubt	verus	keep	r-w4-query	A transaction under a client key that ends before its commit leaves the key open (key_doubt)	design	active
+rust/crates/value/src/error/key.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/value/src/error/key.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/error/key.rs	writer_asked	verus	keep	r-w1-core	Requests of a writer handle (no Lean rule): the queue takes what the caller's closure made of the caller's reply, and only a lost publication is reported unknown (writer_asked)	design	active
 rust/crates/value/src/error/key.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
@@ -11593,6 +11609,7 @@ rust/crates/scalar/src/lawful_keys.rs	row_span	verus	keep	r-w1-core	Lift the ord
 rust/crates/scalar/src/lawful_keys.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/scalar/src/lawful_keys.rs	segment_boundary	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps in applied bases and transaction keys	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	segment_collection	verus	keep	r-w3-reclaim	Lift the order of signed microseconds to timestamps for journal expiry at the witnessed floor	inferred	active
+rust/crates/scalar/src/lawful_keys.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/scalar/src/lawful_keys.rs	session_values	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for session transaction keys	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	settled_values	verus	keep	r-w2-fold	Lift signed microsecond ordering to timestamps for inherited file caps	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	shown_fragments	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps for visible version fragments	design	active
@@ -11797,6 +11814,7 @@ rust/crates/value/src/outcome.rs	row_failure	verus	keep	r-w4-query	A failure tha
 rust/crates/value/src/outcome.rs	seat_recovery	verus	keep	r-w1-core	One rule says whether a stopped or failed write may have applied (WriteState::effect)	design	active
 rust/crates/value/src/outcome.rs	section_failure	verus	keep	r-w1-core	SECTION-FAILURE-1..3: a passing failure is never told as final, one that lasts leaves its reason, and an archived manifest waits only for its erases	design	active
 rust/crates/value/src/outcome.rs	segment_boundary	verus	keep	r-w2-fold	Any occupied key or uncertain send survives every undecided suffix (send_reply, pending_history, pending_settlement)	design	active
+rust/crates/value/src/outcome.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/value/src/outcome.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/outcome.rs	transaction_basis	verus	keep	r-w1-core	One rule says whether a stopped or failed write may have applied (WriteState::effect)	design	active
 rust/crates/value/src/outcome.rs	w19_c05_steps	verus	keep	r-w1-core	The adapter distinguishes a delayed retry from a redirect or a request that needs a receipt.	design	active
@@ -12098,6 +12116,7 @@ rust/crates/scalar/src/timestamp.rs	segment_boundary	verus	keep	r-w2-fold	Produc
 rust/crates/scalar/src/timestamp.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/crates/scalar/src/timestamp.rs	series_window	verus	keep	r-w4-query	SERIES-WINDOW-1..2: a series read looks at the instants that it was asked for, and depends on the gaps that it passed	design	active
 rust/crates/scalar/src/timestamp.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
+rust/crates/scalar/src/timestamp.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/scalar/src/timestamp.rs	session_values	verus	keep	r-w1-core	Shared input of session_values: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/scalar/src/timestamp.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
 rust/crates/scalar/src/timestamp.rs	settled_values	verus	keep	r-w2-fold	Small values of the fold with every method proved: caps of inherited files, placed cells, place versions and rows of dropped tables.	design	active
@@ -12163,6 +12182,7 @@ rust/crates/scalar/src/timestamp_order.rs	retry_identity	verus	keep	r-w1-core	Co
 rust/crates/scalar/src/timestamp_order.rs	row_span	verus	keep	r-w1-core	Compare timestamps by signed microseconds for row lifetime bounds	design	active
 rust/crates/scalar/src/timestamp_order.rs	segment_boundary	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for applied bases and transaction keys	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	segment_collection	verus	keep	r-w3-reclaim	Compare timestamps by signed microseconds for journal expiry at the witnessed floor	inferred	active
+rust/crates/scalar/src/timestamp_order.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 rust/crates/scalar/src/timestamp_order.rs	session_values	verus	keep	r-w1-core	Compare timestamps by signed microseconds for session transaction keys	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	settled_values	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for inherited file caps	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	shown_fragments	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for visible version fragments	design	active
@@ -19450,6 +19470,10 @@ verification/verus/session_told/laws.rs	-	verus	keep	r-w4-query	SESSION-TOLD	des
 verification/verus/session_told/laws.rs	session_told	verus	keep	r-w4-query	SESSION-TOLD	design	active
 verification/verus/session_told/proof.rs	-	verus	keep	r-w4-query	SESSION-TOLD	design	active
 verification/verus/session_told/proof.rs	session_told	verus	keep	r-w4-query	SESSION-TOLD	design	active
+verification/verus/session_transactions/area.json	-	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
+verification/verus/session_transactions/area.json	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
+verification/verus/session_transactions/proof.rs	-	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
+verification/verus/session_transactions/proof.rs	session_transactions	verus	keep	r-w4-query	Session transaction decisions preserve the read basis, write access, unresolved keys and writer decisions.	design	active
 verification/verus/session_values/area.json	-	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	design	active
 verification/verus/session_values/area.json	session_values	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	design	active
 verification/verus/session_values/laws.rs	-	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	design	active

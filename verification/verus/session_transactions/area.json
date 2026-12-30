@@ -1,0 +1,171 @@
+{
+  "summary": "A session preserves the read basis, write permission, retry key uncertainty, commit receipt and settings across transaction transitions. The writer receipt is generic over the error payload.",
+  "caller_sources": [
+    "rust/crates/session/src/session/state.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--num-threads",
+    "1"
+  ],
+  "required_functions": {
+    "proof::transaction_step::floor_seen": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::floor_survived": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::default_read_only": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::resolved_mode": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::commit_timer": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::commit_reply": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::submitted_result": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::executed_result": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::submission_heard": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::write_access": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::zone_change": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::scope_access": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::refusal_key": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::told_failure": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::lookup_result": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::reported_id": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::submission_decision": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::fresh_instant": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::read_target": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::read_access": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::snapshot_fetch": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::opening_phase": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::declared_options": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::pinned_basis": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::held_source": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::staged_writer": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::preparation": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::read_plan": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::unchecked_read": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::staged_application": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::retry_staged": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::commit_phase": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::commit_plan": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::write_permission": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::refusal_message": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::lone_permission": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::visible_read_only": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::failed_lookup": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::retention": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::pin_install": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::request_access": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::characteristic_reply": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::stage_access": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::returning_access": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::characteristic_access": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::scope_key": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::handed_floor": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::observed_floor": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::returning_rows": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::application": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::commit_target": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::idle_result": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::refresh_reply": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::clock_reply": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::snapshot_access": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::decoded_floor": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::requested_zone": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::write_settings": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::settings_delta": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::effective_zone": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::application_name": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::retain_with": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::failure_reason": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::decided_settings": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::settings_match": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::buffer_entry": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::session_default": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::renewed_work": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::restore_progress": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::require_submission": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::require_execution": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::autocommit_result": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::require_pin": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::buffer_after_apply": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::recorded_error": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::returning_permission": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::append_operation": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::encoded_floor": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::charge_floor": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::parameter_target": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::snapshot_failure": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::submission_route": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::begin_result": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::interrupted_stage": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::writer_key": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::failed_key": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::released_cut": "rust/crates/session/src/session/state/transaction_step.rs",
+    "proof::transaction_step::commit_access": "rust/crates/session/src/session/state/transaction_step.rs"
+  },
+  "controls": {
+    "uncertain_lookup_loses_key": {
+      "defect": "Forget an unresolved client key when its lookup is unreadable.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "let unresolved = scoped && stays_open(found);",
+          "replace": "let unresolved = scoped && !matches!(found, Found::Unread) && stays_open(found);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "function": "failed_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rollback_keeps_settings": {
+      "defect": "Keep the current settings when the writer aborts the transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "stand_after(before, now, Ended::Decided { committed: applied })",
+          "replace": "stand_after(before, now, Ended::Decided { committed: true })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "function": "decided_settings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "staged_write_commits_as_read": {
+      "defect": "A staged write finishes without submitting its operations.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Stands::Unopened { .. } | Stands::Staged { .. } => CommitPhase::Writing,",
+          "replace": "Stands::Unopened { .. } => CommitPhase::Writing,\n        Stands::Staged { .. } => CommitPhase::Reading,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "function": "commit_phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unanswered_commit_repeats_decision": {
+      "defect": "Report a prior result after a submission whose outcome is unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "super::end_step::last_decision(earlier, decided, heard)",
+          "replace": "super::end_step::last_decision(earlier, decided, if matches!(heard, Heard::Unknown) { Heard::NotApplied } else { heard })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "function": "submission_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
