@@ -567,6 +567,19 @@ No evidence of a foreign head is judged again on the way.
 | `hold-private-rewind` · a Drop judges unread restore evidence under the counter decision | DELETED with the hidden restore. `terminal-successor` holds the counter decision over unread ledgers. |
 | `kept-evidence` · `overtaken_checkpoint`, `finish_from_receipt` and `read` judge kept evidence | DELETED with these functions. `flush.rs` and `restore.rs` of the writer are no exceptions any more, so the rule over all crates refuses such a judgment there. |
 
+## Replay, awake recovery and version lines on the scoped log
+
+A writer now replays its log through one ordered read, and its open of the log fences whoever still writes there.
+
+| Rule | Disposition |
+| --- | --- |
+| `native-decisions` · quarantine precedes installation of the returned state | REBOUND to `replay` and `replay_from`, under a name that tells what is checked now. The quarantine stands in the record of the database, and the writer keeps only the fault of a log that contradicted its prefix. |
+| `root-chain` · takeover propagates a digest conflict before advancing | DELETED with the takeover's own backfill. Replay is the only reader that binds digests, and the rule on a conflicting reread holds that it refuses. The rule on a missing digest window holds that a root reads the whole range from the log. |
+| `tenure-fences` · the awake timer recovers a writer only over a certified quorum fence; a certified awake recovery seats only the exact revision | DELETED with `AwakeAct::Recover`. The timer has two acts left, and the rule beside them holds that it fences another node's writer only on a settled exact absence and retries an unresolved one. |
+| `cut-coordinate-ports` · a database that committed nothing is on the line of its birth root | DELETED with the second derivation of the line. `birth-root-coordinates` holds that the writer takes its line from the committed prefix, and that a stored root has the line of its publication, its birth or its fork. |
+| `fixed-table-profile` · sealed groups use append-bearing keeper syncs | DELETED. The benchmark no longer samples the keepers' write-ahead log. |
+| `fixed-table-profile` · the round merges completed case snapshots | REBOUND to the end of a case, without that sample. |
+
 ## Disposal and history pages from the standing
 
 After `78767b8ebc7` the standing says that a database is over, and a history page rests on archived packets alone.

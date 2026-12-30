@@ -91,7 +91,7 @@
         "rust/crates/writer/src/pipeline/replay.rs"
       ],
       "require": {
-        "quarantine precedes installation of the returned state": "if let Err[(]error[)] = self[.]require_quarantine_clear[(][)][.]await [{]\\s*self[.]seat[.]phase[.]reoccupy[(]occupant[)];\\s*return Err[(]error[)];\\s*[}]\\s*self[.]install_committed[(]replayed,\\s*observed[)][.]await[?];"
+        "a contradicted prefix refuses a replay, and a failed replay puts the writer back and installs nothing": "async fn replay\\(&mut self, end: Option<Lsn>\\) -> Result<Option<LogEnd>> \\{\\s*Box::pin\\(async move \\{\\s*self\\.require_locally_clear\\(\\)\\?;[\\s\\S]*?let \\(previous, occupant\\) = self\\.seat\\.phase\\.take_prefix\\(\\);\\s*self\\.replay_from\\(end, previous, occupant\\)\\.await\\s*\\}\\)\\.await\\s*\\}[\\s\\S]*?let \\(replayed, end\\) = match self\\.read_log\\(end, previous, class\\)\\.await \\{\\s*Ok\\(replayed\\) => replayed,\\s*Err\\(error\\) => \\{\\s*let error = self\\.keep_replayed\\(error\\);\\s*self\\.seat\\.phase\\.reoccupy\\(occupant\\);\\s*return Err\\(error\\);\\s*\\}\\s*\\};\\s*self\\.install_committed\\(replayed\\);\\s*self\\.seat\\.phase\\.reoccupy\\(occupant\\);\\s*self\\.rebase_writer\\(\\)\\?;"
       }
     },
     {

@@ -14316,3 +14316,12 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py temporal_fields` with all controls.
   Run `python3 -B verification/in_place.py rust/crates/storage-encoding --verify` and `python3 -B verification/in_place.py rust/crates/storage-encoding --controls new_year_day_excluded year_end_excluded no_change_on_february_first single_yearly_rule_ignored single_listed_change_ignored yearly_handoff_resets_to_utc calendar_starts_at_unix_epoch skipped_reading_is_representable zero_months_moves_the_date`.
   Confirm each mutation fails in its named proof.
+- **fix(preflight): seven shell laws leave the quorum fence, the takeover backfill and the keeper samples (2026-12-30, by reading).** Two are bound to the code that decides now: the refusal and the failure path of a replay, and the merge of a benchmark case. Five go with their mechanism, and `SHELL-LAWS.md` names what holds the rest.
+  Nothing was compiled, tested or proved, and no gate ran. A text search listed the names that a required law uses and no source holds, and another matched the two new patterns and their planted errors with their source.
+  Left red, because nothing shows that the behaviour was meant to go:
+  the two laws of `frame-commitment` on incidents, since the writer no longer records the incidents that they name, and whether the quarantine in `cell/src/lifecycle/equivocation.rs` covers both was not read;
+  the law of `tenure-fences` that a takeover reports a contradicted fence before it answers the refusal;
+  the law of `inherited-restore` that a restore is answered only while this pool holds the log and the database has not ended.
+  `Committed::index_retained_batch` has no shipped caller left, although a law of `root-chain` still binds it.
+  - [ ] Decide whether those four behaviours come back or their laws go, and whether `index_retained_batch` goes.
+  - [ ] Run `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.

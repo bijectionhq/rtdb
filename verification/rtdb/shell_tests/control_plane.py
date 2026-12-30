@@ -5297,17 +5297,6 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
-    def test_awake_recovery_acts_only_on_a_certified_quorum_fence(self):
-        recovered = "the awake timer recovers a writer neither live nor settled absent only over a certified quorum fence of its own segment and retries an unknown round (PC-D37 quorum fence)"
-        exact = "a certified awake recovery seats only the exact Hot revision it confirmed (PC-D37 quorum fence)"
-        for law, original, mutant in (
-            (recovered, "certified_predecessor(db, &subject, fenced)?.map(AwakeAct::Recover)",
-             "Some(AwakeAct::Wake(WakeBasis::Reevaluate))"),
-            (exact, "async move { acts.handoff(database, predecessor).await }",
-             "async move { acts.wake(database, WakeBasis::Reevaluate, SeatKind::Serving).await }"),
-        ):
-            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
-
     def test_tenure_fences_gate_both_arms_at_the_same_ordered_predecessor(self):
         for law, original, mutant in (
             ("the expected incarnation precedes the submit judge (R84 F2)",

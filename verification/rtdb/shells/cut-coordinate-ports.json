@@ -13,8 +13,7 @@
         "rust/crates/writer/src/runtime.rs"
       ],
       "require": {
-        "a fork point projects its version through the parent's own stream map": "pub enum ForkRequest \\{\\s*(?:///[^\\n]*\\s*)*Position \\{ version: Version \\},[\\s\\S]*?async fn fork\\(&self, request: ForkRequest\\) -> Result<Lsn> \\{\\s*let ForkRequest::Position \\{ version \\} = request else \\{[\\s\\S]*?\\};\\s*let stream = self\\.0\\.capture_answer_custody\\(\\|core\\| core\\.version_line\\(\\)\\)\\.await\\?;\\s*stream\\.own_lsn\\(version\\)",
-        "a database that committed nothing is on the line of its birth root": "return birth\\.version_line\\(log\\.facts\\(\\)\\); \\}\\s*(?://[^\\n]*\\s*)*let born = birth_object\\(store, log\\.database\\(\\)\\)\\.await\\?\\.ok_or_else\\(unreadable_stream\\)\\?;\\s*return root_line\\(born\\.decode\\(\\)\\?\\);"
+        "a fork point projects its version through the parent's own stream map": "pub enum ForkRequest \\{\\s*(?:///[^\\n]*\\s*)*Position \\{ version: Version \\},[\\s\\S]*?async fn fork\\(&self, request: ForkRequest\\) -> Result<Lsn> \\{\\s*let ForkRequest::Position \\{ version \\} = request else \\{[\\s\\S]*?\\};\\s*let stream = self\\.0\\.capture_answer_custody\\(\\|core\\| core\\.version_line\\(\\)\\)\\.await\\?;\\s*stream\\.own_lsn\\(version\\)"
       }
     },
     {
