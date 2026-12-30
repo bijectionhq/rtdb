@@ -45,6 +45,7 @@
     "rust/crates/tx-contract/src/receipt.rs"
   ],
   "required_functions": {
+    "proof::refusal_label::one_code_of_a_third": "rust/crates/tx/src/transact/refusal_label.rs",
     "proof::refusal_label::one_label": "rust/crates/tx/src/transact/refusal_label.rs",
     "proof::sequence::rank_of_prefix": "rust/crates/storage-encoding/src/sequence.rs",
     "proof::account::room": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
@@ -229,6 +230,23 @@
     "proof::recorded::origin_sized": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
+    "a_code_has_no_detail": {
+      "defect": "Claim that codes that are one have no detail.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/refusal_label.rs",
+          "find": "    ensures one_code(left, right),",
+          "replace": "    ensures one_code(left, right), left.detail is None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/refusal_label.rs",
+          "function": "one_code_of_a_third",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "every_refusal_label_is_the_default": {
       "defect": "Claim that every declared label is the fallback.",
       "mutate": [{"file": "rust/crates/tx/src/transact/refusal_label.rs", "find": "    ensures declares(table, same, fallback, tag),", "replace": "    ensures declares(table, same, fallback, tag), fallback == Some(tag),"}],

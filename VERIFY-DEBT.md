@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require 32 number, key, mask and field laws and challenge each (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `birth_image`, `capability_narrowing`, `extremum`, `receipt_visibility`, `retraction_cut`, `stored_values`, `w25_c10_steps`, `w27_c03_steps` and `w28_c02_steps`.
+  Confirm solver evidence for the 32 newly required proof functions and the named postcondition failures for all 32 new controls.
+  Least certain are the controls whose false claim also enters an induction hypothesis (`decimals_go_by_height`, `halves_are_decimals`, `zeros_change_no_order`) and those that a nonlinear search must give up on, such as `a_half_product_fits_one_limb`.
+
 - [ ] **fix(bindings): drop two laws that w28_c01_steps does not compile (2026-12-30)** Central verification remains pending for the baseline of `w28_c01_steps`.
   Confirm that `in_place.json` still judges `tied_heads` and `keys_that_tie_match_shape`, which only the build in place compiles.
   The bindings gate finds a function by its text, so it does not see that a `feature = "verus"` block leaves it out of an area.

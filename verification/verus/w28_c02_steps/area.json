@@ -13,6 +13,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::product::four_limbs": "rust/crates/storage-encoding/src/exact_sum/product.rs",
+    "proof::product::by_halves": "rust/crates/storage-encoding/src/exact_sum/product.rs",
+    "proof::product::half_product": "rust/crates/storage-encoding/src/exact_sum/product.rs",
     "proof::product::halves": "rust/crates/storage-encoding/src/exact_sum/product.rs",
     "proof::product::product": "rust/crates/storage-encoding/src/exact_sum/product.rs",
     "proof::product::product_step::partial": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
@@ -25,6 +28,57 @@
     "proof::laws::a_shorter_file_fits": "verification/verus/w28_c02_steps/laws.rs"
   },
   "controls": {
+    "the_highest_limb_is_empty": {
+      "defect": "Claim that the highest of four limbs is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/product.rs",
+          "find": "        + limbs[3] * (base() * base() * base()),",
+          "replace": "        + limbs[3] * (base() * base() * base()), limbs[3] == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/product.rs",
+          "function": "four_limbs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_high_half_is_empty": {
+      "defect": "Claim that the high half of a factor is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/product.rs",
+          "find": "    ensures (a0 + a1 * unit) * (b0 + b1 * unit) == a0 * b0 + (a0 * b1) * unit + (a1 * b0) * unit + (a1 * b1) * (unit * unit),",
+          "replace": "    ensures (a0 + a1 * unit) * (b0 + b1 * unit) == a0 * b0 + (a0 * b1) * unit + (a1 * b0) * unit + (a1 * b1) * (unit * unit), a1 == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/product.rs",
+          "function": "by_halves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_half_product_fits_one_limb": {
+      "defect": "Claim that the product of two limbs fits in one.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/product.rs",
+          "find": "    ensures 0 <= x * y <= (base() - 1) * (base() - 1),",
+          "replace": "    ensures 0 <= x * y <= (base() - 1) * (base() - 1), x * y <= base() - 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/product.rs",
+          "function": "half_product",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "exclude_exact_fit": {
       "defect": "Reject a file whose length equals the largest addressable size.",
       "mutate": [{"file": "verification/verus/w28_c02_steps/laws.rs", "find": "ensures sketches_step::fits(short),", "replace": "ensures short < usize::MAX,"}],

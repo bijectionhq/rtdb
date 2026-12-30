@@ -14,6 +14,18 @@
     "silent"
   ],
   "required_functions": {
+    "proof::number::heights_chain": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::number::level_heights_stand_alike": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::number::decimals_go_by_height": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::number::integers_beside_doubles_go_by_height": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::number::decimals_beside_doubles_go_by_height": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::number::a_larger_magnitude_is_a_larger_size": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::number::doubles_go_by_height": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::number::a_height_has_a_positive_divisor": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::number::numbers_stand_in_one_order": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::float_as_decimal::halves_are_decimals": "rust/crates/scalar/src/float_as_decimal.rs",
+    "proof::float_as_decimal::float_sign": "rust/crates/scalar/src/float_as_decimal.rs",
+    "proof::float_as_decimal::signs_decide": "rust/crates/scalar/src/float_as_decimal.rs",
     "proof::number::integers_go_by_height": "rust/crates/storage-encoding/src/order/number.rs",
     "proof::join_step::build_side": "rust/crates/query/src/join_step.rs",
     "proof::join_step::left_has_fewer": "rust/crates/query/src/join_step.rs",
@@ -54,6 +66,210 @@
     "proof::laws::the_order_of_numbers_reverses": "verification/verus/w25_c10_steps/laws.rs"
   },
   "controls": {
+    "a_chain_of_heights_is_level": {
+      "defect": "Claim that the first two heights of a chain are always equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "        heights(a, c) == Order::Equal ==> heights(a, b) == Order::Equal && heights(b, c) == Order::Equal,",
+          "replace": "        heights(a, c) == Order::Equal ==> heights(a, b) == Order::Equal && heights(b, c) == Order::Equal,\n        heights(a, b) == Order::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "function": "heights_chain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_third_height_is_level_too": {
+      "defect": "Claim that a third height equals two that are equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "    ensures heights(a, c) == heights(b, c), heights(c, a) == heights(c, b),",
+          "replace": "    ensures heights(a, c) == heights(b, c), heights(c, a) == heights(c, b), heights(a, c) == Order::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "function": "level_heights_stand_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decimals_share_one_scale": {
+      "defect": "Claim that two decimals always have one scale.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "            == heights(decimal_height(left, left_scale), decimal_height(right, right_scale)),",
+          "replace": "            == heights(decimal_height(left, left_scale), decimal_height(right, right_scale)),\n        left_scale == right_scale,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "function": "decimals_go_by_height",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_double_is_whole": {
+      "defect": "Claim that the height of every double has the divisor one.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "        int_float_order(value, bits) == heights((1, value, 1), double_height(bits)),",
+          "replace": "        int_float_order(value, bits) == heights((1, value, 1), double_height(bits)),\n        double_height(bits).2 == 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "function": "integers_beside_doubles_go_by_height",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_decimal_is_below_a_double": {
+      "defect": "Claim that every decimal is below every double.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "    ensures decimal_float_order(unscaled, places, bits) == heights(decimal_height(unscaled, places), double_height(bits)),",
+          "replace": "    ensures decimal_float_order(unscaled, places, bits) == heights(decimal_height(unscaled, places), double_height(bits)),\n        decimal_float_order(unscaled, places, bits) == Order::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "function": "decimals_beside_doubles_go_by_height",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_larger_magnitude_has_a_larger_exponent": {
+      "defect": "Claim that a larger magnitude always has a larger exponent field.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "    ensures significand_of(a) * scale(place_of(a)) < significand_of(b) * scale(place_of(b)),",
+          "replace": "    ensures significand_of(a) * scale(place_of(a)) < significand_of(b) * scale(place_of(b)),\n        field_of(a) < field_of(b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "function": "a_larger_magnitude_is_a_larger_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_ordered_double_is_finite": {
+      "defect": "Claim that a double with a height is never an infinity or a NaN.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "    ensures key_order(left, right) == heights(double_height(left), double_height(right)),",
+          "replace": "    ensures key_order(left, right) == heights(double_height(left), double_height(right)),\n        magnitude_of(left) < 9218868437227405312,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "function": "doubles_go_by_height",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_height_is_whole": {
+      "defect": "Claim that the height of every number has the divisor one.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "    ensures key_height(key).2 > 0,",
+          "replace": "    ensures key_height(key).2 > 0, key_height(key).2 == 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "function": "a_height_has_a_positive_divisor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_two_numbers_have_one_height": {
+      "defect": "Claim that any two numbers have one height.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "        chains(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b), KeyHead::Key(c)),",
+          "replace": "        chains(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b), KeyHead::Key(c)),\n        key_height(a) == key_height(b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "function": "numbers_stand_in_one_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_power_of_ten_is_one": {
+      "defect": "Claim that every power of ten is one.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "find": "        ten_to(k) == five_to(k) * float_bits::scale(k),",
+          "replace": "        ten_to(k) == five_to(k) * float_bits::scale(k),\n        ten_to(k) == 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "function": "halves_are_decimals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_float_is_negative": {
+      "defect": "Claim that no finite float is below zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "find": "        magnitude_of(bits) != 0 && bits >= 9223372036854775808 ==> scaled_of(bits) < 0,",
+          "replace": "        magnitude_of(bits) != 0 && bits >= 9223372036854775808 ==> scaled_of(bits) < 0,\n        scaled_of(bits) >= 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "function": "float_sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_float_beside_a_decimal_is_zero": {
+      "defect": "Claim that no finite float is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "find": "        scaled_of(bits) < 0 && unscaled >= 0 ==> decimal_float_order(unscaled, places, bits) == Order::Greater,",
+          "replace": "        scaled_of(bits) < 0 && unscaled >= 0 ==> decimal_float_order(unscaled, places, bits) == Order::Greater,\n        scaled_of(bits) != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "function": "signs_decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "integers_order_both_ways_alike": {
       "defect": "Order two integers alike in both directions.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/order/number.rs", "find": "ensures int_order(left, right) == heights((1, left, 1), (1, right, 1)),", "replace": "ensures int_order(left, right) == heights((1, left, 1), (1, right, 1)), int_order(left, right) == int_order(right, left),"}],

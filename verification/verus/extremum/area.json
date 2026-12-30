@@ -13,6 +13,7 @@
     "production"
   ],
   "required_functions": {
+    "proof::production::zeros_change_no_order": "rust/crates/scalar/src/extremum.rs",
     "proof::production::by_zeros": "rust/crates/scalar/src/extremum.rs",
     "proof::production::zeros_of_collections_are_transitive": "rust/crates/scalar/src/extremum.rs",
     "proof::production::by_zero": "rust/crates/scalar/src/extremum.rs",
@@ -20,6 +21,23 @@
     "proof::production::zeros_are_transitive": "rust/crates/scalar/src/extremum.rs"
   },
   "controls": {
+    "lists_of_zeros_have_one_length": {
+      "defect": "Claim that two lists of zeros always have one length.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/extremum.rs",
+          "find": "    ensures zeros_order(order, left, right) == order,",
+          "replace": "    ensures zeros_order(order, left, right) == order, left.len() == right.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/extremum.rs",
+          "function": "zeros_change_no_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "zeros_need_the_second_step": {
       "defect": "Order the first and third zero without comparing the second with the third.",
       "mutate": [{"file": "rust/crates/scalar/src/extremum.rs", "find": "        zero_order(Order::Equal, b, c) != Order::Greater,\n", "replace": ""}],

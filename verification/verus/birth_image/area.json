@@ -8,6 +8,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::proto_field::lemma_number_read": "rust/crates/storage-encoding/src/proto_field.rs",
+    "proof::proto_field::lemma_signed_read": "rust/crates/storage-encoding/src/proto_field.rs",
+    "proof::proto_field::lemma_bytes_read": "rust/crates/storage-encoding/src/proto_field.rs",
+    "proof::proto_field::lemma_fixed_read": "rust/crates/storage-encoding/src/proto_field.rs",
     "proof::birth_image::forked_decode_ok": "rust/crates/history/src/identity/birth_image.rs",
     "proof::birth_image::digest_reads": "rust/crates/history/src/identity/birth_image.rs",
     "proof::birth_image::terms_read": "rust/crates/history/src/identity/birth_image.rs",
@@ -64,6 +68,74 @@
     "proof::submessage::unpack": "rust/crates/storage-encoding/src/submessage.rs"
   },
   "controls": {
+    "a_number_is_the_last_field": {
+      "defect": "Claim that nothing follows a number field.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "            parse_number(number_spec(key, n) + tail, key) == Some((n, tail)),",
+          "replace": "            parse_number(number_spec(key, n) + tail, key) == Some((n, tail)), tail.len() == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "function": "lemma_number_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_signed_number_is_not_negative": {
+      "defect": "Claim that no signed number field is below zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "            parse_signed(signed_spec(key, n) + tail, key) == Some((n, tail)),",
+          "replace": "            parse_signed(signed_spec(key, n) + tail, key) == Some((n, tail)), n >= 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "function": "lemma_signed_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bytes_field_is_empty": {
+      "defect": "Claim that a field of bytes holds none.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "            parse_bytes(bytes_spec(key, value) + tail, key) == Some((value, tail)),",
+          "replace": "            parse_bytes(bytes_spec(key, value) + tail, key) == Some((value, tail)), value.len() == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "function": "lemma_bytes_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fixed_field_is_the_last": {
+      "defect": "Claim that nothing follows a field of fixed width.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "            parse_fixed(bytes_spec(key, value) + tail, key, value.len()) == Some((value, tail)),",
+          "replace": "            parse_fixed(bytes_spec(key, value) + tail, key, value.len()) == Some((value, tail)), tail.len() == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "function": "lemma_fixed_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_fork_image_omits_the_child": {
       "defect": "Claim that the image without its child field is the whole image.",
       "mutate": [{"file": "rust/crates/history/src/identity/birth_image.rs", "find": "        ForkedRecord::parse(bytes) == Some(out.fields()),", "replace": "        ForkedRecord::parse(bytes) == Some(out.fields()), r1 == bytes,"}],

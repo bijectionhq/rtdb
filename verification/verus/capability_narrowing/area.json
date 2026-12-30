@@ -8,6 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::key_bounds::from_the_later": "rust/crates/scalar/src/key_bounds.rs",
+    "proof::key_bounds::to_the_earlier": "rust/crates/scalar/src/key_bounds.rs",
+    "proof::key_bounds::a_range_with_a_key_is_proper": "rust/crates/scalar/src/key_bounds.rs",
     "proof::laws::feed_and_database_agree_on_the_birth": "verification/verus/capability_narrowing/laws.rs",
     "proof::lex_native::compare": "rust/crates/scalar/src/lex_native.rs",
     "proof::key_bounds::is_below": "rust/crates/scalar/src/key_bounds.rs",
@@ -45,6 +48,57 @@
     "proof::coverage::pool_allowed": "rust/crates/trust/src/acl/coverage.rs"
   },
   "controls": {
+    "the_later_bound_is_the_first": {
+      "defect": "Take the first of two lower bounds as the later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "    ensures !lex::before(key, later) == (!lex::before(key, one) && !lex::before(key, other)),",
+          "replace": "    ensures !lex::before(key, later) == (!lex::before(key, one) && !lex::before(key, other)), later == one,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "function": "from_the_later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_earlier_bound_is_the_first": {
+      "defect": "Take the first of two upper bounds as the earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "    ensures lex::before(key, earlier) == (lex::before(key, one) && lex::before(key, other)),",
+          "replace": "    ensures lex::before(key, earlier) == (lex::before(key, one) && lex::before(key, other)), earlier == one,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "function": "to_the_earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_with_a_key_has_an_end": {
+      "defect": "Claim that a range that holds a key has an upper end.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "    requires bounds.holds(key),\n    ensures bounds.proper(),",
+          "replace": "    requires bounds.holds(key),\n    ensures bounds.proper(), bounds.high is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "function": "a_range_with_a_key_is_proper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_key_outside_the_inner_range_is_held": {
       "defect": "Hold a key that the inner range does not hold.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/key_range.rs", "find": "requires outer.spans(inner), inner.holds(key),", "replace": "requires outer.spans(inner),"}],

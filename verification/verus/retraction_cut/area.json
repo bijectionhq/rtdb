@@ -20,6 +20,11 @@
     "standing_slot"
   ],
   "required_functions": {
+    "proof::row_masks::gone_is_hidden": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::row_masks::one_more_among": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::row_masks::the_seen_hide": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::standing_slot::total_created_projects": "rust/crates/fold-persisted/src/timeseries_store/standing_slot.rs",
+    "proof::standing_slot::total_masked_projects": "rust/crates/fold-persisted/src/timeseries_store/standing_slot.rs",
     "proof::retraction_cut::inserted_at": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_cut::hides": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_cut::an_inserted_delta_hides": "rust/crates/format/src/timeseries/retraction_cut.rs",
@@ -76,6 +81,91 @@
     "proof::laws::a_refused_input_stores_no_retractions": "verification/verus/retraction_cut/laws.rs"
   },
   "controls": {
+    "the_base_hides_no_row": {
+      "defect": "Claim that the base mask names no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "find": "    ensures gone(base, deltas, names, cut) == (names(base) || hidden(deltas, names, cut)),",
+          "replace": "    ensures gone(base, deltas, names, cut) == (names(base) || hidden(deltas, names, cut)), !names(base),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "function": "gone_is_hidden",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_more_delta_always_names_the_row": {
+      "defect": "Claim that some delta of every longer prefix names the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "find": "    ensures among(deltas, names, count + 1) == (among(deltas, names, count) || names(deltas[count].1)),",
+          "replace": "    ensures among(deltas, names, count + 1) == (among(deltas, names, count) || names(deltas[count].1)),\n        among(deltas, names, count + 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "function": "one_more_among",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_seen_deltas_hide_nothing": {
+      "defect": "Claim that the deltas a read sees hide no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "find": "    ensures hidden(deltas, names, cut) == among(deltas, names, seen),",
+          "replace": "    ensures hidden(deltas, names, cut) == among(deltas, names, seen), !hidden(deltas, names, cut),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "function": "the_seen_hide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_block_is_made_at_zero": {
+      "defect": "Claim that the first block was made at version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/standing_slot.rs",
+          "find": "        forall|block: usize, at: Version| #[trigger] call_ensures(created, (block,), at) ==> at.0 == births_of(created)(block),",
+          "replace": "        forall|block: usize, at: Version| #[trigger] call_ensures(created, (block,), at) ==> at.0 == births_of(created)(block),\n        births_of(created)(0) == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/standing_slot.rs",
+          "function": "total_created_projects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_slot_is_never_hidden": {
+      "defect": "Claim that no mask names the first slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/standing_slot.rs",
+          "find": "        forall|slot: Slot, held: bool| #[trigger] call_ensures(masked, (slot,), held) ==> held == hidden_of(masked)(slot),",
+          "replace": "        forall|slot: Slot, held: bool| #[trigger] call_ensures(masked, (slot,), held) ==> held == hidden_of(masked)(slot),\n        !hidden_of(masked)((0usize, 0u32)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/standing_slot.rs",
+          "function": "total_masked_projects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_insert_overwrites_what_follows": {
       "defect": "Repeat the inserted delta in every place behind it.",
       "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "find": "== (if k < at { deltas[k] } else if k == at { delta } else { deltas[k - 1] }),", "replace": "== (if k < at { deltas[k] } else { delta }),"}],
