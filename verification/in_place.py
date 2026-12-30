@@ -17,11 +17,13 @@ report of that run names every required function as verified. `require_verified_
                                          contracts lacks (`in_place_gates.py`); runs no tool
     in_place.py CRATE --complete         write those lines; runs no tool
     in_place.py CRATE --names            compile under the ghost cfg and prove nothing. A failure leaves the rest unchecked
-    in_place.py CRATE --verify           prove the crate, then require each named function
+    in_place.py CRATE --verify           prove dirty modules and require solver evidence for their functions
+    in_place.py CRATE --full             force a full proof
+    in_place.py CRATE --plan             list dirty modules without starting Verus
     in_place.py CRATE --controls [NAME]  prove the crate, then run its controls
 
 A pass writes `in_place_verified.json`: what the run named, and the digest of the source that it read. The census counts a
-function of a whole crate by that record alone, and only while the crate still has that source.
+function of a whole crate by that record alone, and only while the interface and the function's module body are current.
 
 Every run works in the copy of the workspace that `verus_workspace.py` makes, with what the checkout holds, committed
 or not. A crate comes after the crates below it: only their exported contracts reach it. A control proves the module of the
@@ -33,6 +35,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -135,7 +138,7 @@ def other_commit(version: str) -> str | None:
     return f"Verus is of commit {built[1] if built else 'unknown'}, vstd is pinned at {verus_workspace.REVISION}"
 
 
-def require_one_commit() -> None:
+def require_one_commit() -> str:
     tool = shutil.which("cargo-verus")
     if tool is None:
         raise SystemExit("cargo-verus is not on PATH")
@@ -144,6 +147,23 @@ def require_one_commit() -> None:
                              capture_output=True).stdout
     if wrong := other_commit(version):
         raise SystemExit(wrong)
+    return re.search(r"^\s*Version: (\S+)", version, re.M)[1]
+
+
+def verus_env() -> dict[str, str]:
+    env = os.environ.copy()
+    if env.get("BIJECTION_Z3_CACHE_DISABLE") == "1" or "VERUS_Z3_PATH" in env:
+        return env
+    wrapper = shutil.which("verus-z3-cache") or shutil.which(str(Path.home() / ".local/bin/verus-z3-cache"))
+    if wrapper:
+        env["VERUS_Z3_PATH"] = str(Path(wrapper).absolute())
+        if "VERUS_REAL_Z3_PATH" not in env:
+            tool = shutil.which("cargo-verus") or shutil.which("verus")
+            sibling = shutil.which(str(Path(tool).resolve().with_name("z3"))) if tool else None
+            real = sibling or shutil.which("z3")
+            if real and Path(real).resolve() != Path(wrapper).resolve():
+                env["VERUS_REAL_Z3_PATH"] = str(Path(real).absolute())
+    return env
 
 
 def command(root: Path, crate: str, entry: dict, *arguments: str) -> list[str]:
@@ -162,7 +182,7 @@ def execute(root: Path, crate: str, entry: dict, *arguments: str) -> tuple[int, 
     subprocess.run(["cargo", f"+{RUST}", "clean", "--locked", "--package", name, "--target-dir",
                     f"{TARGET}/verus-partial"],  # where `focus` puts what it builds
                    cwd=root, check=True, capture_output=True)
-    result = subprocess.run(command(root, crate, entry, *arguments), cwd=root, text=True, check=False,
+    result = subprocess.run(command(root, crate, entry, *arguments), cwd=root, text=True, check=False, env=verus_env(),
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return result.returncode, result.stdout
 
@@ -181,8 +201,8 @@ def report_of(output: str) -> dict | None:
     return None
 
 
-def prove(root: Path, crate: str, entry: dict) -> None:
-    status, output = execute(root, crate, entry, "--output-json", "--time-expanded", "--multiple-errors", "5")
+def verify(root: Path, crate: str, entry: dict, required: dict, *flags: str) -> None:
+    status, output = execute(root, crate, entry, "--output-json", "--time-expanded", "--multiple-errors", "5", *flags)
     print(output, end="")
     report = report_of("\n" + output)
     if report is None:
@@ -190,19 +210,276 @@ def prove(root: Path, crate: str, entry: dict) -> None:
     if status or not report["verification-results"].get("success"):
         raise SystemExit(f"{crate}: Verus refused the crate")
     try:
-        require_verified_functions(report, entry["required"], crate)
+        require_verified_functions(report, required, crate)
     except ValueError as missing:
         raise SystemExit(str(missing)) from None
-    print(f"{crate}: {len(entry['required'])} required functions verified")
+    print(f"{crate}: {len(required)} required functions verified")
 
 
-def crate_source(root: Path, crate: str) -> str:
-    """One digest of every file of a crate, committed or not."""
+WORD = re.compile(r"[A-Za-z0-9_]+")
+RAW = re.compile(r'(?<![A-Za-z0-9_])[bc]?r(#*)"')
+QUOTE = re.compile(r'''(?<![A-Za-z0-9_])(?:[bc]"|b')|"|'(?=\\|[^']')''')
+CLOSE = {"(": ")", "[": "]", "{": "}"}
+TEST = ["#", "[", "cfg", "(", "test", ")", "]"]
+
+
+def rust_tokens(source: str) -> list[str]:
+    source = source.replace("\r\n", "\n")
+    tokens = []
+    i = 0
+    while i < len(source):
+        start = i
+        c = source[i]
+        if c in " \t\r\n":
+            i += 1
+            continue
+        if source.startswith("//", i):
+            end = source.find("\n", i + 2)
+            i = len(source) if end < 0 else end
+            continue
+        if source.startswith("/*", i):
+            depth = 1
+            i += 2
+            while depth and i < len(source):
+                if source.startswith("/*", i):
+                    depth += 1
+                    i += 2
+                elif source.startswith("*/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            continue
+        if raw := RAW.match(source, i):
+            close = '"' + raw[1]
+            end = source.find(close, raw.end())
+            i = len(source) if end < 0 else end + len(close)
+        elif quoted := QUOTE.match(source, i):
+            i = quoted.end()
+            while i < len(source):
+                ch = source[i]
+                i += 1
+                if ch == "\\":
+                    i += 1
+                elif ch == quoted[0][-1]:
+                    break
+        elif word := WORD.match(source, i + (c == "'")):
+            i = word.end()
+        else:
+            i += 1
+        tokens.append(source[start:i])
+    return tokens
+
+
+def brackets(tokens: list[str]) -> dict[int, int]:
+    stack = []
+    pairs = {}
+    for i, token in enumerate(tokens):
+        if token in CLOSE:
+            stack.append(i)
+        elif token in (")", "]", "}"):
+            if not stack or CLOSE[tokens[stack[-1]]] != token:
+                return {}
+            opening = stack.pop()
+            pairs[opening] = i
+            pairs[i] = opening
+    return pairs if not stack else {}
+
+
+def live_tokens(source: str) -> list[str]:
+    tokens = rust_tokens(source)
+    pairs = brackets(tokens)
+    live = []
+    i = 0
+    while i < len(tokens):
+        if tokens[i] != "#" or tokens[i:i + 7] != TEST or not pairs:
+            live.append(tokens[i])
+            i += 1
+            continue
+        start = i
+        i += 7
+        while tokens[i:i + 2] == ["#", "["]:
+            i = pairs[i + 1] + 1
+        while i < len(tokens) and tokens[i] not in (";", "{", "}"):
+            i = pairs[i] + 1 if tokens[i] in ("(", "[") else i + 1
+        if i == len(tokens) or tokens[i] == "}":
+            live.extend(tokens[start:i])
+        else:
+            i = pairs[i] + 1 if tokens[i] == "{" else i + 1
+    return live
+
+
+KEEP = {"const", "spec", "proof", "open", "closed", "broadcast", "uninterp", "tracked"}
+QUALIFIERS = {"pub", "async", "unsafe", "extern", "default", "exec", "safe"}
+
+
+def plain_exec(tokens, pairs, fn):
+    i = fn - 1
+    while i >= 0:
+        token = tokens[i]
+        if token in KEEP:
+            return False
+        if token in QUALIFIERS or token.startswith('"'):
+            i -= 1
+        elif token == ")" and pairs[i] and tokens[pairs[i] - 1] == "pub":
+            i = pairs[i] - 2
+        elif token == "]" and tokens[max(0, pairs[i] - 2):pairs[i]] == ["#", "!"]:
+            return True
+        elif token == "]" and pairs[i] and tokens[pairs[i] - 1] == "#":
+            attr = set(tokens[pairs[i] + 1:i])
+            if attr & {"spec", "proof", "inline", "opaque", "broadcast_forall"}:
+                return False
+            if "verus_spec" in attr and attr & {"open", "closed"}:
+                return False
+            i = pairs[i] - 2
+        else:
+            return token in (";", "{", "}")
+    return True
+
+
+def interface_tokens(tokens: list[str]) -> list[str]:
+    pairs = brackets(tokens)
+    if not pairs:
+        return tokens
+    result = []
+    start = i = 0
+    while i < len(tokens):
+        if tokens[i] in ("(", "["):
+            i = pairs[i] + 1
+            continue
+        if tokens[i] == "macro_rules" and i + 3 < len(tokens) and tokens[i + 1] == "!" and tokens[i + 3] in CLOSE:
+            i = pairs[i + 3] + 1
+            continue
+        if tokens[i] != "fn" or i + 1 == len(tokens) or not WORD.fullmatch(tokens[i + 1]):
+            i += 1
+            continue
+        fn = i
+        i += 2
+        # A braced const generic or a block in a contract is not the body.
+        # Keep ambiguous headers intact instead of eliding a specification.
+        while i < len(tokens) and tokens[i] not in (";", "}"):
+            if tokens[i] != "{":
+                i = pairs[i] + 1 if tokens[i] in ("(", "[") else i + 1
+                continue
+            opening = i
+            i = pairs[i] + 1
+            if i < len(tokens) and tokens[i] in (
+                    "{", ",", ">", "<", "=", ".", ":", "+", "-", "*", "/", "%", "&", "|", "!", "as", "else",
+                    "where", "requires", "ensures", "decreases", "recommends", "opens_invariants", "no_unwind"):
+                continue
+            if plain_exec(tokens, pairs, fn):
+                result.extend(tokens[start:opening + 1])
+                start = i - 1
+            break
+    return result + tokens[start:]
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def compact(value) -> str:
+    return sha(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode())
+
+
+def file_digests(file: Path) -> tuple[str, str]:
+    data = file.read_bytes().replace(b"\r\n", b"\n")
+    if file.name == "Cargo.toml" or (file.name == "build.rs" and (file.parent / "Cargo.toml").is_file()):
+        return sha(data), sha(data)
+    live = live_tokens(data.decode())
+    return sha("\x1f".join(live).encode()), sha("\x1f".join(interface_tokens(live)).encode())
+
+
+def body_digest(file: Path) -> str:
+    return file_digests(file)[0]
+
+
+def interface_digest(file: Path) -> str:
+    return file_digests(file)[1]
+
+
+def module_path_of(crate: str, file: str) -> str:
+    rel = Path(file).relative_to(crate, "src").as_posix()
+    if rel in ("lib.rs", "main.rs"):
+        return ""
+    return rel.removesuffix(".rs").removesuffix("/mod").replace("/", "::")
+
+
+def visible_files(root: Path, crate: str) -> list[str]:
     listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", crate],
-                            cwd=root, text=True, capture_output=True, check=True).stdout
-    files = {file: hashlib.sha256((root / file).read_bytes()).hexdigest()
-             for file in filter(None, listed.split("\0")) if (root / file).is_file()}
-    return hashlib.sha256(json.dumps(sorted(files.items())).encode()).hexdigest()
+                            cwd=root, capture_output=True, check=True).stdout.decode()
+    files = []
+    for file in sorted(set(filter(None, listed.split("\0")))):
+        rel = Path(file).relative_to(crate).as_posix()
+        if rel in ("Cargo.toml", "build.rs") or (rel.startswith("src/") and rel.endswith(".rs")):
+            if (root / file).is_file():
+                files.append(file)
+    return files
+
+
+def dependencies(root: Path, crate: str) -> list[str]:
+    root = root.resolve()
+    workspace = manifest(root, ".").get("workspace", {}).get("dependencies", {}) if (root / "Cargo.toml").exists() else {}
+    seen = {crate}
+    pending = [crate]
+    while pending:
+        folder = pending.pop()
+        cargo = manifest(root, folder)
+        for group in (cargo, *cargo.get("target", {}).values()):
+            for kind in ("dependencies", "build-dependencies"):
+                for name, dep in group.get(kind, {}).items():
+                    base = root / folder
+                    if isinstance(dep, dict) and dep.get("workspace"):
+                        dep = workspace.get(name)
+                        base = root
+                    if not isinstance(dep, dict) or "path" not in dep:
+                        continue
+                    path = (base / dep["path"]).resolve()
+                    if path.is_relative_to(root):
+                        child = path.relative_to(root).as_posix()
+                        if child not in seen:
+                            seen.add(child)
+                            pending.append(child)
+    return sorted(seen - {crate})
+
+
+def module_body_digest(root: Path, crate: str, mod: str, files: list[str], *, bodies=None) -> str:
+    return compact([2, mod, [[file, bodies[file] if bodies is not None else body_digest(root / file)]
+                            for file in sorted(files)]])
+
+
+class Snapshot:
+    """One checkout read, sharing file digests across the census's overlapping dependency closures."""
+
+    def __init__(self, root: Path, crate: str, cache=None):
+        cache = {} if cache is None else cache
+
+        def inputs(folder):
+            if folder not in cache:
+                cache[folder] = {file: file_digests(root / file) for file in visible_files(root, folder)}
+            return cache[folder]
+
+        def interfaces(folder):
+            return [[file, pair[1]] for file, pair in inputs(folder).items()]
+
+        deps = [[dep, interfaces(dep)] for dep in dependencies(root, crate)]
+        self.interface = compact([2, interfaces(crate), deps, []])
+        self.bodies = {file: pair[0] for file, pair in inputs(crate).items()}
+        groups = {}
+        for file in self.bodies:
+            if file.startswith((Path(crate) / "src").as_posix() + "/"):
+                groups.setdefault(module_path_of(crate, file), []).append(file)
+        self.modules = {mod: module_body_digest(root, crate, mod, files, bodies=self.bodies)
+                        for mod, files in sorted(groups.items())}
+        self.source = compact([2, self.interface, list(self.modules.items())])
+
+
+def crate_interface_digest(root: Path, crate: str) -> str:
+    return Snapshot(root, crate).interface
+
+
+def crate_source_digest(root: Path, crate: str) -> str:
+    return Snapshot(root, crate).source
 
 
 def keyword_line(source, function) -> int:
@@ -239,30 +516,152 @@ def places(root: Path, crate: str, entry: dict) -> dict[str, dict[str, str]]:
     return found
 
 
-def record(root: Path, crate: str, entry: dict, source: str, path: Path = VERIFIED) -> None:
-    """Keep what a passing run named. `source` is the digest of the crate when its copy was made. A crate that changed
-    since gets no record: its lines may have moved, and the census would not count it."""
-    if crate_source(root, crate) != source:
-        print(f"{crate} changed during the run, so nothing is recorded")
-        return
-    kept = json.loads(path.read_text()) if path.is_file() else {
-        "$comment": "Written by in_place.py after a run whose report named each of these functions. Never edit it.",
-        "crates": {}}
-    kept["crates"][crate] = {"source": source, "functions": places(root, crate, entry)}
-    kept["crates"] = dict(sorted(kept["crates"].items()))
-    path.write_text(json.dumps(kept, indent=2, ensure_ascii=False) + "\n")
+def locations(functions: dict) -> frozenset[tuple[str, int]]:
+    return frozenset((file, int(line)) for file, lines in functions.items() for line in lines)
 
 
 def recorded(root: Path, path: Path) -> dict[str, tuple[frozenset[tuple[str, int]], int]]:
-    """Per crate: the (file, line) of each function that its run named, and how many of them no longer count because a file
-    of the crate changed since. The census asks this."""
+    """Only modules with the same interface and body supply evidence to the census."""
     if not path.is_file():
         return {}
+    document = json.loads(path.read_text())
+    cache = {}
     found = {}
-    for crate, run in json.loads(path.read_text())["crates"].items():
-        named = frozenset((file, int(line)) for file, lines in run["functions"].items() for line in lines)
-        found[crate] = (named, 0) if run["source"] == crate_source(root, crate) else (frozenset(), len(named))
+    for crate, run in document["crates"].items():
+        fresh = set()
+        modules = run.get("modules")
+        if document.get("schema") == 2 and modules and (root / crate / "Cargo.toml").is_file():
+            current = Snapshot(root, crate, cache)
+            if run.get("interface") == current.interface:
+                for mod, item in modules.items():
+                    if mod in current.modules and item.get("body") == current.modules[mod]:
+                        fresh.update(locations(item["functions"]))
+        found[crate] = frozenset(fresh), len(locations(run["functions"]) - fresh)
     return found
+
+
+def records(path: Path) -> dict:
+    if path.is_file():
+        document = json.loads(path.read_text())
+        if document.get("schema") == 2:
+            return document["crates"]
+    return {}
+
+
+def control_digest(edit: dict) -> str:
+    return compact(dict(sorted(edit.items())))
+
+
+def control_key(edit: dict, current: Snapshot, version: str) -> dict:
+    file = edit["file"]
+    return {"digest": control_digest(edit), "verus": version, "interface": current.interface,
+            "file": file, "body": current.bodies[file]}
+
+
+def record(root: Path, crate: str, current: Snapshot, version: str, modules: dict, controls: dict,
+           path: Path) -> None:
+    if crate_source_digest(root, crate) != current.source:
+        raise SystemExit(f"{crate} changed during the run, so nothing is recorded")
+    revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, text=True,
+                              capture_output=True, check=True).stdout.strip()
+    functions = {file: lines for item in modules.values() for file, lines in item["functions"].items()}
+    crates = records(path)
+    crates[crate] = {"revision": revision, "verus": version, "source": current.source,
+                     "interface": current.interface, "modules": modules, "functions": functions,
+                     "controls": controls}
+    document = {
+        "$comment": "Written by in_place.py after a run whose report named each of these functions. Never edit it.",
+        "schema": 2, "crates": dict(sorted(crates.items()))}
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as out:
+        json.dump(document, out, indent=2, ensure_ascii=False)
+        out.write("\n")
+    Path(out.name).replace(path)
+
+
+def focus(module: str) -> tuple[str, ...]:
+    return ("--verify-only-module", module) if module else ("--verify-root",)
+
+
+def proof_homes(whole: in_place_gates.Crate, file: str) -> dict[str, str]:
+    """Resolve the defining module even for methods named after a type in another file."""
+    homes = {}
+    for function in whole.files[file].functions():
+        name = whole.name(file, *whole.binding(function))
+        inline = [mod for start, end, mod in whole.inline.get(file, ()) if start < function.opening < end]
+        if name:
+            homes[name] = "::".join(filter(None, [whole.module(file), *inline]))
+    return homes
+
+
+def dirty_modules(required: dict, current: Snapshot, before: dict, version: str | None) -> list[str]:
+    previous = before.get("modules", {})
+    if before.get("interface") != current.interface or (version is not None and before.get("verus") != version):
+        return sorted(required)
+    dirty = []
+    for mod, contracts in sorted(required.items()):
+        item = previous.get(mod, {})
+        named = {name: file for file, lines in item.get("functions", {}).items() for name in lines.values()}
+        if item.get("body") != current.modules[mod] or contracts != named:
+            dirty.append(mod)
+    return dirty
+
+
+def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, controls=None, path=VERIFIED) -> int:
+    current = Snapshot(root, crate)
+    before = records(path).get(crate, {})
+    required = {}
+    for name, file in entry["required"].items():
+        required.setdefault(module_path_of(crate, file), {})[name] = file
+    version = None if plan else require_one_commit()
+    dirty = sorted(required) if full else dirty_modules(required, current, before, version)
+    if not dirty:
+        print(f"{crate}: all modules fresh (0 dirty)")
+    if plan:
+        if dirty:
+            print(f"{crate}: {len(dirty)} dirty modules: " + ", ".join(mod or "<root>" for mod in dirty))
+        return 0
+
+    keys = {name: control_key(edit, current, version) for name, edit in entry.get("controls", {}).items()}
+    cached = {name: key for name, key in keys.items() if before.get("controls", {}).get(name) == key}
+    pending = [name for name in controls or () if name not in cached]
+    if not dirty and not pending:
+        return 0
+    with verus_workspace.workspace(root, RUST) as tree:
+        if crate_source_digest(root, crate) != current.source:
+            raise SystemExit(f"{crate} changed while copying the workspace")
+        if len(dirty) == len(required):
+            verify(tree, crate, entry, entry["required"])
+        elif dirty:
+            package = manifest(root, crate)["package"]["name"].replace("-", "_")
+            whole = in_place_gates.Crate(root, crate, package, entry)
+            homes = {}
+            for mod in dirty:
+                # The digest uses filesystem paths. Verus follows Rust's #[path] overrides.
+                by_home = {}
+                for name, file in required[mod].items():
+                    if file not in homes:
+                        homes[file] = proof_homes(whole, file)
+                    home = homes[file].get(name, whole.module(file))
+                    by_home.setdefault(home, {})[name] = file
+                for home, contracts in by_home.items():
+                    verify(tree, crate, entry, contracts, *focus(home))
+        modules = {}
+        named = places(root, crate, entry)
+        for mod in sorted(required):
+            if mod in dirty:
+                files = set(required[mod].values())
+                modules[mod] = {"body": current.modules[mod],
+                                "functions": {file: lines for file, lines in named.items() if file in files}}
+            else:
+                modules[mod] = before["modules"][mod]
+        passed = True
+        for name in pending:
+            if control(tree, crate, entry, name):
+                cached[name] = keys[name]
+            else:
+                passed = False
+        record(root, crate, current, version, modules, cached, path)
+        return 0 if passed else 1
 
 
 def hidden_from_areas(root: Path) -> frozenset[tuple[str, int]]:
@@ -297,12 +696,13 @@ def control(root: Path, crate: str, entry: dict, name: str) -> bool:
     # The module is that of the file (following any `#[path = "..."]` declaration): the name follows the type, which may
     # stand elsewhere.
     package = manifest(root, crate)["package"]["name"].replace("-", "_")
-    module = in_place_gates.Crate(root, crate, package, entry).module(file)
+    whole = in_place_gates.Crate(root, crate, package, entry)
+    module = proof_homes(whole, file).get(edit["function"], whole.module(file))
     path = root / edit["file"]
     original = path.read_text()
     path.write_text(original.replace(edit["find"], edit["replace"], 1))
     try:
-        _, output = execute(root, crate, entry, "--output-json", "--multiple-errors", "5", "--verify-only-module", module)
+        _, output = execute(root, crate, entry, "--output-json", "--multiple-errors", "5", *focus(module))
         refused = judged(output, root, edit["function"], file)
     finally:
         path.write_text(original)
@@ -345,20 +745,18 @@ def check_datum(args, entry: dict) -> int:
                     or (name, version) in verus_workspace.BROUGHT):
                 continue
             raise SystemExit(f"{crate}: unexpected dependency {name} {version} from {source}")
-        return check_copy(tree, args, entry)
+        if args.names:
+            return check_names(tree, crate, entry)
+        verify(tree, crate, entry, entry["required"])
+        selected = args.controls or list(entry.get("controls", {}))
+        return 0 if args.verify or all([control(tree, crate, entry, name) for name in selected]) else 1
 
 
-def check_copy(tree: Path, args, entry: dict, source: str | None = None) -> int:
-    if args.names:
-        status, output = execute(tree, args.crate, entry, "--no-verify")
-        print(output, end="")
-        print("names: " + ("accepted, nothing proved" if status == 0 else "REFUSED; what Verus did not reach is unchecked"))
-        return status
-    prove(tree, args.crate, entry)
-    if source is not None:
-        record(ROOT, args.crate, entry, source)
-    selected = args.controls or list(entry.get("controls", {}))
-    return 0 if args.verify or all([control(tree, args.crate, entry, name) for name in selected]) else 1
+def check_names(tree: Path, crate: str, entry: dict) -> int:
+    status, output = execute(tree, crate, entry, "--no-verify")
+    print(output, end="")
+    print("names: " + ("accepted, nothing proved" if status == 0 else "REFUSED; what Verus did not reach is unchecked"))
+    return status
 
 
 def main() -> int:
@@ -369,7 +767,14 @@ def main() -> int:
     mode.add_argument("--names", action="store_true")
     mode.add_argument("--verify", action="store_true")
     mode.add_argument("--controls", nargs="*", metavar="NAME")
+    mode.add_argument("--dirty-modules", "--plan", dest="plan", action="store_true",
+                      help="show source changes without starting Verus or checking its installed version")
+    parser.add_argument("--full", action="store_true", help="force a full crate proof")
     args = parser.parse_args()
+    if args.full:
+        if args.names or args.complete or args.plan:
+            parser.error("--full requires proof mode")
+        args.verify = args.controls is None
     crates = json.loads(REGISTRY.read_text())["crates"]
     upstream = Path(args.crate) == datum_sources.CRATE
     if upstream:
@@ -384,7 +789,12 @@ def main() -> int:
     if args.controls is not None and not entry.get("controls"):
         raise SystemExit(f"{args.crate} registers no controls")
     if upstream:
+        if args.plan:
+            print(f"{args.crate}: pinned Datum always requires a full proof")
+            return 0
         return check_datum(args, entry)
+    if args.plan:
+        return prove(ROOT, args.crate, entry, plan=True)
     if args.complete:
         rest = in_place_gates.write(ROOT, args.crate, gaps(ROOT, args.crate, entry))
         print("\n".join([*map(str, rest), f"{args.crate}: " + (f"{len(rest)} left to do by hand" if rest else "complete")]))
@@ -394,11 +804,12 @@ def main() -> int:
     if not args.names and not args.verify and args.controls is None:
         print(f"{args.crate}: {len(entry['required'])} required functions, {len(entry.get('controls', {}))} controls")
         return 0
-    require_one_commit()
-    before = crate_source(ROOT, args.crate)
-    with verus_workspace.workspace(ROOT, RUST) as tree:
-        copied = crate_source(ROOT, args.crate)
-        return check_copy(tree, args, entry, copied if before == copied else None)
+    if args.names:
+        require_one_commit()
+        with verus_workspace.workspace(ROOT, RUST) as tree:
+            return check_names(tree, args.crate, entry)
+    selected = None if args.verify else args.controls or list(entry["controls"])
+    return prove(ROOT, args.crate, entry, full=args.full, controls=selected)
 
 
 if __name__ == "__main__":

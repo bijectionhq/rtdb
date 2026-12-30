@@ -1,5 +1,7 @@
 """Fault injection for in_place.py. It starts no Cargo and no Verus."""
 
+from contextlib import nullcontext
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
@@ -36,6 +38,9 @@ class InPlace(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        self.kept = self.root / "verified.json"
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.org",
+                        "commit", "--allow-empty", "-qm", "fixture"], cwd=self.root, check=True)
         (self.root / CRATE / "src").mkdir(parents=True)
         (self.root / "rust-toolchain.toml").write_text(f'[toolchain]\nchannel = "{in_place.RUST}"\n')
         (self.root / CRATE / "Cargo.toml").write_text(
@@ -47,7 +52,7 @@ class InPlace(unittest.TestCase):
 
     def prove(self, output, status=0):
         with patch.object(in_place, "execute", return_value=(status, output)):
-            in_place.prove(self.root, CRATE, self.entry)
+            in_place.verify(self.root, CRATE, self.entry, self.entry["required"])
 
     def test_a_named_function_that_the_run_verified_passes(self):
         self.prove("Compiling\n" + report("rtdb_small::rule::small"))
@@ -57,19 +62,145 @@ class InPlace(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "rtdb_small::rule::small"):
             self.prove(report("rtdb_small::rule::other"))
 
-    def test_a_pass_is_recorded_and_counts_while_the_crate_keeps_its_source(self):
-        kept = self.root / "verified.json"
-        in_place.record(self.root, CRATE, self.entry, in_place.crate_source(self.root, CRATE), kept)
-        self.assertEqual(in_place.recorded(self.root, kept), {CRATE: (frozenset({(FILE, 3)}), 0)})
+    def stamp(self, version="v1", **options):
+        with patch.object(in_place, "require_one_commit", return_value=version), \
+                patch.object(in_place.verus_workspace, "workspace", return_value=nullcontext(self.root)), \
+                patch.object(in_place, "execute", return_value=(0, report(*self.entry["required"]))) as run:
+            self.assertEqual(in_place.prove(self.root, CRATE, self.entry, path=self.kept, **options), 0)
+            return run
+
+    def test_a_pass_is_recorded_and_counts_while_the_crate_keeps_its_interface(self):
+        self.stamp()
+        self.assertEqual(in_place.json.loads(self.kept.read_text())["schema"], 2)
+        self.assertEqual(in_place.recorded(self.root, self.kept), {CRATE: (frozenset({(FILE, 3)}), 0)})
         (self.root / CRATE / "src/lib.rs").write_text("mod rule;\n")
-        self.assertEqual(in_place.recorded(self.root, kept), {CRATE: (frozenset(), 1)})
+        self.assertEqual(in_place.recorded(self.root, self.kept), {CRATE: (frozenset(), 1)})
 
     def test_a_crate_that_changed_during_its_run_gets_no_record(self):
-        kept = self.root / "verified.json"
-        before = in_place.crate_source(self.root, CRATE)
+        before = in_place.Snapshot(self.root, CRATE)
         (self.root / FILE).write_text(SOURCE + "\npub fn third() {}\n")
-        in_place.record(self.root, CRATE, self.entry, before, kept)
-        self.assertEqual(in_place.recorded(self.root, kept), {})
+        with self.assertRaisesRegex(SystemExit, "changed"):
+            in_place.record(self.root, CRATE, before, "v1", {}, {}, self.kept)
+        self.assertFalse(self.kept.exists())
+
+    def test_only_dirty_modules_are_proved_and_merged(self):
+        lib = f"{CRATE}/src/lib.rs"
+        path = self.root / lib
+        path.write_text(path.read_text() + "pub fn top() -> bool { true }\n")
+        self.entry["required"]["rtdb_small::top"] = lib
+        self.stamp()
+        self.stamp().assert_not_called()
+        path.write_text(path.read_text().replace("{ true }", "{ false }"))
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], ({(FILE, 3)}, 1))
+        self.assertEqual(self.stamp().call_args.args[-1], "--verify-root")
+        (self.root / FILE).write_text(SOURCE.replace("n < 8\n", "n < 7\n"))
+        self.assertEqual(self.stamp().call_args.args[-2:], ("--verify-only-module", "rule"))
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], ({(FILE, 3), (lib, 4)}, 0))
+        self.assertEqual(self.stamp(full=True).call_count, 1)
+        self.assertEqual(self.stamp(version="v2").call_count, 1)
+
+    def test_plan_neither_starts_verus_nor_writes(self):
+        with patch.object(in_place, "require_one_commit") as version, \
+                patch.object(in_place.verus_workspace, "workspace") as workspace:
+            in_place.prove(self.root, CRATE, self.entry, path=self.kept, plan=True)
+            version.assert_not_called()
+            workspace.assert_not_called()
+        self.assertFalse(self.kept.exists())
+
+    def test_control_survives_another_files_body_edit(self):
+        lib = self.root / CRATE / "src/lib.rs"
+        lib.write_text(lib.read_text() + "fn top() -> bool { true }\n")
+        with patch.object(in_place, "control", return_value=True) as check:
+            self.stamp(controls=["wider"])
+            lib.write_text(lib.read_text().replace("{ true }", "{ false }"))
+            self.stamp(full=True)
+            self.stamp(controls=["wider"])
+            self.assertEqual(check.call_count, 1)
+            (self.root / FILE).write_text(SOURCE.replace("other() {}", "other() { return; }"))
+            self.stamp(controls=["wider"])
+            self.assertEqual(check.call_count, 2)
+            self.entry["controls"]["wider"]["replace"] = "n < 10\n"
+            self.stamp(controls=["wider"])
+            self.assertEqual(check.call_count, 3)
+
+    def test_only_live_tokens_and_visible_files_contribute(self):
+        before = in_place.crate_source_digest(self.root, CRATE)
+        for rel in ("tests/a.rs", "benches/b.rs", "examples/c.rs", "README.md", "src/data.json"):
+            file = self.root / CRATE / rel
+            file.parent.mkdir(exist_ok=True)
+            file.write_text("ignored")
+        (self.root / FILE).write_text(SOURCE + """
+/* a /* b */ c */
+#[cfg(test)] #[allow(unused)] mod tests { fn example() {} }
+#[cfg(test)] use other::example;
+""")
+        self.assertEqual(in_place.crate_source_digest(self.root, CRATE), before)
+        build = self.root / CRATE / "build.rs"
+        build.write_bytes(b"// raw\r\n")
+        self.assertEqual(in_place.body_digest(build), hashlib.sha256(b"// raw\n").hexdigest())
+        self.assertNotEqual(in_place.crate_source_digest(self.root, CRATE), before)
+
+    def test_transitive_inherited_path_dependency_exports_only_its_interface(self):
+        (self.root / "Cargo.toml").write_text('[workspace.dependencies]\na = { path = "a" }\n')
+        with (self.root / CRATE / "Cargo.toml").open("a") as out:
+            out.write("[dependencies]\na.workspace = true\n")
+        for dep in ("a", "b"):
+            (self.root / dep / "src").mkdir(parents=True)
+        (self.root / "a/Cargo.toml").write_text('[dependencies]\nb = { path = "../b" }\n')
+        (self.root / "b/Cargo.toml").write_text('[package]\nname = "b"\n')
+        file = self.root / "b/src/lib.rs"
+        file.write_text("pub fn f() { x() }")
+        before = in_place.crate_interface_digest(self.root, CRATE)
+        file.write_text("pub fn f() { y() }")
+        self.assertEqual(in_place.crate_interface_digest(self.root, CRATE), before)
+        file.write_text("pub const fn f() { y() }")
+        self.assertNotEqual(in_place.crate_interface_digest(self.root, CRATE), before)
+
+    def test_v2_digest_bytes_for_a_root_module(self):
+        def digest(text):
+            return hashlib.sha256(text.encode()).hexdigest()
+
+        (self.root / FILE).unlink()
+        lib = f"{CRATE}/src/lib.rs"
+        cargo = f"{CRATE}/Cargo.toml"
+        (self.root / lib).write_text("fn f() { 1 } // ignored\n")
+        raw = digest((self.root / cargo).read_text())
+        signature = digest("\x1f".join(["fn", "f", "(", ")", "{", "}"]))
+        body = digest("\x1f".join(["fn", "f", "(", ")", "{", "1", "}"]))
+        interface = digest(f'[2,[["{cargo}","{raw}"],["{lib}","{signature}"]],[],[]]')
+        module = digest(f'[2,"",[["{lib}","{body}"]]]')
+        current = in_place.Snapshot(self.root, CRATE)
+        self.assertEqual(current.interface, interface)
+        self.assertEqual(current.modules, {"": module})
+        self.assertEqual(current.source, digest(f'[2,"{interface}",[["","{module}"]]]'))
+
+    def test_literals_lifetimes_and_punctuation_are_canonical(self):
+        literals = [r'br#"/*"#', 'cr"//"', r'b"\""', r"b'\n'", "'é'", "'life", "1_u8", "=", ">"]
+        self.assertEqual(in_place.rust_tokens(" ".join(literals)), literals)
+
+    def test_exec_body_alone_is_elided(self):
+        for prefix in ("const", "open spec", "broadcast proof", "tracked", "#[inline]", "#[opaque]",
+                       "#[verus_spec(closed)]", "#[verifier::proof]"):
+            tokens = in_place.live_tokens(prefix + " pub(crate) fn f() { fn g() { x() } }")
+            self.assertEqual(in_place.interface_tokens(tokens), tokens)
+        macro = "macro_rules! m { () => { fn f() { x() } } }"
+        head = macro + " pub(crate) exec fn f<T>(x: T) where T: Copy requires p(x) ensures q(x) "
+        self.assertEqual(in_place.interface_tokens(in_place.live_tokens(head + "{ if x { y() } }")),
+                         in_place.live_tokens(head + "{}"))
+        head = "fn f() -> A<{ N + 1 }> ensures { valid() }, "
+        self.assertEqual(in_place.interface_tokens(in_place.live_tokens(head + "{ value() }")),
+                         in_place.live_tokens(head + "{}"))
+
+    def test_z3_cache_respects_explicit_configuration(self):
+        tools = {"verus-z3-cache": "/cache", "z3": "/solver"}
+        with patch.object(in_place.shutil, "which", side_effect=tools.get), \
+                patch.dict(in_place.os.environ, {}, clear=True):
+            self.assertEqual(in_place.verus_env(), {"VERUS_Z3_PATH": "/cache", "VERUS_REAL_Z3_PATH": "/solver"})
+            in_place.os.environ["BIJECTION_Z3_CACHE_DISABLE"] = "1"
+            self.assertNotIn("VERUS_Z3_PATH", in_place.verus_env())
+            in_place.os.environ.clear()
+            in_place.os.environ["VERUS_Z3_PATH"] = "/custom"
+            self.assertEqual(in_place.verus_env(), {"VERUS_Z3_PATH": "/custom"})
 
     def test_a_name_of_two_functions_records_neither(self):
         (self.root / FILE).write_text("""
