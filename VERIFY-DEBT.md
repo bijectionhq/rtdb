@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Require NVMe placement and eviction in infra_engine_steps (2026-12-30, unverified).**
+  Run the bindings gate and full controls for `infra_engine_steps` centrally.
+  The 30 new controls cover ring placement and eviction, sealing, write admission, read and scan bounds, and listing decisions.
+
 - **test(bindings): challenge 20 writer admission and publication decisions in w10_wte_steps (2026-12-30, unverified).**
   These controls cover writer authority, follower progress, floor and cut boundaries, fork birth and maintenance outcomes.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py w10_wte_steps --full-controls` centrally.

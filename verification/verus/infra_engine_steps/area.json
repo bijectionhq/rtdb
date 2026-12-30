@@ -1,7 +1,8 @@
 {
-  "summary": "Pure Verus-verified decision steps carved out of unit_store.rs, lineage.rs, and session/state.rs: recovery shipment and sealer admission, plaintext put and coalesced scan window routing, provider read/list verification, lineage expired-edge/root-pin/family-edge pagination, lost-record and closed-fork gating, and session characteristics/pinning/staging/commit transitions.",
+  "summary": "Unit store decisions cover NVMe extent placement and eviction, recovery shipment, sealer admission, plaintext writes, coalesced scans and provider reads and listings. Lineage steps cover pagination, lost records and closed forks. Session steps cover characteristics, pinning, staging and commit transitions.",
   "caller_sources": [
     "rust/crates/unit-store/src/unit_store.rs",
+    "rust/crates/unit-store/src/nvme_cache.rs",
     "rust/crates/unit-store/src/lineage.rs",
     "rust/crates/session/src/session/state.rs",
     "rust/crates/session/src/session/state/transaction_step.rs"
@@ -14,6 +15,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::nvme_cache_step::placement": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::evict": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::unit_store_step::recovery_ship_gate": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::recovery_record_outcome": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::unit_length_matches_header": "rust/crates/unit-store/src/unit_store_step.rs",
@@ -127,6 +130,156 @@
     "proof::laws::commit_failed_states_partition": "verification/verus/infra_engine_steps/laws.rs"
   },
   "controls": {
+    "cache_accepts_empty_extent": {
+      "defect": "A zero-length extent consumes a cache entry.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "if len == 0 || len > capacity { return None; }", "replace": "if len > capacity { return None; }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "placement", "category": "postcondition not satisfied"}]
+    },
+    "cache_refuses_full_extent": {
+      "defect": "An extent exactly as large as the ring is refused.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "if len == 0 || len > capacity { return None; }", "replace": "if len == 0 || len >= capacity { return None; }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "placement", "category": "postcondition not satisfied"}]
+    },
+    "cache_skips_wrap": {
+      "defect": "A write continues past the end of the ring.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "Some(if cursor > capacity - len { 0 } else { cursor })", "replace": "Some(cursor)"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "placement", "category": "postcondition not satisfied"}]
+    },
+    "cache_uses_last_possible_start": {
+      "defect": "A fitting write moves away from the cursor to the end of the ring.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "Some(if cursor > capacity - len { 0 } else { cursor })", "replace": "Some(if cursor > capacity - len { 0 } else { capacity - len })"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "placement", "category": "postcondition not satisfied"}]
+    },
+    "cache_keeps_first_overwritten_entry": {
+      "defect": "The entry starting at the first overwritten byte survives.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    (offset <= start && start < end)", "replace": "    (offset < start && start < end)"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "evict", "category": "postcondition not satisfied"}]
+    },
+    "cache_evicts_adjacent_entry": {
+      "defect": "The entry just beyond the written range is evicted.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    (offset <= start && start < end)", "replace": "    (offset <= start && start <= end)"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "evict", "category": "postcondition not satisfied"}]
+    },
+    "cache_keeps_unused_tail": {
+      "defect": "Wrapping forgets to retire the unused tail of the previous lap.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    (offset <= start && start < end) || (offset == 0 && start >= cursor)", "replace": "    offset <= start && start < end"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "evict", "category": "postcondition not satisfied"}]
+    },
+    "cache_keeps_cursor_on_wrap": {
+      "defect": "The old entry starting at the cursor survives a wrap.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "(offset == 0 && start >= cursor)\n}", "replace": "(offset == 0 && start > cursor)\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "evict", "category": "postcondition not satisfied"}]
+    },
+    "cache_retires_tail_before_wrap": {
+      "defect": "A write in the middle of the ring retires entries past the write end.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "(offset == 0 && start >= cursor)\n}", "replace": "(start >= cursor)\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "evict", "category": "postcondition not satisfied"}]
+    },
+    "seal_foreign_keyring": {
+      "defect": "A matching lineage suffices even when another keyring owns the key.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "else if has_sealing && (!belongs_to_keys || !lineage_matches) {", "replace": "else if has_sealing && !lineage_matches {"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "sealer_precheck", "category": "postcondition not satisfied"}]
+    },
+    "seal_unsealed_family": {
+      "defect": "A family without sealing support is marked ready.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "        SealerPrecheck::UnsealedFamily\n", "replace": "        SealerPrecheck::Ready\n"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "sealer_precheck", "category": "postcondition not satisfied"}]
+    },
+    "seal_page_view": {
+      "defect": "A page view is admitted as a sealable key.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "        SealerPrecheck::InvalidKey\n", "replace": "        SealerPrecheck::Ready\n"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "sealer_precheck", "category": "postcondition not satisfied"}]
+    },
+    "seal_untagged_upload": {
+      "defect": "An upload without a sealing handle is marked ready.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "        SealerPrecheck::UntaggedUpload\n", "replace": "        SealerPrecheck::Ready\n"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "sealer_precheck", "category": "postcondition not satisfied"}]
+    },
+    "put_accepts_absent_copy": {
+      "defect": "A failed creation counts as success without an existing copy.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "created || (has_existing && bytes_match)\n}", "replace": "created || bytes_match\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "put_occupied_admitted", "category": "postcondition not satisfied"}]
+    },
+    "put_refuses_new_copy": {
+      "defect": "A successful creation still requires a matching prior copy.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "created || (has_existing && bytes_match)\n}", "replace": "has_existing && bytes_match\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "put_occupied_admitted", "category": "postcondition not satisfied"}]
+    },
+    "read_reversed_range": {
+      "defect": "A read starts after its end.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "start <= end && end <= length\n}", "replace": "end <= length\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "valid_byte_range", "category": "postcondition not satisfied"}]
+    },
+    "read_refuses_empty_range": {
+      "defect": "An empty in-bounds read is refused.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "start <= end && end <= length\n}", "replace": "start < end && end <= length\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "valid_byte_range", "category": "postcondition not satisfied"}]
+    },
+    "register_reversed_range": {
+      "defect": "A register slice starts after its end.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "start <= end && end <= len\n}", "replace": "end <= len\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "valid_register_slice", "category": "postcondition not satisfied"}]
+    },
+    "scan_without_tiers": {
+      "defect": "A coalesced scan runs without read tiers.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "has_tiers && range_count >= 1 && is_sealed_family && !is_page_view\n}", "replace": "range_count >= 1 && is_sealed_family && !is_page_view\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "scan_window_eligible", "category": "postcondition not satisfied"}]
+    },
+    "scan_without_ranges": {
+      "defect": "An empty range list starts a coalesced scan.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "has_tiers && range_count >= 1 && is_sealed_family && !is_page_view\n}", "replace": "has_tiers && is_sealed_family && !is_page_view\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "scan_window_eligible", "category": "postcondition not satisfied"}]
+    },
+    "scan_unsealed_family": {
+      "defect": "An unsealed family enters the sealed scan path.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "has_tiers && range_count >= 1 && is_sealed_family && !is_page_view\n}", "replace": "has_tiers && range_count >= 1 && !is_page_view\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "scan_window_eligible", "category": "postcondition not satisfied"}]
+    },
+    "scan_past_unit_end": {
+      "defect": "A nonempty scan may extend past the unit.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "start < end && end <= length\n}", "replace": "start < end\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "scan_range_valid", "category": "postcondition not satisfied"}]
+    },
+    "scan_overlapping_ranges": {
+      "defect": "Overlapping ranges count as contiguous.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "prev_end == next_start\n}", "replace": "prev_end >= next_start\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "scan_ranges_contiguous", "category": "postcondition not satisfied"}]
+    },
+    "scan_excess_bytes": {
+      "defect": "An oversized scan response counts as complete.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "observed_len == expected_len\n}", "replace": "observed_len >= expected_len\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "scan_window_complete", "category": "postcondition not satisfied"}]
+    },
+    "read_accepts_short_reply": {
+      "defect": "An exact-length read accepts a truncated reply.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "if observed_len == expected_len {", "replace": "if observed_len <= expected_len {"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "verify_read_outcome", "category": "postcondition not satisfied"}]
+    },
+    "read_accepts_long_reply": {
+      "defect": "An exact-length read accepts trailing bytes.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "if observed_len == expected_len {", "replace": "if observed_len >= expected_len {"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "verify_read_outcome", "category": "postcondition not satisfied"}]
+    },
+    "header_accepts_truncation": {
+      "defect": "A shorter sealed unit matches its declared length.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "observed_len == header_sealed_len\n}", "replace": "observed_len <= header_sealed_len\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "unit_length_matches_header", "category": "postcondition not satisfied"}]
+    },
+    "chunk_loses_puncture_exception": {
+      "defect": "A punctured key stops chunk processing when opening fails.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "open_ok || key_punctured\n}", "replace": "open_ok\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "chunk_open_continues", "category": "postcondition not satisfied"}]
+    },
+    "view_without_tiers": {
+      "defect": "A nonfresh read selects the tiered view without tiers.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "has_tiers && !fresh\n}", "replace": "!fresh\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "use_tiered_view", "category": "postcondition not satisfied"}]
+    },
+    "manifest_without_directory": {
+      "defect": "A listing includes the manifest without a directory.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "has_directory && has_manifest\n}", "replace": "has_manifest\n}"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "list_appends_manifest", "category": "postcondition not satisfied"}]
+    },
     "noop_ignores_a_declared_access": {
       "defect": "An access declaration is dropped when the zone stays the same.",
       "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "!has_access && timezone_unchanged\n}", "replace": "timezone_unchanged\n}"}],
