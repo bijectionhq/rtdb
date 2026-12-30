@@ -15050,3 +15050,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **test(bindings): challenge `projection::key_order` in `segment_collection` (2026-12-30, by reading).** It was the last required function that no control of its own area named. It takes no input, so its control adds a closed false conclusion: the version 1 sorts below the version 0.
   A text search found the edit once in its source. Nothing was compiled, tested or proved, and no gate ran, so the expected failure is a claim.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py segment_collection --full-controls`.
+- **test(controls): plant 60 errors in auth, collection and membership decisions (2026-12-30, by reading).**
+  Seven functions had no control at all: `Stored::contains` in `format`, `exact` of `Listed`, `Rounds` and `Text` in `frame-evidence`, and `commit`, `exact` and `restore` of `Pair` in `value`.
+  The other 53 functions had one, but no control changed these decisions: 22 in `auth`, 11 in `gc`, 16 in `cell-membership` and 4 in `cell-registers`.
+  The controls of the four `exact` proofs edit the `same` that they conclude; the others edit the body.
+  A text search found each edit once. Nothing was compiled, tested or proved, so each expected failure is a claim.
+  - [ ] Run the 60 new controls of these seven crates centrally and confirm that each breaks the postcondition of its function.
