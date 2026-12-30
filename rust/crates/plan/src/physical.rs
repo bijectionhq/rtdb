@@ -124,30 +124,29 @@ fn window_order_step(sorted: &[Key], asked: &[Key], partition: usize, layout: Wi
 #[allow(clippy::indexing_slicing, reason = "The loop guard bounds the slot being traced.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires forall|i: int| 0 <= i < columns@.len() ==> #[trigger] trace.requires((columns@[i],)),
+    requires forall|i: int| 0 <= i < input@.len() ==> #[trigger] trace.requires((input@[i],)),
     ensures
         out matches Some(keys) ==> {
-            &&& keys@.len() == columns@.len()
-            &&& forall|i: int| 0 <= i < columns@.len() ==> #[trigger] trace.ensures((columns@[i],), Some(keys@[i]))
+            &&& keys@.len() == input@.len()
+            &&& forall|i: int| 0 <= i < input@.len() ==> #[trigger] trace.ensures((input@[i],), Some(keys@[i]))
         },
-        out is None ==> exists|i: int| 0 <= i < columns@.len() && #[trigger] trace.ensures((columns@[i],), None::<C>),
+        out is None ==> exists|i: int| 0 <= i < input@.len() && #[trigger] trace.ensures((input@[i],), None::<C>),
 ))]
-fn trace_keys_step<C: Copy, F: Fn(C) -> Option<C>>(mut columns: Vec<C>, trace: F) -> Option<Vec<C>> {
-    #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost original = columns@; }
+fn trace_keys_step<C: Copy, F: Fn(C) -> Option<C>>(input: Vec<C>, trace: F) -> Option<Vec<C>> {
+    let mut columns = input;
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            at <= columns@.len(), columns@.len() == original.len(),
-            forall|i: int| 0 <= i < original.len() ==> #[trigger] trace.requires((original[i],)),
-            forall|i: int| at <= i < original.len() ==> #[trigger] columns@[i] == original[i],
-            forall|i: int| 0 <= i < at ==> #[trigger] trace.ensures((original[i],), Some(columns@[i])),
+            at <= columns@.len(), columns@.len() == input@.len(),
+            forall|i: int| 0 <= i < input@.len() ==> #[trigger] trace.requires((input@[i],)),
+            forall|i: int| at <= i < input@.len() ==> #[trigger] columns@[i] == input@[i],
+            forall|i: int| 0 <= i < at ==> #[trigger] trace.ensures((input@[i],), Some(columns@[i])),
         decreases columns@.len() - at,
     ))]
     while at < columns.len() {
         let Some(source) = trace(columns[at]) else {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(trace.ensures((original[at as int],), None::<C>)); }
+            proof! { assert(trace.ensures((input@[at as int],), None::<C>)); }
             return None;
         };
         columns[at] = source;
