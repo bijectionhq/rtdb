@@ -124462,7 +124462,7 @@
       "_legacy_schema": 0
     },
     "rust/crates/text": {
-      "revision": "95260248e5da253edef8a5e94864953c5d2a4bac",
+      "revision": "2edcc149ef41d80a2ca532925eb24125162cd50e",
       "verus": "0.2026.11.20.9da409b",
       "source": "7560faf181e8f89c4ea9418a2d924c40c79bda00acba32b355e1babe40db0cdf",
       "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
@@ -125018,7 +125018,848 @@
           "188": "rtdb_text::text_step::in_ranges"
         }
       },
-      "controls": {},
+      "controls": {
+        "w14_c06_text_gives_none": {
+          "digest": "cbf988a6a736259a926b49abbc93286ca1305d64fdf03bf221b16d3deae9bb61",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/text_step.rs",
+          "body": "e9e4278e6bdbf1578b8d113dbf0d35f93bfba908b53d29d5a18e24ccdaf1e422"
+        },
+        "w14_c06_text_folded": {
+          "digest": "46d70eb1d4ca889ca240103eee11e3f3a8cb3901035f7445b82912283daacae3",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/text_step.rs",
+          "body": "e9e4278e6bdbf1578b8d113dbf0d35f93bfba908b53d29d5a18e24ccdaf1e422"
+        },
+        "w18_c10_text_needed_places": {
+          "digest": "e60266cd24ed04e331c549af096d84430370afec09bbbf9b8f95504b02b9b31e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "body": "c2f67b8f637e6c441b224a4d34e04405e990241b879e5332d1dbd0bd2184e7d0"
+        },
+        "w14_c06_text_ascii_token": {
+          "digest": "cb1b89cc0772aecc6382486971444f00be7f581904a199cb08361c89d7d1cd60",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/text_step.rs",
+          "body": "e9e4278e6bdbf1578b8d113dbf0d35f93bfba908b53d29d5a18e24ccdaf1e422"
+        },
+        "w16_c02_syntax_starts_operand": {
+          "digest": "33d0f06d455e1d1b20f0dfbec2283b0444635f8caebc12775ad9d50aa0fae4d1",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "the_first_refusal_certifies_the_prefix": {
+          "digest": "6779dc73b1f97b6e663e9103f7f8ed4d791d86b1d094a8357984d3c25224ffd5",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w18_c10_text_joined": {
+          "digest": "470e0c087a7f0610940d900edd2a6986e9ea2c62a569899c6695001fae4e8e97",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "body": "c2f67b8f637e6c441b224a4d34e04405e990241b879e5332d1dbd0bd2184e7d0"
+        },
+        "w14_c06_text_none_counted": {
+          "digest": "53be81c42670e5976555615dcc1a8e704eb98728147e64ada2d200fd2e472b88",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/text_step.rs",
+          "body": "e9e4278e6bdbf1578b8d113dbf0d35f93bfba908b53d29d5a18e24ccdaf1e422"
+        },
+        "missing_score_beats_the_prefix": {
+          "digest": "2a8a025d399887bf42c5f10fae6a4fb6b3d45dc5d10c9a74de6acb0f48b55ad3",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w24_c14_score_initial_weight": {
+          "digest": "bcab0ec9ed36d819acb8f64f332492a15abd6b6221da0ffa7e1500c853c80b4e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "body": "9b6535a512bc7e57f3019d65afcb1adf27e91e96451c294930ad8511452b4c91"
+        },
+        "a_frequency_band_forgets_its_floor": {
+          "digest": "f2d574b3004d0faab07b2c549a5cbd515ddca4f4e3c7dfdce65c68b56c64ed4f",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w23_c01_letters_is_capital_sigma": {
+          "digest": "43fae073214cb3e91d1a5ce56debefee89420368c31fd2a0182698e401e761d1",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/letters/letters_step.rs",
+          "body": "ea8d45caed3a0e9370cd20563f06adb7e67de1c980e818276535c876f8f78d80"
+        },
+        "w16_c02_syntax_wildcard_fits": {
+          "digest": "bf3224a1af00670a799b43578a7e307dd154dda2d5d098a9add8e3fb089b5b08",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "a_document_returns_the_initial_total": {
+          "digest": "b324a0b5b73b441e12cf76264f0cc34bde736c760490288b99059f56a4c7c898",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w18_c10_text_intersects": {
+          "digest": "90067709697db0d0e1db1d59f4f3902e9278815f373f5ae46c22ed77cb2bf393",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "body": "c2f67b8f637e6c441b224a4d34e04405e990241b879e5332d1dbd0bd2184e7d0"
+        },
+        "w26_c08_tally_inline_width": {
+          "digest": "6c1d66341bbd5ac32b60028606bd14960514d60feec67b1a6cc73998f69e7d50",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "body": "9b80e45e909ea6b9bc381dcf4399ba6e19b860e068975c0ed7ea05e57403fa01"
+        },
+        "w24_c14_score_empty_counts": {
+          "digest": "dc29a30213f4bf7374ea81b5bbef78d9923dcdd0c596a031e106b931fea2876f",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "body": "9b6535a512bc7e57f3019d65afcb1adf27e91e96451c294930ad8511452b4c91"
+        },
+        "a_lone_literal_is_returned_twice": {
+          "digest": "b7b8efac5d4aefd36c265a540a04fc9f88f2272e4f04237b8c0949f6b9133c67",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "body": "c2f67b8f637e6c441b224a4d34e04405e990241b879e5332d1dbd0bd2184e7d0"
+        },
+        "a_zero_denominator": {
+          "digest": "814ab62eb2a5d1c6b2fd5734c24752a0d97981522f01816fe3a6f59c68464c38",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "a_search_declaration_tolerates_trailing_bytes": {
+          "digest": "86353e01cfca26049956e08be141f38349c89c4466afd601d3bb75c424cf555f",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/text_step.rs",
+          "body": "e9e4278e6bdbf1578b8d113dbf0d35f93bfba908b53d29d5a18e24ccdaf1e422"
+        },
+        "w18_c10_text_longest": {
+          "digest": "47f8caa46ba243c9c19f37406bbee29ee8bca6bffc5fc8d34f159d37ac704faf",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "body": "c2f67b8f637e6c441b224a4d34e04405e990241b879e5332d1dbd0bd2184e7d0"
+        },
+        "a_corpus_may_have_a_negative_document_count": {
+          "digest": "321887610bcd7192f9002a755d826fcc5f7b5c174dbdaecfd86ce7b0fcef3056",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "a_short_corpus_uses_too_few_documents": {
+          "digest": "9b113d76d9980bc94e126e27c125001d1170ed4c5a600c0b136c2f54470d7f9c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "a_different_length_counts_as_exact": {
+          "digest": "dcac3a590cd218385e3f82aefeb2b615aeaa06441dcbf3ab12311b82fbcfdc5d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w14_c06_text_has_rest": {
+          "digest": "117312b9e06b323a68ce81ac517fff190b8bef08808c3f5d95f3b96fe8530190",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/text_step.rs",
+          "body": "e9e4278e6bdbf1578b8d113dbf0d35f93bfba908b53d29d5a18e24ccdaf1e422"
+        },
+        "a_corpus_can_have_no_documents": {
+          "digest": "44e2f3078a034a9102dbb620ed85cce872661460bdbb472046e11310f80077e5",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w18_c10_text_is_literal": {
+          "digest": "52c0d3bcd080589bc15b8f5186a26b4ce3a6a7ae1d04cc4afc2d67944c7ff71a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "body": "c2f67b8f637e6c441b224a4d34e04405e990241b879e5332d1dbd0bd2184e7d0"
+        },
+        "an_absent_average_becomes_a_divisor": {
+          "digest": "8837164371fff223e3bab684b0cee9ed9f00c562bfeaab586ac32dd168ea08d4",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w25_c02_text_raised": {
+          "digest": "ec49398deab53b9f18a1e878fdd1923908f0bdbc81139fc7f37ace8673e8a569",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w16_c02_syntax_first_states": {
+          "digest": "df9a79c59b5b92c7494d9c461528aea161f9b8d37dcd7c63b17ad40e8fae47c7",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "w26_c08_tally_frequencies": {
+          "digest": "ef2d6ca06bdccbf6cfa6013889e3befdd90e171f2f90e34b489df725ec99f7d1",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "body": "9b80e45e909ea6b9bc381dcf4399ba6e19b860e068975c0ed7ea05e57403fa01"
+        },
+        "w23_c01_letters_ends_word": {
+          "digest": "057f6d6bba0441e0282342775ab1648f509a462f94b0da3aaf306d6e34085188",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/letters/letters_step.rs",
+          "body": "ea8d45caed3a0e9370cd20563f06adb7e67de1c980e818276535c876f8f78d80"
+        },
+        "w26_c08_tally_count_at": {
+          "digest": "977e1b4b83bc98673869e15ea407f26aeb44d7905360cdacd694edca27d29261",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "body": "9b80e45e909ea6b9bc381dcf4399ba6e19b860e068975c0ed7ea05e57403fa01"
+        },
+        "idf_for_no_documents": {
+          "digest": "083fb96feb134117228730c54e5152909a09390b0049d270c9951ac866881c8b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w24_c14_score_exact_count": {
+          "digest": "e0af54b885c5e458774ed5d7635d678025c4bb10eecffc0bd0efbe30d681ae87",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "body": "9b6535a512bc7e57f3019d65afcb1adf27e91e96451c294930ad8511452b4c91"
+        },
+        "w27_c16_document_inline_plan": {
+          "digest": "6fccea8e7b5e3b746532e7eaad44f7bb3402940e1f9c6aad5687264e070bdcb7",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "body": "000e9316e0e9edda9740493e02379d8186419c91e15bfa50b4482fd3fbc1e99c"
+        },
+        "a_box_widens_again": {
+          "digest": "5aaba28c0bde3fcf5e7806e0497f81cf4ec8a04f08c79d97964dfaf856b643d7",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "a_rare_term_uses_its_largest_frequency": {
+          "digest": "caede37964b3d2384008aa4ca3969225cd34b8bc5a111140f29582508ca213a5",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "the_ranked_head_repeats_the_pivot": {
+          "digest": "86de677867b40301fa821289ee1716e9840ac4021bfd01960dfd707e28780c56",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w26_c08_tally_tally": {
+          "digest": "de02e4266a52c305521ecbbcddd2f67e2704583812ce2de5f6e512eb13e5047b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "body": "9b80e45e909ea6b9bc381dcf4399ba6e19b860e068975c0ed7ea05e57403fa01"
+        },
+        "a_grid_discards_the_length_it_found": {
+          "digest": "ceea784e331d5f5d6200e756cc63d6e2168e47358915a4d9275bc3aa3ca4de9a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "a_zero_average_is_scored": {
+          "digest": "a7b249b472f76236950d2bbca274bd92cfd0c0786c93b61d9fad977b7312fbb1",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w16_c02_syntax_fuzzy_fits": {
+          "digest": "e67550ca0745680947151149b9104c32ec3a5f0a8457916b4a1a07f728d33481",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "w18_c10_text_is_full": {
+          "digest": "f741e2786f6d372bb4d55a264f88ffd61733c674d532fcdcf9f5b9c9f578200a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "body": "c2f67b8f637e6c441b224a4d34e04405e990241b879e5332d1dbd0bd2184e7d0"
+        },
+        "w24_c14_score_first_match": {
+          "digest": "6f589d5c02139c32eda6d55184c77d75b7a9b163c6cc88d01fb52e2ad8cd457e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "body": "9b6535a512bc7e57f3019d65afcb1adf27e91e96451c294930ad8511452b4c91"
+        },
+        "zero_frequency_still_has_weight": {
+          "digest": "6591d88b9ef26cbcdce69f01ffec0b8f5fd46f7a7077d57bef1f3df9ac9b52ba",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "a_negation_is_ignored": {
+          "digest": "a86efb1fce1473e8fca59e9a7013f160be405a6f8ee23433463b94229d190223",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/expr.rs",
+          "body": "468f2d79d120d8d04d8dde29005c837a20989a92031da5096a39c02bb299c6da"
+        },
+        "w14_c06_text_counted": {
+          "digest": "ab84200706924275c19ba1ec04cac09463f3fe5a1f0beefd1a13e0bc51d76f99",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/text_step.rs",
+          "body": "e9e4278e6bdbf1578b8d113dbf0d35f93bfba908b53d29d5a18e24ccdaf1e422"
+        },
+        "a_live_box_swaps_its_totals": {
+          "digest": "95a4970813f2021ecf775708f26ff08c3129d67dfcf67802ea5904f8edb46b91",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "a_frequency_band_excludes_its_first_count": {
+          "digest": "f4ce9c09f2e78a9da436014eaac27aaec0f89790b5c51a39b301977dee77e428",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w25_c02_text_boxing": {
+          "digest": "f3fcb9a48acdb9b1144818b37e68999850e1c8798de518ae80822fc3a4ba2709",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "body": "8b71a08f088a7804000c17518c2990d3a1d16708573c4739c37f6157aff00889"
+        },
+        "w16_c02_syntax_cheapest": {
+          "digest": "60ec70ac1a643019eac70f92b7f9be901e509552722b9447fd0ca2d59a08fe6a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "w24_c14_score_posting_frequency": {
+          "digest": "86c0c04ff2ec6276c372bc0de15573e202987eb6cbbfc2ee65b438d609d122c6",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "body": "9b6535a512bc7e57f3019d65afcb1adf27e91e96451c294930ad8511452b4c91"
+        },
+        "a_search_history_flag_is_lost": {
+          "digest": "a1b5bb5661e104013cd30982df81a86edd33ee69b3a5a6feec614979dfe21946",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/text_step.rs",
+          "body": "e9e4278e6bdbf1578b8d113dbf0d35f93bfba908b53d29d5a18e24ccdaf1e422"
+        },
+        "a_live_box_ignores_the_document_band": {
+          "digest": "8f3c3a9790a3ed7c3367a0532c3c58855187a31e5a4b0de9c6c951255579e1ba",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w16_c02_syntax_keeps_operator": {
+          "digest": "3515604773f36856446ee4aea4c16447163a44416413859a662a6c5a05b6e018",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "w16_c02_syntax_ends_word": {
+          "digest": "bf21ff28f353693eafdd249ce77eb06f5ecfe397c6ee4cef2a6e6811a849965e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "w16_c02_syntax_edit_distance": {
+          "digest": "d6ba84fb7e693d921cce2e84ab894944722b00c893c23ec49952a9d7e64aaa7a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "an_empty_rank_keeps_one_term": {
+          "digest": "f47404c87fb11b48c5b9630ea97c776b9ee9230d5f25cc646b2001bfea93d36d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "an_unproved_winner_certifies_the_prefix": {
+          "digest": "da29ca1d4ba81b6ea8a887547399a96f556c4786c313d8ff163d3542ee86777c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w27_c16_document_single_hit": {
+          "digest": "69adc4c26b80621a8d6bd98240340a007bbbba39e9cfe9825a4a1b96c2a9816b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "body": "000e9316e0e9edda9740493e02379d8186419c91e15bfa50b4482fd3fbc1e99c"
+        },
+        "w27_c16_document_exact_plan": {
+          "digest": "5f9b1ab992c313b538465384b9ab53887aeb3e7a2d3a22e8a15f107d513f03c2",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "body": "000e9316e0e9edda9740493e02379d8186419c91e15bfa50b4482fd3fbc1e99c"
+        },
+        "a_search_declaration_forgets_its_history": {
+          "digest": "1c229a42d8159d93a2c5befac97f3825774981f54846c74aeda3401bf549a0bb",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/spec.rs",
+          "body": "7d0211776c04c8a77a479aeada4b6f975a766ecd07d41f8143f81655181076f3"
+        },
+        "a_unicode_range_loses_its_last_code_point": {
+          "digest": "7136949e10a02432bbebf5f0bc5f06f5ac3881693a2ce79d11643b87b4539521",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/text_step.rs",
+          "body": "e9e4278e6bdbf1578b8d113dbf0d35f93bfba908b53d29d5a18e24ccdaf1e422"
+        },
+        "an_overwide_prefix_is_not_clipped": {
+          "digest": "4186b9fe4d256cd36e639c9e14aa039cd58dc5e12413ae84a74c882dc0da5350",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w24_c14_score_expanded_weight": {
+          "digest": "e0474ad5c89f5a952367f0a9ee37cc6ab6e3b720290c9fff28b6f4fff902ed40",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "body": "9b6535a512bc7e57f3019d65afcb1adf27e91e96451c294930ad8511452b4c91"
+        },
+        "w14_c06_text_placed": {
+          "digest": "727f7367bb837cc09109fc3e39983ec4254152d1e209370c140181dbcb49b129",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/text_step.rs",
+          "body": "e9e4278e6bdbf1578b8d113dbf0d35f93bfba908b53d29d5a18e24ccdaf1e422"
+        },
+        "a_mean_uses_the_wrong_divisor": {
+          "digest": "44a10145212187cf37fdcc14e0a2e56810c55f1a881db44767316101beb4afe2",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "a_weight_cannot_fall_to_zero": {
+          "digest": "4afccec3731851438f87482247d4ccfa0172937571eb3a86bf8410f887a1b71f",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w27_c16_document_plan": {
+          "digest": "ba9e50bea39021ba605549ed0d4a39489bd8e3d43e155bc5ff3df3ed1ce97df0",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "body": "000e9316e0e9edda9740493e02379d8186419c91e15bfa50b4482fd3fbc1e99c"
+        },
+        "a_declaration_inverts_its_history_flag": {
+          "digest": "5ea44cc66b1110a016e8b6dd86429d77bb91839baaab345515d3a3f76286fed3",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/spec.rs",
+          "body": "7d0211776c04c8a77a479aeada4b6f975a766ecd07d41f8143f81655181076f3"
+        },
+        "w23_c01_letters_lowering": {
+          "digest": "9a62b0f70e6e3857447aaaf46651c819a0f7dcdacfaf61848cb7945dfe190654",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/letters/letters_step.rs",
+          "body": "ea8d45caed3a0e9370cd20563f06adb7e67de1c980e818276535c876f8f78d80"
+        },
+        "w27_c16_document_single_frequencies": {
+          "digest": "a372bb9d5375702d1af852a911c8f2a1a0165c27eaa909c1436274a4a742e968",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "body": "000e9316e0e9edda9740493e02379d8186419c91e15bfa50b4482fd3fbc1e99c"
+        },
+        "w18_c10_text_plain_operands": {
+          "digest": "527f5ba5f871ea71a7e0a14418dd1b1461f568e92e83c626b9cac7adc4adf82b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "body": "c2f67b8f637e6c441b224a4d34e04405e990241b879e5332d1dbd0bd2184e7d0"
+        },
+        "w27_c16_document_single_count": {
+          "digest": "7dd27b8de7439a0acd6b9074c027eb1056d8bb8535c726beee3e6f908bffdad2",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "body": "000e9316e0e9edda9740493e02379d8186419c91e15bfa50b4482fd3fbc1e99c"
+        },
+        "w23_c01_letters_ascii_alphanumeric": {
+          "digest": "66b5b0f2e95a2b1ff1f03cf55d2941865311e0ea185bd24865d573bbfd4bbcf0",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/letters/letters_step.rs",
+          "body": "ea8d45caed3a0e9370cd20563f06adb7e67de1c980e818276535c876f8f78d80"
+        },
+        "w26_c08_tally_next_frequency": {
+          "digest": "89f960b345f5b6379b9ba018f6b3f3c9ba4392f85f5919256cc56167adcd892d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "body": "9b80e45e909ea6b9bc381dcf4399ba6e19b860e068975c0ed7ea05e57403fa01"
+        },
+        "a_search_declaration_requires_another_version": {
+          "digest": "44f9b23eeddc075307dc0ba2a86d4a30ffc4bba669c4bba6585fd2d245b9064b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/text_step.rs",
+          "body": "e9e4278e6bdbf1578b8d113dbf0d35f93bfba908b53d29d5a18e24ccdaf1e422"
+        },
+        "a_lookup_forgets_the_mapped_character": {
+          "digest": "3975e18353106db4d002516cedd3edc405d08a02d51212f43f822adccbc9fabb",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/letters/letters_step.rs",
+          "body": "ea8d45caed3a0e9370cd20563f06adb7e67de1c980e818276535c876f8f78d80"
+        },
+        "w24_c14_score_scored_operand": {
+          "digest": "961cc9207137cf5414b429cb907954feb4a846625c260f5c2c2bbb102744e2d3",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "body": "9b6535a512bc7e57f3019d65afcb1adf27e91e96451c294930ad8511452b4c91"
+        },
+        "w18_c10_text_counted": {
+          "digest": "5b85b35d77f8467caa43701cb54a70ed8109099d09c62b9e094e103f6e7c609b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "body": "c2f67b8f637e6c441b224a4d34e04405e990241b879e5332d1dbd0bd2184e7d0"
+        },
+        "w24_c14_score_increment": {
+          "digest": "ec64ff00821d7d54cc59ff7dfb6a928d75f35a462c8076463cbc38861aaa7b47",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "body": "9b6535a512bc7e57f3019d65afcb1adf27e91e96451c294930ad8511452b4c91"
+        },
+        "a_missing_score_preserves_the_order": {
+          "digest": "4e3ebc0c9b8e2a8bcc190167ca4540bc7f7fa50360b13a02054f53870791e57b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "a_corpus_frequency_ignores_its_band": {
+          "digest": "ebb9df3ab4c1a0729b970d362ef616d31dc71d8915b1b34e209b9d245a494d9c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "a_corpus_can_have_negative_length": {
+          "digest": "494b15f90338a040ab9d3015ed9100e410d4ca9b03b19050b19e87ead751ee3f",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "a_negative_zero_is_scored": {
+          "digest": "a44ecd67b0ce9033c46112a8eaa4fb0a977981c6e5c438d034a6b7320163a38b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w16_c02_syntax_next_states": {
+          "digest": "2868b1b81acf2da4faeb231a25ca092340798669b617b026ec3b2f89aa9b31d8",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "w23_c01_letters_place_of": {
+          "digest": "ef9acbf8d8576a9b1654c160a6be6e80dac385d050a8fb784283085a1d77d1ad",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/letters/letters_step.rs",
+          "body": "ea8d45caed3a0e9370cd20563f06adb7e67de1c980e818276535c876f8f78d80"
+        },
+        "w26_c08_tally_bounded_width": {
+          "digest": "39d95cc03a6cd9389a7dd6e9cac846ec2d55cd6a9fa1be5c8dc13596ec5d9a4a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "body": "9b80e45e909ea6b9bc381dcf4399ba6e19b860e068975c0ed7ea05e57403fa01"
+        },
+        "w27_c16_document_active_counts": {
+          "digest": "d7a4dc83d0a4c7c1cbb6f5029dd198eb1ddcf15ba29df0c4ba42d15f79b54635",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "body": "000e9316e0e9edda9740493e02379d8186419c91e15bfa50b4482fd3fbc1e99c"
+        },
+        "default_corpus_counts_a_document": {
+          "digest": "983faa59ca2b13220382f3f845cc2ef6d0bfe24c77367a4ffbfe2ec83c1e7e6a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "the_last_document_has_no_average": {
+          "digest": "107c2b9f6672be199879f6df3ce39b69cfd21f942d003ebd10207e460c180ba6",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w25_c04_operand_weigh_operand": {
+          "digest": "d14d3eeb24cd4a279a43ca0bde64e2ae47b3c0ebbd711a701939d92d49665485",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/operand_step.rs",
+          "body": "a0372292ae6a6984c745771d2d58c0c70abae103786e3acc480d1cc5081510bc"
+        },
+        "w27_c16_document_single": {
+          "digest": "410e66f5233ee96b2174d3d0baa23ae05b100006e1baa0aa59df4cdabdeba8e6",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "body": "000e9316e0e9edda9740493e02379d8186419c91e15bfa50b4482fd3fbc1e99c"
+        },
+        "w16_c02_syntax_bytes_beyond": {
+          "digest": "b1148b47d9698ba353dee678f34180df24860135f681a2ed5ef28cc0d6b22aa4",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "w18_c10_text_most_occurrences": {
+          "digest": "33ceb4fb0888a811713e8782fb786ec45525ec73cba50125765b284fb1594f75",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "body": "c2f67b8f637e6c441b224a4d34e04405e990241b879e5332d1dbd0bd2184e7d0"
+        },
+        "a_weight_loses_its_actual_frequency": {
+          "digest": "f78a88cb559540d082c9d87a41f97282be9c5ad8e169549202b591fc739967a9",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w23_c01_letters_is_ascii": {
+          "digest": "06c9aff64e6c02bfe8b117b7f68f66741d2764006d91661f123b851764d5a2a9",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/letters/letters_step.rs",
+          "body": "ea8d45caed3a0e9370cd20563f06adb7e67de1c980e818276535c876f8f78d80"
+        },
+        "w14_c06_text_is_apostrophe": {
+          "digest": "a771f5b87236a7dddb2571bebfba84c62f54d2f2f150c6c7830504aafffbf2e9",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/text_step.rs",
+          "body": "e9e4278e6bdbf1578b8d113dbf0d35f93bfba908b53d29d5a18e24ccdaf1e422"
+        },
+        "the_last_winner_is_an_outsider": {
+          "digest": "edbd4f57a56913772e56ceb1345c7938b21be7bbde568733bf4093959d5b83e6",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "a_nan_normalizes_a_text_score": {
+          "digest": "cc52e314c53cfcf73883f22834f21da3b7a9fcea69b927b3bf645408f96b8dc3",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w18_c10_text_ends_with": {
+          "digest": "cdb7c539e15a862cd8b05e9503d4d75702dbc17309f855d7f96f6f53cf30c728",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "body": "c2f67b8f637e6c441b224a4d34e04405e990241b879e5332d1dbd0bd2184e7d0"
+        },
+        "w16_c02_syntax_within": {
+          "digest": "22ae15af651367bc7c1c208d7b01275481b5f015f8b04e870fb3b1112df74255",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "a_single_occurrence_disappears": {
+          "digest": "c644c2944ffbef4aeb97ebaad4c250b3cfe94265964a735e31f87c01f30bac81",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "a_search_declaration_loses_its_name_length": {
+          "digest": "55da5d7317a9a3d5f9f2b2f6c9aebace84449c8a85ae6fbd1f55e8d5cd99a36c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/text_step.rs",
+          "body": "e9e4278e6bdbf1578b8d113dbf0d35f93bfba908b53d29d5a18e24ccdaf1e422"
+        },
+        "w16_c02_syntax_band_of": {
+          "digest": "2de15a0b77ee16e546b5680c0990df22d0fc6cf8889c66e71faf78b121fcf847",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "w18_c10_text_all_found": {
+          "digest": "6e9275453edeb819a9ebff2f8d362f027dfeef3ee57118b778d1cf15b9b5cda9",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "body": "c2f67b8f637e6c441b224a4d34e04405e990241b879e5332d1dbd0bd2184e7d0"
+        },
+        "w23_c01_letters_ascii_letter": {
+          "digest": "00e78d1e353d0350b171b930a23ec7cad56b897df24ac52fd320f7e49f59432a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/letters/letters_step.rs",
+          "body": "ea8d45caed3a0e9370cd20563f06adb7e67de1c980e818276535c876f8f78d80"
+        },
+        "w18_c10_text_occurrences": {
+          "digest": "502c6947ef5f35b4e44b156c3e0c8fc716e1dc68d7a1bda9e0f579e5cb64151e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "body": "c2f67b8f637e6c441b224a4d34e04405e990241b879e5332d1dbd0bd2184e7d0"
+        },
+        "signed_part_loses_the_document_count": {
+          "digest": "28238d7b8dd48ba3a647cd05d0c70c50d74543456343841bd5fc51dc9103b4a6",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w25_c02_text_lower_weight": {
+          "digest": "b65b6ce7cfdaf454352061ba4ea5aff3904b40d4c66cc736fd55932eb764c24d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "body": "8b71a08f088a7804000c17518c2990d3a1d16708573c4739c37f6157aff00889"
+        },
+        "a_final_sigma_uses_the_medial_character": {
+          "digest": "dd1f42eacf4ba40b5c6a024c3f7164b4ef9533b88b039db9fa1fe1689a39c497",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/letters/letters_step.rs",
+          "body": "ea8d45caed3a0e9370cd20563f06adb7e67de1c980e818276535c876f8f78d80"
+        },
+        "w16_c02_syntax_is_near": {
+          "digest": "2d0b1ceeff8d3074c6a9afcde6071df56c23fcaa7a2511db9077892996c24b16",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "w23_c01_letters_ascii_passed_over": {
+          "digest": "331a7cf05e2f16424e727f69411b486ef5ac17272a08a472ac86403a5c753d24",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/letters/letters_step.rs",
+          "body": "ea8d45caed3a0e9370cd20563f06adb7e67de1c980e818276535c876f8f78d80"
+        },
+        "w16_c02_syntax_has_room": {
+          "digest": "fa7d4a78cefab6ebede947dac8fa474356469df523e47ec06434ebc278378f88",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "body": "c6394ebc2dc32cc920b2ccf31d6848cadaaba153d711e8789e033a53ec1ac809"
+        },
+        "an_out_of_range_average_is_accepted": {
+          "digest": "8243959b6c16d1b3c41baa15330237ebf51e54033c3c17586ccf58506d042cf4",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        },
+        "w26_c08_tally_empty": {
+          "digest": "be928a4088718ac983d58bdeadab3b3f927d8a7082185b294cac3db8a7aab88d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "body": "9b80e45e909ea6b9bc381dcf4399ba6e19b860e068975c0ed7ea05e57403fa01"
+        },
+        "w26_c08_tally_slot": {
+          "digest": "1070266f8ca3b8f47bfca8f8b95ca214c976da7547458dcb9496183704c8f2df",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "body": "9b80e45e909ea6b9bc381dcf4399ba6e19b860e068975c0ed7ea05e57403fa01"
+        },
+        "w25_c02_text_every_count": {
+          "digest": "52b5631d3b3b1530a2e1c4d841587c5d4ba6a608e379977158656998d7df9d3f",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "body": "8b71a08f088a7804000c17518c2990d3a1d16708573c4739c37f6157aff00889"
+        },
+        "a_corpus_uses_the_wrong_document_count": {
+          "digest": "dc7dbd6b300587a882096102c7d6aa12df2698eca3cea09329b1bded0985e770",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "body": "a651b1d453fc6c3e0a9f7fa803f294dfa1ff8466b8dce9dbbc19fac24fc0d9da"
+        }
+      },
       "used_deps": {
         "rust/crates/codec-derive": [
           "Attribute",

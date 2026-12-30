@@ -14999,7 +14999,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover 8 crates: `cell`, `domain`, `fold-persisted`, `frame-evidence`, `reclaim-ledger`, `session`, `sql` and `text`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   At `d6afdfcf0b3`, Verus rejected both SQL controls in this group.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 7 crates.
+  At `2edcc149ef4` on 2026-12-30, Verus rejected `a_declaration_inverts_its_history_flag` in the text crate's `spec::declaration`.
+  The in-place run verified all 117 required text functions and rejected all 120 planted errors.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 6 crates.
 - **fix(preflight): three laws of `kept-evidence` leave the births and tenures that the log verifies (2026-12-30, by reading).** `head_access.rs` and `witness/tenure.rs` call no kept form any more, so both lose their exception from the rule over all crates. One new law binds the birth that `signed_binding` answers beside the recorded terms, with five planted errors, and two more challenge the rule over all crates.
   `SealHistoryRead::check_kept` is `require_page_kept` now, because that rule took its name for a kept form of Logkeeper.
   Throwaway text searches listed the words that a required law or a registered edit names and its own file lacks. In the area registers, the Link controls, the cases and `in_place.json` they found none. The new law was compared with its source by reading. Nothing was compiled, tested or proved, and no gate ran.
@@ -15132,7 +15134,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **test(in-place): 61 planted errors in `in_place.json`, over 61 decision and codec functions of 39 crates that had one or two planted errors in the registers (2026-12-30, by reading).** A text search over `in_place.json`, every `area.json` under `verification` and the `verus_spec` contracts under `rust/crates` found no contracted function with a body in a shipped build that lacks a control.
   So each edit goes to a function that has a control already, and breaks another arm, bound or clause of its contract. No register holds an edit with the same result.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 39 crates.
+  At `2edcc149ef4` on 2026-12-30, Verus rejected `the_ranked_head_repeats_the_pivot` in the text crate's `rank_partition`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 38 crates.
 - **test(in-place): 60 planted errors in `in_place.json`, over 60 decision and codec functions of 60 crates that had two planted errors in the registers (2026-12-30, by reading).** A text search over `in_place.json`, every `area.json` under `verification` and the `verus_spec` contracts under `rust/crates` found no contracted function with a body in a shipped build that lacks a control.
   So each edit goes to a function that has a control already, and breaks another arm, bound or clause of its contract. No register holds an edit with the same result.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
