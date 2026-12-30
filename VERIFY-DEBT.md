@@ -202,6 +202,7 @@ The proof cache recorded `RTDB.Writer.Sequencer` (`3a5e2de645c0`), `RTDB.Writer.
 The last build covered 46 Query modules, including `SearchVisibility` and `ScalarTrace`.
 The next two builds verified 16 additional RTDB modules on the same inputs.
 The cache recorded `RTDB.System.Multi.RetirementA` (`19a508a1f756`) and `RTDB.Writer.Safety` (`b489b4f94517`).
+Lean 4.35.0 also verified `RTDB.Algebra.Join` (`8ee300f55295`).
 
 At `8a84ee273693` (2026-12-30), `python3 -B verification/preflight.py --all --workers 3` exited 0 with no errors or advisories.
 The in-place check found no missing registrations or verification attributes across 119 crates with 26,586 required functions.
