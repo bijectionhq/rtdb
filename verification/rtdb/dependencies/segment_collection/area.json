@@ -276,6 +276,7 @@
     "proof::register::RootRegister::selects_seal": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::RootRegister::seal_covers": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::boundary::newest_decides": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+    "proof::boundary::max_entry": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::boundary::extended": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::newest_cut": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::winners::sourced": "rust/crates/reclaim-ledger/src/collection/winners.rs",
@@ -302,6 +303,331 @@
     "proof::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs"
   },
   "controls": {
+    "every_root_is_listed": {
+      "defect": "Claim that every root has a publication.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "        ensures self.listed(root) == (exists|d: [u8; 32]| #[trigger] allows(self.lookup(root), d)),", "replace": "        ensures self.listed(root), self.listed(root) == (exists|d: [u8; 32]| #[trigger] allows(self.lookup(root), d)),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "function": "publication_iff", "category": "postcondition not satisfied"}]
+    },
+    "any_two_projections_agree": {
+      "defect": "Treat two projections that answer differently as one.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "    ensures\n        (forall|d: [u8; 32]| #[trigger] allows(a, d) == allows(b, d)) == (a == b),", "replace": "    ensures\n        a == b,\n        (forall|d: [u8; 32]| #[trigger] allows(a, d) == allows(b, d)) == (a == b),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "function": "projection_residual", "category": "postcondition not satisfied"}]
+    },
+    "any_two_observations_agree": {
+      "defect": "Treat two journal records that admit different images as one observation.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "    ensures\n        (forall|root: RegisteredRoot, image: [u8; 32]| #[trigger] accepts(left, root, image) ==", "replace": "    ensures\n        observed(left) == observed(right),\n        (forall|root: RegisteredRoot, image: [u8; 32]| #[trigger] accepts(left, root, image) =="}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "function": "observation_iff", "category": "postcondition not satisfied"}]
+    },
+    "only_the_first_slot_publishes": {
+      "defect": "Claim that only the first covered slot can publish its root.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "        ensures self.lookup(self.covered@[i].root) == Some(match self.covered@[i].evidence {", "replace": "        ensures i == 0, self.lookup(self.covered@[i].root) == Some(match self.covered@[i].evidence {"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "function": "publication_at", "category": "postcondition not satisfied"}]
+    },
+    "equal_registers_publish_every_root": {
+      "defect": "Claim that two registers with equal coverage publish every root.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "        ensures self.lookup(root) == other.lookup(root),", "replace": "        ensures self.lookup(root).is_some(), self.lookup(root) == other.lookup(root),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "function": "same_publications", "category": "postcondition not satisfied"}]
+    },
+    "a_seal_is_the_only_covered_root": {
+      "defect": "Claim that a register with a seal covers nothing else.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "        ensures exists|i: int| 0 <= i < self.covered@.len() && (#[trigger] self.covered@[i]).root.0 == at,", "replace": "        ensures self.covered@.len() == 1, exists|i: int| 0 <= i < self.covered@.len() && (#[trigger] self.covered@[i]).root.0 == at,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "function": "seal_covers", "category": "postcondition not satisfied"}]
+    },
+    "the_occupant_is_the_first_entry": {
+      "defect": "Claim that every occupant stands in the first slot.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures self.occupant(at) == Some(self.covered@[i].root),", "replace": "        ensures i == 0, self.occupant(at) == Some(self.covered@[i].root),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "selected", "category": "postcondition not satisfied"}]
+    },
+    "only_the_first_hold_is_removed": {
+      "defect": "Claim that a removed hold always stood in the first slot.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures self.unstage(root) == self.pending@.remove(i),", "replace": "        ensures i == 0, self.unstage(root) == self.pending@.remove(i),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "removable", "category": "postcondition not satisfied"}]
+    },
+    "one_position_has_an_occupant": {
+      "defect": "Claim that a consistent register has an occupant only in its first slot.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures self.occupant(self.covered@[i].root.0) == Some(self.covered@[i].root),", "replace": "        ensures i == 0, self.occupant(self.covered@[i].root.0) == Some(self.covered@[i].root),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "position_of", "category": "postcondition not satisfied"}]
+    },
+    "a_published_root_is_held_again": {
+      "defect": "Claim that staging holds a root that already occupies its position.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures\n            next.consistent(),", "replace": "        ensures\n            next.withheld(root),\n            next.consistent(),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "stage_consistent", "category": "postcondition not satisfied"}]
+    },
+    "a_retry_needs_a_pending_hold": {
+      "defect": "Claim that a promoted root is still pending when its write is retried.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures\n            next.authorized(epoch, record.root, true),", "replace": "        ensures\n            self.withheld(record.root),\n            next.authorized(epoch, record.root, true),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "may_retry", "category": "postcondition not satisfied"}]
+    },
+    "a_retry_always_wins": {
+      "defect": "Claim that a retry behind a rival is answered with its own root.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures\n            next.epoch == self.epoch,", "replace": "        ensures\n            self.answer(record.root) == record.root,\n            next.epoch == self.epoch,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "retry_preserves", "category": "postcondition not satisfied"}]
+    },
+    "a_resume_needs_an_empty_replay": {
+      "defect": "Claim that a register resumes only on an empty replay.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures self.resumable(*history),", "replace": "        ensures history.covered@.len() == 0, self.resumable(*history),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "resume_input", "category": "postcondition not satisfied"}]
+    },
+    "a_resume_installs_nothing": {
+      "defect": "Claim that a resume leaves the replayed coverage as it was.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures\n            self.resumable(*next), coverage::ordered(next.covered@),", "replace": "        ensures\n            next.covered@ == prior.covered@,\n            self.resumable(*next), coverage::ordered(next.covered@),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "resume_result", "category": "postcondition not satisfied"}]
+    },
+    "a_seal_leaves_the_replay_unchanged": {
+      "defect": "Claim that a resumed seal changes no replayed entry.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures self.resumed(prior, after, n + 1),", "replace": "        ensures before == after, self.resumed(prior, after, n + 1),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "resume_step", "category": "postcondition not satisfied"}]
+    },
+    "every_position_has_a_winner": {
+      "defect": "Claim that every position of a consistent register is occupied.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures self.occupant(at) == match coverage::lookup(self.covered@, at) {", "replace": "        ensures self.occupant(at).is_some(), self.occupant(at) == match coverage::lookup(self.covered@, at) {"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "winner_record", "category": "postcondition not satisfied"}]
+    },
+    "every_read_finds_a_publication": {
+      "defect": "Claim that the read of any root finds a publication.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures self.lookup(root) == super::register::reading(coverage::lookup(self.covered@, root.0), root),", "replace": "        ensures self.lookup(root).is_some(), self.lookup(root) == super::register::reading(coverage::lookup(self.covered@, root.0), root),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "read_position", "category": "postcondition not satisfied"}]
+    },
+    "equal_coverage_occupies_every_position": {
+      "defect": "Claim that two registers with equal coverage occupy every position.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures self.occupant(at) == other.occupant(at),", "replace": "        ensures self.occupant(at).is_some(), self.occupant(at) == other.occupant(at),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "same_winner", "category": "postcondition not satisfied"}]
+    },
+    "equal_holds_are_empty": {
+      "defect": "Claim that two registers agree on their holds only when they have none.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures self.pending@ == other.pending@,", "replace": "        ensures self.pending@.len() == 0, self.pending@ == other.pending@,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "same_pending", "category": "postcondition not satisfied"}]
+    },
+    "settled_holds_are_empty": {
+      "defect": "Claim that a settled register keeps no hold.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures other.settled_holds(required, newest, staging),", "replace": "        ensures other.pending@.len() == 0, other.settled_holds(required, newest, staging),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "same_holds", "category": "postcondition not satisfied"}]
+    },
+    "every_position_installs_a_seal": {
+      "defect": "Claim that a position without a seal gives a recovery basis.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "        ensures self.installed(at) == match coverage::lookup(self.covered@, at) {", "replace": "        ensures self.installed(at).is_some(), self.installed(at) == match coverage::lookup(self.covered@, at) {"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "seal_at", "category": "postcondition not satisfied"}]
+    },
+    "an_extension_adds_nothing": {
+      "defect": "Claim that an edit that only adds entries adds none.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "    ensures reaches(old, new),", "replace": "    ensures old == new, reaches(old, new),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "extended", "category": "postcondition not satisfied"}]
+    },
+    "every_edit_keeps_its_cuts": {
+      "defect": "Claim that an edit that drops the newest cut still reaches it.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "    ensures reaches(old, new) == cuts_kept(positions(old), positions(new)),", "replace": "    ensures reaches(old, new), reaches(old, new) == cuts_kept(positions(old), positions(new)),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "kept_by_cuts", "category": "postcondition not satisfied"}]
+    },
+    "the_last_entry_is_the_newest": {
+      "defect": "Claim that the newest cut of an unordered list stands last.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "find": "    ensures\n        0 <= k < s.len(),", "replace": "    ensures\n        k == s.len() - 1,\n        0 <= k < s.len(),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/boundary.rs", "function": "max_entry", "category": "postcondition not satisfied"}]
+    },
+    "only_the_first_entry_is_found": {
+      "defect": "Claim that a lookup answers only from the first entry.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures lookup(s, at) == Some(s[i]),", "replace": "    ensures i == 0, lookup(s, at) == Some(s[i]),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "found", "category": "postcondition not satisfied"}]
+    },
+    "equal_winners_mean_no_entries": {
+      "defect": "Claim that two registers have the same winners only when both are empty.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures a == b,", "replace": "    ensures a.len() == 0, a == b,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "canonical", "category": "postcondition not satisfied"}]
+    },
+    "every_merge_has_a_peak": {
+      "defect": "Claim that a merge of two empty sources has a newest winner.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures greatest(prior, all, replay, at) == (limit == Some(at)),", "replace": "    ensures limit.is_some(), greatest(prior, all, replay, at) == (limit == Some(at)),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "last_peak", "category": "postcondition not satisfied"}]
+    },
+    "equal_peaks_share_an_epoch": {
+      "defect": "Claim that two merges with equal winners agree on whether unsealed entries count.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures forall|p: u64| #[trigger] greatest(a, x, left, p) == #[trigger] greatest(b, y, right, p),", "replace": "    ensures x == y, forall|p: u64| #[trigger] greatest(a, x, left, p) == #[trigger] greatest(b, y, right, p),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "same_greatest", "category": "postcondition not satisfied"}]
+    },
+    "every_winner_is_the_newest": {
+      "defect": "Claim that a winner below a later one is the newest.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures top >= at, greatest(prior, all, replay, top),", "replace": "    ensures top == at, top >= at, greatest(prior, all, replay, top),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "crowned", "category": "postcondition not satisfied"}]
+    },
+    "a_selection_keeps_every_entry": {
+      "defect": "Claim that a selection drops no entry of the register.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures reaches(prior, out),", "replace": "    ensures out.len() == prior.len(), reaches(prior, out),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "retained", "category": "postcondition not satisfied"}]
+    },
+    "every_entry_was_held_before": {
+      "defect": "Claim that a replayed entry was already in the register.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures forall|i: int| 0 <= i < out.len() ==> prior.contains(#[trigger] out[i]) || replayed(replay, out[i]),", "replace": "    ensures forall|i: int| 0 <= i < out.len() ==> prior.contains(#[trigger] out[i]), forall|i: int| 0 <= i < out.len() ==> prior.contains(#[trigger] out[i]) || replayed(replay, out[i]),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "sourced", "category": "postcondition not satisfied"}]
+    },
+    "every_step_finds_an_entry": {
+      "defect": "Claim that a source has an entry at each position the merge visits.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures\n        forall|p: u64| cut <= p < at ==> #[trigger] lookup(s, p) is None,", "replace": "    ensures\n        lookup(s, at).is_some(),\n        forall|p: u64| cut <= p < at ==> #[trigger] lookup(s, p) is None,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "advance", "category": "postcondition not satisfied"}]
+    },
+    "no_winner_is_set_aside": {
+      "defect": "Claim that a winner that nobody requested is never set aside.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures decided(prior, all, replay, wanted, next, later, at + 1),", "replace": "    ensures later.is_none(), decided(prior, all, replay, wanted, next, later, at + 1),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "decide", "category": "postcondition not satisfied"}]
+    },
+    "the_merge_ends_with_nothing_aside": {
+      "defect": "Claim that no winner is still set aside when the merge ends.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures selects(prior, all, replay, wanted, result),", "replace": "    ensures aside.is_none(), selects(prior, all, replay, wanted, result),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "finish", "category": "postcondition not satisfied"}]
+    },
+    "every_request_has_a_winner": {
+      "defect": "Claim that every requested position has a winner.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures lookup(out, p) == winner(prior, all, history, p),", "replace": "    ensures lookup(out, p).is_some(), lookup(out, p) == winner(prior, all, history, p),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "answered", "category": "postcondition not satisfied"}]
+    },
+    "equal_selections_share_a_replay": {
+      "defect": "Claim that equal observations come from the same replay.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures x == y,", "replace": "    ensures left == right, x == y,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "independent", "category": "postcondition not satisfied"}]
+    },
+    "a_repeat_needs_the_whole_replay": {
+      "defect": "Claim that the second selection reads the same replay as the first.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures twice == book.covered@,", "replace": "    ensures recovered == history, twice == book.covered@,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "repeat", "category": "postcondition not satisfied"}]
+    },
+    "the_first_successor_decides": {
+      "defect": "Claim that the selection of the first successor is already the final one.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures second == direct,", "replace": "    ensures first == direct, second == direct,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "superseded", "category": "postcondition not satisfied"}]
+    },
+    "every_competitor_is_least": {
+      "defect": "Claim that a competitor with repeated cuts is as short as the selection.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "find": "    ensures\n        records.len() <= other.len(),", "replace": "    ensures\n        records.len() == other.len(),\n        records.len() <= other.len(),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/winners.rs", "function": "least_positions", "category": "postcondition not satisfied"}]
+    },
+    "keys_exist_only_at_zero": {
+      "defect": "Claim that a root is rebuilt from its key only at the first position.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/validation.rs", "find": "    ensures\n        key(root).0 == root.0,", "replace": "    ensures\n        root.0 == 0,\n        key(root).0 == root.0,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/validation.rs", "function": "reconstruct", "category": "postcondition not satisfied"}]
+    },
+    "one_key_fits_every_root": {
+      "defect": "Claim that any two roots are equal.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/validation.rs", "find": "    ensures (key(a) == key(b)) == (a == b),", "replace": "    ensures a == b, (key(a) == key(b)) == (a == b),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/validation.rs", "function": "identity", "category": "postcondition not satisfied"}]
+    },
+    "a_root_precedes_itself": {
+      "defect": "Claim that two equal roots are ordered.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/validation.rs", "find": "    ensures\n        !(precedes(a, b) && precedes(b, a)),", "replace": "    ensures\n        precedes(a, b) || precedes(b, a),\n        !(precedes(a, b) && precedes(b, a)),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/validation.rs", "function": "compared", "category": "postcondition not satisfied"}]
+    },
+    "positions_alone_order_roots": {
+      "defect": "Claim that a chain of roots at one position spans two positions.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/validation.rs", "find": "    ensures precedes(a, c),", "replace": "    ensures a.0 < c.0, precedes(a, c),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/validation.rs", "function": "chained", "category": "postcondition not satisfied"}]
+    },
+    "included_coverage_is_empty": {
+      "defect": "Claim that two histories answer alike only when the first is empty.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "find": "    ensures a.len() <= b.len(), a.len() == b.len() ==> a == b,", "replace": "    ensures a.len() == 0, a.len() <= b.len(), a.len() == b.len() ==> a == b,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "function": "inclusion", "category": "postcondition not satisfied"}]
+    },
+    "equal_coverage_is_empty": {
+      "defect": "Claim that two histories with equal answers have no entries.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "find": "    ensures a == b,", "replace": "    ensures a.len() == 0, a == b,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "function": "extensional", "category": "postcondition not satisfied"}]
+    },
+    "nothing_follows_a_root": {
+      "defect": "Claim that the encoding of a root is always the end of the data.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "find": "    requires root(a) + x == root(b) + y,\n    ensures a == b, x == y,", "replace": "    requires root(a) + x == root(b) + y,\n    ensures x.len() == 0, a == b, x == y,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "function": "root_ends", "category": "postcondition not satisfied"}]
+    },
+    "every_entry_has_the_length_of_a_catalog": {
+      "defect": "Claim that a sealed entry is as short as a catalog entry.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "find": "    ensures separates(roots()), separates(entries()),", "replace": "    ensures forall|e: RegisteredEntry| (#[trigger] entries()(e)).len() == 41, separates(roots()), separates(entries()),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "function": "separated", "category": "postcondition not satisfied"}]
+    },
+    "nothing_follows_a_run": {
+      "defect": "Claim that a run of items is always the end of the data.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "find": "    requires separates(item), s.len() == t.len(), run(s, item) + x == run(t, item) + y,\n    ensures s == t, x == y,", "replace": "    requires separates(item), s.len() == t.len(), run(s, item) + x == run(t, item) + y,\n    ensures x.len() == 0, s == t, x == y,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "function": "run_ends", "category": "postcondition not satisfied"}]
+    },
+    "nothing_follows_a_list": {
+      "defect": "Claim that a list is always the end of the data.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "find": "        list(s, item) + x == list(t, item) + y,\n    ensures s == t, x == y,", "replace": "        list(s, item) + x == list(t, item) + y,\n    ensures x.len() == 0, s == t, x == y,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "function": "list_ends", "category": "postcondition not satisfied"}]
+    },
+    "a_run_joins_only_nothing": {
+      "defect": "Claim that a run joins only an empty one.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "find": "    ensures run(s + t, item) == run(s, item) + run(t, item),", "replace": "    ensures t.len() == 0, run(s + t, item) == run(s, item) + run(t, item),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "function": "run_joins", "category": "postcondition not satisfied"}]
+    },
+    "only_an_empty_run_grows": {
+      "defect": "Claim that an item is appended only to an empty run.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "find": "    ensures run(s.push(last), item) == run(s, item) + item(last),", "replace": "    ensures s.len() == 0, run(s.push(last), item) == run(s, item) + item(last),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "function": "run_push", "category": "postcondition not satisfied"}]
+    },
+    "only_the_first_item_continues": {
+      "defect": "Claim that a list continues only before its first item is read.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "find": "    ensures exists|next: T, y: Seq<u8>| #[trigger] (item(next) + y) == rest,", "replace": "    ensures read.len() == 0, exists|next: T, y: Seq<u8>| #[trigger] (item(next) + y) == rest,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "function": "continues", "category": "postcondition not satisfied"}]
+    },
+    "an_empty_run_ends_the_data": {
+      "defect": "Claim that no data remains when a list starts.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "find": "    ensures\n        run(Seq::<T>::empty(), item) == Seq::<u8>::empty(),", "replace": "    ensures\n        rest.len() == 0,\n        run(Seq::<T>::empty(), item) == Seq::<u8>::empty(),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "function": "started", "category": "postcondition not satisfied"}]
+    },
+    "a_finished_list_ends_the_data": {
+      "defect": "Claim that no data remains after a finished list.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "find": "    ensures word::bytes(count) + (run(read, item) + rest) == list(read, item) + rest,", "replace": "    ensures rest.len() == 0, word::bytes(count) + (run(read, item) + rest) == list(read, item) + rest,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "function": "finished", "category": "postcondition not satisfied"}]
+    },
+    "only_the_first_item_advances": {
+      "defect": "Claim that a read advances only past the first item.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "find": "    ensures data == word::bytes(count) + (run(read.push(last), item) + rest),", "replace": "    ensures read.len() == 0, data == word::bytes(count) + (run(read.push(last), item) + rest),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "function": "advanced", "category": "postcondition not satisfied"}]
+    },
+    "only_the_first_item_is_refuted": {
+      "defect": "Claim that a list is refused only at its first item.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "find": "    ensures\n        forall|items: Seq<T>, x: Seq<u8>| items.len() <= u64::MAX ==> #[trigger] (list(items, item) + x) != data,", "replace": "    ensures\n        read.len() == 0,\n        forall|items: Seq<T>, x: Seq<u8>| items.len() <= u64::MAX ==> #[trigger] (list(items, item) + x) != data,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "function": "refuted", "category": "postcondition not satisfied"}]
+    },
+    "any_two_registers_encode_alike": {
+      "defect": "Claim that any two registers have the same contents.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "find": "        ensures (self.encoded(write) == other.encoded(peer)) == (self.same(*other) && write == peer),", "replace": "        ensures self.same(*other), (self.encoded(write) == other.encoded(peer)) == (self.same(*other) && write == peer),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "function": "injective", "category": "postcondition not satisfied"}]
+    },
+    "an_answer_holds_at_one_cut": {
+      "defect": "Claim that a covered root answers for no earlier cut.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "find": "    ensures answers(entries, Some(below)),", "replace": "    ensures below == at, answers(entries, Some(below)),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "function": "lower", "category": "postcondition not satisfied"}]
+    },
+    "only_an_unchanged_register_answers": {
+      "defect": "Claim that an answer outlives only an edit that changes nothing.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "find": "    ensures answers(after, Some(at)),", "replace": "    ensures before == after, answers(after, Some(at)),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "function": "carried_on", "category": "postcondition not satisfied"}]
+    },
+    "an_answer_outlives_no_edit": {
+      "defect": "Claim that an answer stands only while no edit follows.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "find": "    ensures answers(edits.last(), Some(at)),", "replace": "    ensures edits.len() == 1, answers(edits.last(), Some(at)),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "function": "stands", "category": "postcondition not satisfied"}]
+    },
+    "an_answer_stands_for_one_edit": {
+      "defect": "Claim that an answer stands only at the edit that gave it.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "find": "    ensures answers(edits[to], Some(at)),", "replace": "    ensures from == to, answers(edits[to], Some(at)),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "function": "stands_between", "category": "postcondition not satisfied"}]
+    },
+    "a_release_follows_at_once": {
+      "defect": "Claim that a cut is released only by the edit right after the one that held it.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "find": "    ensures exists|j: int| 0 <= j < edits.last().len() && cut < (#[trigger] edits.last()[j]).root.0,", "replace": "    ensures without == held + 1, exists|j: int| 0 <= j < edits.last().len() && cut < (#[trigger] edits.last()[j]).root.0,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "function": "never_released", "category": "postcondition not satisfied"}]
+    },
+    "an_opened_image_stands_at_zero": {
+      "defect": "Claim that the image of a trim always lies at the first position.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "find": "verus_spec(out => ensures *out == self.named()))]\n    pub fn checkpoint(", "replace": "verus_spec(out => ensures *out == self.named(), out.cursor().through().0 == 0))]\n    pub fn checkpoint("}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "function": "checkpoint", "category": "postcondition not satisfied"}]
+    },
+    "a_selected_image_stands_at_zero": {
+      "defect": "Claim that the selected checkpoint always lies at the first position.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "find": "verus_spec(out => ensures *out == self.named()))]\n    pub(super) fn checkpoint(", "replace": "verus_spec(out => ensures *out == self.named(), out.cursor().through().0 == 0))]\n    pub(super) fn checkpoint("}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "function": "checkpoint", "category": "postcondition not satisfied"}]
+    },
+    "a_trim_basis_stands_at_zero": {
+      "defect": "Claim that the basis of a trim always lies at the first position.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "find": "verus_spec(out => ensures out == self.named()))]\n    pub(super) fn into_root(", "replace": "verus_spec(out => ensures out == self.named(), out.cursor().through().0 == 0))]\n    pub(super) fn into_root("}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/basis.rs", "function": "into_root", "category": "postcondition not satisfied"}]
+    },
     "checkpoint_needs_coverage": {
       "defect": "Require a covered root before the first checkpoint.",
       "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "find": "ensures self.can_checkpoint(required),", "replace": "ensures self.can_checkpoint(required), self.covered@.len() > 0,"}],

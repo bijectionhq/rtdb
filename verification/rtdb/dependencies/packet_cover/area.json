@@ -90,6 +90,21 @@
     "proof::commit::attests": "rust/crates/frame-evidence/src/writer_evidence/commit.rs"
   },
   "controls": {
+    "a_seal_forgets_its_segment": {
+      "defect": "A verified seal names segment zero as its own.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/path.rs", "find": "pub(super) fn segment_id(&self) -> SegmentId {\n        self.segment\n", "replace": "pub(super) fn segment_id(&self) -> SegmentId {\n        SegmentId(0)\n"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/path.rs", "function": "segment_id", "category": "postcondition not satisfied"}]
+    },
+    "an_end_names_the_previous_batch": {
+      "defect": "A verified seal ends where the batch before it ended.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/path.rs", "find": "pub fn end(&self) -> BatchEnd {\n        BatchEnd { segment: self.segment, last: self.seal.last, chain: self.seal.chain }", "replace": "pub fn end(&self) -> BatchEnd {\n        BatchEnd { segment: self.segment, last: self.seal.previous_last, chain: self.seal.chain }"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/path.rs", "function": "end", "category": "postcondition not satisfied"}]
+    },
+    "a_batch_holds_every_earlier_position": {
+      "defect": "A batch claims the positions of the batches before it.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/path.rs", "find": "        self.seal.holds(at)\n", "replace": "        at.0 <= self.seal.last.0\n"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/path.rs", "function": "holds", "category": "postcondition not satisfied"}]
+    },
     "header_position_as_identity": {
       "defect": "The checkpoint header returns its base position as the segment identity.",
       "mutate": [

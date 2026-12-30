@@ -14971,3 +14971,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   All edit a body, and none gives the same source as a single edit of a register or an area under `verification/`.
   A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the six crates named above.
+- **test(bindings): 68 planted errors in `segment_collection` and `packet_cover` (2026-12-30, by reading).** A text search over the area manifests found 68 required entries that no area control named: 65 in `segment_collection` and 3 in `packet_cover`. The controls challenge all of them except `projection::key_order`.
+  The area also requires `boundary::max_entry` now. It was mounted with a contract, but a run could pass without solver evidence for it.
+  65 controls add a false conclusion to a contract, which callers can only assume, and the 3 in `packet_cover` edit a body.
+  A text search found each edit once in its source. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  `key_order` still has no control in the area: it takes no input, so no false case of it could be shown by reading.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py <area> --full-controls` for the two areas.
