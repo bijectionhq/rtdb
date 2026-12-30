@@ -405,6 +405,7 @@ mod boundary {
         Retained(Exclusive<'a, FFI_ArrowArray>, Exclusive<'s, FFI_ArrowSchema>),
     }
 
+    #[forbid(unsafe_code)]
     impl<'a> Argument<'a, (u64, RtdbSlice, *const FFI_ArrowArray, *const FFI_ArrowSchema)> {
         pub(super) fn write_args(self) -> (u64, Argument<'a, RtdbSlice>, Rows<'a, 'a>) {
             let (write, table, array, schema) = self.split();
@@ -413,6 +414,7 @@ mod boundary {
     }
 
     #[cfg(feature = "ephemeral")]
+    #[forbid(unsafe_code)]
     impl<'a> Argument<'a, (u64, *const FFI_ArrowArray, *const FFI_ArrowSchema)> {
         pub(super) fn bind_args(self) -> (u64, Rows<'a, 'a>) {
             let (statement, array, schema) = self.split();
@@ -421,6 +423,7 @@ mod boundary {
     }
 
     #[cfg(feature = "ephemeral")]
+    #[forbid(unsafe_code)]
     impl<'a> Argument<'a, (u64, *mut FFI_ArrowArray, *mut FFI_ArrowSchema)> {
         pub(super) fn bind_args(self) -> (u64, Rows<'a, 'a>) {
             let (statement, array, schema) = self.split();
@@ -494,14 +497,18 @@ mod boundary {
 
     impl<'call, T: 'call> Exclusive<'call, T> {
         fn borrow(self) -> Result<&'call mut T> {
-            let pointer = self.pointer;
-            if !pointer.is_aligned() { return Err(invalid("Output pointer is not aligned")); }
-            check_extent(pointer.cast_const(), 1, "Output exceeds addressable memory")?;
+            #[forbid(unsafe_code)]
+            let mut pointer = {
+                if !self.pointer.is_aligned() { return Err(invalid("Output pointer is not aligned")); }
+                check_extent(self.pointer.cast_const(), 1, "Output exceeds addressable memory")?;
+                std::ptr::NonNull::new(self.pointer).ok_or_else(|| invalid("Output pointer is null"))?
+            };
             // SAFETY: consuming the exclusive loan projects it once. Only retained
             // binds supply initialized headers. All other slots use MaybeUninit.
+            // The checked non-null pointer covers one aligned, nonwrapping slot.
             #[allow(unsafe_code)]
             let slot = unsafe { pointer.as_mut() };
-            slot.ok_or_else(|| invalid("Output pointer is null"))
+            Ok(slot)
         }
     }
 
@@ -534,13 +541,14 @@ mod boundary {
         }
 
         fn borrow(self, overflow: &'static str) -> Result<Option<&'call [T]>> {
-            let (pointer, count) = match self {
+            #[forbid(unsafe_code)]
+            let range = match self {
                 Self::Argument { pointer, count, .. } => {
                     if count == 0 { return Ok(Some(&[])); }
                     if pointer.is_null() { return Ok(None); }
                     if !pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
                     check_extent(pointer, count, overflow)?;
-                    (pointer, count)
+                    std::ptr::slice_from_raw_parts(pointer, count)
                 }
                 Self::Schema(prefix) => {
                     let (pointer, count) = prefix.into_parts();
@@ -550,7 +558,7 @@ mod boundary {
                     // Only a nonempty child array can fail these checks.
                     if pointer.is_null() { return Ok(None); }
                     if !pointer.is_aligned() { return Err(invalid("Arrow schema children pointer is not aligned")); }
-                    (pointer, count)
+                    std::ptr::slice_from_raw_parts(pointer, count)
                 }
             };
             // SAFETY: both loans cover one immutable, initialized allocation
@@ -560,8 +568,8 @@ mod boundary {
             // through the current word or payload. Both paths check alignment,
             // non-nullness, layout and end address before borrowing any elements.
             #[allow(unsafe_code)]
-            let elements = unsafe { std::slice::from_raw_parts(pointer, count) };
-            Ok(Some(elements))
+            let elements = unsafe { range.as_ref() };
+            Ok(elements)
         }
     }
 
@@ -583,10 +591,12 @@ mod boundary {
     impl ArrowHeader for super::FFI_ArrowArray {}
     impl ArrowHeader for super::FFI_ArrowSchema {}
 
+    #[forbid(unsafe_code)]
     impl<'call> Argument<'call, *const super::FFI_ArrowArray> {
         pub(super) fn input(self) -> Result<&'call super::FFI_ArrowArray> { self.arrow_input() }
     }
 
+    #[forbid(unsafe_code)]
     impl<'call> Argument<'call, *const super::FFI_ArrowSchema> {
         pub(super) fn input(self) -> Result<&'call super::FFI_ArrowSchema> { self.arrow_input() }
     }

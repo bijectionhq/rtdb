@@ -558,6 +558,26 @@ fn retained_pair_checks_each_header_extent_before_borrowing_it() {
 }
 
 #[test]
+fn top_level_inputs_and_outputs_check_alignment_before_extent() {
+    let input = std::ptr::without_provenance::<FFI_ArrowSchema>(usize::MAX);
+    let output = std::ptr::without_provenance_mut::<u64>(usize::MAX);
+    let mut schema = FFI_ArrowSchema::empty();
+    let mut error = 0;
+    // SAFETY: the input wraps and the exclusive output has a null release field.
+    let status = unsafe { (abi().statement_schema_with_parameters)(0, 0, input, &mut schema, &mut error) };
+    let refused = diagnostic(status, error);
+    assert_eq!(refused.code, errors::INVALID_ARGUMENT);
+    assert_eq!(refused.message.as_deref(), Some("Input pointer is not aligned"));
+    assert!(schema.release().is_none());
+
+    // SAFETY: the output wraps and the diagnostic is a separate writable word.
+    let status = unsafe { (abi().retain)(0, output, &mut error) };
+    let refused = diagnostic(status, error);
+    assert_eq!(refused.code, errors::INVALID_ARGUMENT);
+    assert_eq!(refused.message.as_deref(), Some("Output pointer is not aligned"));
+}
+
+#[test]
 fn wrapping_abi_ranges_are_refused_before_borrowing_caller_storage() {
     let mut error = 0;
     let mut out = u64::MAX;
