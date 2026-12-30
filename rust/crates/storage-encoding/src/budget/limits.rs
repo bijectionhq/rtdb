@@ -30,7 +30,7 @@ pub fn budget_admits(held: u64, ask: u64, limit: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held < limit)))]
 pub fn slot_admits(held: u64, limit: u64) -> bool { held < limit }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 #[cfg_attr(verus_keep_ghost, verifier::reject_recursive_types(Unit))]
 pub struct Budget<Unit> {
@@ -104,7 +104,7 @@ impl<Unit> Budget<Unit> {
     }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Turns(());
 

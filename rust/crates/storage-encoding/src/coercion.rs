@@ -26,8 +26,7 @@ pub const GREATEST_LOCAL_SECOND: i64 = 31_556_889_832_780_799;
 pub enum Width { W8, W16, W32, W64 }
 
 /// What enters a type.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Entering {
     /// An integer that an integer type of `width` is to hold.

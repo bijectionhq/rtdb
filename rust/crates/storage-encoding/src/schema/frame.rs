@@ -11,7 +11,7 @@ pub struct SchemaId(pub [u8; 32]);
 
 /// One family name, exact schema identity and payload. The schema type
 /// selects the encoder or decoder at the call site.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Framed {
     family: String,
