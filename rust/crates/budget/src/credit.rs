@@ -24,6 +24,7 @@ pub struct FrozenVec<T> {
     reservation: Arc<MemoryReservation>,
 }
 
+#[forbid(unsafe_code)]
 impl<T> FrozenVec<T> {
     /// Borrows only the initialized elements while the frozen allocation retains its charge.
     pub fn as_slice(&self) -> &[T] {
@@ -37,17 +38,24 @@ impl<T> FrozenVec<T> {
 
 /// Transfers the vector's existing allocation and exact charge to a frozen owner without copying.
 pub fn freeze_funded_vec<T>(values: FundedVec<T>) -> FrozenVec<T> {
-    let bytes = values.capacity() * std::mem::size_of::<T>();
-    #[allow(clippy::expect_used, reason = "The vector holds its allocator's credit, so that credit is shared and has charged these bytes. A frozen vector without its charge would hide memory from the budget.")]
-    let reservation = values.allocator().credit().clone().into_or_split_reservation(bytes)
-        .expect("A funded vector's allocation is charged to its allocator");
-    let (ptr, len, capacity, allocator) = values.into_raw_parts_with_alloc();
-    // SAFETY: BudgetAlloc delegates to Global with the same layout. The vector
-    // transfers its allocation and initialized elements, and the reservation now owns its charge.
+    #[forbid(unsafe_code)]
+    let (reservation, (ptr, len, capacity, allocator)) = {
+        let bytes = values.capacity() * std::mem::size_of::<T>();
+        #[allow(clippy::expect_used, reason = "The vector holds its allocator's credit, so that credit is shared and has charged these bytes. A frozen vector without its charge would hide memory from the budget.")]
+        let reservation = values.allocator().credit().clone().into_or_split_reservation(bytes)
+            .expect("A funded vector's allocation is charged to its allocator");
+        (reservation, values.into_raw_parts_with_alloc())
+    };
+    // SAFETY: BudgetAlloc delegates to Global with the same layout. Consuming
+    // the vector transfers its pointer, initialized length and capacity together,
+    // including the aligned dangling pointer when no allocation was needed.
     #[allow(unsafe_code)]
     let values = unsafe { allocator_api2::vec::Vec::from_raw_parts_in(ptr, len, capacity, Global) };
-    drop(allocator);
-    FrozenVec { values, reservation }
+    #[forbid(unsafe_code)]
+    {
+        drop(allocator);
+        FrozenVec { values, reservation }
+    }
 }
 
 /// Default chunk refill size for a [`Credit`] slice (64 KiB).
@@ -291,7 +299,9 @@ unsafe impl Allocator for BudgetAlloc {
     unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
         // SAFETY: free invokes this once with the caller's live allocation
         // and matching layout before returning its charge.
-        self.free(layout, || unsafe { Global.deallocate(ptr, layout) });
+        let deallocate = move || unsafe { Global.deallocate(ptr, layout) };
+        #[forbid(unsafe_code)]
+        self.free(layout, deallocate);
     }
 
     // SAFETY: the caller keeps the contract of `Allocator::grow`, and `Global` gets the same pointer and layouts.
@@ -303,7 +313,9 @@ unsafe impl Allocator for BudgetAlloc {
     ) -> std::result::Result<NonNull<[u8]>, AllocError> {
         // SAFETY: fund_growth invokes this at most once while the caller's
         // allocation is live, forwarding its pointer and both layouts unchanged.
-        self.fund_growth(old_layout, new_layout, || unsafe { Global.grow(ptr, old_layout, new_layout) })
+        let grow = move || unsafe { Global.grow(ptr, old_layout, new_layout) };
+        #[forbid(unsafe_code)]
+        { self.fund_growth(old_layout, new_layout, grow) }
     }
 
     // SAFETY: the caller keeps the contract of `Allocator::grow_zeroed`, and `Global` gets the same pointer and layouts.
@@ -315,7 +327,9 @@ unsafe impl Allocator for BudgetAlloc {
     ) -> std::result::Result<NonNull<[u8]>, AllocError> {
         // SAFETY: fund_growth invokes this at most once with the caller's live
         // allocation and unchanged layouts. Global initializes the added bytes.
-        self.fund_growth(old_layout, new_layout, || unsafe { Global.grow_zeroed(ptr, old_layout, new_layout) })
+        let grow = move || unsafe { Global.grow_zeroed(ptr, old_layout, new_layout) };
+        #[forbid(unsafe_code)]
+        { self.fund_growth(old_layout, new_layout, grow) }
     }
 
     // SAFETY: the caller keeps the contract of `Allocator::shrink`, and `Global` gets the same pointer and layouts.
@@ -327,7 +341,9 @@ unsafe impl Allocator for BudgetAlloc {
     ) -> std::result::Result<NonNull<[u8]>, AllocError> {
         // SAFETY: shrink_charge forwards the caller's live allocation and
         // unchanged layouts once. On failure Global leaves the allocation live.
-        self.shrink_charge(old_layout, new_layout, || unsafe { Global.shrink(ptr, old_layout, new_layout) })
+        let shrink = move || unsafe { Global.shrink(ptr, old_layout, new_layout) };
+        #[forbid(unsafe_code)]
+        { self.shrink_charge(old_layout, new_layout, shrink) }
     }
 }
 
@@ -501,6 +517,48 @@ mod tests {
             assert_eq!(budget.used_bytes(), 32);
         });
         assert_eq!(credit.in_use_bytes(), 0);
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn freezing_transfers_spare_capacity_and_only_initialized_owners() {
+        let budget = MemoryBudget::new(1024);
+        let credit = Credit::with_chunk(&budget, 0);
+        let owner = Arc::new(42_u64);
+        let mut values = try_funded_vec_with_capacity(8, credit.allocator()).unwrap();
+        try_push(&mut values, Arc::clone(&owner)).unwrap();
+        let pointer = values.as_ptr();
+        let bytes = values.capacity() * std::mem::size_of::<Arc<u64>>();
+        let frozen = freeze_funded_vec(values);
+        assert_eq!(frozen.as_slice().as_ptr(), pointer);
+        assert_eq!(frozen.as_slice().len(), 1);
+        assert!(Arc::ptr_eq(&frozen.as_slice()[0], &owner));
+        assert_eq!(credit.in_use_bytes(), 0);
+        assert_eq!(frozen.reservation().bytes(), bytes);
+        assert_eq!(budget.used_bytes(), bytes);
+        let reservation = Arc::clone(frozen.reservation());
+        drop(frozen);
+        assert_eq!(Arc::strong_count(&owner), 1);
+        assert_eq!(budget.used_bytes(), bytes);
+        drop(reservation);
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn freezing_without_an_allocation_preserves_length_and_alignment() {
+        #[repr(align(64))]
+        struct Aligned;
+        let budget = MemoryBudget::new(0);
+        let credit = Credit::with_chunk(&budget, 0);
+        let empty = freeze_funded_vec(FundedVec::<u64>::new_in(credit.allocator()));
+        assert!(empty.as_slice().is_empty());
+        assert_eq!(empty.reservation().bytes(), 0);
+        let mut values = FundedVec::new_in(credit.allocator());
+        try_push(&mut values, Aligned).unwrap();
+        let frozen = freeze_funded_vec(values);
+        assert_eq!(frozen.as_slice().len(), 1);
+        assert!(frozen.as_slice().as_ptr().is_aligned());
+        assert_eq!(frozen.reservation().bytes(), 0);
         assert_eq!(budget.used_bytes(), 0);
     }
 
