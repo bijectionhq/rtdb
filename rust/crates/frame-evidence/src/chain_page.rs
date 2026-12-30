@@ -16,14 +16,18 @@ use vstd::prelude::*;
 
 /// Local state issued by a nonempty verified page. Send only the marker
 /// in the next request. Keep the continuation to verify its reply.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[derive(Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct RestoreContinuation {
     database: DatabaseId,
     boundary: RestoreBoundary,
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[derive(Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub enum VerifiedChainEnd {
     More(RestoreContinuation),
@@ -32,7 +36,9 @@ pub enum VerifiedChainEnd {
 }
 
 /// How a client anchors the first entry of a `RestoreChainPage`.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[derive(Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub enum RestoreChainStart<'a> {
     /// Page requested with `from_marker: None`, bound to the `HeadEvidence.last_restore`

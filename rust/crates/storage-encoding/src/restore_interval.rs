@@ -10,9 +10,9 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 /// An authenticated restore on a database's version line.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq))]
 pub struct RestoreLink {
     pub cap: Version,
     pub cap_time: Option<Timestamp>,
@@ -22,8 +22,9 @@ pub struct RestoreLink {
 }
 
 /// The position and time a change feed returns to, and the marker it crosses.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct RestoreMark {
     pub position: u64,
