@@ -13,6 +13,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::rules_step::changed_child": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::changed_pair": "rust/crates/plan/src/rules_step.rs",
+    "proof::physical_step::label_step": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::schema_step": "rust/crates/plan/src/physical_step.rs",
     "proof::node_walk::the_stack_holds_the_inputs": "rust/crates/plan/src/node_walk.rs",
     "proof::node_walk::within_head": "rust/crates/plan/src/node_walk.rs",
     "proof::relation_node::RelationNode::empty_values": "rust/crates/plan/src/relation/relation_node.rs",
@@ -42,6 +46,166 @@
     "proof::edges::mapped_child_step": "rust/crates/plan/src/rewrite/edges.rs"
   },
   "controls": {
+    "rewrite_reinstalls_reused_child": {
+      "defect": "Reinstall a unary child even when its identity is unchanged.",
+      "mutate": [{"file": "rust/crates/plan/src/rules_step.rs", "find": "    if input.reused { None } else { Some(input.child) }", "replace": "    Some(input.child)"}],
+      "expect": [{"file": "rust/crates/plan/src/rules_step.rs", "function": "changed_child", "category": "postcondition not satisfied"}]
+    },
+    "rewrite_ignores_right_change": {
+      "defect": "A reused left edge hides a changed right edge.",
+      "mutate": [{"file": "rust/crates/plan/src/rules_step.rs", "find": "if left.reused && right.reused { return None; }", "replace": "if left.reused { return None; }"}],
+      "expect": [{"file": "rust/crates/plan/src/rules_step.rs", "function": "changed_pair", "category": "postcondition not satisfied"}]
+    },
+    "rewrite_ignores_left_change": {
+      "defect": "A reused right edge hides a changed left edge.",
+      "mutate": [{"file": "rust/crates/plan/src/rules_step.rs", "find": "if left.reused && right.reused { return None; }", "replace": "if right.reused { return None; }"}],
+      "expect": [{"file": "rust/crates/plan/src/rules_step.rs", "function": "changed_pair", "category": "postcondition not satisfied"}]
+    },
+    "rewrite_loses_unary_change": {
+      "defect": "Drop the only changed child before installation.",
+      "mutate": [{"file": "rust/crates/plan/src/rewrite/edges.rs", "find": "Some(child) => Some(ChildInputs::One(child)),", "replace": "Some(_) => None,"}],
+      "expect": [{"file": "rust/crates/plan/src/rewrite/edges.rs", "function": "changed_inputs_step", "category": "postcondition not satisfied"}]
+    },
+    "rewrite_invents_leaf_change": {
+      "defect": "Report a change for an operator without inputs.",
+      "mutate": [{"file": "rust/crates/plan/src/rewrite/edges.rs", "find": "ChildInputs::Leaf => None,", "replace": "ChildInputs::Leaf => Some(ChildInputs::Leaf),"}],
+      "expect": [{"file": "rust/crates/plan/src/rewrite/edges.rs", "function": "changed_inputs_step", "category": "postcondition not satisfied"}]
+    },
+    "rewrite_maps_right_first": {
+      "defect": "Thread traversal state through the right child first while retaining output positions.",
+      "mutate": [{"file": "rust/crates/plan/src/rewrite/edges.rs", "find": "let (mid, first) = map(state, left)?;\n            let (end, second) = map(mid, right)?;", "replace": "let (mid, second) = map(state, right)?;\n            let (end, first) = map(mid, left)?;"}],
+      "expect": [{"file": "rust/crates/plan/src/rewrite/edges.rs", "function": "map_inputs_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_join_loses_strategy": {
+      "defect": "Lower a join as an ordinary binary node.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Node::Join { .. } => Lowering::Join,", "replace": "Node::Join { .. } => Lowering::Binary,"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "shape_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_filter_loses_strategy": {
+      "defect": "Lower a filter without its predicate.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Node::Filter { predicate, .. } => Lowering::Filter(predicate),", "replace": "Node::Filter { .. } => Lowering::Unary,"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "shape_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_window_loses_strategy": {
+      "defect": "Drop both partition and order keys during window lowering.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Node::Window { partition_by, order_by, .. } => Lowering::Window(partition_by, order_by),", "replace": "Node::Window { .. } => Lowering::Unary,"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "shape_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_leaf_accepts_children": {
+      "defect": "Accept a leaf with surplus children.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "(Lowering::Leaf, 0) => Some(Shape::Leaf),", "replace": "(Lowering::Leaf, _) => Some(Shape::Leaf),"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "inputs_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_binary_reverses_inputs": {
+      "defect": "Reverse the two children of an ordinary binary operator.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Some(Shape::Binary([children.pop()?, right]))", "replace": "Some(Shape::Binary([right, children.pop()?]))"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "inputs_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_join_loses_evidence": {
+      "defect": "Discard build evidence while assembling the join inputs.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Some(Shape::Join { inputs: [children.pop()?, right], evidence })", "replace": "Some(Shape::Join { inputs: [children.pop()?, right], evidence: None })"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "inputs_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_binary_hides_children": {
+      "defect": "Report an empty child slice for binary operators and joins.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Shape::Binary(inputs) | Shape::Join { inputs, .. } => inputs,", "replace": "Shape::Binary(_) | Shape::Join { .. } => &[],"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "children_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_filter_forgets_limit": {
+      "defect": "Discard a selected row-number limit when borrowing the filter strategy.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "(_, Shape::Filter { row_number_limit, .. }) => Planned::Filter(row_number_limit.as_ref()),", "replace": "(_, Shape::Filter { .. }) => Planned::Filter(None),"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "planned_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_window_forgets_order": {
+      "defect": "Erase a selected window input order.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "(_, Shape::Window { input_order, .. }) => Planned::Window(input_order.as_ref()),", "replace": "(_, Shape::Window { .. }) => Planned::Window(None),"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "planned_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_join_forgets_evidence": {
+      "defect": "Erase join evidence after the input shape has retained it.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "(_, Shape::Join { evidence, .. }) => Planned::Join(*evidence),", "replace": "(_, Shape::Join { .. }) => Planned::Join(None),"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "planned_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_limit_swaps_bounds": {
+      "defect": "Exchange the offset and fetch expressions of a limit.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Some(Op::Limit { offset, fetch })", "replace": "Some(Op::Limit { offset: fetch, fetch: offset })"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "operator_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_sort_limit_drops_bounds": {
+      "defect": "Execute a bounded sort as an unbounded sort.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Some(Op::SortLimit { order_by, offset, fetch })", "replace": "Some(Op::Sort { order_by })"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "operator_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_set_inverts_all": {
+      "defect": "Invert duplicate retention for set operations.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Some(Op::Set { operator: *operator, all: *all })", "replace": "Some(Op::Set { operator: *operator, all: !*all })"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "operator_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_unnest_inverts_outer": {
+      "defect": "Reverse whether unnest preserves an unmatched input.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Some(Op::Unnest { expr, element, ordinality, outer: *outer })", "replace": "Some(Op::Unnest { expr, element, ordinality, outer: !*outer })"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "operator_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_patch_reverses_interval": {
+      "defect": "Exchange the endpoints of the gap patch.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Some(Op::PatchGaps { iid: *iid, valid_from: *valid_from, valid_to: *valid_to, document: *document, from: *from, to: *to, })", "replace": "Some(Op::PatchGaps { iid: *iid, valid_from: *valid_from, valid_to: *valid_to, document: *document, from: *to, to: *from, })"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "operator_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_timestamp_loses_zone": {
+      "defect": "Treat every timestamp key as unzoned.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Layout::Timestamp(*unit, timezone.is_some())", "replace": "Layout::Timestamp(*unit, false)"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "layout_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_float_uses_integer_order": {
+      "defect": "Select integer storage for floating-point keys.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Some(Layout::F32) | Some(Layout::F64) => Storage::Float,", "replace": "Some(Layout::F32) | Some(Layout::F64) => Storage::Integer,"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "numeric_storage_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_label_hides_sort_limit": {
+      "defect": "Label a bounded sort as an ordinary order-by.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "Operator::SortLimit { .. } => Fixed(\"sort\"),", "replace": "Operator::SortLimit { .. } => Fixed(\"order-by\"),"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "label_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_label_confuses_binding_with_reference": {
+      "defect": "Label a reference as a new lexical binding.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "Operator::Reference { .. } => Fixed(\"relation\"),", "replace": "Operator::Reference { .. } => Fixed(\"let\"),"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "label_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_schema_extend_drops_columns": {
+      "defect": "Treat extension as a projection that discards carried columns.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "Operator::Extend { expressions } => Map(SchemaMap::Project(expressions, true)),", "replace": "Operator::Extend { expressions } => Map(SchemaMap::Project(expressions, false)),"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "schema_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_schema_project_leaks_columns": {
+      "defect": "Retain unselected input columns in a projection or rename.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "            Map(SchemaMap::Project(expressions, false)),", "replace": "            Map(SchemaMap::Project(expressions, true)),"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "schema_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_schema_join_loses_condition": {
+      "defect": "Route a join through the set schema rule and lose its kind and condition.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "Operator::Join { kind, condition, .. } => Pair(SchemaPair::Join(kind, condition)),", "replace": "Operator::Join { .. } => Pair(SchemaPair::Set),"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "schema_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_schema_mark_loses_parameters": {
+      "defect": "Use an independent pair for a mark that requires parameter bindings.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "            Dependent(arguments, SchemaDependent::Mark(condition, comparison, output)),", "replace": "            Pair(SchemaPair::Let),"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "schema_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_schema_apply_loses_parameters": {
+      "defect": "Discard dependent arguments and output when computing the apply schema.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "Operator::Apply { arguments, kind, output } => Dependent(arguments, SchemaDependent::Apply(kind, output)),", "replace": "Operator::Apply { .. } => Pair(SchemaPair::Let),"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "schema_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_schema_window_drops_fields": {
+      "defect": "Preserve the input schema without appending window results.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "Operator::Window { expressions, order_by, .. } => Append(SchemaAppend::Window(expressions, order_by)),", "replace": "Operator::Window { .. } => Map(SchemaMap::Preserve),"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "schema_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_schema_patch_uses_identity": {
+      "defect": "Patch the identity column in place of the document column.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "Operator::PatchGaps { document, .. } => Map(SchemaMap::Patch(document)),", "replace": "Operator::PatchGaps { iid, .. } => Map(SchemaMap::Patch(iid)),"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "schema_step", "category": "postcondition not satisfied"}]
+    },
     "plan_rewrite_hides_child_refusal": {
       "defect": "Reuse the parent when rewriting an input failed.",
       "mutate": [
