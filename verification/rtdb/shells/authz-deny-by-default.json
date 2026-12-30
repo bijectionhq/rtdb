@@ -28,7 +28,7 @@
     {
       "paths": ["rust/crates/ffi-core/src/lib.rs"],
       "require": {
-        "the session ABI forwards database name and application in caller order": "static ABI: RtdbAbi = RtdbAbi \\{[^}]*session_open: slot_four::<RtdbAbi, sql::OpenSession, _, _, _, _>,[\\s\\S]*?fn slot_four<[^{}]*\\(\\s*first: A, second: B, third: C, fourth: D, error: \\*mut u64,\\s*\\) -> i32\\s*where for<'a> S: slots::Slot<slots::Four<'a, A, B, C, D>> \\{\\s*Call \\{ args: \\(first, second, third, fourth\\), error \\}\\.run::<L>\\(\\|handles, args\\| S::invoke\\(handles, args\\)\\)\\s*\\}"
+        "the session ABI forwards database name and application in caller order": "static ABI: RtdbAbi = RtdbAbi \\{[^}]*session_open: slot_four::<RtdbAbi, sql::OpenSession, _, _, _, _>,[\\s\\S]*?fn slot_four<[^{}]*\\(\\s*first: A, second: B, third: C, fourth: D, error: \\*mut u64,\\s*\\) -> i32\\s*where for<'a> S: slots::Slot<slots::Four<'a, A, B, C, D>> \\{\\s*#\\[forbid\\(unsafe_code\\)\\]\\s*\\{\\s*Call \\{ args: \\(first, second, third, fourth\\), error \\}\\.run::<L>\\(\\|handles, args\\| S::invoke\\(handles, args\\)\\)\\s*\\}\\s*\\}"
       }
     },
     {

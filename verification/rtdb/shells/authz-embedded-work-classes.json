@@ -21,7 +21,7 @@
     {
       "paths": ["rust/crates/ffi-core/src/lib.rs"],
       "require": {
-        "the cursor schema ABI passes the caller handle and output to CursorSchema": "static ABI: RtdbAbi = RtdbAbi \\{[^}]*cursor_schema: handle_slot::<RtdbAbi, slots::CursorSchema, _>,[\\s\\S]*?fn handle_args\\(self\\) -> \\(u64, Argument<'call, T>\\) \\{\\s*let \\(handle, value\\) = self\\.value;\\s*\\(handle, Argument \\{ value, _scope: self\\._scope \\}\\)\\s*\\}[\\s\\S]*?fn handle_slot<L: Library, A: slots::HandleSlot<T>, T: Copy>\\(\\s*handle: u64, argument: T, error: \\*mut u64,\\s*\\) -> i32 \\{\\s*Call \\{ args: \\(handle, argument\\), error \\}\\.run::<L>\\(\\|handles, args\\| \\{\\s*let \\(handle, argument\\) = args\\.handle_args\\(\\);\\s*A::invoke\\(handles, handle, argument\\)\\s*\\}\\)\\s*\\}"
+        "the cursor schema ABI passes the caller handle and output to CursorSchema": "static ABI: RtdbAbi = RtdbAbi \\{[^}]*cursor_schema: handle_slot::<RtdbAbi, slots::CursorSchema, _>,[\\s\\S]*?fn handle_args\\(self\\) -> \\(u64, Argument<'call, T>\\) \\{\\s*let \\(handle, value\\) = self\\.value;\\s*\\(handle, Argument \\{ value, _scope: self\\._scope \\}\\)\\s*\\}[\\s\\S]*?fn handle_slot<L: Library, A: slots::HandleSlot<T>, T: Copy>\\(\\s*handle: u64, argument: T, error: \\*mut u64,\\s*\\) -> i32 \\{\\s*#\\[forbid\\(unsafe_code\\)\\]\\s*\\{\\s*Call \\{ args: \\(handle, argument\\), error \\}\\.run::<L>\\(\\|handles, args\\| \\{\\s*let \\(handle, argument\\) = args\\.handle_args\\(\\);\\s*A::invoke\\(handles, handle, argument\\)\\s*\\}\\)\\s*\\}\\s*\\}"
       }
     },
     {

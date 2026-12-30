@@ -713,7 +713,10 @@ mod boundary {
         /// The caller lends a disjoint diagnostic slot under the table contract.
         #[allow(unsafe_code)]
         pub(crate) unsafe extern "C" fn handle_action<L: Library, A: slots::HandleCall<()>>(handle: u64, error: *mut u64) -> i32 {
-            Call { args: handle, error }.run::<L>(|handles, id| (A::RUN)(handles, id.value()))
+            #[forbid(unsafe_code)]
+            {
+                Call { args: handle, error }.run::<L>(|handles, id| (A::RUN)(handles, id.value()))
+            }
         }
 
         /// # Safety
@@ -723,10 +726,13 @@ mod boundary {
         pub(crate) unsafe extern "C" fn handle_slot<L: Library, A: slots::HandleSlot<T>, T: Copy>(
             handle: u64, argument: T, error: *mut u64,
         ) -> i32 {
-            Call { args: (handle, argument), error }.run::<L>(|handles, args| {
-                let (handle, argument) = args.handle_args();
-                A::invoke(handles, handle, argument)
-            })
+            #[forbid(unsafe_code)]
+            {
+                Call { args: (handle, argument), error }.run::<L>(|handles, args| {
+                    let (handle, argument) = args.handle_args();
+                    A::invoke(handles, handle, argument)
+                })
+            }
         }
 
         /// # Safety
@@ -739,7 +745,10 @@ mod boundary {
             first: A, second: B, third: C, error: *mut u64,
         ) -> i32
         where for<'a> S: slots::Slot<slots::Three<'a, A, B, C>> {
-            Call { args: (first, second, third), error }.run::<L>(|handles, args| S::invoke(handles, args))
+            #[forbid(unsafe_code)]
+            {
+                Call { args: (first, second, third), error }.run::<L>(|handles, args| S::invoke(handles, args))
+            }
         }
 
         /// # Safety
@@ -753,7 +762,10 @@ mod boundary {
             first: A, second: B, third: C, fourth: D, error: *mut u64,
         ) -> i32
         where for<'a> S: slots::Slot<slots::Four<'a, A, B, C, D>> {
-            Call { args: (first, second, third, fourth), error }.run::<L>(|handles, args| S::invoke(handles, args))
+            #[forbid(unsafe_code)]
+            {
+                Call { args: (first, second, third, fourth), error }.run::<L>(|handles, args| S::invoke(handles, args))
+            }
         }
     }
 }
