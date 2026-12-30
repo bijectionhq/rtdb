@@ -1512,8 +1512,8 @@
     "a_crossing_longitude_interval_requires_both_halves": {
       "function": "bijection_geometry::predicates::places::spanned",
       "file": "datum/geometry/src/predicates/places.rs",
-      "find": "fn spanned(west: f64, east: f64, x: f64) -> bool {\n    if at_most(west, east) { at_most(west, x) && at_most(x, east) } else { at_most(west, x) || at_most(x, east) }\n}\n",
-      "replace": "fn spanned(west: f64, east: f64, x: f64) -> bool {\n    if at_most(west, east) { at_most(west, x) && at_most(x, east) } else { at_most(west, x) && at_most(x, east) }\n}\n"
+      "find": "    if at_most(west, east) { at_most(west, x) && at_most(x, east) } else { at_most(west, x) || at_most(x, east) }\n",
+      "replace": "    if at_most(west, east) { at_most(west, x) && at_most(x, east) } else { at_most(west, x) && at_most(x, east) }\n"
     },
     "a_direction_is_on_the_opposite_face": {
       "function": "bijection_geometry::cells::faces::face_of",
@@ -4758,35 +4758,35 @@
     "work_take_ignores_limit": {
       "function": "bijection_geometry::admission_step::work_take",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn work_take(used: usize, amount: usize, limit: usize) -> Option<usize> {\n    if used > limit || amount > limit - used {\n        return None;\n    }\n    Some(used + amount)\n}\n",
-      "replace": "pub(crate) fn work_take(used: usize, amount: usize, limit: usize) -> Option<usize> {\n    if used > limit {\n        return None;\n    }\n    Some(used + amount)\n}\n"
+      "find": "    if used > limit || amount > limit - used {\n",
+      "replace": "    if used > limit {\n"
     },
     "a_collection_code_names_no_kind": {
       "function": "bijection_geometry::admission_step::Kind::from_wkb_code",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "    pub fn from_wkb_code(code: i64) -> Option<Self> {\n        Some(match code {\n            1 => Kind::Point,\n            2 => Kind::LineString,\n            3 => Kind::Polygon,\n            4 => Kind::MultiPoint,\n            5 => Kind::MultiLineString,\n            6 => Kind::MultiPolygon,\n            7 => Kind::GeometryCollection,\n            _ => return None,\n        })\n    }\n",
-      "replace": "    pub fn from_wkb_code(code: i64) -> Option<Self> {\n        Some(match code {\n            1 => Kind::Point,\n            2 => Kind::LineString,\n            3 => Kind::Polygon,\n            4 => Kind::MultiPoint,\n            5 => Kind::MultiLineString,\n            6 => Kind::MultiPolygon,\n            7 => return None,\n            _ => return None,\n        })\n    }\n",
+      "find": "            7 => Kind::GeometryCollection,\n",
+      "replace": "            7 => return None,\n",
       "defect": "Refuses the code of a geometry collection."
     },
     "a_single_geometry_has_a_member_type": {
       "function": "bijection_geometry::admission_step::Kind::member",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "    pub fn member(self) -> Option<Self> {\n        match kind_member_code(self.wkb_code()) {\n            Some(code) => Self::from_wkb_code(code),\n            None => None,\n        }\n    }\n",
-      "replace": "    pub fn member(self) -> Option<Self> {\n        match kind_member_code(self.wkb_code()) {\n            Some(code) => Self::from_wkb_code(code),\n            None => if matches!(self, Kind::Point) { Some(Kind::Point) } else { None },\n        }\n    }\n",
+      "find": "        match kind_member_code(self.wkb_code()) {\n            Some(code) => Self::from_wkb_code(code),\n            None => None,\n",
+      "replace": "        match kind_member_code(self.wkb_code()) {\n            Some(code) => Self::from_wkb_code(code),\n            None => if matches!(self, Kind::Point) { Some(Kind::Point) } else { None },\n",
       "defect": "Gives a point a member type of its own."
     },
     "a_multipoint_takes_the_code_of_a_multiline": {
       "function": "bijection_geometry::admission_step::Kind::wkb_code",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "    pub fn wkb_code(self) -> i64 {\n        match self {\n            Kind::Point => 1,\n            Kind::LineString => 2,\n            Kind::Polygon => 3,\n            Kind::MultiPoint => 4,\n            Kind::MultiLineString => 5,\n            Kind::MultiPolygon => 6,\n            Kind::GeometryCollection => 7,\n        }\n    }\n",
-      "replace": "    pub fn wkb_code(self) -> i64 {\n        match self {\n            Kind::Point => 1,\n            Kind::LineString => 2,\n            Kind::Polygon => 3,\n            Kind::MultiPoint => 5,\n            Kind::MultiLineString => 5,\n            Kind::MultiPolygon => 6,\n            Kind::GeometryCollection => 7,\n        }\n    }\n",
+      "find": "            Kind::MultiPoint => 4,\n",
+      "replace": "            Kind::MultiPoint => 5,\n",
       "defect": "Writes a multipoint under the code of another kind."
     },
     "the_deepest_admitted_nesting_is_reversed": {
       "function": "bijection_geometry::admission_step::admit_depth_ok",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn admit_depth_ok(depth: usize, max_depth: usize) -> bool {\n    depth <= max_depth\n}\n",
-      "replace": "pub(crate) fn admit_depth_ok(depth: usize, max_depth: usize) -> bool {\n    max_depth <= depth\n}\n",
+      "find": "    depth <= max_depth\n",
+      "replace": "    max_depth <= depth\n",
       "defect": "Admits only nesting at the ceiling or beyond it."
     },
     "a_full_component_budget_is_exceeded": {
@@ -4799,22 +4799,22 @@
     "a_larger_declaration_never_contains_another": {
       "function": "bijection_geometry::admission_step::declaration_within",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn declaration_within(same_space: bool, self_large: bool, other_large: bool) -> bool {\n    same_space && (!self_large || other_large)\n}\n",
-      "replace": "pub(crate) fn declaration_within(same_space: bool, self_large: bool, other_large: bool) -> bool {\n    same_space && !self_large\n}\n",
+      "find": "    same_space && (!self_large || other_large)\n",
+      "replace": "    same_space && !self_large\n",
       "defect": "Refuses a large declaration inside another large one."
     },
     "an_empty_line_collapses_to_a_point": {
       "function": "bijection_geometry::admission_step::ground_line_collapses",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn ground_line_collapses(deduped_len: usize) -> bool {\n    deduped_len == 1\n}\n",
-      "replace": "pub(crate) fn ground_line_collapses(deduped_len: usize) -> bool {\n    deduped_len <= 1\n}\n",
+      "find": "    deduped_len == 1\n",
+      "replace": "    deduped_len <= 1\n",
       "defect": "Calls a line without positions a point."
     },
     "a_form_feed_takes_a_long_escape": {
       "function": "bijection_geometry::admission_step::json_char_escaped_len",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn json_char_escaped_len(code: u32, utf8_len: usize) -> usize {\n    if code == 0x22 || code == 0x5c || code == 0x0a || code == 0x0d || code == 0x09 || code == 0x08 || code == 0x0c {\n        2\n    } else if code < 0x20 {\n        6\n    } else {\n        utf8_len\n    }\n}\n",
-      "replace": "pub(crate) fn json_char_escaped_len(code: u32, utf8_len: usize) -> usize {\n    if code == 0x22 || code == 0x5c || code == 0x0a || code == 0x0d || code == 0x09 || code == 0x08 {\n        2\n    } else if code < 0x20 {\n        6\n    } else {\n        utf8_len\n    }\n}\n",
+      "find": "    if code == 0x22 || code == 0x5c || code == 0x0a || code == 0x0d || code == 0x09 || code == 0x08 || code == 0x0c {\n",
+      "replace": "    if code == 0x22 || code == 0x5c || code == 0x0a || code == 0x0d || code == 0x09 || code == 0x08 {\n",
       "defect": "Counts six bytes for a form feed, which takes two."
     },
     "trailing_zeros_are_not_counted": {
@@ -4827,22 +4827,22 @@
     "a_multipoint_has_no_depth": {
       "function": "bijection_geometry::admission_step::kind_depth",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn kind_depth(code: i64) -> usize {\n    if code == 1 {\n        1\n    } else if code == 2 || code == 4 {\n        2\n    } else if code == 3 || code == 5 {\n        3\n    } else if code == 6 {\n        4\n    } else {\n        0\n    }\n}\n",
-      "replace": "pub(crate) fn kind_depth(code: i64) -> usize {\n    if code == 1 {\n        1\n    } else if code == 2 {\n        2\n    } else if code == 3 || code == 5 {\n        3\n    } else if code == 6 {\n        4\n    } else {\n        0\n    }\n}\n",
+      "find": "    } else if code == 2 || code == 4 {\n        2\n",
+      "replace": "    } else if code == 2 {\n        2\n",
       "defect": "Gives a multipoint the depth of a collection."
     },
     "a_multiline_is_made_of_points": {
       "function": "bijection_geometry::admission_step::kind_member_code",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn kind_member_code(code: i64) -> Option<i64> {\n    if code == 4 {\n        Some(1)\n    } else if code == 5 {\n        Some(2)\n    } else if code == 6 {\n        Some(3)\n    } else {\n        None\n    }\n}\n",
-      "replace": "pub(crate) fn kind_member_code(code: i64) -> Option<i64> {\n    if code == 4 {\n        Some(1)\n    } else if code == 5 {\n        Some(1)\n    } else if code == 6 {\n        Some(3)\n    } else {\n        None\n    }\n}\n",
+      "find": "    } else if code == 5 {\n        Some(2)\n",
+      "replace": "    } else if code == 5 {\n        Some(1)\n",
       "defect": "Names points as the members of a multiline."
     },
     "a_ring_closes_with_three_positions": {
       "function": "bijection_geometry::admission_step::line_min_positions",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn line_min_positions(is_ring: bool) -> usize {\n    if is_ring { 4 } else { 2 }\n}\n",
-      "replace": "pub(crate) fn line_min_positions(is_ring: bool) -> usize {\n    if is_ring { 3 } else { 2 }\n}\n",
+      "find": "    if is_ring { 4 } else { 2 }\n",
+      "replace": "    if is_ring { 3 } else { 2 }\n",
       "defect": "Admits a ring of three positions."
     },
     "a_point_may_carry_geometries": {
@@ -4855,8 +4855,8 @@
     "a_flat_position_has_a_height": {
       "function": "bijection_geometry::admission_step::position_arity",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn position_arity(has_heights: bool) -> usize {\n    if has_heights { 3 } else { 2 }\n}\n",
-      "replace": "pub(crate) fn position_arity(has_heights: bool) -> usize {\n    3\n}\n",
+      "find": "    if has_heights { 3 } else { 2 }\n",
+      "replace": "    3\n",
       "defect": "Expects three ordinates where no heights are declared."
     },
     "allocation_is_held_to_the_work_limit": {
@@ -4869,36 +4869,36 @@
     "a_ring_header_takes_five_bytes": {
       "function": "bijection_geometry::admission_step::wkb_max_bytes",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn wkb_max_bytes(coordinates: usize, rings: usize, ring_coordinates: usize, z: bool) -> usize {\n    let stride: usize = if z { 24 } else { 16 };\n    coordinates * stride + rings * 4 + (ring_coordinates + 1) * (9 + stride)\n}\n",
-      "replace": "pub(crate) fn wkb_max_bytes(coordinates: usize, rings: usize, ring_coordinates: usize, z: bool) -> usize {\n    let stride: usize = if z { 24 } else { 16 };\n    coordinates * stride + rings * 5 + (ring_coordinates + 1) * (9 + stride)\n}\n",
+      "find": "    coordinates * stride + rings * 4 + (ring_coordinates + 1) * (9 + stride)\n",
+      "replace": "    coordinates * stride + rings * 5 + (ring_coordinates + 1) * (9 + stride)\n",
       "defect": "Counts five bytes for the length of each ring."
     },
     "a_request_raises_the_work_ceiling": {
       "function": "bijection_geometry::admission_step::work_clamp_limit",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn work_clamp_limit(requested: usize, max_limit: usize) -> usize {\n    if requested < max_limit { requested } else { max_limit }\n}\n",
-      "replace": "pub(crate) fn work_clamp_limit(requested: usize, max_limit: usize) -> usize {\n    requested\n}\n",
+      "find": "    if requested < max_limit { requested } else { max_limit }\n",
+      "replace": "    requested\n",
       "defect": "Lets a caller ask for more work than the tier allows."
     },
     "the_peak_is_the_smaller_amount": {
       "function": "bijection_geometry::admission_step::work_peak",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn work_peak(peak: usize, allocated: usize) -> usize {\n    if allocated > peak { allocated } else { peak }\n}\n",
-      "replace": "pub(crate) fn work_peak(peak: usize, allocated: usize) -> usize {\n    if allocated < peak { allocated } else { peak }\n}\n",
+      "find": "    if allocated > peak { allocated } else { peak }\n",
+      "replace": "    if allocated < peak { allocated } else { peak }\n",
       "defect": "Lowers the high-water mark after a smaller allocation."
     },
     "the_last_bytes_cannot_be_released": {
       "function": "bijection_geometry::admission_step::work_release",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn work_release(allocated: usize, observed: usize, bytes: usize) -> Option<(usize, usize, usize)> {\n    if bytes > allocated {\n        return None;\n    }\n    let rel_obs = if bytes <= observed { bytes } else { observed };\n    Some((allocated - bytes, rel_obs, observed - rel_obs))\n}\n",
-      "replace": "pub(crate) fn work_release(allocated: usize, observed: usize, bytes: usize) -> Option<(usize, usize, usize)> {\n    if bytes >= allocated {\n        return None;\n    }\n    let rel_obs = if bytes <= observed { bytes } else { observed };\n    Some((allocated - bytes, rel_obs, observed - rel_obs))\n}\n",
+      "find": "    if bytes > allocated {\n",
+      "replace": "    if bytes >= allocated {\n",
       "defect": "Refuses to release everything that is allocated."
     },
     "an_overdrawn_budget_starts_again": {
       "function": "bijection_geometry::admission_step::work_remaining",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "pub(crate) fn work_remaining(limit: usize, used: usize) -> usize {\n    if used <= limit { limit - used } else { 0 }\n}\n",
-      "replace": "pub(crate) fn work_remaining(limit: usize, used: usize) -> usize {\n    if used <= limit { limit - used } else { limit }\n}\n",
+      "find": "    if used <= limit { limit - used } else { 0 }\n",
+      "replace": "    if used <= limit { limit - used } else { limit }\n",
       "defect": "Returns the whole limit once more than the limit is used."
     },
     "two_corners_of_an_area_span_it": {
@@ -4925,43 +4925,43 @@
     "spatial_omit_split_span": {
       "function": "bijection_geometry::extent_step::span_batch",
       "file": "datum/geometry/src/extent_step.rs",
-      "find": "pub(crate) fn span_batch(vertices: usize, edges: usize) -> usize {\n    vertices.saturating_add(edges.saturating_mul(2))\n}\n",
-      "replace": "pub(crate) fn span_batch(vertices: usize, edges: usize) -> usize {\n    vertices.saturating_add(edges)\n}\n",
+      "find": "    vertices.saturating_add(edges.saturating_mul(2))\n",
+      "replace": "    vertices.saturating_add(edges)\n",
       "defect": "Reserves only one interval for an edge crossing the antimeridian."
     },
     "spatial_discard_crossing_tail": {
       "function": "bijection_geometry::extent_step::arc_spans",
       "file": "datum/geometry/src/extent_step.rs",
-      "find": "pub(crate) fn arc_spans<T>(\n    crosses: bool, west: T, east: T, negative: T, positive: T,\n) -> ((T, T), Option<(T, T)>) {\n    if crosses { ((west, positive), Some((negative, east))) } else { ((west, east), None) }\n}\n",
-      "replace": "pub(crate) fn arc_spans<T>(\n    crosses: bool, west: T, east: T, negative: T, positive: T,\n) -> ((T, T), Option<(T, T)>) {\n    if crosses { ((west, positive), None) } else { ((west, east), None) }\n}\n",
+      "find": "    if crosses { ((west, positive), Some((negative, east))) } else { ((west, east), None) }\n",
+      "replace": "    if crosses { ((west, positive), None) } else { ((west, east), None) }\n",
       "defect": "Drops the portion of a crossing arc east of the negative seam."
     },
     "spatial_collapse_full_turn": {
       "function": "bijection_geometry::extent_step::seam_endpoint",
       "file": "datum/geometry/src/extent_step.rs",
-      "find": "pub(crate) fn seam_endpoint<T>(at_seam: bool, full_turn: bool, endpoint: T, observed: T) -> T {\n    if full_turn || !at_seam { endpoint } else { observed }\n}\n",
-      "replace": "pub(crate) fn seam_endpoint<T>(at_seam: bool, full_turn: bool, endpoint: T, observed: T) -> T {\n    if !at_seam { endpoint } else { observed }\n}\n",
+      "find": "    if full_turn || !at_seam { endpoint } else { observed }\n",
+      "replace": "    if !at_seam { endpoint } else { observed }\n",
       "defect": "Restores the observed seam spelling even when a full turn needs distinct endpoints."
     },
     "arc_both_poles": {
       "function": "bijection_geometry::extent_step::polar_arc_step",
       "file": "datum/geometry/src/extent_step.rs",
-      "find": "pub(crate) fn polar_arc_step(south: bool, north: bool) -> bool {\n    south || north\n}\n",
-      "replace": "pub(crate) fn polar_arc_step(south: bool, north: bool) -> bool {\n    south && north\n}\n",
+      "find": "    south || north\n",
+      "replace": "    south && north\n",
       "defect": "Loses the interval for a single pole."
     },
     "an_empty_extent_takes_the_place": {
       "function": "bijection_geometry::extent_step::merge",
       "file": "datum/geometry/src/extent_step.rs",
-      "find": "pub(crate) fn merge(empty: bool, other_empty: bool, geographic: bool, one_band: bool) -> Merge {\n    if other_empty {\n        Merge::Keep\n",
-      "replace": "pub(crate) fn merge(empty: bool, other_empty: bool, geographic: bool, one_band: bool) -> Merge {\n    if other_empty {\n        Merge::Take\n",
+      "find": "    if other_empty {\n        Merge::Keep\n",
+      "replace": "    if other_empty {\n        Merge::Take\n",
       "defect": "An empty extent erases what was added."
     },
     "a_pole_has_every_longitude": {
       "function": "bijection_geometry::extent_step::longitudes",
       "file": "datum/geometry/src/extent_step.rs",
-      "find": "pub(crate) fn longitudes(empty: bool, full_turn: bool, spans: usize) -> Longitudes {\n    if empty {\n        Longitudes::None\n    } else if full_turn {\n        Longitudes::Every\n    } else if spans == 0 {\n        Longitudes::Pole\n    } else {\n        Longitudes::Spans\n    }\n}\n",
-      "replace": "pub(crate) fn longitudes(empty: bool, full_turn: bool, spans: usize) -> Longitudes {\n    if empty {\n        Longitudes::None\n    } else if full_turn {\n        Longitudes::Every\n    } else if spans == 0 {\n        Longitudes::Every\n    } else {\n        Longitudes::Spans\n    }\n}\n",
+      "find": "    } else if spans == 0 {\n        Longitudes::Pole\n",
+      "replace": "    } else if spans == 0 {\n        Longitudes::Every\n",
       "defect": "The extent of a pole is a band."
     },
     "a_pole_widens_the_longitudes": {
@@ -4988,36 +4988,36 @@
     "world_accepts_extra_members": {
       "function": "bijection_geometry::extent_step::world_candidate",
       "file": "datum/geometry/src/extent_step.rs",
-      "find": "pub(crate) fn world_candidate<T>(members: usize, poles: (T, T)) -> Option<(T, T)> {\n    if members == 2 { Some(poles) } else { None }\n}\n",
-      "replace": "pub(crate) fn world_candidate<T>(members: usize, poles: (T, T)) -> Option<(T, T)> {\n    if members >= 2 { Some(poles) } else { None }\n}\n",
+      "find": "    if members == 2 { Some(poles) } else { None }\n",
+      "replace": "    if members >= 2 { Some(poles) } else { None }\n",
       "defect": "A collection with extra members is tried as the two halves of the world."
     },
     "band_ignores_extra_polygons": {
       "function": "bijection_geometry::extent_step::sole_polygon",
       "file": "datum/geometry/src/extent_step.rs",
-      "find": "pub(crate) fn sole_polygon<T>(polygons: &[T]) -> Option<&T> {\n    if polygons.len() == 1 { Some(&polygons[0]) } else { None }\n}\n",
-      "replace": "pub(crate) fn sole_polygon<T>(polygons: &[T]) -> Option<&T> {\n    if polygons.len() >= 1 { Some(&polygons[0]) } else { None }\n}\n",
+      "find": "    if polygons.len() == 1 { Some(&polygons[0]) } else { None }\n",
+      "replace": "    if polygons.len() >= 1 { Some(&polygons[0]) } else { None }\n",
       "defect": "The first polygon alone supplies a candidate for a multipolygon with other members."
     },
     "cover_loses_southern_cap": {
       "function": "bijection_geometry::extent_step::cover_bands_step",
       "file": "datum/geometry/src/extent_step.rs",
-      "find": "pub(crate) fn cover_bands_step<T: Copy>(\n    rings: usize, first: T, last: T, rises: bool, poles: (T, T),\n) -> (Option<(T, T)>, Option<(T, T)>) {\n    match rings {\n        1 => (Some((first, poles.1)), Some((poles.0, first))),\n        2 if rises => (Some((first, last)), None),\n        _ => (None, None),\n    }\n}\n",
-      "replace": "pub(crate) fn cover_bands_step<T: Copy>(\n    rings: usize, first: T, last: T, rises: bool, poles: (T, T),\n) -> (Option<(T, T)>, Option<(T, T)>) {\n    match rings {\n        1 => (Some((first, poles.1)), None),\n        2 if rises => (Some((first, last)), None),\n        _ => (None, None),\n    }\n}\n",
+      "find": "        1 => (Some((first, poles.1)), Some((poles.0, first))),\n",
+      "replace": "        1 => (Some((first, poles.1)), None),\n",
       "defect": "A single parallel is tried only as a boundary of a northern cap."
     },
     "cover_accepts_reversed_rings": {
       "function": "bijection_geometry::extent_step::cover_bands_step",
       "file": "datum/geometry/src/extent_step.rs",
-      "find": "pub(crate) fn cover_bands_step<T: Copy>(\n    rings: usize, first: T, last: T, rises: bool, poles: (T, T),\n) -> (Option<(T, T)>, Option<(T, T)>) {\n    match rings {\n        1 => (Some((first, poles.1)), Some((poles.0, first))),\n        2 if rises => (Some((first, last)), None),\n        _ => (None, None),\n    }\n}\n",
-      "replace": "pub(crate) fn cover_bands_step<T: Copy>(\n    rings: usize, first: T, last: T, rises: bool, poles: (T, T),\n) -> (Option<(T, T)>, Option<(T, T)>) {\n    match rings {\n        1 => (Some((first, poles.1)), Some((poles.0, first))),\n        2 => (Some((first, last)), None),\n        _ => (None, None),\n    }\n}\n",
+      "find": "        2 if rises => (Some((first, last)), None),\n",
+      "replace": "        2 => (Some((first, last)), None),\n",
       "defect": "A reversed or level pair of rings is taken for a band."
     },
     "a_shell_without_its_hole_is_a_band": {
       "function": "bijection_geometry::extent_step::drawn_band",
       "file": "datum/geometry/src/extent_step.rs",
-      "find": "pub(crate) fn drawn_band(rings: usize, west: bool, east: bool, hole_east: bool, rises: bool) -> DrawnBand {\n    match rings {\n        1 if west => DrawnBand::ToTheNorthPole,\n        1 if east => DrawnBand::ToTheSouthPole,\n        2 if west && hole_east && rises => DrawnBand::Between,\n        _ => DrawnBand::None,\n    }\n}\n",
-      "replace": "pub(crate) fn drawn_band(rings: usize, west: bool, east: bool, hole_east: bool, rises: bool) -> DrawnBand {\n    match rings {\n        1 if west => DrawnBand::ToTheNorthPole,\n        1 if east => DrawnBand::ToTheSouthPole,\n        2 if west && rises => DrawnBand::Between,\n        _ => DrawnBand::None,\n    }\n}\n",
+      "find": "        2 if west && hole_east && rises => DrawnBand::Between,\n",
+      "replace": "        2 if west && rises => DrawnBand::Between,\n",
       "defect": "A polygon whose second ring does not start at 180 is a drawn band."
     },
     "a_fraction_below_zero": {
@@ -5058,15 +5058,15 @@
     "a_level_through_a_corner_crosses_twice": {
       "function": "bijection_geometry::surface_step::crossing",
       "file": "datum/geometry/src/surface_step.rs",
-      "find": "pub(crate) fn crossing(start: f64, end: f64, level: f64) -> Option<bool> {\n    if at_most(start, level) && is_above(end, level) {\n        Some(true)\n    } else if at_most(end, level) && is_above(start, level) {\n        Some(false)\n    } else {\n        None\n    }\n}\n",
-      "replace": "pub(crate) fn crossing(start: f64, end: f64, level: f64) -> Option<bool> {\n    if at_most(start, level) && is_above(end, level) {\n        Some(true)\n    } else if at_most(end, level) && at_most(level, start) {\n        Some(false)\n    } else {\n        None\n    }\n}\n",
+      "find": "    } else if at_most(end, level) && is_above(start, level) {\n        Some(false)\n",
+      "replace": "    } else if at_most(end, level) && at_most(level, start) {\n        Some(false)\n",
       "defect": "A corner on the level is counted for both edges."
     },
     "the_narrowest_gap_is_probed": {
       "function": "bijection_geometry::surface_step::is_widest",
       "file": "datum/geometry/src/surface_step.rs",
-      "find": "pub(crate) fn is_widest(width: f64, widest: Option<f64>) -> bool {\n    is_above(width, 0.0) && match widest {\n        Some(best) => is_above(width, best),\n        None => true,\n    }\n}\n",
-      "replace": "pub(crate) fn is_widest(width: f64, widest: Option<f64>) -> bool {\n    is_above(width, 0.0) && match widest {\n        Some(best) => is_above(best, width),\n        None => true,\n    }\n}\n",
+      "find": "        Some(best) => is_above(width, best),\n",
+      "replace": "        Some(best) => is_above(best, width),\n",
       "defect": "The first probe lies in the narrowest gap."
     },
     "a_place_off_the_earth": {
@@ -5079,127 +5079,127 @@
     "the_last_corner_follows_itself": {
       "function": "bijection_geometry::surface_step::neighbours",
       "file": "datum/geometry/src/surface_step.rs",
-      "find": "pub(crate) fn neighbours(at: usize, count: usize) -> (usize, usize) {\n    (if at == 0 { count - 1 } else { at - 1 }, if at == count - 1 { 0 } else { at + 1 })\n}\n",
-      "replace": "pub(crate) fn neighbours(at: usize, count: usize) -> (usize, usize) {\n    (if at == 0 { count - 1 } else { at - 1 }, if at == count - 1 { at } else { at + 1 })\n}\n",
+      "find": "    (if at == 0 { count - 1 } else { at - 1 }, if at == count - 1 { 0 } else { at + 1 })\n",
+      "replace": "    (if at == 0 { count - 1 } else { at - 1 }, if at == count - 1 { at } else { at + 1 })\n",
       "defect": "The last corner is its own neighbour."
     },
     "a_third_dimension_in_a_pattern": {
       "function": "bijection_geometry::pattern_step::is_symbol",
       "file": "datum/geometry/src/pattern_step.rs",
-      "find": "pub(crate) fn is_symbol(symbol: u8) -> bool {\n    matches!(symbol, b'*' | b'T' | b't' | b'F' | b'f' | b'0' | b'1' | b'2')\n}\n",
-      "replace": "pub(crate) fn is_symbol(symbol: u8) -> bool {\n    matches!(symbol, b'*' | b'T' | b't' | b'F' | b'f' | b'0' | b'1' | b'2' | b'3')\n}\n",
+      "find": "    matches!(symbol, b'*' | b'T' | b't' | b'F' | b'f' | b'0' | b'1' | b'2')\n",
+      "replace": "    matches!(symbol, b'*' | b'T' | b't' | b'F' | b'f' | b'0' | b'1' | b'2' | b'3')\n",
       "defect": "A pattern asks for a dimension that no matrix has."
     },
     "true_takes_no_intersection": {
       "function": "bijection_geometry::pattern_step::takes",
       "file": "datum/geometry/src/pattern_step.rs",
-      "find": "pub(crate) fn takes(symbol: u8, held: u8) -> bool {\n    match symbol {\n        b'*' => true,\n        b'T' | b't' => held != b'F',\n        b'F' | b'f' => held == b'F',\n        digit => held == digit,\n    }\n}\n",
-      "replace": "pub(crate) fn takes(symbol: u8, held: u8) -> bool {\n    match symbol {\n        b'*' => true,\n        b'T' | b't' => held == b'F',\n        b'F' | b'f' => held == b'F',\n        digit => held == digit,\n    }\n}\n",
+      "find": "        b'T' | b't' => held != b'F',\n",
+      "replace": "        b'T' | b't' => held == b'F',\n",
       "defect": "A pattern takes geometries that do not meet."
     },
     "every_kind_nests_as_a_multipolygon": {
       "function": "bijection_geometry::admission_step::Kind::depth",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "    pub fn depth(self) -> usize {\n        kind_depth(self.wkb_code())\n    }\n",
-      "replace": "    pub fn depth(self) -> usize {\n        kind_depth(6)\n    }\n",
+      "find": "        kind_depth(self.wkb_code())\n",
+      "replace": "        kind_depth(6)\n",
       "defect": "Gives every kind of geometry the nesting depth of a multipolygon."
     },
     "raw_vertices_get_the_wide_error_bound": {
       "function": "bijection_geometry::arcs::arc_step::triage_ulps_code",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(crate) fn triage_ulps_code(all_vertices: bool) -> u8 {\n    if all_vertices { 8 } else { 24 }\n}\n",
-      "replace": "pub(crate) fn triage_ulps_code(all_vertices: bool) -> u8 {\n    24\n}\n",
+      "find": "    if all_vertices { 8 } else { 24 }\n",
+      "replace": "    24\n",
       "defect": "Judges raw vertices with the error bound of constructed points."
     },
     "a_low_shift_is_not_clamped": {
       "function": "bijection_geometry::arcs::arc_step::shift_clamp",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(crate) fn shift_clamp(diff: i64) -> i64 {\n    if diff < -4000 {\n        -4000\n    } else if diff > 4000 {\n        4000\n    } else {\n        diff\n    }\n}\n",
-      "replace": "pub(crate) fn shift_clamp(diff: i64) -> i64 {\n    if diff < -4000 {\n        diff\n    } else if diff > 4000 {\n        4000\n    } else {\n        diff\n    }\n}\n",
+      "find": "    if diff < -4000 {\n        -4000\n",
+      "replace": "    if diff < -4000 {\n        diff\n",
       "defect": "Lets a shift below the least one through."
     },
     "hidden_bow_condition": {
       "function": "bijection_geometry::arcs::arc_step::hidden_bow",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(super) fn hidden_bow(distinct: bool, level: bool, nonpolar: bool, poleward: bool) -> bool {\n    distinct && level && nonpolar && poleward\n}\n",
-      "replace": "pub(super) fn hidden_bow(distinct: bool, level: bool, nonpolar: bool, poleward: bool) -> bool {\n    distinct && nonpolar && poleward\n}\n",
+      "find": "    distinct && level && nonpolar && poleward\n",
+      "replace": "    distinct && nonpolar && poleward\n",
       "defect": "Pads unequal latitudes without a summit."
     },
     "the_axis_after_the_largest_is_taken": {
       "function": "bijection_geometry::arcs::arc_step::ortho_axis_slot",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(crate) fn ortho_axis_slot(largest: usize) -> usize {\n    (largest + 2) % 3\n}\n",
-      "replace": "pub(crate) fn ortho_axis_slot(largest: usize) -> usize {\n    (largest + 1) % 3\n}\n",
+      "find": "    (largest + 2) % 3\n",
+      "replace": "    (largest + 1) % 3\n",
       "defect": "Takes the axis after the largest and not the one before it."
     },
     "a_vertex_follows_itself": {
       "function": "bijection_geometry::arcs::arc_step::ring_next_vertex",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(crate) fn ring_next_vertex(i: usize, n: usize) -> usize {\n    if i + 1 == n { 0 } else { i + 1 }\n}\n",
-      "replace": "pub(crate) fn ring_next_vertex(i: usize, n: usize) -> usize {\n    if i + 1 == n { 0 } else { i }\n}\n",
+      "find": "    if i + 1 == n { 0 } else { i + 1 }\n",
+      "replace": "    if i + 1 == n { 0 } else { i }\n",
       "defect": "Gives a vertex as its own successor."
     },
     "a_triangle_has_no_area": {
       "function": "bijection_geometry::arcs::arc_step::ring_has_area",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(crate) fn ring_has_area(vertex_count: usize) -> bool {\n    vertex_count >= 3\n}\n",
-      "replace": "pub(crate) fn ring_has_area(vertex_count: usize) -> bool {\n    vertex_count > 3\n}\n",
+      "find": "    vertex_count >= 3\n",
+      "replace": "    vertex_count > 3\n",
       "defect": "Tells that a ring of three vertices encloses nothing."
     },
     "a_northern_ring_refers_to_the_south": {
       "function": "bijection_geometry::arcs::arc_step::ring_reference_slot",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(crate) fn ring_reference_slot(geographic: bool, north_hemisphere: bool) -> usize {\n    if geographic && !north_hemisphere { 1 } else { 0 }\n}\n",
-      "replace": "pub(crate) fn ring_reference_slot(geographic: bool, north_hemisphere: bool) -> usize {\n    if geographic { 1 } else { 0 }\n}\n",
+      "find": "    if geographic && !north_hemisphere { 1 } else { 0 }\n",
+      "replace": "    if geographic { 1 } else { 0 }\n",
       "defect": "Gives a ring of the northern hemisphere the reference of the southern one."
     },
     "the_south_pole_is_covered_with_the_north": {
       "function": "bijection_geometry::arcs::arc_step::ring_pole_covers",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(crate) fn ring_pole_covers(\n    geographic: bool,\n    left_north: bool,\n    left_south: bool,\n    want_left: bool,\n) -> (bool, bool) {\n    (geographic && left_north == want_left, geographic && left_south == want_left)\n}\n",
-      "replace": "pub(crate) fn ring_pole_covers(\n    geographic: bool,\n    left_north: bool,\n    left_south: bool,\n    want_left: bool,\n) -> (bool, bool) {\n    (geographic && left_north == want_left, geographic && left_north == want_left)\n}\n",
+      "find": "    (geographic && left_north == want_left, geographic && left_south == want_left)\n",
+      "replace": "    (geographic && left_north == want_left, geographic && left_north == want_left)\n",
       "defect": "Tells the south pole as covered wherever the north pole is."
     },
     "an_arc_box_forgets_the_south_pole": {
       "function": "bijection_geometry::arcs::arc_step::arc_box_spans_world",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(crate) fn arc_box_spans_world(north_pole: bool, south_pole: bool, full_turn: bool) -> bool {\n    north_pole || south_pole || full_turn\n}\n",
-      "replace": "pub(crate) fn arc_box_spans_world(north_pole: bool, south_pole: bool, full_turn: bool) -> bool {\n    north_pole || full_turn\n}\n",
+      "find": "    north_pole || south_pole || full_turn\n",
+      "replace": "    north_pole || full_turn\n",
       "defect": "Leaves the box of an arc over the south pole narrow."
     },
     "fewer_owners_than_boxes_are_aliased": {
       "function": "bijection_geometry::arcs::arc_step::arc_index_is_aliased",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(crate) fn arc_index_is_aliased(owners_len: usize, boxes_len: usize) -> bool {\n    owners_len > boxes_len\n}\n",
-      "replace": "pub(crate) fn arc_index_is_aliased(owners_len: usize, boxes_len: usize) -> bool {\n    owners_len != boxes_len\n}\n",
+      "find": "    owners_len > boxes_len\n",
+      "replace": "    owners_len != boxes_len\n",
       "defect": "Tells an index with fewer owners than boxes as aliased."
     },
     "a_large_box_capacity_does_not_saturate": {
       "function": "bijection_geometry::arcs::arc_step::geometries_box_capacity",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(crate) fn geometries_box_capacity(positions: usize, rings: usize) -> usize {\n    let sum = if positions > usize::MAX - rings { usize::MAX } else { positions + rings };\n    if sum > usize::MAX / 2 { usize::MAX } else { sum * 2 }\n}\n",
-      "replace": "pub(crate) fn geometries_box_capacity(positions: usize, rings: usize) -> usize {\n    let sum = if positions > usize::MAX - rings { usize::MAX } else { positions + rings };\n    if sum > usize::MAX / 2 { sum } else { sum * 2 }\n}\n",
+      "find": "    if sum > usize::MAX / 2 { usize::MAX } else { sum * 2 }\n",
+      "replace": "    if sum > usize::MAX / 2 { sum } else { sum * 2 }\n",
       "defect": "Reserves half of what is needed where the double passes the largest count."
     },
     "the_gap_scan_stands_still": {
       "function": "bijection_geometry::arcs::arc_step::covering_gap_next",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(crate) fn covering_gap_next(k: usize, n: usize) -> usize {\n    if k + 1 < n { k + 1 } else { 0 }\n}\n",
-      "replace": "pub(crate) fn covering_gap_next(k: usize, n: usize) -> usize {\n    if k + 1 < n { k } else { 0 }\n}\n",
+      "find": "    if k + 1 < n { k + 1 } else { 0 }\n",
+      "replace": "    if k + 1 < n { k } else { 0 }\n",
       "defect": "Scans the same gap again."
     },
     "the_second_swap_keeps_the_sign": {
       "function": "bijection_geometry::arcs::arc_step::sort3_parity",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(crate) fn sort3_parity(lt01: bool, lt12: bool, lt01_after: bool) -> i8 {\n    let mut parity: i8 = 1;\n    if lt01 { parity = -parity; }\n    if lt12 { parity = -parity; }\n    if lt01_after { parity = -parity; }\n    parity\n}\n",
-      "replace": "pub(crate) fn sort3_parity(lt01: bool, lt12: bool, lt01_after: bool) -> i8 {\n    let mut parity: i8 = 1;\n    if lt01 { parity = -parity; }\n    if lt01_after { parity = -parity; }\n    parity\n}\n",
+      "find": "    if lt01 { parity = -parity; }\n    if lt12 { parity = -parity; }\n    if lt01_after { parity = -parity; }\n",
+      "replace": "    if lt01 { parity = -parity; }\n    if lt01_after { parity = -parity; }\n",
       "defect": "Forgets the second swap in the sign of an orientation."
     },
     "an_even_denominator_is_dyadic": {
       "function": "bijection_geometry::arcs::arc_step::is_dyadic_denom",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "pub(crate) fn is_dyadic_denom(trailing_zeros: Option<u64>, bits: u64) -> bool {\n    if bits == 0 {\n        return false;\n    }\n    match trailing_zeros {\n        Some(tz) => tz == bits - 1,\n        None => false,\n    }\n}\n",
-      "replace": "pub(crate) fn is_dyadic_denom(trailing_zeros: Option<u64>, bits: u64) -> bool {\n    if bits == 0 {\n        return false;\n    }\n    match trailing_zeros {\n        Some(tz) => tz <= bits - 1,\n        None => false,\n    }\n}\n",
+      "find": "        Some(tz) => tz == bits - 1,\n",
+      "replace": "        Some(tz) => tz <= bits - 1,\n",
       "defect": "Takes a denominator with an odd factor for a power of two."
     },
     "an_arc_is_paired_with_itself": {
@@ -5219,8 +5219,8 @@
     "the_eastern_side_begins_at_ninety": {
       "function": "bijection_geometry::arcs::seam::Ends::side",
       "file": "datum/geometry/src/arcs/seam.rs",
-      "find": "    fn side(&self, p: Pos, eastern: bool) -> bool {\n        if eastern { at_most(HALF_TURN, p[0]) } else { at_most(p[0], self.west) }\n    }\n",
-      "replace": "    fn side(&self, p: Pos, eastern: bool) -> bool {\n        if eastern { at_most(POLE, p[0]) } else { at_most(p[0], self.west) }\n    }\n",
+      "find": "        if eastern { at_most(HALF_TURN, p[0]) } else { at_most(p[0], self.west) }\n",
+      "replace": "        if eastern { at_most(POLE, p[0]) } else { at_most(p[0], self.west) }\n",
       "defect": "Tells a position from the longitude 90 on as one of the eastern side."
     },
     "a_pole_is_off_the_seam": {
@@ -5247,15 +5247,15 @@
     "a_ring_does_not_go_round": {
       "function": "bijection_geometry::arcs::seam::at",
       "file": "datum/geometry/src/arcs/seam.rs",
-      "find": "fn at(ring: &[Pos], start: usize, i: usize) -> Pos {\n    let to_the_end = ring.len() - 1 - start;\n    if i < to_the_end { ring[start + i] } else { ring[i - to_the_end] }\n}\n",
-      "replace": "fn at(ring: &[Pos], start: usize, i: usize) -> Pos {\n    let to_the_end = ring.len() - 1 - start;\n    if i < to_the_end { ring[start + i] } else { ring[start] }\n}\n",
+      "find": "    if i < to_the_end { ring[start + i] } else { ring[i - to_the_end] }\n",
+      "replace": "    if i < to_the_end { ring[start + i] } else { ring[start] }\n",
       "defect": "Reads the start again behind the end of a ring."
     },
     "the_fourth_end_is_read_as_the_third": {
       "function": "bijection_geometry::arcs::signs::point_of",
       "file": "datum/geometry/src/arcs/signs.rs",
-      "find": "fn point_of<'a, P>(m: &'a MeetPoint<P>, a: &'a P, b: &'a P, c: &'a P, d: &'a P) -> &'a P {\n    match m {\n        MeetPoint::A => a,\n        MeetPoint::B => b,\n        MeetPoint::C => c,\n        MeetPoint::D => d,\n        MeetPoint::Crossing(p) => p,\n    }\n}\n",
-      "replace": "fn point_of<'a, P>(m: &'a MeetPoint<P>, a: &'a P, b: &'a P, c: &'a P, d: &'a P) -> &'a P {\n    match m {\n        MeetPoint::A => a,\n        MeetPoint::B => b,\n        MeetPoint::C => c,\n        MeetPoint::D => c,\n        MeetPoint::Crossing(p) => p,\n    }\n}\n",
+      "find": "        MeetPoint::D => d,\n        MeetPoint::Crossing(p) => p,\n",
+      "replace": "        MeetPoint::D => c,\n        MeetPoint::Crossing(p) => p,\n",
       "defect": "Gives the third end where two arcs meet at the fourth."
     },
     "geometry_drop_distinct_direction": {
@@ -5317,8 +5317,8 @@
     "geometry_omit_fourth_side": {
       "function": "bijection_geometry::boxes::around_sides",
       "file": "datum/geometry/src/boxes.rs",
-      "find": "pub(crate) fn around_sides(sides: &[Bounds; 4], west: f64, east: f64, spare: f64) -> Bounds {\n    let (one, other) = (joined(&sides[0], &sides[1]), joined(&sides[2], &sides[3]));\n    let all = joined(&one, &other);\n    let whole = [lowered(west, spare), lowered(all[1], spare), raised(east, spare), raised(all[3], spare)];\n",
-      "replace": "pub(crate) fn around_sides(sides: &[Bounds; 4], west: f64, east: f64, spare: f64) -> Bounds {\n    let (one, other) = (joined(&sides[0], &sides[1]), joined(&sides[2], &sides[2]));\n    let all = joined(&one, &other);\n    let whole = [lowered(west, spare), lowered(all[1], spare), raised(east, spare), raised(all[3], spare)];\n",
+      "find": "    let (one, other) = (joined(&sides[0], &sides[1]), joined(&sides[2], &sides[3]));\n",
+      "replace": "    let (one, other) = (joined(&sides[0], &sides[1]), joined(&sides[2], &sides[2]));\n",
       "defect": "Drops latitude extrema contributed only by the fourth side."
     },
     "geometry_edge_east_minimum": {
@@ -5450,8 +5450,8 @@
     "a_box_has_no_eastern_side": {
       "function": "bijection_geometry::boxes::holds",
       "file": "datum/geometry/src/boxes.rs",
-      "find": "pub(crate) fn holds(bounds: &Bounds, x: f64, y: f64) -> bool {\n    at_most(bounds[0], x) && at_most(x, bounds[2]) && at_most(bounds[1], y) && at_most(y, bounds[3])\n}\n",
-      "replace": "pub(crate) fn holds(bounds: &Bounds, x: f64, y: f64) -> bool {\n    at_most(bounds[0], x) && at_most(bounds[1], y) && at_most(y, bounds[3])\n}\n",
+      "find": "    at_most(bounds[0], x) && at_most(x, bounds[2]) && at_most(bounds[1], y) && at_most(y, bounds[3])\n",
+      "replace": "    at_most(bounds[0], x) && at_most(bounds[1], y) && at_most(y, bounds[3])\n",
       "defect": "Holds a position east of the box."
     },
     "a_longitude_is_read_as_a_latitude": {
@@ -5464,15 +5464,15 @@
     "a_box_above_another_meets_it": {
       "function": "bijection_geometry::boxes::boxes_meet",
       "file": "datum/geometry/src/boxes.rs",
-      "find": "pub fn boxes_meet(x: &Bounds, y: &Bounds) -> bool {\n    at_most(x[0], y[2]) && at_most(y[0], x[2]) && at_most(x[1], y[3]) && at_most(y[1], x[3])\n}\n",
-      "replace": "pub fn boxes_meet(x: &Bounds, y: &Bounds) -> bool {\n    at_most(x[0], y[2]) && at_most(y[0], x[2]) && at_most(x[1], y[3])\n}\n",
+      "find": "    at_most(x[0], y[2]) && at_most(y[0], x[2]) && at_most(x[1], y[3]) && at_most(y[1], x[3])\n",
+      "replace": "    at_most(x[0], y[2]) && at_most(y[0], x[2]) && at_most(x[1], y[3])\n",
       "defect": "Lets a box meet one that lies above it."
     },
     "a_planar_box_is_turned": {
       "function": "bijection_geometry::boxes::turns",
       "file": "datum/geometry/src/boxes.rs",
-      "find": "pub(crate) fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {\n    turns_beyond(geographic, false, bounds)\n}\n",
-      "replace": "pub(crate) fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {\n    turns_beyond(true, false, bounds)\n}\n",
+      "find": "    turns_beyond(geographic, false, bounds)\n",
+      "replace": "    turns_beyond(true, false, bounds)\n",
       "defect": "Turns a planar box round the earth."
     },
     "the_western_side_passes_the_seam": {
@@ -5485,8 +5485,8 @@
     "a_joined_box_loses_its_west": {
       "function": "bijection_geometry::boxes::joined",
       "file": "datum/geometry/src/boxes.rs",
-      "find": "pub(crate) fn joined(a: &Bounds, b: &Bounds) -> Bounds {\n    [least(a[0], b[0]), least(a[1], b[1]), greatest(a[2], b[2]), greatest(a[3], b[3])]\n}\n",
-      "replace": "pub(crate) fn joined(a: &Bounds, b: &Bounds) -> Bounds {\n    [greatest(a[0], b[0]), least(a[1], b[1]), greatest(a[2], b[2]), greatest(a[3], b[3])]\n}\n",
+      "find": "    [least(a[0], b[0]), least(a[1], b[1]), greatest(a[2], b[2]), greatest(a[3], b[3])]\n",
+      "replace": "    [greatest(a[0], b[0]), least(a[1], b[1]), greatest(a[2], b[2]), greatest(a[3], b[3])]\n",
       "defect": "Leaves out what only one of two boxes has in the west."
     },
     "a_table_is_read_at_its_first_column": {
@@ -5499,8 +5499,8 @@
     "a_square_is_on_every_face": {
       "function": "bijection_geometry::cells::curve::in_square",
       "file": "datum/geometry/src/cells/curve.rs",
-      "find": "pub(super) fn in_square(around: (u8, u32, u32, u32), leaf: (u8, u32, u32)) -> bool {\n    let up = 27 - around.1 as u64;\n    around.0 == leaf.0 && around.2 as u64 == leaf.1 as u64 >> up && around.3 as u64 == leaf.2 as u64 >> up\n}\n",
-      "replace": "pub(super) fn in_square(around: (u8, u32, u32, u32), leaf: (u8, u32, u32)) -> bool {\n    let up = 27 - around.1 as u64;\n    around.2 as u64 == leaf.1 as u64 >> up && around.3 as u64 == leaf.2 as u64 >> up\n}\n",
+      "find": "    around.0 == leaf.0 && around.2 as u64 == leaf.1 as u64 >> up && around.3 as u64 == leaf.2 as u64 >> up\n",
+      "replace": "    around.2 as u64 == leaf.1 as u64 >> up && around.3 as u64 == leaf.2 as u64 >> up\n",
       "defect": "Finds a leaf in the square of another face."
     },
     "every_cell_is_on_the_first_face": {
@@ -5548,8 +5548,8 @@
     "a_cell_contains_what_comes_after": {
       "function": "bijection_geometry::cells::id::CellId::contains",
       "file": "datum/geometry/src/cells/id.rs",
-      "find": "    pub fn contains(self, other: Self) -> bool {\n        let (first, last) = self.range();\n        first <= other.0 && other.0 <= last\n    }\n",
-      "replace": "    pub fn contains(self, other: Self) -> bool {\n        let (first, _) = self.range();\n        first <= other.0\n    }\n",
+      "find": "        let (first, last) = self.range();\n        first <= other.0 && other.0 <= last\n",
+      "replace": "        let (first, _) = self.range();\n        first <= other.0\n",
       "defect": "Contains every cell that comes after it."
     },
     "geometry_float_greatest": {
@@ -5625,22 +5625,22 @@
     "a_highest_latitude_on_the_line_is_below": {
       "function": "bijection_geometry::predicates::latitudes::higher",
       "file": "datum/geometry/src/predicates/latitudes.rs",
-      "find": "pub(super) fn higher(a: Ordering, b: Ordering) -> Ordering {\n    match (a, b) {\n        (Ordering::Greater, _) | (_, Ordering::Greater) => Ordering::Greater,\n        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,\n        (Ordering::Less, Ordering::Less) => Ordering::Less,\n    }\n}\n",
-      "replace": "pub(super) fn higher(a: Ordering, b: Ordering) -> Ordering {\n    match (a, b) {\n        (Ordering::Greater, _) | (_, Ordering::Greater) => Ordering::Greater,\n        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Less,\n        (Ordering::Less, Ordering::Less) => Ordering::Less,\n    }\n}\n",
+      "find": "        (Ordering::Greater, _) | (_, Ordering::Greater) => Ordering::Greater,\n        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,\n",
+      "replace": "        (Ordering::Greater, _) | (_, Ordering::Greater) => Ordering::Greater,\n        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Less,\n",
       "defect": "Tells the higher of two latitudes as below the line on which it lies."
     },
     "a_lowest_latitude_on_the_line_is_above": {
       "function": "bijection_geometry::predicates::latitudes::lower",
       "file": "datum/geometry/src/predicates/latitudes.rs",
-      "find": "pub(super) fn lower(a: Ordering, b: Ordering) -> Ordering {\n    match (a, b) {\n        (Ordering::Less, _) | (_, Ordering::Less) => Ordering::Less,\n        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,\n        (Ordering::Greater, Ordering::Greater) => Ordering::Greater,\n    }\n}\n",
-      "replace": "pub(super) fn lower(a: Ordering, b: Ordering) -> Ordering {\n    match (a, b) {\n        (Ordering::Less, _) | (_, Ordering::Less) => Ordering::Less,\n        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Greater,\n        (Ordering::Greater, Ordering::Greater) => Ordering::Greater,\n    }\n}\n",
+      "find": "        (Ordering::Less, _) | (_, Ordering::Less) => Ordering::Less,\n        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,\n",
+      "replace": "        (Ordering::Less, _) | (_, Ordering::Less) => Ordering::Less,\n        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Greater,\n",
       "defect": "Tells the lower of two latitudes as above the line on which it lies."
     },
     "a_stretch_begins_south_of_the_box": {
       "function": "bijection_geometry::predicates::latitudes::holds",
       "file": "datum/geometry/src/predicates/latitudes.rs",
-      "find": "pub(super) fn holds(lowest: Ordering, highest: Ordering) -> bool {\n    !matches!(lowest, Ordering::Less) && !matches!(highest, Ordering::Greater)\n}\n",
-      "replace": "pub(super) fn holds(lowest: Ordering, highest: Ordering) -> bool {\n    !matches!(highest, Ordering::Greater)\n}\n",
+      "find": "    !matches!(lowest, Ordering::Less) && !matches!(highest, Ordering::Greater)\n",
+      "replace": "    !matches!(highest, Ordering::Greater)\n",
       "defect": "Holds a stretch of latitudes that begins south of the box."
     },
     "an_edge_begins_south_of_the_box": {
@@ -5653,8 +5653,8 @@
     "a_narrow_box_has_every_longitude": {
       "function": "bijection_geometry::predicates::latitudes::every_longitude",
       "file": "datum/geometry/src/predicates/latitudes.rs",
-      "find": "pub(super) fn every_longitude(west: f64, east: f64) -> bool {\n    let first = lowered(0.0, HALF_TURN);\n    let out = at_most(west, first) && at_most(HALF_TURN, east);\n",
-      "replace": "pub(super) fn every_longitude(west: f64, east: f64) -> bool {\n    let first = lowered(0.0, HALF_TURN);\n    let out = true;\n",
+      "find": "    let out = at_most(west, first) && at_most(HALF_TURN, east);\n",
+      "replace": "    let out = true;\n",
       "defect": "Gives every box every longitude."
     },
     "a_way_west_is_not_turned_on": {
@@ -5667,8 +5667,8 @@
     "no_edge_goes_east": {
       "function": "bijection_geometry::predicates::latitudes::leaves_its_meridian",
       "file": "datum/geometry/src/predicates/latitudes.rs",
-      "find": "pub(super) fn leaves_its_meridian(eastward: i8, from: f64, to: f64) -> bool {\n    eastward > 0 && !at_most(to, from) || eastward < 0 && !at_most(from, to)\n}\n",
-      "replace": "pub(super) fn leaves_its_meridian(eastward: i8, from: f64, to: f64) -> bool {\n    eastward < 0 && !at_most(from, to)\n}\n",
+      "find": "    eastward > 0 && !at_most(to, from) || eastward < 0 && !at_most(from, to)\n",
+      "replace": "    eastward < 0 && !at_most(from, to)\n",
       "defect": "Tells that an edge to the east stays on its meridian."
     },
     "one_part_is_left_out_as_two": {
@@ -5695,22 +5695,22 @@
     "an_accepted_distance_ends_the_search": {
       "function": "bijection_geometry::predicates::places::sought_to",
       "file": "datum/geometry/src/predicates/places.rs",
-      "find": "pub(crate) fn sought_to(guess: f64, slack: f64, limit: f64, whole: f64) -> f64 {\n    if reaches(guess, slack, limit) { whole } else { guess }\n}\n",
-      "replace": "pub(crate) fn sought_to(guess: f64, slack: f64, limit: f64, whole: f64) -> f64 {\n    guess\n}\n",
+      "find": "    if reaches(guess, slack, limit) { whole } else { guess }\n",
+      "replace": "    guess\n",
       "defect": "Seeks no farther than a distance that the test accepts."
     },
     "inside_and_outside_are_exchanged": {
       "function": "bijection_geometry::predicates::places::settled",
       "file": "datum/geometry/src/predicates/places.rs",
-      "find": "pub(crate) fn settled(near: bool, outside: bool) -> Classification {\n    if near {\n        Classification::Uncertain\n    } else if outside {\n        Classification::Outside\n    } else {\n        Classification::Inside\n    }\n}\n",
-      "replace": "pub(crate) fn settled(near: bool, outside: bool) -> Classification {\n    if near {\n        Classification::Uncertain\n    } else if !outside {\n        Classification::Outside\n    } else {\n        Classification::Inside\n    }\n}\n",
+      "find": "    } else if outside {\n        Classification::Outside\n",
+      "replace": "    } else if !outside {\n        Classification::Outside\n",
       "defect": "Exchanges the inside of a region and its outside."
     },
     "an_uncertain_place_is_outside_a_union": {
       "function": "bijection_geometry::predicates::places::in_either",
       "file": "datum/geometry/src/predicates/places.rs",
-      "find": "pub(crate) fn in_either(a: Classification, b: Classification) -> Classification {\n    match (a, b) {\n        (Classification::Inside, _) | (_, Classification::Inside) => Classification::Inside,\n        (Classification::Unknown, _) | (_, Classification::Unknown) => Classification::Unknown,\n        (Classification::Outside, Classification::Outside) => Classification::Outside,\n        _ => Classification::Uncertain,\n    }\n}\n",
-      "replace": "pub(crate) fn in_either(a: Classification, b: Classification) -> Classification {\n    match (a, b) {\n        (Classification::Inside, _) | (_, Classification::Inside) => Classification::Inside,\n        (Classification::Unknown, _) | (_, Classification::Unknown) => Classification::Unknown,\n        (Classification::Outside, Classification::Outside) => Classification::Outside,\n        _ => Classification::Outside,\n    }\n}\n",
+      "find": "        (Classification::Outside, Classification::Outside) => Classification::Outside,\n        _ => Classification::Uncertain,\n",
+      "replace": "        (Classification::Outside, Classification::Outside) => Classification::Outside,\n        _ => Classification::Outside,\n",
       "defect": "Tells a position near the boundary of one part as outside of the union."
     },
     "the_slack_does_not_grow": {
@@ -5758,15 +5758,15 @@
     "a_middle_is_the_southern_side": {
       "function": "bijection_geometry::spatial_tree::tiles::middle",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "fn middle(nodes: &Nodes, id: usize, across: bool) -> f64 {\n    let bbox = nodes.bbox(id);\n    if across { raised(bbox[0], bbox[2]) } else { raised(bbox[1], bbox[3]) }\n}\n",
-      "replace": "fn middle(nodes: &Nodes, id: usize, across: bool) -> f64 {\n    let bbox = nodes.bbox(id);\n    if across { raised(bbox[0], bbox[2]) } else { bbox[1] }\n}\n",
+      "find": "    if across { raised(bbox[0], bbox[2]) } else { raised(bbox[1], bbox[3]) }\n",
+      "replace": "    if across { raised(bbox[0], bbox[2]) } else { bbox[1] }\n",
       "defect": "Sorts the nodes of a column by their southern sides."
     },
     "an_edge_has_no_area_on_its_left": {
       "function": "bijection_geometry::topology::exposed::Sides::new",
       "file": "datum/geometry/src/topology/exposed.rs",
-      "find": "    pub(super) fn new(own: Option<bool>) -> Self {\n        Self { left: matches!(own, Some(true)), right: matches!(own, Some(false)), drawn: false }\n    }\n",
-      "replace": "    pub(super) fn new(own: Option<bool>) -> Self {\n        Self { left: false, right: matches!(own, Some(false)), drawn: false }\n    }\n",
+      "find": "        Self { left: matches!(own, Some(true)), right: matches!(own, Some(false)), drawn: false }\n",
+      "replace": "        Self { left: false, right: matches!(own, Some(false)), drawn: false }\n",
       "defect": "Forgets the area on the left of an edge."
     },
     "a_drawn_piece_is_drawn_again": {
