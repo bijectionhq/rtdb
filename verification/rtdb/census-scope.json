@@ -1463,7 +1463,7 @@
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/session/src/scan_dispatch.rs::dropping_the_fragment_answer_stops_in_flight_work"
     },
-    "rust/crates/session/src/statement_time.rs::run": {
+    "rust/crates/session/src/statement_time.rs::run_step": {
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/session/src/statement_time.rs::a_step_past_the_time_is_cancelled_and_still_gives_its_own_end"
     },
