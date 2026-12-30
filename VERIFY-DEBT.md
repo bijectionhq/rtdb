@@ -900,6 +900,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Require staged edit admission in w14_c01_steps (2026-12-30, unverified).**
+  Run the bindings and inventory gates and full controls for `w14_c01_steps` centrally.
+  Eight more production functions and five composition laws are required, with 16 production controls and five assertion controls.
+
 - [ ] **test(bindings) Challenge the remaining publication admission decisions in guarded_write (2026-12-30, unverified).**
   Run the bindings gate and full controls for `guarded_write` centrally.
   Seven new controls target production postconditions and two target the new laws about repeated parts and prefixes.

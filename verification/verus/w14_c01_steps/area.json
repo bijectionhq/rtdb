@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for pin bounds, program lowering, census rows, erased images, drains and typed answers.",
+  "summary": "Pure decisions for pin bounds, program lowering, census rows, erased images, drains, staged edits and typed answers.",
   "caller_sources": [
     "rust/crates/history/src/history_pin.rs",
     "rust/crates/eval/src/program.rs",
@@ -11,6 +11,7 @@
     "rust/crates/schema/src/model.rs",
     "rust/crates/read/src/query.rs",
     "rust/crates/read/src/query/row_admission.rs",
+    "rust/crates/read/src/query/staged.rs",
     "rust/crates/query/src/sections/query/ranked.rs",
     "rust/crates/read/src/spatial.rs",
     "rust/crates/read/src/query/spatial_join.rs"
@@ -39,6 +40,19 @@
     "proof::row_admission_step::ordered_cursor": "rust/crates/read/src/query/row_admission_step.rs",
     "proof::row_admission_step::ordered_end": "rust/crates/read/src/query/row_admission_step.rs",
     "proof::staged_admission::valid_address": "rust/crates/read/src/query/staged/admission.rs",
+    "proof::staged_admission::edit_issue": "rust/crates/read/src/query/staged/admission.rs",
+    "proof::staged_admission::replacement_fits": "rust/crates/read/src/query/staged/admission.rs",
+    "proof::staged_admission::accepts_edit": "rust/crates/read/src/query/staged/admission.rs",
+    "proof::staged_admission::empty": "rust/crates/read/src/query/staged/admission.rs",
+    "proof::staged_admission::edits_fit": "rust/crates/read/src/query/staged/admission.rs",
+    "proof::staged_admission::charge_bytes": "rust/crates/read/src/query/staged/admission.rs",
+    "proof::staged_admission::storage_fits": "rust/crates/read/src/query/staged/admission.rs",
+    "proof::staged_admission::sample_fits": "rust/crates/read/src/query/staged/admission.rs",
+    "proof::laws::staged_replacement_needs_a_served_key": "verification/verus/w14_c01_steps/laws.rs",
+    "proof::laws::staged_sample_checks_lifetime_after_selection": "verification/verus/w14_c01_steps/laws.rs",
+    "proof::laws::a_replacement_spends_two_edits": "verification/verus/w14_c01_steps/laws.rs",
+    "proof::laws::a_retraction_charges_both_coordinates": "verification/verus/w14_c01_steps/laws.rs",
+    "proof::laws::only_an_empty_overlay_fits_both_storage_kinds": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::staged_and_served_agree": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::ordered_continuation_needs_precision": "verification/verus/w14_c01_steps/laws.rs",
     "proof::row_admission_step::primary_bounds": "rust/crates/read/src/query/row_admission_step.rs",
@@ -136,6 +150,111 @@
     "proof::read_admission_step::witnessed_time": "rust/crates/adapter-api/src/typed/read_admission/step.rs"
   },
   "controls": {
+    "foreign_place_admitted": {
+      "defect": "A valid address outside the selection is admitted.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "if !(address && selected)", "replace": "if !address"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "edit_issue", "category": "postcondition not satisfied"}]
+    },
+    "bad_payload_admitted": {
+      "defect": "A malformed replacement passes the payload check.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "Some(false) => Some(EditIssue::Payload),", "replace": "Some(false) => None,"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "edit_issue", "category": "postcondition not satisfied"}]
+    },
+    "retraction_needs_payload": {
+      "defect": "A retraction is refused for lacking a payload.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "None | Some(true) => None,", "replace": "None => Some(EditIssue::Payload), Some(true) => None,"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "edit_issue", "category": "postcondition not satisfied"}]
+    },
+    "replacement_changes_place": {
+      "defect": "A replacement moves to another place.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "valid_span && same_id && same_place", "replace": "valid_span && same_id"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "replacement_fits", "category": "postcondition not satisfied"}]
+    },
+    "replacement_ignores_span": {
+      "defect": "An invalid time range survives replacement.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "valid_span && same_id && same_place", "replace": "same_id && same_place"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "replacement_fits", "category": "postcondition not satisfied"}]
+    },
+    "second_retraction_admitted": {
+      "defect": "One key can be retracted twice.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "!was_addition && adding", "replace": "!was_addition"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "accepts_edit", "category": "postcondition not satisfied"}]
+    },
+    "first_retraction_refused": {
+      "defect": "A key must be added before it can be retracted.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "None => true,", "replace": "None => adding,"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "accepts_edit", "category": "postcondition not satisfied"}]
+    },
+    "pending_rows_invisible": {
+      "defect": "An overlay containing only row edits appears empty.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "    rows == 0 && series == 0\n", "replace": "    series == 0\n"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "empty", "category": "postcondition not satisfied"}]
+    },
+    "last_edit_refused": {
+      "defect": "Retractions cannot spend the last available edit.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "removed <= limit - added", "replace": "removed < limit - added"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "edits_fit", "category": "postcondition not satisfied"}]
+    },
+    "last_byte_refused": {
+      "defect": "A field that exactly fills the budget is refused.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "more <= cap - used", "replace": "more < cap - used"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "charge_bytes", "category": "postcondition not satisfied"}]
+    },
+    "earlier_fields_forgotten": {
+      "defect": "Charging a field drops all earlier bytes.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "more <= cap - used { Some(used + more) }", "replace": "more <= cap - used { Some(more) }"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "charge_bytes", "category": "postcondition not satisfied"}]
+    },
+    "empty_id_admitted": {
+      "defect": "A nonempty place can carry an empty row id.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "place > 0 && id > 0 && place <= most", "replace": "place > 0 && place <= most"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "valid_address", "category": "postcondition not satisfied"}]
+    },
+    "series_on_row_table": {
+      "defect": "An ordinary table admits series edits.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "else { series == 0 }", "replace": "else { true }"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "storage_fits", "category": "postcondition not satisfied"}]
+    },
+    "instant_limit_ignored": {
+      "defect": "An instant overlay may exceed the edit limit.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "if instant { rows == 0 && series <= limit }", "replace": "if instant { rows == 0 }"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "storage_fits", "category": "postcondition not satisfied"}]
+    },
+    "relative_expiry_without_lifetime": {
+      "defect": "A sample requests relative expiry on a table without a lifetime.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "!(accepted || !expires && (absolute || relative))", "replace": "!(accepted || !expires && absolute)"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "sample_fits", "category": "postcondition not satisfied"}]
+    },
+    "absolute_expiry_without_lifetime": {
+      "defect": "A sample requests absolute expiry on a table without a lifetime.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "!(accepted || !expires && (absolute || relative))", "replace": "!(accepted || !expires && relative)"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "sample_fits", "category": "postcondition not satisfied"}]
+    },
+    "replacement_as_retraction": {
+      "defect": "A row replacement is checked as a retraction without a payload.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "edits::edit_issue(address, selected, Some(payload))", "replace": "edits::edit_issue(address, selected, None)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "staged_replacement_needs_a_served_key", "category": "assertion failed"}]
+    },
+    "sample_skips_selection": {
+      "defect": "An unselected sample reports a lifetime error before its address error.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "edits::edit_issue(address, selected, Some(lifetime))", "replace": "edits::edit_issue(address, true, Some(lifetime))"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "staged_sample_checks_lifetime_after_selection", "category": "assertion failed"}]
+    },
+    "replacement_counts_once": {
+      "defect": "The coalesced key costs one edit instead of two.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "edits::edits_fit(1, 1, limit)", "replace": "edits::edits_fit(1, 0, limit)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "a_replacement_spends_two_edits", "category": "assertion failed"}]
+    },
+    "id_restarts_budget": {
+      "defect": "The id gets a fresh budget after charging the place.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "edits::charge_bytes(prefix, id, cap)", "replace": "edits::charge_bytes(Some(0), id, cap)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "a_retraction_charges_both_coordinates", "category": "assertion failed"}]
+    },
+    "instant_check_omits_rows": {
+      "defect": "The instant storage check sees no pending rows.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "edits::storage_fits(true, rows, series, limit)", "replace": "edits::storage_fits(true, 0, series, limit)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "only_an_empty_overlay_fits_both_storage_kinds", "category": "assertion failed"}]
+    },
     "stage_empty_place": {
       "defect": "A staged address accepts an empty place even though the row cursor rejects it.",
       "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "place > 0 && id > 0 && place <= most && id <= most", "replace": "id > 0 && place <= most && id <= most"}],

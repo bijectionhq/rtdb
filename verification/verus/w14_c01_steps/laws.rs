@@ -1,8 +1,9 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for decisions used together by production callers.
 
 use crate::{answer_admission, answer_step, fold_step, history_pin_bound_step, images_step, mover_step, program_step};
 use vstd::prelude::*;
 use crate::row_admission_step as rows;
+use crate::staged_admission as edits;
 
 verus! {
 
@@ -95,6 +96,49 @@ fn staged_and_served_agree(place: usize, id: usize, most: usize, allowed: bool) 
     let omitted = rows::ordered_cursor(true, id, None, most, allowed);
     assert(served == (staged && allowed));
     assert(omitted == (1 <= id <= most));
+}
+
+fn staged_replacement_needs_a_served_key(
+    place: usize, id: usize, most: usize, selected: bool, same_place: bool, same_id: bool, valid_span: bool,
+) {
+    let address = edits::valid_address(place, id, most);
+    let payload = edits::replacement_fits(same_place, same_id, valid_span);
+    let issue = edits::edit_issue(address, selected, Some(payload));
+    let served = rows::ordered_cursor(true, id, Some(place), most, selected);
+    assert((issue is None) <==> (served && same_place && same_id && valid_span));
+    assert((issue == Some(edits::EditIssue::Address)) <==> !served);
+}
+
+fn staged_sample_checks_lifetime_after_selection(
+    address: bool, selected: bool, expires: bool, accepted: bool, absolute: bool, relative: bool,
+) {
+    let lifetime = edits::sample_fits(expires, accepted, absolute, relative);
+    let issue = edits::edit_issue(address, selected, Some(lifetime));
+    assert((issue == Some(edits::EditIssue::Payload)) <==>
+        (address && selected && (accepted || (!expires && (absolute || relative)))));
+}
+
+fn a_replacement_spends_two_edits(limit: usize) {
+    let retract = edits::accepts_edit(None, false);
+    let replace = edits::accepts_edit(Some(false), true);
+    let fits = edits::edits_fit(1, 1, limit);
+    assert((retract && replace && fits) <==> limit >= 2);
+}
+
+fn a_retraction_charges_both_coordinates(place: usize, id: usize, cap: usize) {
+    let prefix = edits::charge_bytes(Some(0), place, cap);
+    let total = edits::charge_bytes(prefix, id, cap);
+    assert(match total {
+        Some(used) => used == place + id && used <= cap,
+        None => place + id > cap,
+    });
+}
+
+fn only_an_empty_overlay_fits_both_storage_kinds(rows: usize, series: usize, limit: usize) {
+    let ordinary = edits::storage_fits(false, rows, series, limit);
+    let instant = edits::storage_fits(true, rows, series, limit);
+    let empty = edits::empty(rows, series);
+    assert((ordinary && instant) == empty);
 }
 
 fn ordered_continuation_needs_precision(selected: bool, advanced: Option<bool>, covered: Option<bool>) {
