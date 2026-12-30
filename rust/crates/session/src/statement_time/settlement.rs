@@ -208,3 +208,21 @@ pub(super) fn race_outcome<T, W>(completed: Option<T>, work: W) -> Result<StepEn
         None => Err(work),
     }
 }
+
+/// Return completed work directly, otherwise cancel before the shell awaits settlement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires completed is None ==> call_requires(cancel, (work,)),
+    ensures match completed {
+        Some(value) => out == Some(StepEnd::Finished(value)),
+        None => out is None && call_ensures(cancel, (work,), ()),
+    },
+))]
+pub(super) fn cancel_pending<T, W, F: FnOnce(W)>(completed: Option<T>, work: W, cancel: F) -> Option<StepEnd<T>> {
+    match race_outcome(completed, work) {
+        Ok(end) => Some(end),
+        Err(pending) => {
+            cancel(pending);
+            None
+        }
+    }
+}

@@ -446,8 +446,8 @@ impl SessionState {
             return read;
         };
         // A floor that cannot be placed stays: the client then hears of the restore again, and loses no floor by it.
-        let Some(floor) = session_state_step::placed_cut(self.service.placed_floor(&held.value)) else { return read };
-        if !names_undone(refusal, floor) { return read; }
+        let placement = self.service.placed_floor(&held.value);
+        let Some(floor) = transaction_step::released_cut(placement, |cut| names_undone(refusal, cut)) else { return read };
         let mut kept = held.value.clone();
         kept.forget(&floor.database_id());
         self.read_floor = transaction_step::charge_floor(kept.is_empty(), kept, |floor| {
@@ -668,8 +668,10 @@ impl SessionState {
     pub fn begin_with(&mut self, settings: TransactionSettings) -> Result<()> {
         let left = self.key_left_by(&settings);
         self.begin().map_err(|error| error.with_key(left))?;
-        if let Err(error) = self.set_transaction(settings) { self.abandon(); return Err(error); }
-        Ok(())
+        transaction_step::begin_result(self.set_transaction(settings), self).map_err(|(session, error)| {
+            session.abandon();
+            error
+        })
     }
     pub fn set_transaction(&mut self, settings: TransactionSettings) -> Result<()> {
         let left = self.key_left_by(&settings);
@@ -774,15 +776,16 @@ impl SessionState {
     /// transaction whose write always fails would never come to the commit that asks for its key, so the key is looked up here.
     async fn failed_by(&mut self, error: Anomaly) -> Anomaly {
         let told = self.watch.of_transaction(error);
-        let key = match &self.txn { TxnState::Writing(tx) => tx.key.clone(), _ => None };
+        let writer = match &self.txn { TxnState::Writing(tx) => Some(tx.key()), _ => None };
+        let key = transaction_step::writer_key(writer).cloned();
         self.txn.fail(FailedBy::Statement);
         let Some(key) = key else { return told };
         let looked = self.service.look_key_up(self.database(), key, &self.work).await;
         let (found, recorded) = classify_looked_up_key(looked);
         let scope = self.txn.scope_mut();
-        let (unresolved, report) = transaction_step::failed_lookup(scope.is_some(), found, recorded);
+        let (unresolved, key, report) = transaction_step::failed_key(scope.is_some(), found, recorded);
         if let Some(scope) = scope { scope.key_open = unresolved; }
-        let told = told.with_key(unasked(unresolved));
+        let told = told.with_key(key);
         transaction_step::recorded_error(told, report, |error, at| {
             error.with_context("recorded-tx-id", at.tx_id.0.into())
         })
@@ -1057,11 +1060,11 @@ impl SessionState {
         self.service.require_writable()?;
         self.require_usable_transaction()?;
         self.require_write()?;
-        let key = match &self.txn {
-            TxnState::Writing(tx) => tx.key(),
+        let writer = match &self.txn {
+            TxnState::Writing(tx) => Some(tx.key()),
             TxnState::Idle | TxnState::Reading(_) | TxnState::Failed(_) => None,
         };
-        check(key)?;
+        check(transaction_step::writer_key(writer))?;
         let rows = self.stage_operation(operation, true).await?;
         transaction_step::returning_rows(rows, "The write did not produce its RETURNING result")
             .map_err(|message| Anomaly::from_code(crate::errors::TRANSACTION_STATE, message))
@@ -1289,13 +1292,13 @@ impl SessionState {
 
     async fn commit_write_txn(&mut self, tx: WriteTxn, mode: Option<CommitMode>, timezone: String, left: Key) -> std::result::Result<CommitResult, WriteEnd> {
         let WriteTxn { key, buffer, options, open, scope } = tx;
-        if let Err(refused) = require_access(&scope) {
-            self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::RolledBack);
-            return Err(WriteEnd::before(refused, left));
-        }
+        let (before, now) = transaction_step::commit_access(require_access(&scope), scope.before, Arc::clone(&self.settings))
+            .map_err(|(restore, refused)| {
+                self.settings = restore;
+                WriteEnd::before(refused, left)
+            })?;
         let commit = self.commit_key(key);
         // A commit that is stopped while it waits for its writer keeps nothing either.
-        let (before, now) = (scope.before, Arc::clone(&self.settings));
         self.settings = stand_after(Arc::clone(&before), Arc::clone(&now), Ended::Undecided);
         let resolved_mode = transaction_step::resolved_mode(mode, options.asynchronous);
         let (operations, reservations): (SessionWrites<Vec<TxOp>>, Vec<_>) = buffer.operations.into_iter().map(|entry| (entry.operation, entry._reservation)).unzip();
@@ -1350,7 +1353,11 @@ struct Staging<'a> {
 }
 
 impl Drop for Staging<'_> {
-    fn drop(&mut self) { if self.under_way { self.state.fail_transaction(); } }
+    fn drop(&mut self) {
+        if let Some(state) = transaction_step::interrupted_stage(self.under_way, &mut *self.state) {
+            state.fail_transaction();
+        }
+    }
 }
 
 impl Drop for SessionState { fn drop(&mut self) { self.cancellation.cancel(); } }

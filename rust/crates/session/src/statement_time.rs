@@ -63,12 +63,9 @@ impl StatementTime {
                 done = &mut step => Some(done),
             },
         };
-        match settlement::race_outcome(completed, &self.work) {
-            Ok(end) => end,
-            Err(work) => {
-                work.cancel();
-                settlement::cancelled_end(step.await)
-            }
+        match settlement::cancel_pending(completed, &self.work, CancellationToken::cancel) {
+            Some(end) => end,
+            None => settlement::cancelled_end(step.await),
         }
     }
 

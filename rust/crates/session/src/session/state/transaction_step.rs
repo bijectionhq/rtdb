@@ -1282,3 +1282,78 @@ pub(super) fn submission_route<W>(open: Option<W>) -> Submission<W> {
         None => Submission::Schedule,
     }
 }
+
+/// Only a refused declaration rolls back the transaction just opened.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match configured {
+        Ok(()) => out is Ok,
+        Err(reason) => out == Err((session, reason)),
+    },
+))]
+pub(super) fn begin_result<S, E>(configured: Result<(), E>, session: S) -> Result<(), (S, E)> {
+    match configured {
+        Ok(()) => Ok(()),
+        Err(reason) => Err((session, reason)),
+    }
+}
+
+/// A dropped write must fail its transaction until staging has settled.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if under_way { Some(session) } else { None },
+))]
+pub(super) fn interrupted_stage<S>(under_way: bool, session: S) -> Option<S> {
+    if under_way { Some(session) } else { None }
+}
+
+/// Both RETURNING and failure recovery consult only the current writer's key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match writer { Some(key) => key, None => None },
+))]
+pub(super) fn writer_key<K>(writer: Option<Option<K>>) -> Option<K> {
+    match writer {
+        Some(client_key) => client_key,
+        None => None,
+    }
+}
+
+/// Keep the scope flag, the key on the refusal and the recorded ID consistent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <==> scoped && (found is Unread || found == (Found::Decided { committed: true })),
+    out.1 == if out.0 { Key::Uncompared } else { Key::Absent },
+    out.2 == if out.0 { recorded } else { None },
+))]
+pub(super) fn failed_key<T>(scoped: bool, found: Found, recorded: Option<T>) -> (bool, Key, Option<T>) {
+    let (open, report) = failed_lookup(scoped, found, recorded);
+    (open, unasked(open), report)
+}
+
+/// A restore can release only the placed cut named by the refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires placement matches Ok(Some(cut)) ==> call_requires(named, (cut,)),
+    ensures match placement {
+        Ok(Some(cut)) => (out == Some(cut) && call_ensures(named, (cut,), true))
+            || (out is None && call_ensures(named, (cut,), false)),
+        Ok(None) | Err(_) => out is None,
+    },
+))]
+pub(super) fn released_cut<C: Copy, E, F: FnOnce(C) -> bool>(placement: Result<Option<C>, E>, named: F) -> Option<C> {
+    match super::session_state_step::placed_cut(placement) {
+        Some(cut) => if named(cut) { Some(cut) } else { None },
+        None => None,
+    }
+}
+
+/// A refused commit restores the pre-transaction settings and preserves the refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match access {
+        Ok(()) => out == Ok((before, now)),
+        Err(reason) => out == Err((before, reason)),
+    },
+))]
+pub(super) fn commit_access<S, E>(access: Result<(), E>, before: S, now: S) -> Result<(S, S), (S, E)> {
+    use super::end_step::{Ended, stand_after};
+    match access {
+        Ok(()) => Ok((before, now)),
+        Err(reason) => Err((stand_after(before, now, Ended::RolledBack), reason)),
+    }
+}

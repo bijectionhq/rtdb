@@ -2,6 +2,7 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+use rtdb_value::error::Key;
 use rtdb_trust::rights::{RightSet, WritePath, WriteUse};
 #[cfg(verus_keep_ghost)]
 use rtdb_trust::rights::Right;
@@ -39,4 +40,18 @@ pub(super) fn native_rights(erases: bool, writes: bool, reads: bool) -> RightSet
     RightSet::of_write(WritePath::Native, WriteUse {
         erases, writes, reads,
     })
+}
+
+/// A refusal before a native send or status lookup cannot settle any earlier send.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match admission {
+        Ok(value) => out == Ok(value),
+        Err(reason) => out == Err((reason, Key::Uncompared)),
+    },
+))]
+pub(super) fn before_lookup<T, E>(admission: Result<T, E>) -> Result<T, (E, Key)> {
+    match admission {
+        Ok(value) => Ok(value),
+        Err(reason) => Err((reason, Key::Uncompared)),
+    }
 }

@@ -153959,6 +153959,15 @@
         "rust/crates/session/src/txn.rs"
       ],
       "required": {
+        "rtdb_session::session::state::transaction_step::begin_result": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::interrupted_stage": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::writer_key": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::failed_key": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::released_cut": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::commit_access": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::admission::session_access::before_lookup": "rust/crates/session/src/admission/session_access.rs",
+        "rtdb_session::admission::admission_step::read_only_refusal": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::statement_time::settlement::cancel_pending": "rust/crates/session/src/statement_time/settlement.rs",
         "rtdb_session::session::state::transaction_step::append_operation": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::encoded_floor": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::charge_floor": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -154689,6 +154698,69 @@
           "find": "        self.machine.standing()\n    }",
           "replace": "        Standing::InDoubt\n    }",
           "defect": "Report a submission in doubt before any send was lost."
+        },
+        "session_begin_result_defect": {
+          "function": "rtdb_session::session::state::transaction_step::begin_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Err(reason) => Err((session, reason)),",
+          "replace": "Err(_reason) => Ok(()),",
+          "defect": "Keep a newly opened transaction after its declaration was refused."
+        },
+        "session_interrupted_stage_defect": {
+          "function": "rtdb_session::session::state::transaction_step::interrupted_stage",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "    if under_way { Some(session) }",
+          "replace": "    if !under_way { Some(session) }",
+          "defect": "Fail settled writes and leave interrupted writes open."
+        },
+        "session_writer_key_defect": {
+          "function": "rtdb_session::session::state::transaction_step::writer_key",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(client_key) => client_key,",
+          "replace": "Some(_client_key) => None,",
+          "defect": "Hide the active writer key from RETURNING and failure recovery."
+        },
+        "session_failed_key_defect": {
+          "function": "rtdb_session::session::state::transaction_step::failed_key",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "(open, unasked(open), report)",
+          "replace": "(open, unasked(false), report)",
+          "defect": "Deny possible prior use while the failed transaction still holds its key."
+        },
+        "session_released_cut_defect": {
+          "function": "rtdb_session::session::state::transaction_step::released_cut",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "if named(cut) { Some(cut) }",
+          "replace": "if !named(cut) { Some(cut) }",
+          "defect": "Forget a placed read floor on an unrelated refusal."
+        },
+        "session_commit_access_defect": {
+          "function": "rtdb_session::session::state::transaction_step::commit_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Err((stand_after(before, now, Ended::RolledBack), reason))",
+          "replace": "Err((stand_after(before, now, Ended::Read), reason))",
+          "defect": "Keep transaction-local settings after write access was refused."
+        },
+        "session_before_lookup_defect": {
+          "function": "rtdb_session::admission::session_access::before_lookup",
+          "file": "rust/crates/session/src/admission/session_access.rs",
+          "find": "Err(reason) => Err((reason, Key::Uncompared)),",
+          "replace": "Err(reason) => Err((reason, Key::Compared)),",
+          "defect": "Claim the key was compared before the native lookup ran."
+        },
+        "session_read_only_refusal_defect": {
+          "function": "rtdb_session::admission::admission_step::read_only_refusal",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Err(Some(reason)) => is_read_only(reason),",
+          "replace": "Err(Some(reason)) => !is_read_only(reason),",
+          "defect": "Disclose other named refusals while concealing read-only grants."
+        },
+        "session_cancel_pending_defect": {
+          "function": "rtdb_session::statement_time::settlement::cancel_pending",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "Ok(end) => Some(end),",
+          "replace": "Ok(_end) => None,",
+          "defect": "Treat a completed step as pending and poll it again."
         },
         "session_statement_error_hides_an_unknown_write": {
           "function": "rtdb_session::statement_time::settlement::statement_error",

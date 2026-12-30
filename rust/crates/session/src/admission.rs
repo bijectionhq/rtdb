@@ -4,7 +4,7 @@ use std::{sync::Arc};
 use rtdb_history::attachment::read_selector::ReadSelector;
 use bijection_effects::WallTime;
 use rtdb_tx_contract::transaction_api::{NativeReceipt, request};
-use rtdb_value::{error::{Anomaly, Key, Result, WriteEnd}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result, WriteEnd}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_trust::principal::Principal;
@@ -174,7 +174,9 @@ pub(crate) fn authorize_database_request(principal: &Principal, name: &str, need
         ),
         || admission_step::configured_answer(principal.authorize_scoped(name, needed)),
     );
-    let read_only = matches!(&result, Err(Some(reason)) if reason.code == rtdb_trust::principal::errors::READ_ONLY_GRANT);
+    let read_only = admission_step::read_only_refusal(&result, |reason| {
+        reason.code == rtdb_trust::principal::errors::READ_ONLY_GRANT
+    });
     admission_step::request_result(result, read_only, catalog_not_admitted)
 }
 
@@ -276,7 +278,8 @@ impl Admitted<'_> {
     pub async fn transact(&self, request: NativeWrite) -> std::result::Result<NativeReceipt, WriteEnd> {
         let ports = &self.ports;
         // Nobody has looked the key up yet, so no refusal here speaks for an earlier send.
-        let request = self.admitted_write(request).map_err(|error| WriteEnd::before(error, Key::Uncompared))?;
+        let request = session_access::before_lookup(self.admitted_write(request))
+            .map_err(|(error, key)| WriteEnd::before(error, key))?;
         let visibility = ports.principal.decision_visibility(ports.database.name());
         let receipt = self.transaction_writer().transact(request, visibility, ports.cancellation).await?;
         confirm_transact_reply(receipt, || self.check_still_attached())
@@ -322,7 +325,8 @@ impl Admitted<'_> {
         anchor: Option<request::Anchor>,
     ) -> std::result::Result<NativeReceipt, WriteEnd> {
         let ports = &self.ports;
-        self.check_still_attached().map_err(|error| WriteEnd::before(error, Key::Uncompared))?;
+        session_access::before_lookup(self.check_still_attached())
+            .map_err(|(error, key)| WriteEnd::before(error, key))?;
         let receipt = self
             .transaction_writer()
             .tx_status(&key, anchor.as_ref(), ports.cancellation)

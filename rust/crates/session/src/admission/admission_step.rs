@@ -434,3 +434,20 @@ pub(super) fn release_delivery<T, E>(answer: T, delivery: Result<(), E>) -> Resu
         Err(denied) => Err(denied),
     }
 }
+
+/// Only a named refusal can qualify for the read-only disclosure exception.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires *answer matches Err(Some(reason)) ==> call_requires(is_read_only, (&reason,)),
+    ensures match *answer {
+        Err(Some(reason)) => call_ensures(is_read_only, (&reason,), out),
+        Ok(()) | Err(None) => !out,
+    },
+))]
+pub(super) fn read_only_refusal<'a, E, F: FnOnce(&'a E) -> bool>(
+    answer: &'a Result<(), Option<E>>, is_read_only: F,
+) -> bool {
+    match answer {
+        Err(Some(reason)) => is_read_only(reason),
+        Ok(()) | Err(None) => false,
+    }
+}
