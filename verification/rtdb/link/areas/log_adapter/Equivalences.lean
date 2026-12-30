@@ -15,8 +15,8 @@ theorem link_cursor_through (position through : Nat) :
 
 theorem link_cursor_next (position : Nat) (next : Option Nat) :
     cursor_next position next ↔ Adapter.cursorNext position next := by
-  cases next <;> simp only [cursor_next, Adapter.cursorNext, Adapter.maxPosition] <;>
-    split <;> simp <;> omega
+  unfold Adapter.cursorNext
+  split <;> cases next <;> simp [cursor_next] <;> unfold Adapter.maxPosition at * <;> omega
 
 theorem link_scope_allowed (cluster owner : Bool) :
     scope_allowed cluster owner ↔ Adapter.servesScope cluster owner := by
@@ -44,8 +44,8 @@ theorem link_batch_member (database epoch : Bool) :
 
 theorem link_batch_slot (start index : Nat) (result : Option Nat) :
     batch_slot start index result ↔ Adapter.batchPosition start index result := by
-  cases result <;> simp only [batch_slot, Adapter.batchPosition, Adapter.maxPosition] <;>
-    split <;> simp <;> omega
+  unfold Adapter.batchPosition
+  split <;> cases result <;> simp [batch_slot] <;> unfold Adapter.maxPosition at * <;> omega
 
 theorem link_park_allowed (missing : Bool) (cut : Nat) :
     park_allowed missing cut ↔ Adapter.parkable missing cut := by
@@ -66,8 +66,8 @@ theorem link_packet_end (start count : Nat) (single : Bool) (result : Option Nat
   unfold Adapter.packetLast
   split
   · rename_i valid
-    cases result <;> simp only [packet_end, valid.1, Adapter.batchPosition, Adapter.maxPosition] <;>
-      split <;> simp <;> omega
+    unfold Adapter.batchPosition
+    split <;> cases result <;> simp [packet_end, valid.1] <;> unfold Adapter.maxPosition at * <;> omega
   · cases single <;> cases result <;> simp_all [packet_end] <;> omega
 
 theorem link_packet_confirmed (last through : Nat) (database : Bool) :

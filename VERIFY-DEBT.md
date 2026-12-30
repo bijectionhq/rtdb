@@ -13827,7 +13827,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   On 2026-12-30 at `1e03adeb1c7`, Cargo Verus stopped before checking `rtdb-log` because Logkeeper `7adab900279a` has unparenthesized struct literals at `src/refusal_rule.rs:180` and `src/handles/reader_w1_step.rs:225`.
   A diagnostic run used the three client files changed upstream through `2cc64072db88`, including the visibility fix in `src/log/fresh_rule.rs`, only in the disposable Verus workspace.
   With those files, `rtdb-frame-evidence` compiled and Verus proved all 39 required functions of `rtdb-log`, including `LogCursor::database`, `through` and `next`.
-  The changed dependency makes that run ineligible for an in-place stamp.
+  In the same diagnostic workspace, Verus rejected all 57 planted errors at their named functions, including five in the three cursor methods and two in the durable root accessors.
+  The changed dependency makes those results ineligible for in-place stamps.
   Once the pin includes the fixes, run `python3 -B verification/in_place.py rust/crates/log --controls --batch-controls --num-threads 1`.
   The separate `cargo test --locked -p rtdb-log` is still owed.
 - **fix(gates,s3,client,grpc,native-api,flight-sql): restore offline gates, scope-check S3 multipart lifecycle rules, align client retry/deadline and OrderKey, and unify gRPC/native header validation (2026-12-28, unverified).**
@@ -15209,7 +15210,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `storage-encoding`, `session`, `cell` and `reclaim-ledger`.
 - **fix(preflight): the packet slot law of `RTDB.Log.Adapter` leaves a name that Lean 4.35 deprecates (2026-12-30, by reading).** `packet_last_slot` used `if_pos`, which is `ite_eq_left` now, and a warning is an error here. The statement is unchanged.
   The pinned Lean source defines the old name as the new one. A text search for the names of `preflight_deprecated.tsv` found no other use in the Lean files of `RTDB/` and of the Link areas. Nothing was compiled or proved, and no gate ran.
-  - [ ] Run `python3 -B verification/preflight.py --all`, and check the Lean module `RTDB.Log.Adapter` and the Link area `log_adapter`.
+  On 2026-12-30 Lean 4.35 checked `RTDB.Log.Adapter` with warnings as errors.
+  The links for cursor succession, batch position and packet end now split on the position bound before simplifying the result.
+  `python3 -B verification/rtdb/link/run.py --area log_adapter` proved all 17 equivalences, passed the axiom audit and rejected all 17 mutations at their named theorems.
+  - [ ] Run `python3 -B verification/preflight.py --all`.
 - **fix(preflight): follow the cold follower's pool log and claims into cut views (2026-12-30, unverified).** The `view-cache` law and one planted error quoted the former constructor.
   Three new laws and seven more planted errors cover the keeper, the seat and the claim on a live or recorded view.
   - [ ] Run `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
