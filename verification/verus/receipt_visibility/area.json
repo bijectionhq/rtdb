@@ -227,6 +227,181 @@
     "proof::recorded::origin_sized": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
+    "replay_conflicting_commitment": {
+      "defect": "Replay the recorded answer only when the commitments disagree.",
+      "mutate": [{"file": "rust/crates/query/src/judge/judge_step.rs", "find": "            if same_commitment(retained, requested) {", "replace": "            if !same_commitment(retained, requested) {"}],
+      "expect": [{"file": "rust/crates/query/src/judge/judge_step.rs", "function": "decide_receipt", "category": "postcondition not satisfied"}]
+    },
+    "local_requires_inheritance": {
+      "defect": "Require a local receipt to fall under an inherited cut.",
+      "mutate": [{"file": "rust/crates/domain/src/cut_selection.rs", "find": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {", "replace": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local && match inherited {"}],
+      "expect": [{"file": "rust/crates/domain/src/cut_selection.rs", "function": "on_history", "category": "postcondition not satisfied"}]
+    },
+    "positive_time_has_sign_bit": {
+      "defect": "Set the sign bit for nonnegative times.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "    if n < 0 { (-1 - n) as u64 * 2 + 1 } else { n as u64 * 2 }", "replace": "    if n < 0 { (-1 - n) as u64 * 2 + 1 } else { n as u64 * 2 + 1 }"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "zigzag", "category": "postcondition not satisfied"}]
+    },
+    "negative_times_collapse": {
+      "defect": "Decode every odd time code as minus one.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "    let half = (code / 2) as i64;\n    if code % 2 == 0 { half } else { -1 - half }", "replace": "    let half = (code / 2) as i64;\n    if code % 2 == 0 { half } else { -1 }"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "unzigzag", "category": "postcondition not satisfied"}]
+    },
+    "zero_has_no_width": {
+      "defect": "Charge no space for an encoded zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "    count\n}", "replace": "    if n == 0 { 0 } else { count }\n}"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "encoded_len", "category": "postcondition not satisfied"}]
+    },
+    "final_group_is_zero": {
+      "defect": "Discard the high group of the encoded number.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "    out.push(value as u8);", "replace": "    out.push(0);"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "single_byte_limit_excluded": {
+      "defect": "Reject a one-byte value exactly at the decoding limit.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "        if b as u64 > limit { return Err(Issue::Overflow); }", "replace": "        if b as u64 >= limit { return Err(Issue::Overflow); }"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "take", "category": "postcondition not satisfied"}]
+    },
+    "unsigned_field_has_signed_limit": {
+      "defect": "Cap unsigned receipt fields at the largest signed word.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "    take(input, u64::MAX)", "replace": "    take(input, i64::MAX as u64)"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "payload_length_counts_prefix": {
+      "defect": "Write the accumulated output length as the payload length.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "    varint::append(out, value.len() as u64);", "replace": "    let size = out.len();\n    varint::append(out, size as u64);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "payload_stays_in_suffix": {
+      "defect": "Return the payload again at the start of the remaining input.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "    Some((&data[..size as usize], &data[size as usize..]))", "replace": "    Some((&data[..size as usize], data))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "discard_repeated_fields": {
+      "defect": "Return an empty list after consuming the repeated fields.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "    Some((values, rest))", "replace": "    Some((Vec::new(), rest))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "unpack", "category": "postcondition not satisfied"}]
+    },
+    "payload_remains_after_skip": {
+      "defect": "Leave the payload in the tail after skipping its declared length.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "        assert((value + tail).skip(n as int) =~= tail);", "replace": "        assert((value + tail).skip(n as int) =~= value + tail);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "appended", "category": "assertion failed"}]
+    },
+    "payload_follows_suffix": {
+      "defect": "Reconstruct the bytes after the length with the tail first.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "                assert(data =~= value + tail);", "replace": "                assert(data =~= tail + value);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "canonical", "category": "assertion failed"}]
+    },
+    "new_row_is_first": {
+      "defect": "Identify the newly appended row with the first row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "        assert(next.last() == values[i]);", "replace": "        assert(next.last() == values[0]);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "next_row", "category": "assertion failed"}]
+    },
+    "complete_prefix_is_empty": {
+      "defect": "Treat a prefix spanning all rows as empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "            assert(values.take(i) =~= values);", "replace": "            assert(values.take(i) =~= Seq::<Seq<u8>>::empty());"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "prefix_bound", "category": "assertion failed"}]
+    },
+    "empty_rows_consume_suffix": {
+      "defect": "Discard the suffix when there are no repeated rows.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "            assert(rows(tag, values) + tail =~= tail);", "replace": "            assert(rows(tag, values) + tail =~= Seq::<u8>::empty());"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "with_rows", "category": "assertion failed"}]
+    },
+    "single_field_loses_tag": {
+      "defect": "Strip the tag before checking that the field survives an empty suffix.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/answer.rs", "find": "    assert(wire + Seq::<u8>::empty() =~= wire);", "replace": "    assert(wire + Seq::<u8>::empty() =~= wire.skip(1));"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/answer.rs", "function": "one_field", "category": "assertion failed"}]
+    },
+    "trailing_field_supplies_tag": {
+      "defect": "Read the first field tag from the trailing bytes.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/answer.rs", "find": "    let wire = submessage::bytes(tag, body) + tail;\n    assert(wire[0] == tag);", "replace": "    let wire = submessage::bytes(tag, body) + tail;\n    assert(wire[0] == tail[0]);"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/answer.rs", "function": "no_second_field", "category": "assertion failed"}]
+    },
+    "refusal_uses_otherwise_tag": {
+      "defect": "Recover a refusal under the failed-guard tag.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/answer.rs", "find": "            one_field(34, body);", "replace": "            one_field(18, body);"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/answer.rs", "function": "recover_decision", "category": "postcondition not satisfied"}]
+    },
+    "refused_adapter_uses_applied_tag": {
+      "defect": "Recover refused adapter evidence as an applied field.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/answer.rs", "find": "        Adapter::Refused(body) => one_field(18, body),", "replace": "        Adapter::Refused(body) => one_field(10, body),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/answer.rs", "function": "recover_evidence", "category": "postcondition not satisfied"}]
+    },
+    "marker_is_erasure": {
+      "defect": "Read the replay marker as an erasure timestamp tag.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/answer.rs", "find": "    assert(rest[0] == 40);", "replace": "    assert(rest[0] == 48);"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/answer.rs", "function": "no_replay_field", "category": "assertion failed"}]
+    },
+    "attachment_uses_wrong_tag": {
+      "defect": "Expect tag 74 at the start of an adapter attachment.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/answer.rs", "find": "            assert(rest[0] == 66);", "replace": "            assert(rest[0] == 74);"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/answer.rs", "function": "recover_attachment", "category": "assertion failed"}]
+    },
+    "erasure_is_attachment": {
+      "defect": "Expect the adapter tag at the start of an erasure time.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/answer.rs", "find": "            assert(next[0] == 48);", "replace": "            assert(next[0] == 66);"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/answer.rs", "function": "recover_erasure", "category": "assertion failed"}]
+    },
+    "erasure_drops_adapter": {
+      "defect": "Recover the erasure against an empty tail even when adapter evidence follows.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/answer.rs", "find": "    recover_erasure(f.erasure, rest);", "replace": "    recover_erasure(f.erasure, tail);"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/answer.rs", "function": "recover", "category": "postcondition not satisfied"}]
+    },
+    "only_left_answer_recovered": {
+      "defect": "Recover the left answer twice and leave the right answer undecoded.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/answer.rs", "find": "    recover(right);", "replace": "    recover(left);"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/answer.rs", "function": "receipt_injective", "category": "postcondition not satisfied"}]
+    },
+    "namespace_uses_intent_tag": {
+      "defect": "Read the namespace under the publication intent tag.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/receipts/body.rs", "find": "        assert(after[0] == 26);", "replace": "        assert(after[0] == 34);"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/receipts/body.rs", "function": "recover_fields", "category": "assertion failed"}]
+    },
+    "payload_has_no_fields": {
+      "defect": "Recover the embedded payload without its mandatory fingerprint suffix.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/receipts/body.rs", "find": "    submessage::appended(10, payload, suffix(fields));", "replace": "    submessage::appended(10, payload, Seq::empty());"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/receipts/body.rs", "function": "recover", "category": "postcondition not satisfied"}]
+    },
+    "number_omits_tag_skip": {
+      "defect": "Include the field tag in the varint input.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/recorded.rs", "find": "    assert(input.skip(1) =~= varint::bytes(value) + tail);", "replace": "    assert(input =~= varint::bytes(value) + tail);"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/recorded.rs", "function": "with_number", "category": "assertion failed"}]
+    },
+    "database_length_omits_tag": {
+      "defect": "Count only the length byte and the database identifier.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/recorded.rs", "find": "    assert(submessage::bytes(10, db@).len() == 18);", "replace": "    assert(submessage::bytes(10, db@).len() == 17);"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/recorded.rs", "function": "cut_size", "category": "assertion failed"}]
+    },
+    "basis_uses_zero_position": {
+      "defect": "Replace the recovered position with zero.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/recorded.rs", "find": "    assert(basis(at) == Some((db, position)));", "replace": "    assert(basis(at) == Some((db, 0u64)));"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/recorded.rs", "function": "recover", "category": "assertion failed"}]
+    },
+    "receipt_repeats_fingerprint_tag": {
+      "defect": "Expect the fingerprint tag again at the receipt boundary.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/recorded.rs", "find": "    assert(rest[0] == 18);", "replace": "    assert(rest[0] == 10);"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/recorded.rs", "function": "recover_record", "category": "assertion failed"}]
+    },
+    "earlier_guard_is_last": {
+      "defect": "Use the last guard of the prefix for an arbitrary earlier index.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/failed_guards.rs", "find": "    assert(rest[i] == indices[i]);\n}", "replace": "    assert(rest.last() == indices[i]);\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/failed_guards.rs", "function": "increasing", "category": "assertion failed"}]
+    },
+    "new_guard_survives_drop": {
+      "defect": "Keep the new guard after dropping the final index.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/failed_guards.rs", "find": "    assert(seen.push(next).drop_last() =~= seen);", "replace": "    assert(seen.push(next).drop_last() =~= seen.push(next));"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/failed_guards.rs", "function": "extend", "category": "assertion failed"}]
+    },
+    "guard_prefix_omits_last": {
+      "defect": "Rebuild a nonempty guard list from its prefix alone.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/failed_guards.rs", "find": "        assert(start.push(n) =~= indices);", "replace": "        assert(start =~= indices);"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/failed_guards.rs", "function": "prepend", "category": "assertion failed"}]
+    },
+    "packed_guards_lose_first_byte": {
+      "defect": "Drop the first packed byte when removing an empty suffix.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/failed_guards.rs", "find": "    assert(bytes(indices) + Seq::<u8>::empty() =~= bytes(indices));", "replace": "    assert(bytes(indices) + Seq::<u8>::empty() =~= bytes(indices).skip(1));"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/failed_guards.rs", "function": "recover", "category": "assertion failed"}]
+    },
     "an_answer_is_represented_by_other_bytes": {
       "defect": "Represent an answer by other bytes than it has.",
       "mutate": [{"file": "verification/verus/receipt_visibility/delivery.rs", "find": "assert(image(ans@)@ == ans@);", "replace": "assert(image(ans@)@ != ans@);"}],
