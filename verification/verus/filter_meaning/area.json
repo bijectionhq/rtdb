@@ -128,9 +128,51 @@
     "proof::cells::bytes": "verification/verus/filter_meaning/cells.rs",
     "proof::cells::span": "verification/verus/filter_meaning/cells.rs",
     "proof::cells::member": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::unsupported": "verification/verus/filter_meaning/cells.rs",
+    "proof::leaf::field": "verification/verus/filter_meaning/leaf.rs",
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "row_ignores_negation": {
+      "defect": "Evaluates the inner term with the original requested truth value.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "        Filter::Not(term) => decided(term, read, !want),", "replace": "        Filter::Not(term) => decided(term, read, want),"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "decided", "category": "postcondition not satisfied"}]
+    },
+    "row_accepts_unresolved_key": {
+      "defect": "Treats an unresolved indexed membership test as true.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "        Filter::KeyIn { .. } => false,", "replace": "        Filter::KeyIn { .. } => want,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "decided", "category": "postcondition not satisfied"}]
+    },
+    "row_excludes_through_boundary": {
+      "defect": "Uses the exclusive after test for the inclusive through side of a keyset.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "                KeysetSide::Through => !after,", "replace": "                KeysetSide::Through => after,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "decided", "category": "postcondition not satisfied"}]
+    },
+    "row_negates_unknown_spatial_result": {
+      "defect": "Treats an unknown spatial answer as a known miss under negation.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "                Some(hit) => hit == want,\n                None => false,", "replace": "                Some(hit) => hit == want,\n                None => !want,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "decided", "category": "postcondition not satisfied"}]
+    },
+    "page_ignores_negation": {
+      "defect": "Keeps the original requested truth value when descending through NOT.",
+      "mutate": [{"file": "rust/crates/query/src/sections/filter/mask.rs", "find": "        Filter::Not(term) => masked(page, term, !want),", "replace": "        Filter::Not(term) => masked(page, term, want),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/filter/mask.rs", "function": "masked", "category": "postcondition not satisfied"}]
+    },
+    "page_matches_null_operand": {
+      "defect": "Keeps every row when the comparison operand is null.",
+      "mutate": [{"file": "rust/crates/query/src/sections/filter/mask.rs", "find": "            if is_null(value) { return Ok(kernels::filled(page, false)); }", "replace": "            if is_null(value) { return Ok(kernels::filled(page, true)); }"}],
+      "expect": [{"file": "rust/crates/query/src/sections/filter/mask.rs", "function": "masked", "category": "postcondition not satisfied"}]
+    },
+    "page_reverses_null_bitmap": {
+      "defect": "Selects present rows for IS NULL and missing rows for IS NOT NULL.",
+      "mutate": [{"file": "rust/crates/query/src/sections/filter/mask.rs", "find": "            Ok(if want { kernels::flipped(&present) } else { present })", "replace": "            Ok(if !want { kernels::flipped(&present) } else { present })"}],
+      "expect": [{"file": "rust/crates/query/src/sections/filter/mask.rs", "function": "masked", "category": "postcondition not satisfied"}]
+    },
+    "page_requires_every_disjunct": {
+      "defect": "Requires every term of a positive disjunction to hold.",
+      "mutate": [{"file": "rust/crates/query/src/sections/filter/mask.rs", "find": "            joined(page, terms, want, !want)", "replace": "            joined(page, terms, want, true)"}],
+      "expect": [{"file": "rust/crates/query/src/sections/filter/mask.rs", "function": "masked", "category": "postcondition not satisfied"}]
+    },
     "an_empty_or_rejects_no_id": {
       "defect": "Claim that an Or that rejects an id has a term.",
       "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "    ensures rejects_id(Filter::Or(terms), held),", "replace": "    ensures rejects_id(Filter::Or(terms), held), terms@.len() > 0,"}],
