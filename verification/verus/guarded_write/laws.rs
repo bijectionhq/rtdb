@@ -1,8 +1,8 @@
 // What the callers of a guarded write rely on.
 use crate::{
-    adapter::AppendMark, effects::{CatalogEffect, Effects, RowEffect}, id::{EntityId, TableRef},
+    adapter::AppendMark, admission_step::{agree_incarnation, strongest}, effects::{CatalogEffect, Effects, RowEffect}, id::{EntityId, TableRef},
     looked_up::OwnAnswers, model::Declaration,
-    reservation::Turn, submit::{SubmitWork, decision::Binding}, timestamp::Timestamp,
+    reservation::Turn, submit::{DatabaseIncarnation, SubmitWork, decision::Binding}, timestamp::Timestamp,
 };
 use std::sync::Arc;
 
@@ -63,6 +63,22 @@ fn a_declaration_tells_the_table_that_it_names(table: TableRef, change: Declarat
     let declare = CatalogEffect::Declare { table, change };
     let told = declare.table();
     assert(*told == table);
+}
+
+/// The first part fixes the incarnation of a publication, and every later part must name the same one.
+fn the_parts_of_a_publication_name_one_incarnation(first: DatabaseIncarnation, second: DatabaseIncarnation) {
+    let held = agree_incarnation(None, first);
+    assert(held == Some(first));
+    let agreed = agree_incarnation(held, second);
+    assert(agreed is Some <==> first == second);
+}
+
+/// However many prefixes prove a guard, the evidence kept is one of them and covers as much as any.
+fn repeated_prefixes_never_lose_coverage(held: (u64, [u8; 32]), first: (u64, [u8; 32]), second: (u64, [u8; 32])) {
+    let kept = strongest(held, first);
+    let last = strongest(kept, second);
+    assert(last == held || last == first || last == second);
+    assert(last.0 >= held.0 && last.0 >= first.0 && last.0 >= second.0);
 }
 
 }

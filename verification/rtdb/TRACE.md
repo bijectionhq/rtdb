@@ -1133,7 +1133,7 @@ The table says what is registered. A run record says what passed.
 | [`group_member`](../verus/group_member/area.json) | 8 | 8 | `rust/crates/writer/src/pipeline/writer/decisions/member_step.rs` |
 | [`group_order`](../verus/group_order/area.json) | 13 | 18 | `rust/crates/query-operators/src/group_order.rs` |
 | [`group_steps`](../verus/group_steps/area.json) | 20 | 21 | `rust/crates/fold-persisted/src/history/group_counts/name_parts.rs`, `rust/crates/fold-persisted/src/history/group_steps.rs` |
-| [`guarded_write`](../verus/guarded_write/area.json) | 33 | 38 | `rust/crates/tx-derive/src/model/effects.rs`, `rust/crates/tx-derive/src/model/submission.rs`, `rust/crates/tx-derive/src/publication/admission/admission_step.rs` |
+| [`guarded_write`](../verus/guarded_write/area.json) | 35 | 47 | `rust/crates/tx-derive/src/model/effects.rs`, `rust/crates/tx-derive/src/model/submission.rs`, `rust/crates/tx-derive/src/publication/admission/admission_step.rs` |
 | [`handle_lease`](../verus/handle_lease/area.json) | 12 | 28 | `rust/crates/session/src/node_runtime/registry/lease_step.rs` |
 | [`hash_split`](../verus/hash_split/area.json) | 34 | 38 | `rust/crates/query-operators/src/hash_split.rs` |
 | [`head_choice`](../verus/head_choice/area.json) | 7 | 9 | `rust/crates/database/src/head_choice.rs` |

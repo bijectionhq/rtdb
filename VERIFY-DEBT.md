@@ -900,6 +900,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Challenge the remaining publication admission decisions in guarded_write (2026-12-30, unverified).**
+  Run the bindings gate and full controls for `guarded_write` centrally.
+  Seven new controls target production postconditions and two target the new laws about repeated parts and prefixes.
+
 - [ ] **test(bindings) Bind spatial wire tags to read admission in w45_a05_steps (2026-12-30, unverified).**
   Run the bindings and inventory gates and full controls for `w45_a05_steps` centrally.
   Eight new controls target adapter postconditions and three target assertions about round trips and read dispatch.

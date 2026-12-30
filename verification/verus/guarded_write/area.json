@@ -12,6 +12,8 @@
     "proof::admission_step::agree_incarnation": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
     "proof::admission_step::unchanged_key": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
     "proof::admission_step::absent_key": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+    "proof::laws::the_parts_of_a_publication_name_one_incarnation": "verification/verus/guarded_write/laws.rs",
+    "proof::laws::repeated_prefixes_never_lose_coverage": "verification/verus/guarded_write/laws.rs",
     "proof::admission_step::strongest": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
     "proof::effects::RowEffect::table": "rust/crates/tx-derive/src/model/effects.rs",
     "proof::effects::RowEffect::does": "rust/crates/tx-derive/src/model/effects.rs",
@@ -43,6 +45,51 @@
     "proof::submission::GuardedWrite::with_expected_incarnation": "rust/crates/tx-derive/src/model/submission.rs"
   },
   "controls": {
+    "publication_admits_an_ordinary_submission": {
+      "defect": "A submission without a manifest takes staged premises.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "submission.publication_manifest.is_some()", "replace": "true"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "function": "publishes", "category": "postcondition not satisfied"}]
+    },
+    "publication_ignores_the_marker": {
+      "defect": "Two incarnations of one database can share a publication.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "!existing.database.same(expected.database) || existing.marker.0 != expected.marker.0", "replace": "!existing.database.same(expected.database)"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "function": "agree_incarnation", "category": "postcondition not satisfied"}]
+    },
+    "publication_refuses_its_first_incarnation": {
+      "defect": "The first part that names an incarnation is refused because none is held.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "    Some(expected)\n}", "replace": "    held\n}"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "function": "agree_incarnation", "category": "postcondition not satisfied"}]
+    },
+    "publication_refuses_an_exact_prefix": {
+      "defect": "A prefix that ends at the lower bound of its guard is refused.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "if transact_step::proves_since(since, through)", "replace": "if since < through"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "function": "unchanged_key", "category": "postcondition not satisfied"}]
+    },
+    "publication_admits_a_short_prefix": {
+      "defect": "A prefix that ends before the lower bound of its guard proves it.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "if transact_step::proves_since(since, through)", "replace": "if transact_step::proves_since(through, since)"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "function": "unchanged_key", "category": "postcondition not satisfied"}]
+    },
+    "publication_reuses_every_absence": {
+      "defect": "A pinned predicate reuses a staged absence.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "if pinned { None } else { Some(predicate) }", "replace": "Some(predicate)"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "function": "absent_key", "category": "postcondition not satisfied"}]
+    },
+    "publication_keeps_the_weaker_mask": {
+      "defect": "The prefix with less coverage replaces the one with more.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "{ offered } else { held }", "replace": "{ held } else { offered }"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "function": "strongest", "category": "postcondition not satisfied"}]
+    },
+    "publication_forgets_the_first_part": {
+      "defect": "A later part is compared with no incarnation instead of the one held.",
+      "mutate": [{"file": "verification/verus/guarded_write/laws.rs", "find": "agree_incarnation(held, second)", "replace": "agree_incarnation(None, second)"}],
+      "expect": [{"file": "verification/verus/guarded_write/laws.rs", "function": "the_parts_of_a_publication_name_one_incarnation", "category": "assertion failed"}]
+    },
+    "publication_forgets_the_kept_prefix": {
+      "defect": "A later prefix is compared with the original evidence instead of the evidence kept.",
+      "mutate": [{"file": "verification/verus/guarded_write/laws.rs", "find": "strongest(kept, second)", "replace": "strongest(held, second)"}],
+      "expect": [{"file": "verification/verus/guarded_write/laws.rs", "function": "repeated_prefixes_never_lose_coverage", "category": "assertion failed"}]
+    },
     "publication_checks_intent_instead_of_manifest": {
       "defect": "A publication intent alone admits staged premises.",
       "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "submission.publication_manifest.is_some()", "replace": "submission.publication_intent.is_some()"}],
