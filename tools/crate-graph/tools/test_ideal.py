@@ -673,7 +673,7 @@ class Architecture(unittest.TestCase):
         ])
 
     def test_lock_edges_include_dev_self_dependencies_and_use_package_names(self):
-        packages = {'rtdb-cell': {'dependencies': [
+        packages = {'rtdb-cell': {'version': '0.1.0', 'dependencies': [
             dict(name='rtdb-cell', kind='dev'),
             dict(name='sha2', rename='digest', kind=None),
             dict(name='sha2', kind='build'),
@@ -692,6 +692,25 @@ class Architecture(unittest.TestCase):
             'Cargo.lock lacks workspace package rtdb-store',
             'Cargo.lock retains removed workspace package rtdb-old',
         ])
+
+    def test_lock_checks_inherited_and_explicit_member_versions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nmembers = ["reader"]\n[workspace.package]\nversion = "0.2.0"\n'
+                '[package]\nname = "writer"\nversion = "0.1.0+local"\n'
+            )
+            (root / 'reader').mkdir()
+            (root / 'reader/Cargo.toml').write_text('[package]\nname = "reader"\nversion.workspace = true\n')
+            packages = ideal.workspace(metadata(root))
+        locked = [dict(name='reader', version='0.1.0'), dict(name='writer', version='0.1.0')]
+        self.assertEqual(ideal.check_lock_edges(packages, locked), [
+            'Cargo.lock lists reader 0.1.0, expected 0.2.0',
+            'Cargo.lock lists writer 0.1.0, expected 0.1.0+local',
+        ])
+        locked[0]['version'] = '0.2.0'
+        locked[1]['version'] = '0.1.0+local'
+        self.assertEqual(ideal.check_lock_edges(packages, locked), [])
 
     def test_exact_pins_follow_the_members_own_lock_edges(self):
         with tempfile.TemporaryDirectory() as directory:

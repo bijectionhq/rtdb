@@ -1006,7 +1006,7 @@ EXACT_VERSION = re.compile(r'=\s*(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\+[\w.-]+)?')
 
 
 def check_lock_edges(packages, locked):
-    """Compare direct names and exact pins. Cargo resolves ranges and features."""
+    """Compare member versions, direct names and exact pins. Cargo resolves ranges and features."""
     local = {pkg['name']: pkg for pkg in locked if 'source' not in pkg}
     versions = {}
     for pkg in locked:
@@ -1014,6 +1014,9 @@ def check_lock_edges(packages, locked):
     problems = [f'Cargo.lock lacks workspace package {name}' for name in sorted(packages.keys() - local.keys())]
     problems += [f'Cargo.lock retains removed workspace package {name}' for name in sorted(local.keys() - packages.keys())]
     for name in sorted(packages.keys() & local.keys()):
+        version = packages[name]['version']
+        if local[name]['version'] != version:
+            problems.append(f"Cargo.lock lists {name} {local[name]['version']}, expected {version}")
         # Cargo records a package once across dependency kinds, including dev edges to the crate itself.
         declared = {dep['name'] for dep in packages[name]['dependencies']}
         recorded = {}

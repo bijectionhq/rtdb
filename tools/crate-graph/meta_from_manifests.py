@@ -141,10 +141,16 @@ def metadata(root):
         path = directory / "Cargo.toml"
         manifest = read_manifest(path)
         package = manifest["package"]
+        version = package.get("version", "0.0.0")
+        if isinstance(version, dict):
+            if version.get("workspace") is not True:
+                raise ValueError(f"{path}: package.version must be a version string or inherit from the workspace")
+            version = workspace["package"]["version"]
         deps = []
         packages[directory] = {
             "id": f"{directory.as_uri()}#{package['name']}",
             "name": package["name"],
+            "version": version,
             "manifest_path": str(path),
             "dependencies": deps,
             "targets": list(targets(manifest, directory)),

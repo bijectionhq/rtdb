@@ -217,6 +217,11 @@ No proofs or negative controls ran.
   At `59dee5e6c439` (2026-12-30), the manifest-only `ideal.py --meta -` check passed again.
   A read-only Python audit matched all 4,327 locked edges to version requirements in the workspace manifests, pinned Git manifests and local registry index.
   Including weak feature references (`dep?/feature`) in the traversal accounted for 24 additional edges and seven additional packages, covering all 611 locked packages.
+  The libraries gate now compares each member's own version with `Cargo.lock`, including versions inherited from `workspace.package`.
+  All 133 member versions matched at `2b887b548d86` (2026-12-30).
+  The old check missed a stale version of `rtdb-domain`.
+  Changing each locked member version to `0.0.1` in memory, one at a time, now yields exactly one finding per change naming the affected member and expected version `0.1.0`.
+  The new regression case for explicit and inherited versions still needs `ideal.py --self-test`.
   Cargo feature resolution and the resolved graph remain unverified until `cargo metadata --locked --format-version 1` and `python3 -I -B tools/crate-graph/ideal.py --check` run.
 - [ ] `lake build` in `verification/rtdb`, with `RTDB.Trust.ReceiptScope`, and the `lean-authz-receipt-scope-*` cases in `verification/cases/lean-AuthzReceiptScope.json`.
   Needs a machine: the cases run through `verification/run.py`, with its artifacts. The queue builds the module.
