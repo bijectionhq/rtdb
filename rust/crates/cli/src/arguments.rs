@@ -266,15 +266,20 @@ impl Arguments {
         self.required(name)?.parse().map_err(|_| usage(format!("--{name} must be a number")))
     }
 
-
-
     pub(crate) fn nvme_cache(&self) -> Result<Option<(PathBuf, std::num::NonZeroU64)>> {
-        if !self.present("nvme-cache-dir") && !self.present("nvme-cache-bytes") { return Ok(None); }
-        let directory = self.required("nvme-cache-dir")?;
-        if directory.is_empty() { return Err(usage("--nvme-cache-dir must name a directory".into())); }
-        let bytes = self.required("nvme-cache-bytes")?.parse()
-            .map_err(|_| usage("--nvme-cache-bytes must be a positive integer".into()))?;
-        Ok(Some((directory.into(), bytes)))
+        use rtdb_cli::cli_step::{NvmeCacheRefusal, nvme_cache_request};
+
+        let directory = self.flags.get("nvme-cache-dir").map(Option::as_deref);
+        let capacity = self.flags.get("nvme-cache-bytes")
+            .map(|value| value.as_deref().map(str::parse::<std::num::NonZeroU64>));
+        nvme_cache_request(directory, capacity)
+            .map(|request| request.map(|(path, bytes)| (PathBuf::from(path), bytes)))
+            .map_err(|reason| usage(match reason {
+                NvmeCacheRefusal::MissingDirectory => "--nvme-cache-dir is required",
+                NvmeCacheRefusal::EmptyDirectory => "--nvme-cache-dir must name a directory",
+                NvmeCacheRefusal::MissingCapacity => "--nvme-cache-bytes is required",
+                NvmeCacheRefusal::InvalidCapacity => "--nvme-cache-bytes must be a positive integer",
+            }.into()))
     }
 
     /// The configuration document `--config` names, resolving `SecretRef::Env` fields against the process environment.
@@ -330,12 +335,24 @@ mod tests {
     #[test]
     fn nvme_requires_a_directory_and_positive_capacity_together() {
         assert_eq!(parsed("run", &[]).unwrap().nvme_cache().unwrap(), None);
-        for flags in [&["--nvme-cache-dir", "/mnt"][..], &["--nvme-cache-bytes", "1"],
-            &["--nvme-cache-dir", "/mnt", "--nvme-cache-bytes", "0"]] {
-            assert!(parsed("run", flags).unwrap().nvme_cache().is_err());
+        for (flags, reason) in [
+            (&["--nvme-cache-dir"][..], "--nvme-cache-dir is required"),
+            (&["--nvme-cache-bytes", "1"], "--nvme-cache-dir is required"),
+            (&["--nvme-cache-dir", "--nvme-cache-bytes", "0"], "--nvme-cache-dir is required"),
+            (&["--nvme-cache-dir", "", "--nvme-cache-bytes", "0"], "--nvme-cache-dir must name a directory"),
+            (&["--nvme-cache-dir", "/mnt"], "--nvme-cache-bytes is required"),
+            (&["--nvme-cache-dir", "/mnt", "--nvme-cache-bytes"], "--nvme-cache-bytes is required"),
+            (&["--nvme-cache-dir", "/mnt", "--nvme-cache-bytes", "0"], "--nvme-cache-bytes must be a positive integer"),
+            (&["--nvme-cache-dir", "/mnt", "--nvme-cache-bytes", "bad"], "--nvme-cache-bytes must be a positive integer"),
+        ] {
+            let error = parsed("run", flags).unwrap().nvme_cache().unwrap_err();
+            assert_eq!(error.code.name, "rtdb.cli/usage");
+            assert_eq!(error.message.as_deref().and_then(|message| message.lines().next()), Some(reason));
         }
         let args = parsed("run", &["--nvme-cache-dir", "/mnt", "--nvme-cache-bytes", "8192"]).unwrap();
-        assert_eq!(args.nvme_cache().unwrap().unwrap().1.get(), 8192);
+        let (directory, bytes) = args.nvme_cache().unwrap().unwrap();
+        assert_eq!(directory, PathBuf::from("/mnt"));
+        assert_eq!(bytes.get(), 8192);
     }
 
     #[test]

@@ -7139,6 +7139,7 @@ rust/crates/cli/src/arguments.rs	command_spec	shell	thin CLI orchestration/IO sh
 rust/crates/cli/src/arguments.rs	config	shell	passes the flag name to document
 rust/crates/cli/src/arguments.rs	document	shell	reads the named file; Config::decode_with_environment decides; open callees: required (this file), decode_with_environment (deploy/src/config.rs)
 rust/crates/cli/src/arguments.rs	help	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/arguments.rs	nvme_cache	shell	reads the two flag entries, parses NonZeroU64, and maps cli_step::nvme_cache_request to a path and capacity or a usage error
 rust/crates/cli/src/arguments.rs	operator	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/arguments.rs	optional	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/arguments.rs	parse	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step

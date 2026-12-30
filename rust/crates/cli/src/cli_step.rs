@@ -126,3 +126,51 @@ pub fn members_settlement(cell_matches: bool, pools_equal: bool) -> MembersSettl
         MembersSettlement::Unsettled
     }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NvmeCacheRefusal {
+    MissingDirectory,
+    EmptyDirectory,
+    MissingCapacity,
+    InvalidCapacity,
+}
+
+/// Only omitting both flags disables the cache.
+/// The outer option records flag presence and the inner option records a value token.
+/// The caller parses that token as a nonzero capacity before handing over the result.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Ok(None) <==> (directory is None && capacity is None),
+        match directory {
+            None => capacity is Some ==> out == Err(NvmeCacheRefusal::MissingDirectory),
+            Some(None) => out == Err(NvmeCacheRefusal::MissingDirectory),
+            Some(Some(path)) => if vstd::utf8::encode_utf8(path@).len() == 0 {
+                out == Err(NvmeCacheRefusal::EmptyDirectory)
+            } else {
+                match capacity {
+                    None | Some(None) => out == Err(NvmeCacheRefusal::MissingCapacity),
+                    Some(Some(Err(_))) => out == Err(NvmeCacheRefusal::InvalidCapacity),
+                    Some(Some(Ok(bytes))) => out == Ok(Some((path, bytes))),
+                }
+            },
+        },
+))]
+pub fn nvme_cache_request<T, E>(
+    directory: Option<Option<&str>>,
+    capacity: Option<Option<Result<T, E>>>,
+) -> Result<Option<(&str, T)>, NvmeCacheRefusal> {
+    let path = match directory {
+        None if capacity.is_none() => return Ok(None),
+        None | Some(None) => return Err(NvmeCacheRefusal::MissingDirectory),
+        Some(Some(path)) => path,
+    };
+    if path.as_bytes().is_empty() {
+        return Err(NvmeCacheRefusal::EmptyDirectory);
+    }
+    match capacity {
+        None | Some(None) => Err(NvmeCacheRefusal::MissingCapacity),
+        Some(Some(Err(_))) => Err(NvmeCacheRefusal::InvalidCapacity),
+        Some(Some(Ok(bytes))) => Ok(Some((path, bytes))),
+    }
+}

@@ -52,6 +52,7 @@
     "proof::cli_step::process_log_destination": "rust/crates/cli/src/cli_step.rs",
     "proof::cli_step::members_pool_matches": "rust/crates/cli/src/cli_step.rs",
     "proof::cli_step::members_settlement": "rust/crates/cli/src/cli_step.rs",
+    "proof::cli_step::nvme_cache_request": "rust/crates/cli/src/cli_step.rs",
     "proof::scratch_step::sealed_size_for": "rust/crates/scratch/src/scratch_step.rs",
     "proof::scratch_step::quota_admitted": "rust/crates/scratch/src/scratch_step.rs",
     "proof::scratch_step::growth_delta": "rust/crates/scratch/src/scratch_step.rs",
@@ -389,6 +390,23 @@
         {
           "file": "rust/crates/cli/src/cli_step.rs",
           "function": "flag_takes_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cli_nvme_invalid_capacity_disables_cache": {
+      "defect": "Silently disable the cache when the supplied capacity fails to parse as a positive integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "find": "Some(Some(Err(_))) => Err(NvmeCacheRefusal::InvalidCapacity),",
+          "replace": "Some(Some(Err(_))) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "function": "nvme_cache_request",
           "category": "postcondition not satisfied"
         }
       ]
