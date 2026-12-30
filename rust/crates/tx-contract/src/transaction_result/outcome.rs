@@ -8,16 +8,17 @@ use vstd::prelude::*;
 use crate::diagnostic::RetainedAnomaly;
 use rtdb_storage_encoding::{coord::DatabaseId, position::{TransactionKey, TxId}};
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq))]
 pub struct SubmittedTx<E = RetainedAnomaly> {
     pub database: DatabaseId,
     /// The writer decides a session's write before the submission returns.
     pub result: TransactionResult<E>,
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransactionResult<E = RetainedAnomaly> { Committed { tx_key: TransactionKey }, Aborted { tx_key: TransactionKey, error: Option<E> } }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

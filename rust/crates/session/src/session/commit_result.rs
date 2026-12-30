@@ -7,8 +7,8 @@ use vstd::prelude::*;
 
 use rtdb_tx_contract::{diagnostic::RetainedAnomaly, transaction_result::{SubmittedTx, TransactionResult}};
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug)]
 pub enum CommitResult<E = RetainedAnomaly> { NoTransaction, Submitted(SubmittedTx<E>), Executed(TransactionResult<E>) }
 
 #[cfg(verus_keep_ghost)]

@@ -11,9 +11,8 @@ pub(super) const CAP_US: u64 = 500_000;
 
 /// One call's exclusive deadline, usable distance and next backoff.
 /// Once no time remains, how far the clock overshot is unobservable.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Budget {
     end: Timestamp,
     remaining: u64,

@@ -9,8 +9,8 @@ use super::ClientKey;
 
 /// The key of one submission (Pass E's `RetryKey`): the transaction's client key, or a key the session mints at
 /// commit for a keyless write, which lives only in that commit call.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SubmissionKey<K = ClientKey> {
     Client(K),
     Session(K),
