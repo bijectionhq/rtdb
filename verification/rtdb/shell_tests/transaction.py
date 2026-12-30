@@ -2621,6 +2621,9 @@ class TransactionShellTests(ShellCase):
 
     def test_adapter_records_preserve_the_answer_and_commitment_source(self):
         for law, original, mutant in (
+            ("a decision's record is formed from its request and its own outcome",
+             "RecordedRequest::of_adapter_with_commitments(request, Answered::of(batch.outcome()), commitments)",
+             "RecordedRequest::of_adapter_with_commitments(request, Answered::of(batch.outcome()), None)"),
             ("of_adapter forwards the answer and no commitments to the record encoder",
              "Recorded::of(request, None, answered, None)", "Recorded::of(request, None, Answered::Refused, None)"),
             ("of_adapter_with_commitments forwards the answer and the supplied commitments to the record encoder",

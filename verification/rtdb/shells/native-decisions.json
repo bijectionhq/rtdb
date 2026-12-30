@@ -115,7 +115,7 @@
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
-        "a retained adapter request bypasses fresh judgment": "let stored = view\\.receipt_at\\(request\\.anchor, receipt_namespace, &request\\.key\\)\\?;\\s*if request\\.adapter\\.is_some\\(\\) \\{\\s*let canonical_request = request\\.canonical_request\\(\\)\\?;\\s*let vacant = match stored \\{\\s*Slot::Taken\\(stored\\) => \\{\\s*return adapter_resolve::retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, adapter_receipt_retention\\)\\s*\\.map\\(Decision::Answer\\);\\s*\\}\\s*Slot::Vacant\\(vacant\\) => vacant,\\s*\\};\\s*return adapter_resolve::resolve_adapter\\(view, vacant, adapter_resolve::AdapterResolve \\{\\s*request, position, time, census_moment, witnessed_lower, witnessed_upper, now,\\s*canonical_request, counter_epoch, answer_replays,\\s*legal_erasure_bound,\\s*\\}\\);\\s*\\}"
+        "a retained adapter request bypasses fresh judgment": "let stored = view\\.receipt_at\\(request\\.anchor, receipt_namespace, &request\\.key\\)\\?;\\s*if request\\.adapter\\.is_some\\(\\) \\{\\s*request\\.validate_canonical\\(\\)\\?;\\s*let vacant = match stored \\{\\s*Slot::Taken\\(stored\\) => \\{\\s*return adapter_resolve::retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, adapter_receipt_retention\\)\\s*\\.map\\(Decision::Answer\\);\\s*\\}\\s*Slot::Vacant\\(vacant\\) => vacant,\\s*\\};\\s*return adapter_resolve::resolve_adapter\\(view, vacant, adapter_resolve::AdapterResolve \\{\\s*request, position, time, census_moment, witnessed_lower, witnessed_upper, now,\\s*counter_epoch, answer_replays,\\s*legal_erasure_bound,\\s*\\}\\);\\s*\\}"
       }
     },
     {

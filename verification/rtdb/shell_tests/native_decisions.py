@@ -394,6 +394,8 @@ class NativeDecisions(ShellCase):
              "GuardRows::Seek(None) => keys.extend(sought_keys(predicate, meta.visibility(&predicate.table.table_ref()))),",
              "GuardRows::Seek(None) => {},"),
             ("a retained adapter request bypasses fresh judgment",
+             "request.validate_canonical()?;", ""),
+            ("a retained adapter request bypasses fresh judgment",
              "return adapter_resolve::retry_adapter(view.cut, view.meta(), request, stored, adapter_receipt_retention)\n                    .map(Decision::Answer);", ""),
             ("adapter retry checks the slot before comparison and refuses an impossible miss",
              "check_slot(cut, adapter, &request.key).and_then", "Ok(()).and_then"),

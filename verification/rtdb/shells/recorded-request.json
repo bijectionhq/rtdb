@@ -102,7 +102,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "a decision's record is formed from its request and its own outcome": "let\\s+recorded\\s+=\\s+RecordedRequest::of_canonical\\(request,\\s+\\&input\\.canonical_request,\\s+Answered::of\\(batch\\.outcome\\(\\)\\)\\)\\?;[\\s\\S]*?request:\\s+Some\\(recorded\\),"
+        "a decision's record is formed from its request and its own outcome": "let\\s+recorded\\s+=\\s+RecordedRequest::of_adapter_with_commitments\\(request,\\s+Answered::of\\(batch\\.outcome\\(\\)\\),\\s+commitments\\)\\?;[\\s\\S]*?request:\\s+Some\\(recorded\\),"
       }
     },
     {
