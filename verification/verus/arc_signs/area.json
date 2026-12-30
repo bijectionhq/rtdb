@@ -42,8 +42,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/signs.rs",
-          "find": "ensures (s.turn)(x, z, y) == -(s.turn)(x, y, z),",
-          "replace": "ensures (s.turn)(x, z, y) == -(s.turn)(x, y, z), (s.turn)(x, y, z) != 0,"
+          "find": "    ensures (s.turn)(x, z, y) == -(s.turn)(x, y, z),\n",
+          "replace": "    ensures (s.turn)(x, z, y) == -(s.turn)(x, y, z), (s.turn)(x, y, z) != 0,\n"
         }
       ],
       "expect": [
@@ -59,8 +59,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/signs.rs",
-          "find": "(s.turn)(d, a, c) == (s.turn)(c, d, a),",
-          "replace": "(s.turn)(d, a, c) == (s.turn)(c, d, a), (s.turn)(c, d, a) != 0,"
+          "find": "        (s.turn)(d, a, c) == (s.turn)(c, d, a),\n",
+          "replace": "        (s.turn)(d, a, c) == (s.turn)(c, d, a), (s.turn)(c, d, a) != 0,\n"
         }
       ],
       "expect": [
@@ -111,8 +111,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/point.rs",
-          "find": "Self { approx: v, exact: None, filtered: true } }",
-          "replace": "Self { approx: v, exact: None, filtered: false } }"
+          "find": "    pub(crate) fn vertex(v: Vector) -> Self { Self { approx: v, exact: None, filtered: true } }\n",
+          "replace": "    pub(crate) fn vertex(v: Vector) -> Self { Self { approx: v, exact: None, filtered: false } }\n"
         }
       ],
       "expect": [
@@ -128,8 +128,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/point.rs",
-          "find": "fn count(&self) -> usize { self.0.len() }",
-          "replace": "fn count(&self) -> usize { 0 }"
+          "find": "    fn count(&self) -> usize { self.0.len() }\n",
+          "replace": "    fn count(&self) -> usize { 0 }\n"
         }
       ],
       "expect": [
@@ -145,8 +145,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/point.rs",
-          "find": "Point::vertex(self.0[i])",
-          "replace": "Point::vertex(self.0[0])"
+          "find": "    fn corner(&self, i: usize) -> Point<X> { Point::vertex(self.0[i]) }\n",
+          "replace": "    fn corner(&self, i: usize) -> Point<X> { Point::vertex(self.0[0]) }\n"
         }
       ],
       "expect": [
@@ -196,8 +196,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/signs.rs",
-          "find": "        return Ok((state, 0));\n    }\n    let (state, ab) = (by.same)(state, a, b)?;",
-          "replace": "        return Ok((state, 1));\n    }\n    let (state, ab) = (by.same)(state, a, b)?;"
+          "find": "    let (state, bd) = (by.same)(state, b, d)?;\n    if bd {\n        return Ok((state, 0));\n    }\n",
+          "replace": "    let (state, bd) = (by.same)(state, b, d)?;\n    if bd {\n        return Ok((state, 1));\n    }\n"
         }
       ],
       "expect": [
@@ -213,8 +213,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/signs.rs",
-          "find": "if aoc > 0 {",
-          "replace": "if aoc >= 0 {"
+          "find": "    if aoc > 0 {\n        count += 1;\n    }\n",
+          "replace": "    if aoc >= 0 {\n        count += 1;\n    }\n"
         }
       ],
       "expect": [
@@ -230,8 +230,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/signs.rs",
-          "find": "        if bd {\n            return Ok((state, true));",
-          "replace": "        if bd {\n            return Ok((state, false));"
+          "find": "        let (state, bd) = (by.same)(state, b, d)?;\n        if bd {\n            return Ok((state, true));\n        }\n",
+          "replace": "        let (state, bd) = (by.same)(state, b, d)?;\n        if bd {\n            return Ok((state, false));\n        }\n"
         }
       ],
       "expect": [
@@ -247,8 +247,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/signs.rs",
-          "find": "ordered_ccw(&fixed, d, a, b, state, by)",
-          "replace": "ordered_ccw(&fixed, a, d, b, state, by)"
+          "find": "        let out = ordered_ccw(&fixed, d, a, b, state, by);\n",
+          "replace": "        let out = ordered_ccw(&fixed, a, d, b, state, by);\n"
         }
       ],
       "expect": [
@@ -332,8 +332,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/signs.rs",
-          "find": "if sa == sd && sb == sc && sa != sb {",
-          "replace": "if sa != sb && sc != sd {"
+          "find": "    if sa == sd && sb == sc && sa != sb {\n",
+          "replace": "    if sa != sb && sc != sd {\n"
         }
       ],
       "expect": [
@@ -400,8 +400,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/arcs/signs.rs",
-          "find": "if opposed { 2 } else { 1 }",
-          "replace": "if opposed { 1 } else { 2 }"
+          "find": "    let i: usize = if opposed { 2 } else { 1 };\n",
+          "replace": "    let i: usize = if opposed { 1 } else { 2 };\n"
         }
       ],
       "expect": [

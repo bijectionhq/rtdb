@@ -30,8 +30,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/predicates/latitudes.rs",
-          "find": "        (Ordering::Greater, _) | (_, Ordering::Greater) => Ordering::Greater,\n        (Ordering::Equal",
-          "replace": "        (Ordering::Greater, Ordering::Greater) => Ordering::Greater,\n        (Ordering::Less, _) | (_, Ordering::Less) => Ordering::Less,\n        (Ordering::Equal"
+          "find": "        (Ordering::Greater, _) | (_, Ordering::Greater) => Ordering::Greater,\n        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,\n",
+          "replace": "        (Ordering::Greater, Ordering::Greater) => Ordering::Greater,\n        (Ordering::Less, _) | (_, Ordering::Less) => Ordering::Less,\n        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,\n"
         }
       ],
       "expect": [
@@ -47,8 +47,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/predicates/latitudes.rs",
-          "find": "        (Ordering::Less, _) | (_, Ordering::Less) => Ordering::Less,\n        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,",
-          "replace": "        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,\n        (Ordering::Less, _) | (_, Ordering::Less) => Ordering::Less,"
+          "find": "        (Ordering::Less, _) | (_, Ordering::Less) => Ordering::Less,\n        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,\n",
+          "replace": "        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,\n        (Ordering::Less, _) | (_, Ordering::Less) => Ordering::Less,\n"
         }
       ],
       "expect": [
@@ -64,8 +64,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/predicates/latitudes.rs",
-          "find": "    !matches!(highest, Ordering::Less) && !matches!(lowest, Ordering::Greater)",
-          "replace": "    matches!(highest, Ordering::Greater) && !matches!(lowest, Ordering::Greater)"
+          "find": "    !matches!(highest, Ordering::Less) && !matches!(lowest, Ordering::Greater)\n",
+          "replace": "    matches!(highest, Ordering::Greater) && !matches!(lowest, Ordering::Greater)\n"
         }
       ],
       "expect": [
@@ -81,8 +81,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/predicates/latitudes.rs",
-          "find": "    !matches!(lowest, Ordering::Less) && !matches!(highest, Ordering::Greater)",
-          "replace": "    !matches!(lowest, Ordering::Less)"
+          "find": "    !matches!(lowest, Ordering::Less) && !matches!(highest, Ordering::Greater)\n",
+          "replace": "    !matches!(lowest, Ordering::Less)\n"
         }
       ],
       "expect": [
@@ -98,8 +98,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/predicates/latitudes.rs",
-          "find": "    if at_most(POLE, high) && at_most(POLE, north) || at_most(low, pole) && at_most(south, pole) {",
-          "replace": "    if at_most(low, pole) && at_most(south, pole) {"
+          "find": "    if at_most(POLE, high) && at_most(POLE, north) || at_most(low, pole) && at_most(south, pole) {\n",
+          "replace": "    if at_most(low, pole) && at_most(south, pole) {\n"
         }
       ],
       "expect": [
@@ -115,8 +115,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/predicates/latitudes.rs",
-          "find": " && at_most(south, to) && at_most(to, north)\n",
-          "replace": " && at_most(south, to)\n"
+          "find": "    (abreast || only_a_pole) && at_most(south, from) && at_most(from, north) && at_most(south, to) && at_most(to, north)\n",
+          "replace": "    (abreast || only_a_pole) && at_most(south, from) && at_most(from, north) && at_most(south, to)\n"
         }
       ],
       "expect": [
@@ -132,8 +132,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/predicates/latitudes.rs",
-          "find": "    let out = at_most(west, first) && at_most(HALF_TURN, east);",
-          "replace": "    let out = false;"
+          "find": "    let out = at_most(west, first) && at_most(HALF_TURN, east);\n",
+          "replace": "    let out = false;\n"
         }
       ],
       "expect": [
@@ -166,8 +166,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/predicates/latitudes.rs",
-          "find": "!at_most(to, from) || eastward < 0 && !at_most(from, to)",
-          "replace": "!at_most(to, from)"
+          "find": "    eastward > 0 && !at_most(to, from) || eastward < 0 && !at_most(from, to)\n",
+          "replace": "    eastward > 0 && !at_most(to, from)\n"
         }
       ],
       "expect": [
@@ -183,8 +183,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/predicates/latitudes.rs",
-          "find": "(whole || has_north)",
-          "replace": "has_north"
+          "find": "    if !has_south && (whole || has_north) { out.push(LeftOut::Pole(pole)); }\n",
+          "replace": "    if !has_south && has_north { out.push(LeftOut::Pole(pole)); }\n"
         }
       ],
       "expect": [

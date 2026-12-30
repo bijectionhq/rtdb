@@ -21,8 +21,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/float.rs",
-          "find": "{ at_most(y, x) && !at_most(x, y) }",
-          "replace": "{ at_most(y, x) }"
+          "find": "pub(crate) fn is_above(x: f64, y: f64) -> bool { at_most(y, x) && !at_most(x, y) }\n",
+          "replace": "pub(crate) fn is_above(x: f64, y: f64) -> bool { at_most(y, x) }\n"
         }
       ],
       "expect": [
@@ -38,8 +38,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/faces.rs",
-          "find": "{ if is_above(0.0, x) { lowered(0.0, x) } else { x } }",
-          "replace": "{ x }"
+          "find": "fn without_sign(x: f64) -> f64 { if is_above(0.0, x) { lowered(0.0, x) } else { x } }\n",
+          "replace": "fn without_sign(x: f64) -> f64 { x }\n"
         }
       ],
       "expect": [
@@ -55,8 +55,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/faces.rs",
-          "find": "    } else if is_above(m[1], m[2]) {",
-          "replace": "    } else if is_above(m[1], m[0]) {"
+          "find": "    } else if is_above(m[1], m[2]) {\n        1\n",
+          "replace": "    } else if is_above(m[1], m[0]) {\n        1\n"
         }
       ],
       "expect": [
@@ -72,8 +72,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/faces.rs",
-          "find": "    if is_above(0.0, v[axis]) {",
-          "replace": "    if is_above(v[axis], 0.0) {"
+          "find": "    if is_above(0.0, v[axis]) { axis as u8 + 3 } else { axis as u8 }\n",
+          "replace": "    if is_above(v[axis], 0.0) { axis as u8 + 3 } else { axis as u8 }\n"
         }
       ],
       "expect": [

@@ -40,12 +40,12 @@
   "controls": {
     "walk_returns_transposed_square": {
       "defect": "Transpose the coordinates recovered from a Hilbert walk.",
-      "mutate": [{"file": "datum/geometry/src/cells/curve.rs", "find": "square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, i, j),", "replace": "square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, i, j), square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, j, i),"}],
+      "mutate": [{"file": "datum/geometry/src/cells/curve.rs", "find": "        square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, i, j),\n", "replace": "        square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, i, j), square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, j, i),\n"}],
       "expect": [{"file": "datum/geometry/src/cells/curve.rs", "function": "there_and_back", "category": "postcondition not satisfied"}]
     },
     "grid_step_drops_two_bits": {
       "defect": "Quarter a coordinate on a single step up the grid.",
-      "mutate": [{"file": "datum/geometry/src/cells/curve.rs", "find": "ensures i >> add(k, 1) == (i >> k) / 2,", "replace": "ensures i >> add(k, 1) == (i >> k) / 2, i >> add(k, 1) == (i >> k) / 4,"}],
+      "mutate": [{"file": "datum/geometry/src/cells/curve.rs", "find": "    ensures i >> add(k, 1) == (i >> k) / 2, (i >> k) & 1 == (i >> k) % 2,\n", "replace": "    ensures i >> add(k, 1) == (i >> k) / 2, i >> add(k, 1) == (i >> k) / 4, (i >> k) & 1 == (i >> k) % 2,\n"}],
       "expect": [{"file": "datum/geometry/src/cells/curve.rs", "function": "halved", "category": "postcondition not satisfied"}]
     },
     "leaf_reports_parent_level": {
@@ -80,12 +80,12 @@
     },
     "charge_for_only_the_last_cell": {
       "defect": "The charge for a prefix of the cover disappears at the next cell.",
-      "mutate": [{"file":"datum/geometry/src/cells/curve.rs","find":"total += level as usize;","replace":"total = level as usize;"}],
+      "mutate": [{"file":"datum/geometry/src/cells/curve.rs","find":"        total += level as usize;\n","replace":"        total = level as usize;\n"}],
       "expect": [{"file":"datum/geometry/src/cells/curve.rs","function":"ancestor_work","category":"invariant not satisfied at end of loop body"}]
     },
     "repeat_the_first_cell_level": {
       "defect": "The depth of the first cell is billed again for every later cell.",
-      "mutate": [{"file":"datum/geometry/src/cells/curve.rs","find":"let level = cover[at].level();","replace":"let level = cover[0].level();"}],
+      "mutate": [{"file":"datum/geometry/src/cells/curve.rs","find":"        let level = cover[at].level();\n","replace":"        let level = cover[0].level();\n"}],
       "expect": [{"file":"datum/geometry/src/cells/curve.rs","function":"ancestor_work","category":"assertion failed"}]
     },
     "one_charge_for_a_repeated_cell": {
@@ -98,8 +98,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/curve.rs",
-          "find": "const STEPS: u64 = 0x361e_9cb4;",
-          "replace": "const STEPS: u64 = 0x361e_9cb0;"
+          "find": "const STEPS: u64 = 0x361e_9cb4;\n",
+          "replace": "const STEPS: u64 = 0x361e_9cb0;\n"
         }
       ],
       "expect": [
@@ -120,8 +120,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/curve.rs",
-          "find": "            orientation = orientation ^ entry(TURNS, 0, step);\n            position = 4 * position + step;",
-          "replace": "            position = 4 * position + step;"
+          "find": "            orientation = orientation ^ entry(TURNS, 0, step);\n            position = 4 * position + step;\n",
+          "replace": "            position = 4 * position + step;\n"
         }
       ],
       "expect": [
@@ -137,8 +137,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/curve.rs",
-          "find": "            i = 2 * i + quadrant / 2;\n            j = 2 * j + quadrant % 2;",
-          "replace": "            i = 2 * i + quadrant % 2;\n            j = 2 * j + quadrant / 2;"
+          "find": "            i = 2 * i + quadrant / 2;\n            j = 2 * j + quadrant % 2;\n",
+          "replace": "            i = 2 * i + quadrant % 2;\n            j = 2 * j + quadrant / 2;\n"
         }
       ],
       "expect": [
@@ -188,8 +188,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/curve.rs",
-          "find": "        quadrant_of(0, 0) == 0 && quadrant_of(0, 1) == 1 && quadrant_of(0, 2) == 3 && quadrant_of(0, 3) == 2,",
-          "replace": "        quadrant_of(0, 0) == 0 && quadrant_of(0, 1) == 2 && quadrant_of(0, 2) == 3 && quadrant_of(0, 3) == 1,"
+          "find": "        quadrant_of(0, 0) == 0 && quadrant_of(0, 1) == 1 && quadrant_of(0, 2) == 3 && quadrant_of(0, 3) == 2,\n",
+          "replace": "        quadrant_of(0, 0) == 0 && quadrant_of(0, 1) == 2 && quadrant_of(0, 2) == 3 && quadrant_of(0, 3) == 1,\n"
         }
       ],
       "expect": [
@@ -205,8 +205,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/curve.rs",
-          "find": "        if bit & 0x0055_5555_5555_5555 == bit { Some(Self::of(raw)) } else { None }",
-          "replace": "        if bit & 0x007f_ffff_ffff_ffff == bit { Some(Self::of(raw)) } else { None }"
+          "find": "        if bit & 0x0055_5555_5555_5555 == bit { Some(Self::of(raw)) } else { None }\n",
+          "replace": "        if bit & 0x007f_ffff_ffff_ffff == bit { Some(Self::of(raw)) } else { None }\n"
         }
       ],
       "expect": [
@@ -222,8 +222,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/curve.rs",
-          "find": "raw >= 0x0300_0000_0000_0000 {",
-          "replace": "raw >= 0x0380_0000_0000_0000 {"
+          "find": "        if raw == 0 || raw >= 0x0300_0000_0000_0000 { return None; }\n",
+          "replace": "        if raw == 0 || raw >= 0x0380_0000_0000_0000 { return None; }\n"
         }
       ],
       "expect": [
@@ -239,8 +239,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/curve.rs",
-          "find": "        (raw >> POS_BITS) as u8",
-          "replace": "        (raw >> (POS_BITS - 1)) as u8"
+          "find": "        (raw >> POS_BITS) as u8\n",
+          "replace": "        (raw >> (POS_BITS - 1)) as u8\n"
         }
       ],
       "expect": [
@@ -256,8 +256,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/curve.rs",
-          "find": "        MAX_LEVEL - bit.trailing_zeros() / 2",
-          "replace": "        MAX_LEVEL - bit.trailing_zeros() / 3"
+          "find": "        MAX_LEVEL - bit.trailing_zeros() / 2\n",
+          "replace": "        MAX_LEVEL - bit.trailing_zeros() / 3\n"
         }
       ],
       "expect": [
@@ -273,8 +273,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/curve.rs",
-          "find": "        let up = (raw & !(bit - 1)) | bit;",
-          "replace": "        let up = raw | bit;"
+          "find": "        let up = (raw & !(bit - 1)) | bit;\n",
+          "replace": "        let up = raw | bit;\n"
         }
       ],
       "expect": [
@@ -290,8 +290,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/curve.rs",
-          "find": "    let up = 27 - around.1 as u64;",
-          "replace": "    let up = 27u64;"
+          "find": "    let up = 27 - around.1 as u64;\n",
+          "replace": "    let up = 27u64;\n"
         }
       ],
       "expect": [
@@ -341,8 +341,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/id.rs",
-          "find": "-> Self { Self(raw) }",
-          "replace": "-> Self { Self(raw ^ 1) }"
+          "find": "    pub(super) fn of(raw: u64) -> Self { Self(raw) }\n",
+          "replace": "    pub(super) fn of(raw: u64) -> Self { Self(raw ^ 1) }\n"
         }
       ],
       "expect": [
@@ -358,8 +358,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/curve.rs",
-          "find": "fn face_ij(self) -> (u8, u32, u32, u32) {\n",
-          "replace": "fn face_ij(self) -> (u8, u32, u32, u32) {\n    return (0, 0, 0, 0);\n"
+          "find": "    pub fn face_ij(self) -> (u8, u32, u32, u32) {\n",
+          "replace": "    pub fn face_ij(self) -> (u8, u32, u32, u32) {\n        return (0, 0, 0, 0);\n"
         }
       ],
       "expect": [
@@ -375,8 +375,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/cells/curve.rs",
-          "find": "fn from_face_ij(face: u8, i: u32, j: u32) -> Self {\n",
-          "replace": "fn from_face_ij(face: u8, i: u32, j: u32) -> Self {\n    return Self::of(1);\n"
+          "find": "    pub fn from_face_ij(face: u8, i: u32, j: u32) -> Self {\n",
+          "replace": "    pub fn from_face_ij(face: u8, i: u32, j: u32) -> Self {\n        return Self::of(1);\n"
         }
       ],
       "expect": [

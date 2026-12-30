@@ -4792,8 +4792,8 @@
     "a_full_component_budget_is_exceeded": {
       "function": "bijection_geometry::admission_step::collection_step",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "    let nc = if components > usize::MAX - add_components { usize::MAX } else { components + add_components };\n    if nc > max_components {\n        return Err(0);\n    }\n",
-      "replace": "    let nc = if components > usize::MAX - add_components { usize::MAX } else { components + add_components };\n    if nc >= max_components {\n        return Err(0);\n    }\n",
+      "find": "    if nc > max_components {\n        return Err(0);\n    }\n",
+      "replace": "    if nc >= max_components {\n        return Err(0);\n    }\n",
       "defect": "Refuses a collection that uses exactly its components."
     },
     "a_larger_declaration_never_contains_another": {
@@ -5541,8 +5541,8 @@
     "a_range_begins_at_the_cell": {
       "function": "bijection_geometry::cells::id::CellId::range",
       "file": "datum/geometry/src/cells/id.rs",
-      "find": "        let below = self.lsb() - 1;\n        (self.0 - below, self.0 + below)\n    }\n",
-      "replace": "        let below = self.lsb() - 1;\n        (self.0, self.0 + below)\n    }\n",
+      "find": "        (self.0 - below, self.0 + below)\n",
+      "replace": "        (self.0, self.0 + below)\n",
       "defect": "Leaves out the leaves before the middle of a cell."
     },
     "a_cell_contains_what_comes_after": {
@@ -5660,8 +5660,8 @@
     "a_way_west_is_not_turned_on": {
       "function": "bijection_geometry::predicates::latitudes::shorter_way",
       "file": "datum/geometry/src/predicates/latitudes.rs",
-      "find": "    if at_most(HALF_TURN, apart) && !at_most(apart, HALF_TURN) {\n        lowered(to, TURN)\n    } else if at_most(apart, back) && !at_most(back, apart) {\n        raised(to, TURN)\n    } else {\n        to\n    }\n",
-      "replace": "    if at_most(HALF_TURN, apart) && !at_most(apart, HALF_TURN) {\n        lowered(to, TURN)\n    } else if at_most(apart, back) && !at_most(back, apart) {\n        to\n    } else {\n        to\n    }\n",
+      "find": "    } else if at_most(apart, back) && !at_most(back, apart) {\n        raised(to, TURN)\n",
+      "replace": "    } else if at_most(apart, back) && !at_most(back, apart) {\n        to\n",
       "defect": "Leaves the far end as written where the shorter way goes east past 180."
     },
     "no_edge_goes_east": {
@@ -5681,8 +5681,8 @@
     "a_side_ends_where_it_begins": {
       "function": "bijection_geometry::predicates::places::along_a_meridian",
       "file": "datum/geometry/src/predicates/places.rs",
-      "find": "    let mut out = Vec::new();\n    out.push(from);\n    if at_most(from, south) && at_most(POLE, to) || at_most(to, south) && at_most(POLE, from) {\n        out.push(0.0);\n    }\n    out.push(to);\n    out\n}\n",
-      "replace": "    let mut out = Vec::new();\n    out.push(from);\n    if at_most(from, south) && at_most(POLE, to) || at_most(to, south) && at_most(POLE, from) {\n        out.push(0.0);\n    }\n    out.push(from);\n    out\n}\n",
+      "find": "    out.push(to);\n    out\n",
+      "replace": "    out.push(from);\n    out\n",
       "defect": "Draws a side along a meridian back to where it begins."
     },
     "a_distance_is_judged_without_its_slack": {

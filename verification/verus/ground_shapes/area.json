@@ -51,8 +51,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "2 if rises => (Some((first, last)), None),",
-          "replace": "2 => (Some((first, last)), None),"
+          "find": "        2 if rises => (Some((first, last)), None),\n",
+          "replace": "        2 => (Some((first, last)), None),\n"
         }
       ],
       "expect": [
@@ -68,8 +68,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "1 => (Some((first, poles.1)), Some((poles.0, first))),",
-          "replace": "1 => (Some((first, poles.1)), None),"
+          "find": "        1 => (Some((first, poles.1)), Some((poles.0, first))),\n",
+          "replace": "        1 => (Some((first, poles.1)), None),\n"
         }
       ],
       "expect": [
@@ -85,8 +85,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "    south || north\n}",
-          "replace": "    south && north\n}"
+          "find": "    south || north\n",
+          "replace": "    south && north\n"
         }
       ],
       "expect": [
@@ -102,8 +102,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "vertices.saturating_add(edges.saturating_mul(2))",
-          "replace": "vertices.saturating_add(edges)"
+          "find": "    vertices.saturating_add(edges.saturating_mul(2))\n",
+          "replace": "    vertices.saturating_add(edges)\n"
         }
       ],
       "expect": [
@@ -119,8 +119,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "if crosses { ((west, positive), Some((negative, east))) }",
-          "replace": "if crosses { ((west, positive), None) }"
+          "find": "    if crosses { ((west, positive), Some((negative, east))) } else { ((west, east), None) }\n",
+          "replace": "    if crosses { ((west, positive), None) } else { ((west, east), None) }\n"
         }
       ],
       "expect": [
@@ -136,8 +136,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "if full_turn || !at_seam { endpoint }",
-          "replace": "if !at_seam { endpoint }"
+          "find": "    if full_turn || !at_seam { endpoint } else { observed }\n",
+          "replace": "    if !at_seam { endpoint } else { observed }\n"
         }
       ],
       "expect": [
@@ -153,8 +153,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/hull_step.rs",
-          "find": "2 if !area =>",
-          "replace": "2 =>"
+          "find": "        2 if !area => Support::Segment,\n",
+          "replace": "        2 => Support::Segment,\n"
         }
       ],
       "expect": [
@@ -170,8 +170,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/hull_step.rs",
-          "find": "{ turn > 0 }",
-          "replace": "{ turn >= 0 }"
+          "find": "pub(crate) fn keeps_middle(turn: i8) -> bool { turn > 0 }\n",
+          "replace": "pub(crate) fn keeps_middle(turn: i8) -> bool { turn >= 0 }\n"
         }
       ],
       "expect": [
@@ -187,8 +187,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/hull_step.rs",
-          "find": "{ finite && !behind }",
-          "replace": "{ finite }"
+          "find": "pub(crate) fn is_in_front(finite: bool, behind: bool) -> bool { finite && !behind }\n",
+          "replace": "pub(crate) fn is_in_front(finite: bool, behind: bool) -> bool { finite }\n"
         }
       ],
       "expect": [
@@ -204,8 +204,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "if other_empty {\n        Merge::Keep",
-          "replace": "if other_empty {\n        Merge::Take"
+          "find": "    if other_empty {\n        Merge::Keep\n",
+          "replace": "    if other_empty {\n        Merge::Take\n"
         }
       ],
       "expect": [
@@ -221,8 +221,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "spans == 0 {\n        Longitudes::Pole",
-          "replace": "spans == 0 {\n        Longitudes::Every"
+          "find": "    } else if spans == 0 {\n        Longitudes::Pole\n",
+          "replace": "    } else if spans == 0 {\n        Longitudes::Every\n"
         }
       ],
       "expect": [
@@ -238,8 +238,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "2 if west && hole_east && rises",
-          "replace": "2 if west && rises"
+          "find": "        2 if west && hole_east && rises => DrawnBand::Between,\n",
+          "replace": "        2 if west && rises => DrawnBand::Between,\n"
         }
       ],
       "expect": [
@@ -255,8 +255,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "{ !pole && !full_turn }",
-          "replace": "{ !full_turn }"
+          "find": "pub(crate) fn widens(pole: bool, full_turn: bool) -> bool { !pole && !full_turn }\n",
+          "replace": "pub(crate) fn widens(pole: bool, full_turn: bool) -> bool { !full_turn }\n"
         }
       ],
       "expect": [
@@ -272,8 +272,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "{ pole && !told }",
-          "replace": "{ pole }"
+          "find": "pub(crate) fn names_pole(pole: bool, told: bool) -> bool { pole && !told }\n",
+          "replace": "pub(crate) fn names_pole(pole: bool, told: bool) -> bool { pole }\n"
         }
       ],
       "expect": [
@@ -289,8 +289,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "{ held && left }",
-          "replace": "{ held || left }"
+          "find": "pub(crate) fn still_holds(held: bool, left: bool) -> bool { held && left }\n",
+          "replace": "pub(crate) fn still_holds(held: bool, left: bool) -> bool { held || left }\n"
         }
       ],
       "expect": [
@@ -306,8 +306,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/line_step.rs",
-          "find": "at_most(0.0, x) && at_most(x, 1.0)",
-          "replace": "at_most(x, 1.0)"
+          "find": "pub(crate) fn is_fraction(x: f64) -> bool { at_most(0.0, x) && at_most(x, 1.0) }\n",
+          "replace": "pub(crate) fn is_fraction(x: f64) -> bool { at_most(x, 1.0) }\n"
         }
       ],
       "expect": [
@@ -323,8 +323,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/line_step.rs",
-          "find": "if at_most(1.0, t) { End::Last }",
-          "replace": "if is_above(t, 1.0) { End::Last }"
+          "find": "    if at_most(t, 0.0) { End::First } else if at_most(1.0, t) { End::Last } else { End::Between }\n",
+          "replace": "    if at_most(t, 0.0) { End::First } else if is_above(t, 1.0) { End::Last } else { End::Between }\n"
         }
       ],
       "expect": [
@@ -340,8 +340,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/line_step.rs",
-          "find": "at_most(target, next) && is_above(length, 0.0)",
-          "replace": "at_most(target, next)"
+          "find": "pub(crate) fn lies_on(target: f64, next: f64, length: f64) -> bool { at_most(target, next) && is_above(length, 0.0) }\n",
+          "replace": "pub(crate) fn lies_on(target: f64, next: f64, length: f64) -> bool { at_most(target, next) }\n"
         }
       ],
       "expect": [
@@ -357,8 +357,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/line_step.rs",
-          "find": "if is_above(held.0, next.0) { next }",
-          "replace": "if is_above(next.0, held.0) { next }"
+          "find": "    if is_above(held.0, next.0) { next } else { held }\n",
+          "replace": "    if is_above(next.0, held.0) { next } else { held }\n"
         }
       ],
       "expect": [
@@ -374,8 +374,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/line_step.rs",
-          "find": "{ exists && past_start && before_end }",
-          "replace": "{ exists && past_start }"
+          "find": "pub(crate) fn foot_counts(exists: bool, past_start: bool, before_end: bool) -> bool { exists && past_start && before_end }\n",
+          "replace": "pub(crate) fn foot_counts(exists: bool, past_start: bool, before_end: bool) -> bool { exists && past_start }\n"
         }
       ],
       "expect": [
@@ -391,8 +391,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/surface_step.rs",
-          "find": "at_most(end, level) && is_above(start, level)",
-          "replace": "at_most(end, level) && at_most(level, start)"
+          "find": "    } else if at_most(end, level) && is_above(start, level) {\n        Some(false)\n",
+          "replace": "    } else if at_most(end, level) && at_most(level, start) {\n        Some(false)\n"
         }
       ],
       "expect": [
@@ -408,8 +408,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/surface_step.rs",
-          "find": "Some(best) => is_above(width, best)",
-          "replace": "Some(best) => is_above(best, width)"
+          "find": "        Some(best) => is_above(width, best),\n",
+          "replace": "        Some(best) => is_above(best, width),\n"
         }
       ],
       "expect": [
@@ -425,8 +425,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/surface_step.rs",
-          "find": "(!geographic || on_earth)",
-          "replace": "(!geographic || !on_earth)"
+          "find": "pub(crate) fn is_place(finite: bool, geographic: bool, on_earth: bool) -> bool { finite && (!geographic || on_earth) }\n",
+          "replace": "pub(crate) fn is_place(finite: bool, geographic: bool, on_earth: bool) -> bool { finite && (!geographic || !on_earth) }\n"
         }
       ],
       "expect": [
@@ -442,8 +442,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/surface_step.rs",
-          "find": "if at == count - 1 { 0 }",
-          "replace": "if at == count - 1 { at }"
+          "find": "    (if at == 0 { count - 1 } else { at - 1 }, if at == count - 1 { 0 } else { at + 1 })\n",
+          "replace": "    (if at == 0 { count - 1 } else { at - 1 }, if at == count - 1 { at } else { at + 1 })\n"
         }
       ],
       "expect": [
@@ -459,8 +459,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/pattern_step.rs",
-          "find": "b'0' | b'1' | b'2')",
-          "replace": "b'0' | b'1' | b'2' | b'3')"
+          "find": "    matches!(symbol, b'*' | b'T' | b't' | b'F' | b'f' | b'0' | b'1' | b'2')\n",
+          "replace": "    matches!(symbol, b'*' | b'T' | b't' | b'F' | b'f' | b'0' | b'1' | b'2' | b'3')\n"
         }
       ],
       "expect": [
@@ -476,8 +476,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/pattern_step.rs",
-          "find": "b'T' | b't' => held != b'F'",
-          "replace": "b'T' | b't' => held == b'F'"
+          "find": "        b'T' | b't' => held != b'F',\n",
+          "replace": "        b'T' | b't' => held == b'F',\n"
         }
       ],
       "expect": [
@@ -510,8 +510,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "    if members == 2 { Some(poles) }",
-          "replace": "    if members >= 2 { Some(poles) }"
+          "find": "    if members == 2 { Some(poles) } else { None }\n",
+          "replace": "    if members >= 2 { Some(poles) } else { None }\n"
         }
       ],
       "expect": [
@@ -527,8 +527,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/extent_step.rs",
-          "find": "if polygons.len() == 1 { Some(&polygons[0]) }",
-          "replace": "if polygons.len() >= 1 { Some(&polygons[0]) }"
+          "find": "    if polygons.len() == 1 { Some(&polygons[0]) } else { None }\n",
+          "replace": "    if polygons.len() >= 1 { Some(&polygons[0]) } else { None }\n"
         }
       ],
       "expect": [

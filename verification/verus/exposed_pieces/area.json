@@ -21,7 +21,7 @@
   "controls": {
     "an_edge_beside_needs_an_area": {
       "defect": "Claim that a further edge is seen only beside an edge that has an area.",
-      "mutate": [{"file": "datum/geometry/src/topology/exposed.rs", "find": "        drawn_before(seen.push(other)) == (drawn_before(seen) || other.drawn),", "replace": "        drawn_before(seen.push(other)) == (drawn_before(seen) || other.drawn), own is Some,"}],
+      "mutate": [{"file": "datum/geometry/src/topology/exposed.rs", "find": "        drawn_before(seen.push(other)) == (drawn_before(seen) || other.drawn),\n", "replace": "        drawn_before(seen.push(other)) == (drawn_before(seen) || other.drawn), own is Some,\n"}],
       "expect": [{"file": "datum/geometry/src/topology/exposed.rs", "function": "one_more", "category": "postcondition not satisfied"}]
     },
     "an_edge_of_a_hole_has_its_area_on_the_left": {
@@ -29,8 +29,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/topology/exposed.rs",
-          "find": "right: matches!(own, Some(false)), drawn: false }",
-          "replace": "right: false, drawn: false }"
+          "find": "        Self { left: matches!(own, Some(true)), right: matches!(own, Some(false)), drawn: false }\n",
+          "replace": "        Self { left: matches!(own, Some(true)), right: false, drawn: false }\n"
         }
       ],
       "expect": [
@@ -46,8 +46,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/topology/exposed.rs",
-          "find": "            left: self.left || matches!(other.inside_left, Some(true)),",
-          "replace": "            left: matches!(other.inside_left, Some(true)),"
+          "find": "            left: self.left || matches!(other.inside_left, Some(true)),\n",
+          "replace": "            left: matches!(other.inside_left, Some(true)),\n"
         }
       ],
       "expect": [
@@ -63,8 +63,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/topology/exposed.rs",
-          "find": "{ !(self.drawn || self.left && self.right) }",
-          "replace": "{ !self.drawn }"
+          "find": "    pub(super) fn may_show(&self) -> bool { !(self.drawn || self.left && self.right) }\n",
+          "replace": "    pub(super) fn may_show(&self) -> bool { !self.drawn }\n"
         }
       ],
       "expect": [
@@ -80,8 +80,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/topology/exposed.rs",
-          "find": "matches!(place, Rel::Boundary) && !bounds_an_area",
-          "replace": "matches!(place, Rel::Boundary) && bounds_an_area"
+          "find": "    matches!(place, Rel::Inside) || matches!(place, Rel::Boundary) && !bounds_an_area\n",
+          "replace": "    matches!(place, Rel::Inside) || matches!(place, Rel::Boundary) && bounds_an_area\n"
         }
       ],
       "expect": [
