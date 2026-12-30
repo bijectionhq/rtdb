@@ -8,6 +8,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::plan_shape::adjacent_swap_keeps_multiset": "rust/crates/plan/src/plan_shape.rs",
+    "proof::plan_shape::filter_all_false": "rust/crates/plan/src/plan_shape.rs",
+    "proof::plan_shape::filter_concat_kept": "rust/crates/plan/src/plan_shape.rs",
+    "proof::rule_shapes::exprs_of_permutation": "rust/crates/plan/src/rule_shapes.rs",
     "proof::plan_shape::cheapest_first": "rust/crates/plan/src/plan_shape.rs",
     "proof::plan_shape::by_column": "rust/crates/plan/src/plan_shape.rs",
     "proof::rule_shapes::is_steady": "rust/crates/plan/src/rule_shapes.rs",
@@ -37,9 +41,9 @@
     "proof::rule_shapes::select_membership": "rust/crates/plan/src/rule_shapes.rs"
   },
   "controls": {
-    "a_swap_keeps_the_order": {
-      "defect": "Claim that a swap leaves the sequence as it was.",
-      "mutate": [{"file": "rust/crates/plan/src/plan_shape.rs", "find": "after.to_multiset() == before.to_multiset(),", "replace": "after.to_multiset() == before.to_multiset(), after == before,"}],
+    "swap_always_changes_order": {
+      "defect": "Require swapping equal adjacent entries to change the sequence.",
+      "mutate": [{"file": "rust/crates/plan/src/plan_shape.rs", "find": "        after.to_multiset() == before.to_multiset(),\n", "replace": "        after.to_multiset() == before.to_multiset(), after != before,\n"}],
       "expect": [{"file": "rust/crates/plan/src/plan_shape.rs", "function": "adjacent_swap_keeps_multiset", "category": "postcondition not satisfied"}]
     },
     "only_an_empty_list_filters_to_nothing": {

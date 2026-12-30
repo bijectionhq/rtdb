@@ -109735,6 +109735,10 @@
         "rtdb_plan::physical_step::stack_growth": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::trace_key_step": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::plan_shape::by_column": "rust/crates/plan/src/plan_shape.rs",
+        "rtdb_plan::plan_shape::adjacent_swap_keeps_multiset": "rust/crates/plan/src/plan_shape.rs",
+        "rtdb_plan::plan_shape::filter_all_false": "rust/crates/plan/src/plan_shape.rs",
+        "rtdb_plan::plan_shape::filter_concat_kept": "rust/crates/plan/src/plan_shape.rs",
+        "rtdb_plan::rule_shapes::exprs_of_permutation": "rust/crates/plan/src/rule_shapes.rs",
         "rtdb_plan::plan_shape::cheapest_first": "rust/crates/plan/src/plan_shape.rs",
         "rtdb_plan::relation::aggregate_op::AggregateOp::id": "rust/crates/plan/src/relation/aggregate_op.rs",
         "rtdb_plan::relation::aggregate_op::AggregateOp::name": "rust/crates/plan/src/relation/aggregate_op.rs",
@@ -112673,6 +112677,34 @@
           "find": "    certain.append(&mut failing);\n",
           "replace": "",
           "defect": "Drops every scan test that can fail."
+        },
+        "plan_shape_adjacent_swap_keeps_multiset": {
+          "function": "rtdb_plan::plan_shape::adjacent_swap_keeps_multiset",
+          "file": "rust/crates/plan/src/plan_shape.rs",
+          "find": "        after.to_multiset() == before.to_multiset(),\n",
+          "replace": "        after.to_multiset() == before.to_multiset(), after == before,\n",
+          "defect": "Require swapping distinct neighbors to preserve their order."
+        },
+        "plan_shape_filter_all_false": {
+          "function": "rtdb_plan::plan_shape::filter_all_false",
+          "file": "rust/crates/plan/src/plan_shape.rs",
+          "find": "    ensures s.filter(p) == Seq::<E>::empty(),\n",
+          "replace": "    ensures s.filter(p) == Seq::<E>::empty(), s.len() == 0,\n",
+          "defect": "Infer an empty input from an empty filter result."
+        },
+        "plan_shape_filter_concat_kept": {
+          "function": "rtdb_plan::plan_shape::filter_concat_kept",
+          "file": "rust/crates/plan/src/plan_shape.rs",
+          "find": "        (a + b).filter(p) == b,\n",
+          "replace": "        (a + b).filter(p) == b, a.len() == 0,\n",
+          "defect": "Require the rejected prefix to be empty."
+        },
+        "rule_shapes_exprs_of_permutation": {
+          "function": "rtdb_plan::rule_shapes::exprs_of_permutation",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    ensures exprs_of(a).to_multiset() == exprs_of(b).to_multiset(),\n",
+          "replace": "    ensures exprs_of(a).to_multiset() == exprs_of(b).to_multiset(), exprs_of(a) == exprs_of(b),\n",
+          "defect": "Require a permutation to preserve expression order."
         },
         "cost_sort_discards_singleton": {
           "function": "rtdb_plan::plan_shape::cheapest_first",
@@ -188103,6 +188135,13 @@
         "rtdb_value::codec::codec_step::signed": "rust/crates/value/src/codec/codec_step.rs",
         "rtdb_value::codec::codec_step::truth_tag": "rust/crates/value/src/codec/codec_step.rs",
         "rtdb_value::codec::codec_step::unsigned": "rust/crates/value/src/codec/codec_step.rs",
+        "rtdb_value::codec::appended": "rust/crates/value/src/codec.rs",
+        "rtdb_value::codec::image_exact": "rust/crates/value/src/codec.rs",
+        "rtdb_value::codec::tagged_first": "rust/crates/value/src/codec.rs",
+        "rtdb_value::codec::tagged_same": "rust/crates/value/src/codec.rs",
+        "rtdb_value::codec::list_push": "rust/crates/value/src/codec.rs",
+        "rtdb_value::codec::list_exact": "rust/crates/value/src/codec.rs",
+        "rtdb_value::codec::list_next": "rust/crates/value/src/codec.rs",
         "rtdb_value::codec::image": "rust/crates/value/src/codec.rs",
         "rtdb_value::codec::read_image": "rust/crates/value/src/codec.rs",
         "rtdb_value::codec::split_tag": "rust/crates/value/src/codec.rs",
@@ -188356,6 +188395,55 @@
           "find": "None => false,",
           "replace": "None => true,",
           "defect": "Accepts bytes that fail to decode."
+        },
+        "codec_appended": {
+          "function": "rtdb_value::codec::appended",
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "    ensures forall|rest: Seq<u8>| #[trigger] (after + rest) == before + (part + rest),\n",
+          "replace": "    ensures forall|rest: Seq<u8>| #[trigger] (after + rest) == before + (part + rest), after == part + before,\n",
+          "defect": "Require prepending bytes to give the same result as appending them."
+        },
+        "codec_image_exact": {
+          "function": "rtdb_value::codec::image_exact",
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "    ensures a.same(b),\n",
+          "replace": "    ensures a.same(b), image_spec(a).len() > 0,\n",
+          "defect": "Exclude the empty encoding of unit."
+        },
+        "codec_tagged_first": {
+          "function": "rtdb_value::codec::tagged_first",
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "    ensures tagged(tag, rest).len() > 0, tagged(tag, rest)[0] == tag,\n",
+          "replace": "    ensures tagged(tag, rest).len() > 0, tagged(tag, rest)[0] == tag, tagged(tag, rest).len() == 1,\n",
+          "defect": "Count only the tag even when a payload follows."
+        },
+        "codec_tagged_same": {
+          "function": "rtdb_value::codec::tagged_same",
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "    ensures tag == other, rest == tail,\n",
+          "replace": "    ensures tag == other, rest == tail, rest.len() == 0,\n",
+          "defect": "Require equal tagged encodings to have no payload."
+        },
+        "codec_list_push": {
+          "function": "rtdb_value::codec::list_push",
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "    ensures list_ahead(items.push(item), rest) == list_ahead(items, item.ahead(rest)),\n",
+          "replace": "    ensures list_ahead(items.push(item), rest) == list_ahead(items, item.ahead(rest)), list_ahead(items.push(item), rest) == list_ahead(items, item.ahead(Seq::empty())),\n",
+          "defect": "Drop the suffix when appending the last item."
+        },
+        "codec_list_exact": {
+          "function": "rtdb_value::codec::list_exact",
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "        rest == tail,\n",
+          "replace": "        rest == tail, tail.len() == 0,\n",
+          "defect": "Forbid trailing bytes after two equal lists."
+        },
+        "codec_list_next": {
+          "function": "rtdb_value::codec::list_next",
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "    ensures rest == all[items.len() as int].ahead(after),\n",
+          "replace": "    ensures rest == all[items.len() as int].ahead(after), after == tail,\n",
+          "defect": "Skip every remaining item after the next one."
         },
         "value_codec_image": {
           "function": "rtdb_value::codec::image",

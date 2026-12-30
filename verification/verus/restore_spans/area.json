@@ -30,6 +30,8 @@
     "rust/crates/writer/src/pipeline/park.rs"
   ],
   "required_functions": {
+    "proof::chain::total_named_projects": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::chain::named_seq_matches": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::head_word::value_bytes32": "rust/crates/scalar/src/big_endian.rs",
     "proof::head_word::bytes_value32": "rust/crates/scalar/src/big_endian.rs",
     "proof::storage::coordinates": "verification/verus/restore_spans/storage.rs",

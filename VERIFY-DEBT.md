@@ -14369,3 +14369,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Left open: the trait lemmas `exact`, `splits` and `stands`, whose names repeat within a file, and the functions of `durable_roots/retained/selection.rs` and `writer_evidence/seal_admission.rs`, which no area or crate entry requires.
   - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `adapter_submit_judge`, `due_director`, `error_codes`, `feed_watch`, `flat_key`, `history_directory`, `join_order`, `key_leases`, `live_install`, `open_units`, `operator_evidence`, `page_chain`, `paging`, `reservation_book`, `retirement_names`, `row_chains`, `settled_run`, `time_order`, `timeline_tree`, `visible_slices`, `w19_c17_steps`, `w21_c07_steps`, `w27_c01_steps`, `w28_c01_steps`, `w37_c07_steps`, `window_rows`.
   - [ ] Verify `rust/crates/frame-evidence`, `rust/crates/fold-persisted` and `rust/crates/reclaim-ledger` in place, and run their 15 new controls.
+- [ ] **test(bindings) (2026-12-30)** Run the bindings gate and the baselines and controls for `canonical_codec`, `live_install`, `restore_spans` and `rule_shapes` with 23 newly required proofs.
+  Confirm the five new live installation controls and the equal-neighbor swap control fail their named postconditions.
+  Check the seven codec and four planner proofs and their controls in place.
+  Only `git diff --check` ran locally.

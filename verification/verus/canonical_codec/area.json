@@ -60,6 +60,13 @@
     "laws"
   ],
   "required_functions": {
+    "proof::codec::appended": "rust/crates/value/src/codec.rs",
+    "proof::codec::image_exact": "rust/crates/value/src/codec.rs",
+    "proof::codec::tagged_first": "rust/crates/value/src/codec.rs",
+    "proof::codec::tagged_same": "rust/crates/value/src/codec.rs",
+    "proof::codec::list_push": "rust/crates/value/src/codec.rs",
+    "proof::codec::list_exact": "rust/crates/value/src/codec.rs",
+    "proof::codec::list_next": "rust/crates/value/src/codec.rs",
     "proof::vector_declaration::valid": "rust/crates/format-keys/src/vector_index_spec/stored.rs",
     "proof::vector_declaration::write_checked": "rust/crates/format-keys/src/vector_index_spec/stored.rs",
     "proof::vector_declaration::read_checked": "rust/crates/format-keys/src/vector_index_spec/stored.rs",

@@ -21,6 +21,16 @@
     "rust/crates/fold-persisted/src/live/state/table.rs"
   ],
   "required_functions": {
+    "proof::install::ByTable::listed": "rust/crates/fold-persisted/src/live/install.rs",
+    "proof::install::written_push": "rust/crates/fold-persisted/src/live/install.rs",
+    "proof::install::rows_push": "rust/crates/fold-persisted/src/live/install.rs",
+    "proof::install::rows_grow": "rust/crates/fold-persisted/src/live/install.rs",
+    "proof::install::total_named_projects": "rust/crates/fold-persisted/src/live/install.rs",
+    "proof::relation::follows_at": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::total_batch_projects": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::laws::flat_push": "verification/verus/live_install/laws.rs",
+    "proof::laws::written_join": "verification/verus/live_install/laws.rs",
+    "proof::laws::flat_join": "verification/verus/live_install/laws.rs",
     "proof::install::ByTable::new": "rust/crates/fold-persisted/src/live/install.rs",
     "proof::install::ByTable::put": "rust/crates/fold-persisted/src/live/install.rs",
     "proof::install::ByTable::installed": "rust/crates/fold-persisted/src/live/install.rs",
@@ -61,6 +71,31 @@
       "defect": "Claim that no write holds a batch.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "find": "forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held) ==> held == model_of(batch)(*write),", "replace": "forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held) ==> held == model_of(batch)(*write), forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held) ==> held is None,"}],
       "expect": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "function": "total_batch_projects", "category": "postcondition not satisfied"}]
+    },
+    "projection_requires_a_table": {
+      "defect": "Require every write to name at least one table.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "find": "            forall|write: &S, list: Vec<(K, W)>| #[trigger] named.ensures((write,), list) ==> list@ == names_of_fn(named)(*write),\n", "replace": "            forall|write: &S, list: Vec<(K, W)>| #[trigger] named.ensures((write,), list) ==> list@ == names_of_fn(named)(*write),\n            forall|write: &S, list: Vec<(K, W)>| #[trigger] named.ensures((write,), list) ==> list@.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "function": "total_named_projects", "category": "postcondition not satisfied"}]
+    },
+    "projection_requires_a_batch": {
+      "defect": "Rule out writes whose batch projection returns None.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "find": "            forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held) ==> held == model_of(batch)(*write),\n", "replace": "            forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held) ==> held == model_of(batch)(*write),\n            forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held) ==> held is Some,\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "function": "total_batch_projects", "category": "postcondition not satisfied"}]
+    },
+    "new_rows_precede_older_rows": {
+      "defect": "Put the last write's rows before the earlier writes.",
+      "mutate": [{"file": "verification/verus/live_install/laws.rs", "find": "    ensures flat(writes.push(one), rows_of) == flat(writes, rows_of) + rows_of(one),\n", "replace": "    ensures flat(writes.push(one), rows_of) == flat(writes, rows_of) + rows_of(one),\n        flat(writes.push(one), rows_of) == rows_of(one) + flat(writes, rows_of),\n"}],
+      "expect": [{"file": "verification/verus/live_install/laws.rs", "function": "flat_push", "category": "postcondition not satisfied"}]
+    },
+    "groups_reverse_table_writes": {
+      "defect": "Reverse the two groups of writes to the selected table.",
+      "mutate": [{"file": "verification/verus/live_install/laws.rs", "find": "    ensures written(first + next, table) == written(first, table) + written(next, table),\n", "replace": "    ensures written(first + next, table) == written(first, table) + written(next, table),\n        written(first + next, table) == written(next, table) + written(first, table),\n"}],
+      "expect": [{"file": "verification/verus/live_install/laws.rs", "function": "written_join", "category": "postcondition not satisfied"}]
+    },
+    "second_group_loses_rows": {
+      "defect": "Drop the second group's rows when flattening two groups.",
+      "mutate": [{"file": "verification/verus/live_install/laws.rs", "find": "    ensures flat(first + next, rows_of) == flat(first, rows_of) + flat(next, rows_of),\n", "replace": "    ensures flat(first + next, rows_of) == flat(first, rows_of) + flat(next, rows_of),\n        flat(first + next, rows_of) == flat(first, rows_of),\n"}],
+      "expect": [{"file": "verification/verus/live_install/laws.rs", "function": "flat_join", "category": "postcondition not satisfied"}]
     },
     "a_group_lists_no_table": {
       "defect": "Claim that the writes of a group are listed under no table.",
