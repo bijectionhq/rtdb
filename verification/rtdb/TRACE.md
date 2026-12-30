@@ -856,7 +856,7 @@ The table says what is registered. A run record says what passed.
 | [`byte_budget`](../verus/byte_budget/area.json) | 31 | 38 | `rust/crates/budget/src/memory/overdraft.rs`, `rust/crates/budget/src/workspace/meter.rs` |
 | [`byte_difference`](../verus/byte_difference/area.json) | 1 | 3 | `rust/crates/scalar/src/byte_difference.rs` |
 | [`byte_fields`](../verus/byte_fields/area.json) | 24 | 26 | `rust/crates/domain/src/publication/header.rs`, `rust/crates/domain/src/rendezvous/prefix.rs`, `rust/crates/storage-encoding/src/field.rs` |
-| [`byte_keys`](../verus/byte_keys/area.json) | 15 | 5 | `rust/crates/scalar/src/byte_order_keys.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/scalar/src/lex_native.rs`, `rust/crates/scalar/src/lookup.rs` |
+| [`byte_keys`](../verus/byte_keys/area.json) | 16 | 17 | `rust/crates/scalar/src/byte_order_keys.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/scalar/src/lex_native.rs`, `rust/crates/scalar/src/lookup.rs` |
 | [`byte_reader`](../verus/byte_reader/area.json) | 30 | 31 | `rust/crates/storage-encoding/src/byte_reader.rs` |
 | [`byte_sum`](../verus/byte_sum/area.json) | 15 | 15 | `rust/crates/fold-persisted/src/head/sketches/read_bound.rs`, `rust/crates/fold-persisted/src/live/state/layout_step.rs`, `rust/crates/session/src/sql_preparation/charge_step.rs`, `rust/crates/storage-encoding/src/byte_sum.rs` |
 | [`cache_step`](../verus/cache_step/area.json) | 10 | 12 | `rust/crates/read-tiers/src/cache_step.rs` |

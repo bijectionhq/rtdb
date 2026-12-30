@@ -8,6 +8,7 @@
     "proof::lex::compare_at": "rust/crates/scalar/src/lex.rs",
     "proof::lex::order": "rust/crates/scalar/src/lex.rs",
     "proof::lex::transitive": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::compare": "rust/crates/scalar/src/lex.rs",
     "proof::lookup::at": "rust/crates/scalar/src/lookup.rs",
     "proof::byte_order_keys::two_byte_strings": "rust/crates/scalar/src/byte_order_keys.rs",
     "proof::byte_order_keys::three_byte_strings": "rust/crates/scalar/src/byte_order_keys.rs",
@@ -21,6 +22,66 @@
     "proof::laws::digests_are_ordered": "verification/verus/byte_keys/laws.rs"
   },
   "controls": {
+    "prefix_sorts_last": {
+      "defect": "Reverse the length comparison when one key is a prefix of the other.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "left.len().cmp(&right.len())", "replace": "right.len().cmp(&left.len())"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare", "category": "postcondition not satisfied"}]
+    },
+    "reverse_first_unequal_byte": {
+      "defect": "Compare the first differing bytes in reverse order.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "return left[i].cmp(&right[i]);", "replace": "return right[i].cmp(&left[i]);"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare", "category": "postcondition not satisfied"}]
+    },
+    "difference_requires_two_bytes": {
+      "defect": "Require a differing byte in both keys even when the shorter key ends first.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, b) == smaller(a, b, i),", "replace": "ensures before(a, b) == smaller(a, b, i), before(a, b) ==> i < a.len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "first_difference", "category": "postcondition not satisfied"}]
+    },
+    "shared_prefix_proves_equality": {
+      "defect": "Infer equality as soon as the shared prefix is nonempty.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "before(b, a) == (a != b && !before(a, b)),\n    decreases a.len() - i,", "replace": "before(b, a) == (a != b && !before(a, b)),\n        i > 0 ==> a == b,\n    decreases a.len() - i,"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare_at", "category": "postcondition not satisfied"}]
+    },
+    "shorter_always_first": {
+      "defect": "Give length priority over the first unequal byte.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures", "replace": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures a.len() < b.len() ==> before(a, b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "order", "category": "postcondition not satisfied"}]
+    },
+    "ordered_chain_never_shrinks": {
+      "defect": "Demand nondecreasing key lengths across a strictly increasing triple.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, c),\n{", "replace": "ensures before(a, c), a.len() <= c.len(),\n{"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "transitive", "category": "postcondition not satisfied"}]
+    },
+    "equal_width_means_equal_bytes": {
+      "defect": "Report equality for any two byte strings of equal width.",
+      "mutate": [{"file": "rust/crates/scalar/src/byte_order_keys.rs", "find": "byte_order(a, b) == Ordering::Equal <==> a == b,", "replace": "byte_order(a, b) == Ordering::Equal <==> a == b, a.len() == b.len() ==> byte_order(a, b) == Ordering::Equal,"}],
+      "expect": [{"file": "rust/crates/scalar/src/byte_order_keys.rs", "function": "two_byte_strings", "category": "postcondition not satisfied"}]
+    },
+    "ordered_triple_requires_different_widths": {
+      "defect": "Exclude strictly ordered triples of fixed-width keys.",
+      "mutate": [{"file": "rust/crates/scalar/src/byte_order_keys.rs", "find": "ensures byte_order(a, c) == Ordering::Less,", "replace": "ensures byte_order(a, c) == Ordering::Less, a.len() != c.len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/byte_order_keys.rs", "function": "three_byte_strings", "category": "postcondition not satisfied"}]
+    },
+    "byte_projection_identifies_the_whole_object": {
+      "defect": "Infer concrete key equality from equal projected bytes without an injectivity premise.",
+      "mutate": [{"file": "rust/crates/scalar/src/byte_order_keys.rs", "find": "        obeys_cmp::<K>(),", "replace": "        obeys_cmp::<K>(), obeys_cmp_concrete_eq::<K>(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/byte_order_keys.rs", "function": "lawful_by", "category": "postcondition not satisfied"}]
+    },
+    "array_order_requires_nonempty_keys": {
+      "defect": "Exclude zero-width arrays from the fixed-width ordering law.",
+      "mutate": [{"file": "rust/crates/scalar/src/byte_order_keys.rs", "find": "        obeys_cmp::<[u8; N]>(),", "replace": "        obeys_cmp::<[u8; N]>(), N > 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/byte_order_keys.rs", "function": "arrays_are_ordered", "category": "postcondition not satisfied"}]
+    },
+    "lookup_drops_hit": {
+      "defect": "Return a miss even when the map found a value.",
+      "mutate": [{"file": "rust/crates/scalar/src/lookup.rs", "find": "    found\n}", "replace": "    None\n}"}],
+      "expect": [{"file": "rust/crates/scalar/src/lookup.rs", "function": "at", "category": "postcondition not satisfied"}]
+    },
+    "epoch_orders_distinct_digests_as_equal": {
+      "defect": "Treat every digest in the same epoch as an equal key.",
+      "mutate": [{"file": "verification/verus/byte_keys/laws.rs", "find": "ensures obeys_cmp::<(u64, [u8; 32])>(),", "replace": "ensures obeys_cmp::<(u64, [u8; 32])>(), forall|a: (u64, [u8; 32]), b: (u64, [u8; 32])| a.0 == b.0 ==> #[trigger] a.cmp_spec(&b) == std::cmp::Ordering::Equal,"}],
+      "expect": [{"file": "verification/verus/byte_keys/laws.rs", "function": "an_epoch_with_a_digest_is_ordered", "category": "postcondition not satisfied"}]
+    },
     "lookup_can_miss_a_single_key": {
       "defect": "The lookup contract excludes false misses only when a map holds multiple keys.",
       "mutate": [
