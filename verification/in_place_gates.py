@@ -225,7 +225,14 @@ def gaps(root: Path, crate: str, library: str, entry: dict, *, area_root: Path |
             if (owner, name) in area:
                 matched.add((owner, name))
                 contracts.add(whole.binding(function))
-        contracts |= area - matched
+        for owner, name in area - matched:
+            if not owner and file in whole.inline:
+                hits = [at for at, word in enumerate(source.words)
+                        if word == "fn" and source.word(at + 1).removeprefix("r#") == name]
+                if len(hits) == 1:
+                    modules = [mod for start, end, mod in whole.inline[file] if start < hits[0] < end]
+                    name = "::".join([*modules, name])
+            contracts.add((owner, name))
         if not contracts and not (module and whole.opted_in(module)):
             continue
         whole_file = file not in entry.get("in_part", ())

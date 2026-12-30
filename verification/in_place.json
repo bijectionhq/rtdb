@@ -156498,8 +156498,8 @@
         "rust/crates/served/src/served.rs"
       ],
       "required": {
-        "rtdb_served::served::ledger::rows::index_obeys_cmp": "rust/crates/served/src/served/ledger/rows.rs",
-        "rtdb_served::served::ledger::rows::index_obeys_cmp_concrete_eq": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::index_order::index_obeys_cmp": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::index_order::index_obeys_cmp_concrete_eq": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::revoked": "rust/crates/served/src/served.rs",
         "rtdb_served::served::served_step::accepts_receipt": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::breaks::Breaks::begin": "rust/crates/served/src/served/breaks.rs",
@@ -156990,14 +156990,14 @@
           "defect": "Says that the refusal of a revoked position carries no message."
         },
         "ledger_index_breaks_its_order": {
-          "function": "rtdb_served::served::ledger::rows::index_obeys_cmp",
+          "function": "rtdb_served::served::ledger::rows::index_order::index_obeys_cmp",
           "file": "rust/crates/served/src/served/ledger/rows.rs",
           "find": "ensures #[trigger] obeys_cmp::<Index>(),",
           "replace": "ensures !(#[trigger] obeys_cmp::<Index>()),",
           "defect": "Claim that the ledger index does not obey its order."
         },
         "ledger_index_ties_are_not_identity": {
-          "function": "rtdb_served::served::ledger::rows::index_obeys_cmp_concrete_eq",
+          "function": "rtdb_served::served::ledger::rows::index_order::index_obeys_cmp_concrete_eq",
           "file": "rust/crates/served/src/served/ledger/rows.rs",
           "find": "ensures #[trigger] obeys_cmp_concrete_eq::<Index>(),",
           "replace": "ensures !(#[trigger] obeys_cmp_concrete_eq::<Index>()),",
