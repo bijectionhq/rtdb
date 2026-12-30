@@ -17,6 +17,8 @@
   "required_functions": {
     "proof::expression_step::occurrence_step": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::catalog_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::scalar_binding_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::unit_function_step": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::scalar_syntax": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::name_binding": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::quantified_test": "rust/crates/sql/src/expression/expression_step.rs",
@@ -83,6 +85,40 @@
     "proof::lowering_step::trunc_field_step": "rust/crates/sql/src/expression/lowering_step.rs"
   },
   "controls": {
+    "sql_invalid_treatment_uses_default": {
+      "defect": "Accept a null treatment on a written length unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "LengthUnit::InvalidTreatment => Err(reject()),",
+          "replace": "LengthUnit::InvalidTreatment => Ok(scalar),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "unit_function_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_written_unit_binds_as_default": {
+      "defect": "Claim that explicit units use ordinary argument binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "!(unit is Default) ==> call_ensures(bind, (unit, true), out),",
+          "replace": "!(unit is Default) ==> call_ensures(bind, (unit, false), out),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "scalar_binding_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "decode_failure_discards_named_put": {
       "defect": "Forget the latest named put when decoding the next write fails.",
       "mutate": [{"file": "verification/verus/w20_c04_steps/laws.rs", "find": "batch_step::retain_id(updated, Some(Err(error)))", "replace": "batch_step::retain_id::<T, E>(None, Some(Err(error)))"}],

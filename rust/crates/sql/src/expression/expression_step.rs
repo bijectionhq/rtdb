@@ -611,6 +611,71 @@ pub(super) enum ScalarRefusal { Aggregate, Modifier }
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum LengthUnit<T> { Default, Written(T), InvalidTreatment }
 
+/// Only calls without a written unit can resolve to catalog constants.
+/// A catalog refusal is also final.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        unit is Default ==> call_requires(lookup, ()),
+        unit is Default && call_ensures(lookup, (), None::<T>) ==> call_requires(bind, (unit, false)),
+        !(unit is Default) ==> call_requires(bind, (unit, true)),
+    ensures
+        unit is Default ==> call_ensures(lookup, (), Some(out))
+            || (call_ensures(lookup, (), None::<T>) && call_ensures(bind, (unit, false), out)),
+        !(unit is Default) ==> call_ensures(bind, (unit, true), out),
+))]
+pub(super) fn scalar_binding_step<U, T, C: FnOnce() -> Option<T>, B: FnOnce(LengthUnit<U>, bool) -> T>(
+    unit: LengthUnit<U>, lookup: C, bind: B,
+) -> T {
+    match unit {
+        LengthUnit::Default => match lookup() {
+            Some(answer) => answer,
+            None => bind(unit, false),
+        },
+        LengthUnit::Written(_) | LengthUnit::InvalidTreatment => bind(unit, true),
+    }
+}
+
+/// Resolve the length function only after all arguments have bound successfully.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        unit matches LengthUnit::Written(name) ==> call_requires(resolve, (name,)),
+        unit is InvalidTreatment ==> call_requires(reject, ()),
+    ensures match unit {
+        LengthUnit::Default => out == Ok::<S, E>(scalar),
+        LengthUnit::Written(name) => call_ensures(resolve, (name,), out),
+        LengthUnit::InvalidTreatment => out matches Err(error) && call_ensures(reject, (), error),
+    },
+))]
+pub(super) fn unit_function_step<U, S, E, F: FnOnce(U) -> Result<S, E>, R: FnOnce() -> E>(
+    unit: LengthUnit<U>, scalar: S, resolve: F, reject: R,
+) -> Result<S, E> {
+    match unit {
+        LengthUnit::Default => Ok(scalar),
+        LengthUnit::Written(name) => resolve(name),
+        LengthUnit::InvalidTreatment => Err(reject()),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn written_units_bypass_constants_and_defer_treatment_errors() {
+    use LengthUnit::{Default, InvalidTreatment, Written};
+    for answer in [Ok(1), Err(2)] {
+        assert_eq!(scalar_binding_step(Default::<u8>, || Some(answer), |_, _| panic!()), answer);
+    }
+    assert_eq!(scalar_binding_step(Default::<u8>, || None, |unit, explicit| (unit, explicit)), (Default, false));
+    for (unit, expected) in [(Written(3), Ok(3)), (InvalidTreatment, Err(4))] {
+        let answer = scalar_binding_step(unit, || panic!(), |unit, explicit| {
+            assert!(explicit);
+            unit_function_step(unit, 1, Ok, || 4)
+        });
+        assert_eq!(answer, expected);
+    }
+    assert_eq!(unit_function_step(Default::<u8>, 1, |_| panic!(), || 4), Ok(1));
+    assert_eq!(unit_function_step(Written(3), 1, Err, || panic!()), Err(3));
+    assert_eq!(unit_function_step(InvalidTreatment::<u8>, 1, |_| panic!(), || 4), Err(4));
+}
+
 /// Name and modifier refusals precede argument binding.
 /// A written unit suppresses constant lookup, but its treatment is checked after the arguments.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

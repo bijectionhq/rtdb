@@ -27893,12 +27893,12 @@ rust/crates/sql/src/expression.rs	regexp_replace_literal	shell	thin SQL planner/
 rust/crates/sql/src/expression.rs	reject_ambiguous_columns	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	reject_array_concat	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	relational_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	relational_sort_expr	shell	Uses the column selected by order_field_step or binds the relational expression and applies sort_flags.
+rust/crates/sql/src/expression.rs	relational_sort_expr	shell	Uses bound_or_step to retain the selected column or bind the expression, then applies sort_flags.
 rust/crates/sql/src/expression.rs	scalar_arguments	shell	Binds the slots chosen by scalar_inputs and bind_argument in source order. The scalar-trace law checks that argument_rule and argument_demand feed the actual expression before argument_suffix updates reachability.
 rust/crates/sql/src/expression.rs	scalar_literal	shell	Calls UUID cast, URI, keyword and duration decoders for typed literals
 rust/crates/sql/src/expression.rs	scalar_name	shell	Normalizes identifiers, passes the catalog lookup to call_name, renders the unknown-function error and invokes temporal and arity validation.
 rust/crates/sql/src/expression.rs	scalar_unit	shell	Projects aggregate and modifier facts into scalar_syntax and renders the selected diagnostic
-rust/crates/sql/src/expression.rs	scalar_value	shell	Checks catalog constants before binding arguments and resolves written length units after them
+rust/crates/sql/src/expression.rs	scalar_value	shell	Uses scalar_binding_step for catalog precedence and unit_function_step after binding the arguments.
 rust/crates/sql/src/expression.rs	series	shell	Appends the optional stride and endpoint flag selected by series_step before binding GenerateSeries
 rust/crates/sql/src/expression.rs	setting_call	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	setting_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

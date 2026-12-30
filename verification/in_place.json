@@ -164736,6 +164736,8 @@
         "rtdb_sql::expression::expression_step::quantifier": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::replacement": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::result_demand": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::scalar_binding_step": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::unit_function_step": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::scalar_syntax": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::sleep_answer": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::still_reaches": "rust/crates/sql/src/expression/expression_step.rs",
@@ -165800,6 +165802,20 @@
           "file": "rust/crates/sql/src/expression/call_step.rs",
           "find": "        id => id,",
           "replace": "        B::Extension(_) => B::Str,\n        id => id,"
+        },
+        "sql_written_unit_binds_as_default": {
+          "function": "rtdb_sql::expression::expression_step::scalar_binding_step",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "!(unit is Default) ==> call_ensures(bind, (unit, true), out),",
+          "replace": "!(unit is Default) ==> call_ensures(bind, (unit, false), out),",
+          "defect": "Claim that explicit units use ordinary argument binding."
+        },
+        "sql_invalid_treatment_uses_default": {
+          "function": "rtdb_sql::expression::expression_step::unit_function_step",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "LengthUnit::InvalidTreatment => Err(reject()),",
+          "replace": "LengthUnit::InvalidTreatment => Ok(scalar),",
+          "defect": "Accept a null treatment on a written length unit."
         },
         "sql_scalar_modifier_masks_aggregate": {
           "function": "rtdb_sql::expression::expression_step::scalar_syntax",

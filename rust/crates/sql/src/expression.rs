@@ -224,10 +224,7 @@ impl ExpressionBinder<'_, '_> {
         input: &mut Arc<Relation>,
         column: Option<Expr>,
     ) -> Result<SortExpr> {
-        let expr = match column {
-            Some(column) => column,
-            None => self.relational_expr(&order.expr, input, &Replacements::new())?,
-        };
+        let expr = step::bound_or_step(column, || self.relational_expr(&order.expr, input, &Replacements::new()))?;
         let (descending, nulls_first) = sql_step::sort_flags(order.descending, order.nulls_first);
         Ok(SortExpr { expr, descending, nulls_first })
     }
@@ -691,23 +688,19 @@ impl ExpressionBinder<'_, '_> {
         &mut self, fn_name: &ast::ObjectName, args: &[ast::CallArg], unit: step::LengthUnit<&ast::Ident>,
         input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
     ) -> Result<Expr> {
-        use step::LengthUnit;
-        let explicit = !matches!(unit, LengthUnit::Default);
-        if !explicit
-            && let Some(constant) = catalog_constant(&identifiers(fn_name), Some(args))?
-        {
-            return Ok(constant);
-        }
-        let scalar = scalar_name(fn_name, args)?;
-        let bound_args = self.scalar_arguments(
-            &scalar, args, explicit, input, replacements, demand,
-        )?;
-        let scalar = match unit {
-            LengthUnit::Default => scalar,
-            LengthUnit::Written(name) => ScalarName::Builtin(string_function(StringMeasure::Length(&name.value))?),
-            LengthUnit::InvalidTreatment => return Err(grammar_rejected("USING CHARACTERS/OCTETS with null treatment")),
-        };
-        self.finish_call(scalar, bound_args, input, demand)
+        step::scalar_binding_step(
+            unit, || catalog_constant(&identifiers(fn_name), Some(args)).transpose(),
+            |unit, explicit| {
+                let scalar = scalar_name(fn_name, args)?;
+                let bound_args = self.scalar_arguments(&scalar, args, explicit, input, replacements, demand)?;
+                let scalar = step::unit_function_step(
+                    unit, scalar,
+                    |name| string_function(StringMeasure::Length(&name.value)).map(ScalarName::Builtin),
+                    || grammar_rejected("USING CHARACTERS/OCTETS with null treatment"),
+                )?;
+                self.finish_call(scalar, bound_args, input, demand)
+            },
+        )
     }
 
     fn finish_call(
@@ -1274,6 +1267,7 @@ impl ScalarName {
 }
 
 /// Catalog-only calls have no additional SQL grammar restriction.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match check {
         None => out == Ok(()),
