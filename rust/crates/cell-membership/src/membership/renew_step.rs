@@ -139,8 +139,7 @@ pub open spec fn renews<T: Clone>(
 }
 
 /// Store-free mirror of `PresenceState` for Verus-verifiable pure transition steps (Pass C4).
-#[derive(Clone)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RenewState<T> {
     Starting,
@@ -150,8 +149,7 @@ pub enum RenewState<T> {
 }
 
 /// Disambiguated outcome of one conditional member write attempt (no async, no store types).
-#[derive(Clone)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RenewWriteOutcome<T> {
     /// Conditional write applied, yielding the new observed tag and expiry.

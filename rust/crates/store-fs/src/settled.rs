@@ -10,9 +10,8 @@
 use vstd::prelude::*;
 
 /// When a directory is synced for an answer.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum Step {
     /// The operation has changed nothing and stands for no change.
     Before,
@@ -45,7 +44,7 @@ pub(crate) enum Flush<E> {
 
 /// An answer that cannot be given.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Refused<E> {
     pub(crate) error: E,
     /// A change may stand all the same.
@@ -60,18 +59,16 @@ pub(crate) const DIGEST_BYTES: usize = 32;
 pub(crate) const METADATA_BYTES: usize = 48;
 
 /// Parsed Apple durability setting.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum SyncChoice {
     Full,
     Fsync,
 }
 
 /// Decision for one segment while inspecting a read path on fallback platforms.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum ReadPathStep {
     Reject,
     Descend,
@@ -79,9 +76,8 @@ pub(crate) enum ReadPathStep {
 }
 
 /// Decision for one segment while walking an inventory prefix.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum InventoryPathStep {
     Found,
     Absent,
