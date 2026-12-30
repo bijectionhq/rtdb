@@ -173129,6 +173129,18 @@
         "rtdb_storage_encoding::keyed::oracle::ordered_seed": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::ordered_transfer": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::ordered_guard": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::undo_guarded_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::ordered_undo": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::undo_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::undo_replies": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::undo_displacement": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::undo_map_probe": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::undo_member_probe": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::undo_map_extent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::undo_group_extent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::undo_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::undo_prefixes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::undo_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_after_max": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::borrowed_tag_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -183770,6 +183782,90 @@
           "find": "if guard_matches(rows, guard, expected) { Some((key, value)) }",
           "replace": "if guard_matches(rows, key, expected) { Some((key, value)) }",
           "defect": "Check the edited key instead of the guard."
+        },
+        "keyed_oracle_undo_guarded_edit_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_guarded_edit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "guarded_edit(map, set, key, installed, key, prior)",
+          "replace": "guarded_edit(map, set, key, prior, key, prior)",
+          "defect": "Check the displaced payload instead of the installed payload before undo."
+        },
+        "keyed_oracle_ordered_undo_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::ordered_undo",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "Some((prior, _)) if current == installed => Some(prior),",
+          "replace": "Some((prior, _)) if current == installed => Some(installed),",
+          "defect": "Keep the installed value instead of restoring the receipt."
+        },
+        "keyed_oracle_undo_slots_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_slots",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if accepted && installed == current { original } else { slot_edit(original, key, current) }",
+          "replace": "if accepted { original } else { slot_edit(original, key, current) }",
+          "defect": "Overwrite an intervening edit with the old snapshot."
+        },
+        "keyed_oracle_undo_replies_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_replies",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "replay_reply(installed, applied && prior == installed, again)",
+          "replace": "replay_reply(installed, applied, again)",
+          "defect": "Allow a repeated undo after the first one changed the payload."
+        },
+        "keyed_oracle_undo_displacement_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_displacement",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "Some((old, delta)) => displaced == Some(old) && changed == delta,",
+          "replace": "Some((old, delta)) => displaced == Some(old),",
+          "defect": "Ignore the index change bit on a successful undo."
+        },
+        "keyed_oracle_undo_map_probe_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_map_probe",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "read_value(ordered, probe) == expected && read_value(shared, probe) == expected",
+          "replace": "read_value(ordered, probe) == expected && read_value(shared, 0) == expected",
+          "defect": "Probe the persistent map at zero instead of the requested key."
+        },
+        "keyed_oracle_undo_member_probe_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_member_probe",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "persistent == expected.is_some() && payload == expected",
+          "replace": "persistent == expected.is_some() && payload.is_some() == expected.is_some()",
+          "defect": "Accept a different indexed payload with the same presence."
+        },
+        "keyed_oracle_undo_map_extent_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_map_extent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "slot_map_state(ordered, rows, sizes.0) && slot_map_state(shared, rows, sizes.1)",
+          "replace": "slot_map_state(ordered, rows, sizes.0) && slot_map_state(shared, rows, sizes.0)",
+          "defect": "Hide extra rows in the persistent map by using the standard map size."
+        },
+        "keyed_oracle_undo_group_extent_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_group_extent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "index_extent(local, shared, sizes, slot_count(odd_slots(rows)))",
+          "replace": "index_extent(local, shared, sizes, slot_count(rows))",
+          "defect": "Count even payloads in the restored group."
+        },
+        "keyed_oracle_undo_scan_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_scan",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "guarded_scan(indexed_first(rows, after, through), found, local) && shared == local",
+          "replace": "guarded_scan(indexed_first(rows, None, through), found, local) && shared == local",
+          "defect": "Restart a resumed scan below its exclusive lower bound."
+        },
+        "keyed_oracle_undo_prefixes_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_prefixes",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "index_prefix(key, cut, prior, restored, sets)",
+          "replace": "index_prefix(key, cut, restored, prior, sets)",
+          "defect": "Reverse the membership delta at the inclusive cut."
+        },
+        "keyed_oracle_undo_snapshot_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::undo_snapshot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "same_map == (prior == restored) && same_set == (odd_payload(prior).is_some() == odd_payload(restored).is_some())",
+          "replace": "same_map == (prior == restored) && same_set == same_map",
+          "defect": "Treat a same-parity payload replacement as a membership change."
         },
         "keyed_oracle_ordered_guard_reply_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply",

@@ -2943,6 +2943,72 @@ mod tests {
         }
     }
 
+    fn check_undo_probes(
+        rows: oracle::Slots, key: u32, prior: Option<u32>,
+        original: (&BTreeMap<u32, u32>, &BTreeSet<u32>),
+        ordered: (&BTreeMap<u32, u32>, &BTreeSet<u32>),
+        persistent: (&SharedMap<u32, u32>, &imbl::OrdSet<u32>),
+    ) {
+        let (tree, standard) = ordered;
+        let (map, shared) = persistent;
+        let restored = oracle::slot_value(rows, key);
+        assert!(oracle::undo_map_extent(rows, tree, map, (tree.len(), map.len())));
+        assert!(oracle::undo_group_extent(rows, standard, shared, (standard.len(), shared.len())));
+        for probe in [0, 1, 2, u32::MAX] {
+            assert!(oracle::undo_map_probe(rows, probe, tree, map));
+            assert!(oracle::undo_member_probe(
+                rows, probe, standard, shared.contains(&probe), oracle::indexed_lookup(map, standard, probe),
+            ));
+            assert!(oracle::undo_prefixes(
+                key, probe, prior, restored, (original.0.range(..=probe).count(), tree.range(..=probe).count()),
+                (original.1.range(..=probe).count(), standard.range(..=probe).count()),
+            ));
+            for (after, through) in [(None, Some(probe)), (Some(probe), None)] {
+                let found = tree.first_where(after.as_ref(), through.as_ref(), |_, v| oracle::index_member(*v));
+                let inside = |k: &u32| oracle::in_range(*k, after, through);
+                assert!(oracle::undo_scan(
+                    rows, after, through, oracle::copy_hit(found),
+                    standard.iter().copied().find(inside), shared.iter().copied().find(inside),
+                ));
+            }
+        }
+    }
+
+    fn check_guarded_undo(
+        rows: oracle::Slots, key: u32, installed: Option<u32>, accepted: bool, receipt: oracle::EditReceipt,
+        original: (&BTreeMap<u32, u32>, &BTreeSet<u32>),
+        live: (&SharedMap<u32, u32>, &imbl::OrdSet<u32>),
+    ) {
+        let prior = oracle::slot_value(rows, key);
+        for current in [None, Some(0), Some(1), Some(u32::MAX)] {
+            let (mut map, mut shared) = (live.0.clone(), live.1.clone());
+            let (mut tree, mut standard) = (original.0.clone(), original.1.clone());
+            oracle::indexed_edit(&mut map, &mut shared, key, current);
+            oracle::sync_index(&mut standard, key, current);
+            match current {
+                Some(v) => tree.insert(key, v),
+                None => tree.remove(&key),
+            };
+            let before = (map.clone(), shared.clone());
+            let plan = oracle::ordered_undo(oracle::read_value(&tree, key), installed, receipt);
+            let displaced = plan.map(|value| match value {
+                Some(v) => tree.insert(key, v),
+                None => tree.remove(&key),
+            });
+            let changed = oracle::guarded_sync(&mut standard, key, prior, plan.is_some());
+            let first = oracle::undo_guarded_edit(&mut map, &mut shared, key, installed, receipt);
+            assert!(oracle::undo_displacement(first, displaced, changed));
+            let expected = oracle::undo_slots(rows, key, accepted, installed, current);
+            check_undo_probes(expected, key, prior, original, (&tree, &standard), (&map, &shared));
+            let restored = oracle::slot_value(expected, key);
+            assert!(oracle::undo_snapshot(current, restored, map == before.0, shared == before.1));
+            let again = oracle::undo_guarded_edit(&mut map, &mut shared, key, installed, receipt);
+            assert!(oracle::undo_replies(prior, installed, current, accepted, first, again));
+            assert!(oracle::undo_map_extent(expected, &tree, &map, (tree.len(), map.len())));
+            check_sparse_members(oracle::odd_slots(expected), &standard, &shared);
+        }
+    }
+
     fn check_guarded_case(
         rows: oracle::Slots, (guard, expected): (u32, Option<u32>), (key, value): (u32, Option<u32>),
         (tree, local): (&BTreeMap<u32, u32>, &BTreeSet<u32>),
@@ -2970,6 +3036,7 @@ mod tests {
         let replay = oracle::guard_replay(guard, key, expected, value, allow);
         let repeated = oracle::guarded_edit(&mut map, &mut shared, guard, expected, key, value);
         assert!(oracle::replay_reply(value, replay, repeated));
+        check_guarded_undo(rows, key, value, allow, reply, (tree, local), (&map, &shared));
         assert!(oracle::slot_map_state(&map, next, map.len()));
         assert!(oracle::guarded_empty(
             oracle::slot_count(oracle::odd_slots(rows)), oracle::slot_count(oracle::odd_slots(next)),
@@ -2993,9 +3060,21 @@ mod tests {
     }
 
     #[test]
-    fn guarded_edits_recheck_the_live_key_and_preserve_the_snapshot() {
+    fn guarded_undo_rejects_stale_values_and_inconsistent_observations() {
+        let inserted = Some((None, true));
+        assert_eq!(oracle::ordered_undo(Some(1), Some(3), inserted), None);
+        assert_eq!(oracle::ordered_undo(Some(3), Some(3), inserted), Some(None));
+        assert!(!oracle::undo_displacement(Some((None, false)), None, false));
+        assert!(!oracle::undo_replies(None, Some(3), Some(3), true, Some((Some(3), true)), inserted));
+        assert!(!oracle::undo_snapshot(Some(1), Some(3), false, false));
+        assert!(!oracle::undo_prefixes(1, 1, Some(1), Some(2), (1, 1), (1, 1)));
+        assert!(!oracle::undo_scan((Some(3), None, None), None, None, Some((0, 3)), Some(0), None));
         assert!(!oracle::ordered_guard_reply(None, None, false, None, Some(None), false));
         assert!(!oracle::ordered_guard_reply(None, None, true, Some((None, false)), None, false));
+    }
+
+    #[test]
+    fn guarded_edits_recheck_the_live_key_and_preserve_the_snapshot() {
         for rows in oracle::slot_cases() {
             let mut original = imbl::OrdMap::<u32, u32>::new();
             let (mut saved, empty) = oracle::new_group::<u32, imbl::OrdSet<u32>>();

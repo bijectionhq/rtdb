@@ -11880,6 +11880,7 @@ pub(super) fn guarded_slots(rows: Slots, allow: bool, key: u32, value: Option<u3
 }
 
 // A refused edit has no receipt. An accepted insertion has a receipt with an absent prior value.
+// Undo compares the installed payload again, even when both payloads have the same index parity.
 pub(super) type EditReceipt = Option<(Option<u32>, bool)>;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -12709,4 +12710,147 @@ pub(super) fn ordered_guard_reply(
 ) -> bool {
     guarded_reply(prior, value, allow, reply) && changed == guarded_change(prior, value, allow)
         && displaced == if allow { Some(prior) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if receipt is Some && old(map).held(key) == installed {
+            Some((installed, old(set).has(key) != indexed(receipt->Some_0.0)))
+        } else { None }),
+        forall|k: u32| #[trigger] final(map).held(k) ==
+            (if receipt is Some && old(map).held(key) == installed && k == key {
+                receipt->Some_0.0
+            } else { old(map).held(k) }),
+        forall|k: u32| #[trigger] final(set).has(k) ==
+            (if receipt is Some && old(map).held(key) == installed && k == key {
+                indexed(receipt->Some_0.0)
+            } else { old(set).has(k) }),
+))]
+pub(super) fn undo_guarded_edit<M: Rows<u32, u32>, S: Members<u32>>(
+    map: &mut M, set: &mut S, key: u32, installed: Option<u32>, receipt: EditReceipt,
+) -> EditReceipt {
+    match receipt {
+        Some((prior, _)) => guarded_edit(map, set, key, installed, key, prior),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if receipt is Some && current == installed { Some(receipt->Some_0.0) } else { None }),
+))]
+pub(super) fn ordered_undo(current: Option<u32>, installed: Option<u32>, receipt: EditReceipt) -> Option<Option<u32>> {
+    match receipt {
+        Some((prior, _)) if current == installed => Some(prior),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if accepted && current == installed { original }
+        else { edited_prefix_slots(original, key, current) }),
+))]
+pub(super) fn undo_slots(
+    original: Slots, key: u32, accepted: bool, installed: Option<u32>, current: Option<u32>,
+) -> Slots {
+    if accepted && installed == current { original } else { slot_edit(original, key, current) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == (if accepted && current == installed {
+            Some((current, indexed(current) != indexed(prior)))
+        } else { None })
+        && again == (if accepted && current == installed && prior == installed {
+            Some((installed, false))
+        } else { None })),
+))]
+pub(super) fn undo_replies(
+    prior: Option<u32>, installed: Option<u32>, current: Option<u32>, accepted: bool,
+    first: EditReceipt, again: EditReceipt,
+) -> bool {
+    let applied = accepted && current == installed;
+    guarded_reply(current, prior, applied, first) && replay_reply(installed, applied && prior == installed, again)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (displaced == (match reply { Some((value, _)) => Some(value), None => None })
+        && changed == (reply is Some && reply->Some_0.1)),
+))]
+pub(super) fn undo_displacement(reply: EditReceipt, displaced: Option<Option<u32>>, changed: bool) -> bool {
+    match reply {
+        Some((old, delta)) => displaced == Some(old) && changed == delta,
+        None => displaced.is_none() && !changed,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (ordered.held(probe) == slot_at_key(rows, probe) && shared.held(probe) == ordered.held(probe)),
+))]
+pub(super) fn undo_map_probe<A: Tables<u32, u32>, B: Tables<u32, u32>>(
+    rows: Slots, probe: u32, ordered: &A, shared: &B,
+) -> bool {
+    let expected = slot_value(rows, probe);
+    read_value(ordered, probe) == expected && read_value(shared, probe) == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (local.has(probe) == indexed(slot_at_key(rows, probe)) && persistent == local.has(probe)
+        && payload == (if persistent { slot_at_key(rows, probe) } else { None })),
+))]
+pub(super) fn undo_member_probe<S: super::Asked<u32>>(
+    rows: Slots, probe: u32, local: &S, persistent: bool, payload: Option<u32>,
+) -> bool {
+    let expected = odd_payload(slot_value(rows, probe));
+    local.holds(&probe) == expected.is_some() && persistent == expected.is_some() && payload == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (sizes.0 == prefix_size(rows) && sizes.1 == sizes.0
+        && (ordered.held(0), ordered.held(1), ordered.held(u32::MAX)) == rows
+        && (shared.held(0), shared.held(1), shared.held(u32::MAX)) == rows),
+))]
+pub(super) fn undo_map_extent<A: Tables<u32, u32>, B: Tables<u32, u32>>(
+    rows: Slots, ordered: &A, shared: &B, sizes: (usize, usize),
+) -> bool {
+    slot_map_state(ordered, rows, sizes.0) && slot_map_state(shared, rows, sizes.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (sizes.0 == (if indexed(rows.0) { 1int } else { 0int })
+            + (if indexed(rows.1) { 1int } else { 0int }) + (if indexed(rows.2) { 1int } else { 0int })
+        && sizes.1 == sizes.0
+        && ((forall|k: u32| !#[trigger] local.has(k)) == (sizes.0 == 0))
+        && ((forall|k: u32| !#[trigger] shared.has(k)) == (sizes.0 == 0))),
+))]
+pub(super) fn undo_group_extent<A: EmptyGroup<u32>, B: EmptyGroup<u32>>(
+    rows: Slots, local: &A, shared: &B, sizes: (usize, usize),
+) -> bool {
+    index_extent(local, shared, sizes, slot_count(odd_slots(rows)))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (found == prefix_candidate(rows, after, through, true)
+        && local == (match found { Some((key, _)) => Some(key), None => None }) && shared == local),
+))]
+pub(super) fn undo_scan(
+    rows: Slots, after: Option<u32>, through: Option<u32>, found: SlotHit, local: Option<u32>, shared: Option<u32>,
+) -> bool {
+    guarded_scan(indexed_first(rows, after, through), found, local) && shared == local
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (maps.0 + (if key <= cut && restored is Some { 1int } else { 0int })
+            == maps.1 + (if key <= cut && prior is Some { 1int } else { 0int })
+        && sets.0 + (if key <= cut && indexed(restored) { 1int } else { 0int })
+            == sets.1 + (if key <= cut && indexed(prior) { 1int } else { 0int })),
+))]
+pub(super) fn undo_prefixes(
+    key: u32, cut: u32, prior: Option<u32>, restored: Option<u32>, maps: (usize, usize), sets: (usize, usize),
+) -> bool {
+    edit_prefix(key, cut, prior, restored, maps) && index_prefix(key, cut, prior, restored, sets)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_map == (prior == restored) && same_set == (indexed(prior) == indexed(restored))),
+))]
+pub(super) fn undo_snapshot(prior: Option<u32>, restored: Option<u32>, same_map: bool, same_set: bool) -> bool {
+    same_map == (prior == restored) && same_set == (odd_payload(prior).is_some() == odd_payload(restored).is_some())
 }

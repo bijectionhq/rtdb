@@ -611,6 +611,18 @@
     "proof::keyed::oracle::ordered_seed": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::ordered_transfer": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::ordered_guard": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::undo_guarded_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::ordered_undo": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::undo_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::undo_replies": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::undo_displacement": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::undo_map_probe": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::undo_member_probe": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::undo_map_extent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::undo_group_extent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::undo_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::undo_prefixes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::undo_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::ordered_guard_reply": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_after_max": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::borrowed_tag_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -5256,6 +5268,66 @@
       "defect": "Edit the guard in the place of the requested key.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if guard_matches(rows, guard, expected) { Some((key, value)) }", "replace": "if guard_matches(rows, guard, expected) { Some((guard, value)) }"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "ordered_guard", "category": "postcondition not satisfied"}]
+    },
+    "undo_guarded_edit_fault": {
+      "defect": "Check the displaced payload instead of the installed payload before undo.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "guarded_edit(map, set, key, installed, key, prior)", "replace": "guarded_edit(map, set, key, prior, key, prior)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "undo_guarded_edit", "category": "postcondition not satisfied"}]
+    },
+    "ordered_undo_fault": {
+      "defect": "Keep the installed value instead of restoring the receipt.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some((prior, _)) if current == installed => Some(prior),", "replace": "Some((prior, _)) if current == installed => Some(installed),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "ordered_undo", "category": "postcondition not satisfied"}]
+    },
+    "undo_slots_fault": {
+      "defect": "Overwrite an intervening edit with the old snapshot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if accepted && installed == current { original } else { slot_edit(original, key, current) }", "replace": "if accepted { original } else { slot_edit(original, key, current) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "undo_slots", "category": "postcondition not satisfied"}]
+    },
+    "undo_replies_fault": {
+      "defect": "Allow a repeated undo after the first one changed the payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "replay_reply(installed, applied && prior == installed, again)", "replace": "replay_reply(installed, applied, again)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "undo_replies", "category": "postcondition not satisfied"}]
+    },
+    "undo_displacement_fault": {
+      "defect": "Ignore the index change bit on a successful undo.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some((old, delta)) => displaced == Some(old) && changed == delta,", "replace": "Some((old, delta)) => displaced == Some(old),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "undo_displacement", "category": "postcondition not satisfied"}]
+    },
+    "undo_map_probe_fault": {
+      "defect": "Probe the persistent map at zero instead of the requested key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "read_value(ordered, probe) == expected && read_value(shared, probe) == expected", "replace": "read_value(ordered, probe) == expected && read_value(shared, 0) == expected"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "undo_map_probe", "category": "postcondition not satisfied"}]
+    },
+    "undo_member_probe_fault": {
+      "defect": "Accept a different indexed payload with the same presence.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "persistent == expected.is_some() && payload == expected", "replace": "persistent == expected.is_some() && payload.is_some() == expected.is_some()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "undo_member_probe", "category": "postcondition not satisfied"}]
+    },
+    "undo_map_extent_fault": {
+      "defect": "Hide extra rows in the persistent map by using the standard map size.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "slot_map_state(ordered, rows, sizes.0) && slot_map_state(shared, rows, sizes.1)", "replace": "slot_map_state(ordered, rows, sizes.0) && slot_map_state(shared, rows, sizes.0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "undo_map_extent", "category": "postcondition not satisfied"}]
+    },
+    "undo_group_extent_fault": {
+      "defect": "Count even payloads in the restored group.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "index_extent(local, shared, sizes, slot_count(odd_slots(rows)))", "replace": "index_extent(local, shared, sizes, slot_count(rows))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "undo_group_extent", "category": "postcondition not satisfied"}]
+    },
+    "undo_scan_fault": {
+      "defect": "Restart a resumed scan below its exclusive lower bound.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "guarded_scan(indexed_first(rows, after, through), found, local) && shared == local", "replace": "guarded_scan(indexed_first(rows, None, through), found, local) && shared == local"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "undo_scan", "category": "postcondition not satisfied"}]
+    },
+    "undo_prefixes_fault": {
+      "defect": "Reverse the membership delta at the inclusive cut.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "index_prefix(key, cut, prior, restored, sets)", "replace": "index_prefix(key, cut, restored, prior, sets)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "undo_prefixes", "category": "postcondition not satisfied"}]
+    },
+    "undo_snapshot_fault": {
+      "defect": "Treat a same-parity payload replacement as a membership change.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "same_map == (prior == restored) && same_set == (odd_payload(prior).is_some() == odd_payload(restored).is_some())", "replace": "same_map == (prior == restored) && same_set == same_map"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "undo_snapshot", "category": "postcondition not satisfied"}]
     },
     "ordered_guard_reply_fault": {
       "defect": "Report a displacement for a refused edit.",
