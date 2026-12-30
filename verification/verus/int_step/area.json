@@ -14,6 +14,23 @@
     "proof::laws::a_value_has_one_distance": "verification/verus/int_step/laws.rs"
   },
   "controls": {
+    "two_refusals_identify_a_distance": {
+      "defect": "Two out-of-range distances are treated as identical because both reads fail.",
+      "mutate": [
+        {
+          "file": "verification/verus/int_step/laws.rs",
+          "find": "requires followed(before, a) == followed(before, b), followed(before, a) is Some,",
+          "replace": "requires followed(before, a) == followed(before, b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/int_step/laws.rs",
+          "function": "a_value_has_one_distance",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_second_value_follows_the_start": {
       "defect": "The second distance is added to the start in place of the first value.",
       "mutate": [

@@ -24,6 +24,23 @@
     "proof::laws::an_instant_decides_alone_in_its_unit": "verification/verus/equal_keys/laws.rs"
   },
   "controls": {
+    "compare_the_left_boolean_twice": {
+      "defect": "A flat boolean key compares the left cell with itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/equal_keys/laws.rs",
+          "find": "settled_order(OrderKey::Bool(x), OrderKey::Bool(y))",
+          "replace": "settled_order(OrderKey::Bool(x), OrderKey::Bool(x))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/equal_keys/laws.rs",
+          "function": "a_flat_key_decides_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "right_hash_input_is_zero": {
       "defect": "The caller replaces the right hash input with zero after comparing the two words.",
       "mutate": [{

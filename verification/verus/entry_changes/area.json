@@ -19,6 +19,108 @@
     "proof::laws::a_version_only_shrinks": "verification/verus/entry_changes/laws.rs"
   },
   "controls": {
+    "ignore_the_second_run": {
+      "defect": "Concatenating two runs counts only the first run.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "ensures count(first + then, at) == count(first, at) + count(then, at),",
+          "replace": "ensures count(first + then, at) == count(first, at) + count(then, at),\n        count(first + then, at) == count(first, at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "function": "count_joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "count_a_held_instant_twice": {
+      "defect": "A covered instant contributes two entries even when the spans are separate.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "ensures count(spans, at) == (if held(spans, at) { 1int } else { 0 }),",
+          "replace": "ensures count(spans, at) == (if held(spans, at) { 1int } else { 0 }),\n        held(spans, at) ==> count(spans, at) == 2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "function": "count_is_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "count_an_absent_slice": {
+      "defect": "A missing slice contributes an entry at every instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "None => 0 }),\n{\n    reveal(count);",
+          "replace": "None => 0 }),\n        slice is None ==> count(one(slice), at) == 1,\n{\n    reveal(count);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "function": "one_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_the_left_edge_twice": {
+      "defect": "The count after an edit restores the left edge in place of the right edge.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "+ count(one(part.left), at) + count(one(part.right), at),",
+          "replace": "+ count(one(part.left), at) + count(one(part.right), at),\n        count(after(slices, part), at) == count(slices, at) - count(slices.subrange(part.start as int, part.end as int), at) + 2 * count(one(part.left), at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "function": "an_edit_changes_the_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_the_upper_endpoint": {
+      "defect": "The edit erases the first instant of the surviving right edge.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "== (if lo <= at < hi { 0 } else { count(slices.subrange(part.start as int, part.end as int), at) }),",
+          "replace": "== (if lo <= at < hi { 0 } else { count(slices.subrange(part.start as int, part.end as int), at) }),\n        at == hi ==> count(one(part.right), at) == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "function": "the_edges_survive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "add_a_retraction": {
+      "defect": "Retracting an entry increases the net count inside its slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "else if change.asserts { 1 } else { -1 },",
+          "replace": "else if change.asserts { 1 } else { -1 },\n        forall|at: int| #[trigger] net(changes.push(change), at) == net(changes, at) + if inside(change.slice, at) { 1int } else { 0 },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "function": "one_more_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "what_is_left_after_an_edit_is_lost": {
       "defect": "The part of a slice after an edit is not put in again, so a search no longer finds the row there.",
       "mutate": [

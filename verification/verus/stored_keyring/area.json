@@ -25,6 +25,142 @@
     "proof::laws::an_entry_is_written": "verification/verus/stored_keyring/laws.rs"
   },
   "controls": {
+    "order_from_a_shared_successor": {
+          "defect": "Transitivity is applied even when both entries precede the middle entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "requires precedes(a, b), precedes(b, c),",
+          "replace": "requires precedes(a, b), precedes(b, c) || precedes(c, b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "function": "precedes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_a_trailing_zero": {
+          "defect": "An entry with a zero byte appended to its tail is treated as an identical copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "ensures !precedes(a, a),",
+          "replace": "ensures !precedes(a, a), !precedes(a, (a.0, a.1, a.2.push(0u8))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "function": "not_before_itself",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prepend_the_new_bytes": {
+      "defect": "Appending an entry puts its bytes before all earlier entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "== entries_written(shape, entries) + entry_bytes(shape, next),",
+          "replace": "== entries_written(shape, entries) + entry_bytes(shape, next),\n        entries_written(shape, entries.push(next)) == entry_bytes(shape, next) + entries_written(shape, entries),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "function": "one_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "put_the_successor_first": {
+      "defect": "An entry checked against the last entry is put at the front of the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "ensures in_order(shape, entries.push(next)),",
+          "replace": "ensures in_order(shape, entries.push(next)), in_order(shape, seq![next] + entries),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "function": "one_behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_other_run_is_already_sorted": {
+      "defect": "The two runs are assumed to end alike even when only the second run is sorted.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_keyring/laws.rs",
+          "find": "ensures b.len() > 0, a.last() == b.last() || precedes(a.last(), b.last()),",
+          "replace": "ensures b.len() > 0, a.last() == b.last(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_keyring/laws.rs",
+          "function": "not_behind_the_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "strip_both_ends": {
+      "defect": "An entry before the shared last entry is assumed to survive dropping the first entry as well.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_keyring/laws.rs",
+          "find": "ensures b.drop_last().contains(entry),",
+          "replace": "ensures b.drop_last().contains(entry), b.drop_last().drop_first().contains(entry),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_keyring/laws.rs",
+          "function": "kept_without_the_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rebuild_the_run_backwards": {
+      "defect": "The last entry is restored before the common prefix.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_keyring/laws.rs",
+          "find": "assert(a =~= x.push(a.last()));",
+          "replace": "assert(a =~= x.push(a.last()));\n        assert(a =~= seq![a.last()] + x);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_keyring/laws.rs",
+          "function": "one_order",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "admit_oversized_successor_text": {
+      "defect": "A successor with one byte more than the length field can hold is expected to be written.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_keyring/laws.rs",
+          "find": "entry.tail@.len() == 28, entry.text@.len() <= u16::MAX,",
+          "replace": "entry.tail@.len() == 28, entry.text@.len() <= u16::MAX as int + 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_keyring/laws.rs",
+          "function": "an_entry_is_written",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_object_has_two_names": {
       "defect": "A second name of one object is accepted.",
       "mutate": [

@@ -37,6 +37,57 @@
     "proof::laws::a_tie_is_written_alike": "verification/verus/every_value_order/laws.rs"
   },
   "controls": {
+    "rank_eight_has_a_key": {
+      "defect": "The first kind ordered by bytes is treated as a keyed kind.",
+      "mutate": [
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "find": "placed(a) == (rank_of(a) < 8),",
+          "replace": "placed(a) == (rank_of(a) < 8), rank_of(a) == 8 ==> placed(a),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "function": "a_kind_has_a_key_or_goes_by_its_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "swapping_values_preserves_direction": {
+      "defect": "Swapping the operands leaves the comparison unchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "find": "ensures order(a, b) == reversed(order(b, a)),",
+          "replace": "ensures order(a, b) == reversed(order(b, a)), order(a, b) == order(b, a),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "function": "two_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_tie_makes_three": {
+      "defect": "A tie on either adjacent pair makes the endpoints equal.",
+      "mutate": [
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "find": "(order(a, b) == Ordering::Equal && order(b, c) == Ordering::Equal),",
+          "replace": "(order(a, b) == Ordering::Equal && order(b, c) == Ordering::Equal),\n        order(a, b) == Ordering::Equal || order(b, c) == Ordering::Equal ==> order(a, c) == Ordering::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "function": "three_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "every_pair_ties": {
       "defect": "Every pair of values is told as a tie.",
       "mutate": [

@@ -29,6 +29,108 @@
     "proof::laws::a_portable_record_has_one_context": "verification/verus/sealed_place/laws.rs"
   },
   "controls": {
+    "prepend_a_pushed_part": {
+      "defect": "Pushing a part puts its frame before the existing parts.",
+      "mutate": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "find": "assert(more[0] == parts[0]);",
+          "replace": "assert(more[0] == part);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "function": "a_pushed_part_is_the_last",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unframed_purpose": {
+      "defect": "A single purpose is stored without its length.",
+      "mutate": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "find": "assert(place(seq![purpose]) =~= framed_layout(purpose));",
+          "replace": "assert(place(seq![purpose]) =~= purpose);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "function": "a_place_begins_with_its_purpose",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "restore_the_first_part_last": {
+      "defect": "The decoded first part is appended to the remaining parts.",
+      "mutate": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "find": "assert(one =~= seq![one[0]] + rest);",
+          "replace": "assert(one =~= seq![one[0]] + rest);\n        assert(one =~= rest.push(one[0]));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "function": "one_encoding_has_one_place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "confuse_chunk_header_and_kind": {
+      "defect": "The key kind is read from the matching chunk's header.",
+      "mutate": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "find": "ensures header == header2, last == last2, kind == kind2, parts == parts2, ordinal == ordinal2",
+          "replace": "ensures header == header2, last == last2, kind == header2, parts == parts2, ordinal == ordinal2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "function": "a_chunk_opens_only_at_its_own_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "swap_object_and_locator": {
+      "defect": "The second page reads the locator in the object's position.",
+      "mutate": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "find": "assert(one[1] == other[1] && one[2] == other[2]);",
+          "replace": "assert(one[1] == other[2] && one[2] == other[1]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "function": "a_page_opens_only_for_its_own_unit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "read_context_one_part_early": {
+      "defect": "The context starts at the key number instead of after it.",
+      "mutate": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "find": "assert(context(database) + context(principal) =~= one.skip(3));",
+          "replace": "assert(context(database) + context(principal) =~= one.skip(3));\n    assert(context(database) + context(principal) =~= one.skip(2));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "function": "a_portable_record_has_one_context",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_part_loses_its_length": {
       "defect": "Two places whose parts are cut elsewhere have the same bytes.",
       "mutate": [
