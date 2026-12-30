@@ -22,7 +22,7 @@
         "rust/crates/fold-persisted/src/catalog_image/pages/root.rs"
       ],
       "require": {
-        "a root is adopted only from the page that holds its salt": "if base > self\\.next_page\\(\\) \\|\\| !readback::representable\\(publish\\.through\\.0\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let root = ObjectRef \\{ name: root_name\\(self\\.database_id\\(\\), publish\\.through\\), digest: publish\\.root \\};\\s*let Some\\(candidate\\) = self\\.with_publication_pages\\(base, root\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*match candidate\\.matches_publication\\(publish\\)",
+        "a root is adopted only from the page that holds its salt": "if !root_step::publication_bounds_step\\(base, self\\.next_page\\(\\), readback::representable\\(publish\\.through\\.0\\)\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let root = ObjectRef \\{ name: root_name\\(self\\.database_id\\(\\), publish\\.through\\), digest: publish\\.root \\};\\s*let Some\\(candidate\\) = self\\.with_publication_pages\\(base, root\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let comparison = candidate\\.matches_publication\\(publish\\)\\s*\\.map_err\\(\\|error\\| \\(error\\.code == crate::errors::SKETCH_UNSEALED, error\\)\\);\\s*root_step::publication_candidate_step\\(comparison, candidate\\)\\?\\.map\\(Self::stored_series\\)\\.transpose\\(\\)",
         "a top page is made only with a salt": "format: PAGE_FORMAT, salt: self\\.root\\.salt\\.require\\(\\)\\?,"
       }
     },

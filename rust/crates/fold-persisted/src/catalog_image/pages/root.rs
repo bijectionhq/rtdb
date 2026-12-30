@@ -724,17 +724,14 @@ impl BoundedCatalog {
         self, base: u64, publish: &rtdb_catalog::publish::RootPublish,
     ) -> Result<Option<Self>> {
         use rtdb_catalog::page_names::readback;
-        if base > self.next_page() || !readback::representable(publish.through.0) {
+        if !root_step::publication_bounds_step(base, self.next_page(), readback::representable(publish.through.0)) {
             return Ok(None);
         }
         let root = ObjectRef { name: root_name(self.database_id(), publish.through), digest: publish.root };
         let Some(candidate) = self.with_publication_pages(base, root).await? else { return Ok(None) };
-        match candidate.matches_publication(publish) {
-            Ok(true) => Ok(Some(candidate.stored_series()?)),
-            Ok(false) => Ok(None),
-            Err(error) if error.code == crate::errors::SKETCH_UNSEALED => Ok(None),
-            Err(error) => Err(error),
-        }
+        let comparison = candidate.matches_publication(publish)
+            .map_err(|error| (error.code == crate::errors::SKETCH_UNSEALED, error));
+        root_step::publication_candidate_step(comparison, candidate)?.map(Self::stored_series).transpose()
     }
 
     pub(crate) fn stored_series(mut self) -> Result<Self> {

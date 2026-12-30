@@ -200,8 +200,48 @@ pub fn schema_next_oid_or_max(next_oid: Option<u32>) -> u32 {
     }
 }
 
+/// The published cut must name a page and the base may reach, but never exceed, the allocation frontier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (representable && base <= next_page),
+))]
+pub(super) fn publication_bounds_step(base: u64, next_page: u64, representable: bool) -> bool {
+    base <= next_page && representable
+}
+
+/// Only matching digests release the candidate.
+/// An unsealed sketch cannot reproduce the image, but every other comparison error survives.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match comparison {
+        Ok(same) => Ok(if same { Some(candidate) } else { None }),
+        Err((unsealed, error)) => if unsealed { Ok(None) } else { Err(error) },
+    },
+))]
+pub(super) fn publication_candidate_step<T, E>(comparison: Result<bool, (bool, E)>, candidate: T) -> Result<Option<T>, E> {
+    match comparison {
+        Ok(true) => Ok(Some(candidate)),
+        Ok(false) | Err((true, _)) => Ok(None),
+        Err((false, error)) => Err(error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn publication_requires_a_representable_cut_and_an_allocated_base() {
+        assert!(super::publication_bounds_step(5, 5, true));
+        assert!(!super::publication_bounds_step(6, 5, true));
+        assert!(!super::publication_bounds_step(4, 5, false));
+    }
+
+    #[test]
+    fn only_unsealed_sketches_turn_a_comparison_error_into_a_miss() {
+        let select = |comparison| super::publication_candidate_step(comparison, 17);
+        assert_eq!(select(Ok(true)), Ok(Some(17)));
+        assert_eq!(select(Ok(false)), Ok(None));
+        assert_eq!(select(Err((true, 23))), Ok(None));
+        assert_eq!(select(Err((false, 23))), Err(23));
+    }
+
     #[test]
     fn only_a_complete_nonempty_schema_is_decoded() {
         assert_eq!(super::schema_payload_step(None), None);

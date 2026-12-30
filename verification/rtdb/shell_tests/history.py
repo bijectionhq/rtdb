@@ -97,6 +97,13 @@ class HistoryShellTests(ShellCase):
              "write_salted(&catalog.with_drawn_salt(store.keys().entropy().as_ref())?, since", "write_salted(catalog, since"),
             ("a root is adopted only from the page that holds its salt",
              "let Some(candidate) = self.with_publication_pages(base, root).await? else { return Ok(None) };", "let candidate = self;"),
+            ("a root is adopted only from the page that holds its salt",
+             "root_step::publication_bounds_step(base, self.next_page(), readback::representable(publish.through.0))",
+             "root_step::publication_bounds_step(0, self.next_page(), true)"),
+            ("a root is adopted only from the page that holds its salt",
+             "error.code == crate::errors::SKETCH_UNSEALED", "true"),
+            ("a root is adopted only from the page that holds its salt",
+             "root_step::publication_candidate_step(comparison, candidate)?", "Some(candidate)"),
             ("a top page is made only with a salt", "salt: self.root.salt.require()?", "salt: self.root.salt"),
             ("an adopted root takes the salt of its page", "next.root.salt = top.salt;", ""),
         ):

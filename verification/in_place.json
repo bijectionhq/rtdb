@@ -63968,6 +63968,9 @@
         "rtdb_fold_persisted::catalog_image::pages::root::root_w39_step::slices_hold": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w39_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root::root_w43_step::series_bounds": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w43_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root_step::cold_index": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+        "rtdb_fold_persisted::catalog_image::pages::root_step::publication_bounds_step": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+        "rtdb_fold_persisted::catalog_image::pages::root_step::publication_candidate_step": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+        "rtdb_fold_persisted::catalog_image::pages::root_step::publication_candidate_step": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root_step::delta_base_valid": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root_step::head_child_count_matches": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root_step::head_sections_state": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
@@ -73362,6 +73365,24 @@
           "find": "    if micros <= i64::MAX as u128 {\n        micros as i64\n    } else {\n        i64::MAX\n    }",
           "replace": "    if micros <= i64::MAX as u128 {\n        micros as i64\n    } else {\n        0\n    }",
           "defect": "Clamps oversized history window to 0 instead of i64::MAX."
+        },
+        "publication_unaddressable_cut": {
+          "function": "rtdb_fold_persisted::catalog_image::pages::root_step::publication_bounds_step",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+          "find": "base <= next_page && representable",
+          "replace": "base <= next_page || representable"
+        },
+        "publication_hide_read_failure": {
+          "function": "rtdb_fold_persisted::catalog_image::pages::root_step::publication_candidate_step",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+          "find": "Err((false, error)) => Err(error),",
+          "replace": "Err((false, _)) => Ok(None),"
+        },
+        "publication_accept_digest_mismatch": {
+          "function": "rtdb_fold_persisted::catalog_image::pages::root_step::publication_candidate_step",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+          "find": "Ok(false) | Err((true, _)) => Ok(None),",
+          "replace": "Ok(false) => Ok(Some(candidate)), Err((true, _)) => Ok(None),"
         },
         "w11_rt_delta_base_or": {
           "function": "rtdb_fold_persisted::catalog_image::pages::root_step::delta_base_valid",

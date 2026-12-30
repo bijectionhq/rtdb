@@ -98,6 +98,9 @@
     "proof::pages_step::sketch_charge": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
     "proof::pages_step::statistics_present": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
     "proof::pages_step::window_micros_i64": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::root_step::publication_bounds_step": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::publication_candidate_step": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::publication_candidate_step": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
     "proof::root_step::delta_base_valid": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
     "proof::root_step::head_child_count_matches": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
     "proof::root_step::head_sections_state": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
@@ -1225,6 +1228,57 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "window_micros_i64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_unaddressable_cut": {
+      "defect": "Permit an unaddressable cut when the base is allocated.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+          "find": "base <= next_page && representable",
+          "replace": "base <= next_page || representable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+          "function": "publication_bounds_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_hide_read_failure": {
+      "defect": "Treat an unrelated comparison failure as an unsealed sketch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+          "find": "Err((false, error)) => Err(error),",
+          "replace": "Err((false, _)) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+          "function": "publication_candidate_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_accept_digest_mismatch": {
+      "defect": "Release a candidate whose digests disagree.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+          "find": "Ok(false) | Err((true, _)) => Ok(None),",
+          "replace": "Ok(false) => Ok(Some(candidate)), Err((true, _)) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+          "function": "publication_candidate_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -13292,7 +13292,7 @@ rust/crates/fold-persisted/src/catalog_image/pages/root.rs	finish_checked_top	sh
 rust/crates/fold-persisted/src/catalog_image/pages/root.rs	fixed_pages	shell	chains the stored head and schema page references with the optional statistics page
 rust/crates/fold-persisted/src/catalog_image/pages/root.rs	fold_digest	shell	gives back what `publication_digests` answers for its own arguments and fields
 rust/crates/fold-persisted/src/catalog_image/pages/root.rs	follow_memory	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog_image/pages/root.rs	for_publication	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	for_publication	shell	Opens the salted page after publication_bounds_step and stores series only for the image released by publication_candidate_step.
 rust/crates/fold-persisted/src/catalog_image/pages/root.rs	fresh_page	shell	catalog::readback::fresh decides; compares the space
 rust/crates/fold-persisted/src/catalog_image/pages/root.rs	head	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog_image/pages/root.rs	head_image_with	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
