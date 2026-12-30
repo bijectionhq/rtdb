@@ -28,6 +28,56 @@
     "proof::laws::a_misdirected_or_foreign_tie_column_never_breaks_ties": "verification/verus/bound_cutoff/laws.rs"
   },
   "controls": {
+    "invent_bound_iid": {
+      "defect": "Give a bound with no identifier an artificial zero identifier.",
+      "mutate": [{"file": "verification/verus/bound_cutoff/laws.rs", "find": "    let stop = precedes(descending, Order::Equal, Some(row), None);", "replace": "    let stop = precedes(descending, Order::Equal, Some(row), Some(0));"}],
+      "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "an_equal_key_without_a_bound_iid_never_stops", "category": "assertion failed"}]
+    },
+    "invent_row_iid": {
+      "defect": "Use zero for the row identifier when no tie column was read.",
+      "mutate": [{"file": "verification/verus/bound_cutoff/laws.rs", "find": "    let stop = precedes(descending, Order::Equal, None, bound);", "replace": "    let stop = precedes(descending, Order::Equal, Some(0), bound);"}],
+      "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "an_equal_key_without_a_tie_column_never_stops", "category": "assertion failed"}]
+    },
+    "descending_compares_in_ascending_direction": {
+      "defect": "Compare descending identifiers in ascending order.",
+      "mutate": [{"file": "verification/verus/bound_cutoff/laws.rs", "find": "    let descending = precedes(true, Order::Equal, Some(bound), Some(row));", "replace": "    let descending = precedes(false, Order::Equal, Some(bound), Some(row));"}],
+      "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "a_strictly_earlier_iid_stops_on_an_equal_key", "category": "assertion failed"}]
+    },
+    "later_row_takes_bound_position": {
+      "defect": "Exchange the row and bound identifiers in the ascending comparison.",
+      "mutate": [{"file": "verification/verus/bound_cutoff/laws.rs", "find": "    let ascending = precedes(false, Order::Equal, Some(row), Some(earlier));", "replace": "    let ascending = precedes(false, Order::Equal, Some(earlier), Some(row));"}],
+      "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "an_equal_or_later_iid_blocks_the_cutoff", "category": "assertion failed"}]
+    },
+    "unread_on_wrong_side_of_bound": {
+      "defect": "Allow an unread identifier before the bound in ascending order.",
+      "mutate": [{"file": "verification/verus/bound_cutoff/laws.rs", "find": "        if descending { unread <= bound } else { bound <= unread },", "replace": "        if descending { unread <= bound } else { unread <= bound },"}],
+      "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "an_iid_bound_excludes_every_later_row_at_its_key", "category": "postcondition not satisfied"}]
+    },
+    "later_key_uses_tie_break": {
+      "defect": "Let the identifier comparison override a later key.",
+      "mutate": [{"file": "verification/verus/bound_cutoff/laws.rs", "find": "    let stop = precedes(descending, Order::Greater, row, bound);", "replace": "    let stop = precedes(descending, Order::Equal, row, bound);"}],
+      "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "a_later_key_never_stops", "category": "assertion failed"}]
+    },
+    "earlier_key_requires_tie_break": {
+      "defect": "Demand an identifier tie break even for an earlier key.",
+      "mutate": [{"file": "verification/verus/bound_cutoff/laws.rs", "find": "    let stop = precedes(descending, Order::Less, row, bound);", "replace": "    let stop = precedes(descending, Order::Equal, row, bound);"}],
+      "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "an_earlier_key_always_stops", "category": "assertion failed"}]
+    },
+    "short_prefix_counts_as_full": {
+      "defect": "Use the requested count as the number of ordered rows.",
+      "mutate": [{"file": "verification/verus/bound_cutoff/laws.rs", "find": "    let short = consults(true, true, limit, ordered);", "replace": "    let short = consults(true, true, limit, limit);"}],
+      "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "a_short_run_never_consults", "category": "assertion failed"}]
+    },
+    "comparability_implies_direction": {
+      "defect": "Assume a comparable key agrees with the bound direction.",
+      "mutate": [{"file": "verification/verus/bound_cutoff/laws.rs", "find": "    let misdirected = consults(false, true, limit, ordered);", "replace": "    let misdirected = consults(true, true, limit, ordered);"}],
+      "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "a_misdirected_or_incomparable_key_never_consults", "category": "assertion failed"}]
+    },
+    "foreign_column_counts_as_iid": {
+      "defect": "Classify an unrelated tie column as the identifier.",
+      "mutate": [{"file": "verification/verus/bound_cutoff/laws.rs", "find": "    let foreign = iid_tie(descending, descending, false);", "replace": "    let foreign = iid_tie(descending, descending, true);"}],
+      "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "a_misdirected_or_foreign_tie_column_never_breaks_ties", "category": "assertion failed"}]
+    },
     "descending_iids_follow_ascending_order": {
       "defect": "The cutoff and its contract both compare descending identifiers in ascending order, so the cutoff can pass an unread row.",
       "mutate": [

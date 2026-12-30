@@ -29,6 +29,66 @@
     "proof::laws::an_admitted_list_leaves_out_nothing_it_had_room_for": "verification/verus/request_limit/laws.rs"
   },
   "controls": {
+    "request_becomes_page_bound": {
+      "defect": "Use the requested size as the page ceiling.",
+      "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "    let limit = request_limit(requested, most);\n    assert(limit <= most);", "replace": "    let limit = request_limit(requested, requested as usize);\n    assert(limit <= most);"}],
+      "expect": [{"file": "verification/verus/request_limit/laws.rs", "function": "a_page_never_exceeds_its_bound", "category": "assertion failed"}]
+    },
+    "explicit_size_reads_default": {
+      "defect": "Size an explicit request as if it asked for the default.",
+      "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "    let limit = request_limit(requested, most);\n    assert(limit as int <= requested as int);", "replace": "    let limit = request_limit(0, most);\n    assert(limit as int <= requested as int);"}],
+      "expect": [{"file": "verification/verus/request_limit/laws.rs", "function": "a_nonzero_request_is_never_exceeded", "category": "assertion failed"}]
+    },
+    "exact_size_uses_full_capacity": {
+      "defect": "Expect a smaller request to fill the page.",
+      "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "    assert(limit as int == requested as int);", "replace": "    assert(limit == most);"}],
+      "expect": [{"file": "verification/verus/request_limit/laws.rs", "function": "a_request_within_the_bound_is_exact", "category": "assertion failed"}]
+    },
+    "default_reads_one": {
+      "defect": "Replace the default request with a single item.",
+      "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "    let limit = request_limit(0, most);", "replace": "    let limit = request_limit(1, most);"}],
+      "expect": [{"file": "verification/verus/request_limit/laws.rs", "function": "a_zero_request_asks_for_the_bound", "category": "assertion failed"}]
+    },
+    "reserve_one_from_positive_bound": {
+      "defect": "Reserve a slot even on a page of capacity one.",
+      "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "    let limit = request_limit(requested, most);\n    assert(limit > 0);", "replace": "    let limit = request_limit(requested, most - 1);\n    assert(limit > 0);"}],
+      "expect": [{"file": "verification/verus/request_limit/laws.rs", "function": "a_positive_bound_never_sizes_an_empty_page", "category": "assertion failed"}]
+    },
+    "oversize_checks_fallback": {
+      "defect": "Check an oversized request against the fallback size.",
+      "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "    let admitted = admitted_limit(requested, fallback, most);\n    assert(admitted matches None);", "replace": "    let admitted = admitted_limit(requested, fallback, fallback);\n    assert(admitted matches None);"}],
+      "expect": [{"file": "verification/verus/request_limit/laws.rs", "function": "a_request_past_the_bound_is_refused", "category": "assertion failed"}]
+    },
+    "default_admits_capacity": {
+      "defect": "Substitute the page ceiling for the configured default.",
+      "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "    let admitted = admitted_limit(0, fallback, most);", "replace": "    let admitted = admitted_limit(0, most, most);"}],
+      "expect": [{"file": "verification/verus/request_limit/laws.rs", "function": "a_zero_request_takes_the_fallback", "category": "assertion failed"}]
+    },
+    "explicit_admission_returns_default": {
+      "defect": "Expect the fallback for an explicit in-range request.",
+      "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "    assert(admitted == Some(requested as usize));", "replace": "    assert(admitted == Some(fallback));"}],
+      "expect": [{"file": "verification/verus/request_limit/laws.rs", "function": "an_admitted_request_is_exact", "category": "assertion failed"}]
+    },
+    "admission_allows_oversized_default": {
+      "defect": "Allow a fallback larger than the page bound for a zero request.",
+      "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "    requires fallback <= most,", "replace": "    requires fallback >= most,"}],
+      "expect": [{"file": "verification/verus/request_limit/laws.rs", "function": "an_admitted_page_never_exceeds_its_bound", "category": "assertion failed"}]
+    },
+    "window_omits_cutoff_hit": {
+      "defect": "Read only the hits that will be kept.",
+      "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "        assert(read as int == kept as int + 1);", "replace": "        assert(read == kept);"}],
+      "expect": [{"file": "verification/verus/request_limit/laws.rs", "function": "a_window_reads_one_past_what_it_keeps", "category": "assertion failed"}]
+    },
+    "bounded_window_leaves_no_room_for_cutoff": {
+      "defect": "Allow the kept hits to fill usize without reserving the extra read.",
+      "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "    requires limit as int + lookahead as int <= 5120,", "replace": "    requires limit as int + lookahead as int <= usize::MAX as int,"}],
+      "expect": [{"file": "verification/verus/request_limit/laws.rs", "function": "a_bounded_window_is_never_refused", "category": "assertion failed"}]
+    },
+    "overflow_ignores_lookahead": {
+      "defect": "Omit lookahead when checking whether the read overflows.",
+      "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "    let window = ranked_window(limit, lookahead);\n    assert(window matches None);", "replace": "    let window = ranked_window(limit, 0);\n    assert(window matches None);"}],
+      "expect": [{"file": "verification/verus/request_limit/laws.rs", "function": "an_overflowing_window_is_refused", "category": "assertion failed"}]
+    },
     "a_full_list_is_every_hit": {
       "defect": "Take a list that is full for all the hits.",
       "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "assert(admitted ==> rows == hits@ || rows >= limit);", "replace": "assert(admitted ==> rows == hits@);"}],

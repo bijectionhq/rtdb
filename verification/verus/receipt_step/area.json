@@ -44,6 +44,91 @@
     "proof::link_projection::receipt_finish_projects_to_the_link": "verification/verus/receipt_step/link_projection.rs"
   },
   "controls": {
+    "project_skew_as_expiry": {
+      "defect": "Encode a future key as expired in the observed admission.",
+      "mutate": [{"file": "verification/verus/receipt_step/link_projection.rs", "find": "        ReceiptAdmissionStep::FutureSkew => (2int, 0int),", "replace": "        ReceiptAdmissionStep::FutureSkew => (1int, 0int),"}],
+      "expect": [{"file": "verification/verus/receipt_step/link_projection.rs", "function": "receipt_admission_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "project_winner_as_own_result": {
+      "defect": "Encode a replayed winner as a successful local recording.",
+      "mutate": [{"file": "verification/verus/receipt_step/link_projection.rs", "find": "        FinishReceiptStep::ReplayWinner(outcome) => (1int, outcome as int),", "replace": "        FinishReceiptStep::ReplayWinner(outcome) => (0int, outcome as int),"}],
+      "expect": [{"file": "verification/verus/receipt_step/link_projection.rs", "function": "receipt_finish_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "refusal_assumes_first_attempt": {
+      "defect": "Ignore an earlier attempt under the same key.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let out = nothing_recorded(first, for_certain, unfinished, alone, only_here);", "replace": "    let out = nothing_recorded(true, for_certain, unfinished, alone, only_here);"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "an_unrecorded_order_never_acted", "category": "assertion failed"}]
+    },
+    "moved_database_uses_birth_route": {
+      "defect": "Classify a moved database as still on its original route.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "keeps_every_receipt(ReceiptRoute::Moved)", "replace": "keeps_every_receipt(ReceiptRoute::First)"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "a_moved_database_leaves_receipts_behind", "category": "assertion failed"}]
+    },
+    "expiry_uses_current_time": {
+      "defect": "Compare the current time to the watermark in place of issuance.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let step = admit_receipt_step(issued_at, now, max_skew, watermark, existing);\n    assert(step is Expired);", "replace": "    let step = admit_receipt_step(now, now, max_skew, watermark, existing);\n    assert(step is Expired);"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "a_key_at_or_below_the_watermark_is_expired", "category": "assertion failed"}]
+    },
+    "skew_uses_issuance_clock": {
+      "defect": "Measure future skew from the key's own timestamp.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let step = admit_receipt_step(issued_at, now, max_skew, watermark, existing);\n    assert(step is FutureSkew);", "replace": "    let step = admit_receipt_step(issued_at, issued_at, max_skew, watermark, existing);\n    assert(step is FutureSkew);"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "a_key_past_the_skew_ceiling_is_refused", "category": "assertion failed"}]
+    },
+    "dispatch_discards_existing_receipt": {
+      "defect": "Decide dispatch without consulting the existing receipt.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let step = admit_receipt_step(issued_at, now, max_skew, watermark, existing);\n    assert(step is Dispatch ==>", "replace": "    let step = admit_receipt_step(issued_at, now, max_skew, watermark, None::<&ExistingReceipt<u64>>);\n    assert(step is Dispatch ==>"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "dispatch_only_above_the_watermark_on_an_unfinished_receipt_of_the_request", "category": "assertion failed"}]
+    },
+    "admission_accepts_foreign_fingerprint": {
+      "defect": "Mark a foreign request as a fingerprint match at admission.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let record = ExistingReceipt { fingerprint_matches: false, outcome };\n    let step = admit_receipt_step", "replace": "    let record = ExistingReceipt { fingerprint_matches: true, outcome };\n    let step = admit_receipt_step"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "a_receipt_of_another_request_conflicts", "category": "assertion failed"}]
+    },
+    "replay_substitutes_zero": {
+      "defect": "Replace the recorded outcome with zero before replay.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let record = ExistingReceipt { fingerprint_matches: true, outcome: Some(recorded) };", "replace": "    let record = ExistingReceipt { fingerprint_matches: true, outcome: Some(0u64) };"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "a_finished_receipt_replays_its_outcome_and_never_dispatches", "category": "assertion failed"}]
+    },
+    "applied_finish_records_zero": {
+      "defect": "Record zero in place of the dispatched result.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let step = finish_receipt_step(dispatched, true, recorded);", "replace": "    let step = finish_receipt_step(0u64, true, recorded);"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "an_applied_finish_records_its_own_outcome", "category": "assertion failed"}]
+    },
+    "lost_finish_claims_success": {
+      "defect": "Report a lost compare-and-swap as applied.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let step = finish_receipt_step(dispatched, false, recorded);\n    assert(!(step is Recorded));", "replace": "    let step = finish_receipt_step(dispatched, true, recorded);\n    assert(!(step is Recorded));"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "a_lost_finish_never_records_its_own_outcome", "category": "assertion failed"}]
+    },
+    "winner_replaced_by_loser": {
+      "defect": "Use the losing dispatch as the recorded winner.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let record = ExistingReceipt { fingerprint_matches: true, outcome: Some(winner) };", "replace": "    let record = ExistingReceipt { fingerprint_matches: true, outcome: Some(dispatched) };"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "a_lost_finish_answers_the_recorded_winner", "category": "assertion failed"}]
+    },
+    "finish_accepts_foreign_fingerprint": {
+      "defect": "Mark another request's receipt as matching after a lost finish.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let record = ExistingReceipt { fingerprint_matches: false, outcome };\n    let step = finish_receipt_step", "replace": "    let record = ExistingReceipt { fingerprint_matches: true, outcome };\n    let step = finish_receipt_step"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "a_lost_finish_on_a_receipt_of_another_request_conflicts", "category": "assertion failed"}]
+    },
+    "missing_outcome_filled_from_dispatch": {
+      "defect": "Fill an unfinished receipt with the losing dispatch's outcome.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let record = ExistingReceipt::<u64> { fingerprint_matches: true, outcome: None };", "replace": "    let record = ExistingReceipt::<u64> { fingerprint_matches: true, outcome: Some(dispatched) };"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "a_lost_finish_without_a_recorded_outcome_is_unavailable", "category": "assertion failed"}]
+    },
+    "outsider_ignores_held_receipt": {
+      "defect": "Report a held receipt as absent to the outsider.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let step = outsider_step(held, issued_at, watermark);", "replace": "    let step = outsider_step(false, issued_at, watermark);"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "never_admitted_means_that_no_receipt_was_deleted", "category": "assertion failed"}]
+    },
+    "fork_uses_issue_as_watermark": {
+      "defect": "Treat the key as expired even while its issuance is above the watermark.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let free = no_fork_step(receipt, issued_at, watermark, now);", "replace": "    let free = no_fork_step(receipt, issued_at, issued_at, now);"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "a_free_fork_key_bore_nothing_that_can_stay", "category": "assertion failed"}]
+    },
+    "unseen_assumes_local_custody": {
+      "defect": "Rule out receipts in other pools without route evidence.",
+      "mutate": [{"file": "verification/verus/receipt_step/laws.rs", "find": "    let step = unseen_order_step(begun, only_here, issued_at, watermark);", "replace": "    let step = unseen_order_step(begun, true, issued_at, watermark);"}],
+      "expect": [{"file": "verification/verus/receipt_step/laws.rs", "function": "an_unseen_order_that_is_told_as_never_admitted_did_nothing", "category": "assertion failed"}]
+    },
     "standing_claim_read_as_absent": {
       "defect": "An attach overlooks another request's standing claim when deciding whether to delete its receipt.",
       "mutate": [{
