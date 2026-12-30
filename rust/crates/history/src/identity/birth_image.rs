@@ -123,7 +123,7 @@ proof fn digest_reads(digest: Option<[u8; 32]>)
 }
 
 /// The 32 zeros that an unset field would read as.
-pub open spec fn unset(bytes: Seq<u8>) -> bool { bytes == [0u8; 32usize]@ }
+pub open spec fn unset(bytes: Seq<u8>) -> bool { bytes == Seq::new(32, |_i: int| 0u8) }
 
 impl BranchRecord {
     pub open spec fn fields(self) -> (Seq<u8>, u64) { (self.database@, self.version) }

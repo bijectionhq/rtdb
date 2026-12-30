@@ -206,7 +206,7 @@ impl ForkedBirth {
 
     /// The birth of a child from the surviving history of a lost database.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        (out is Ok) == (root@ != [0u8; 32usize]@ && point.cut.basis.version.0 > 0
+        (out is Ok) == (root@ != Seq::new(32, |_i: int| 0u8) && point.cut.basis.version.0 > 0
             && point.cut.basis.database.0@ == lost.0@ && child.0@ != lost.0@),
         out matches Ok(fork) ==> {
             &&& fork.bears(child) && fork.signs() == terms

@@ -32,12 +32,12 @@ impl Imported {
 
 /// Validate the independent wire fields before discarding the repeated source.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is Ok) == (digest@ != [0u8; 32usize]@ && source@ == lost@ &&
+    (out is Ok) == (digest@ != Seq::new(32, |_i: int| 0u8) && source@ == lost@ &&
         version > 0 && child@ != lost@),
     (out == Err(Invalid::Cut)) ==
-        (digest@ == [0u8; 32usize]@ || source@ != lost@ || version == 0),
+        (digest@ == Seq::new(32, |_i: int| 0u8) || source@ != lost@ || version == 0),
     (out == Err(Invalid::SelfFork)) ==
-        (digest@ != [0u8; 32usize]@ && source@ == lost@ &&
+        (digest@ != Seq::new(32, |_i: int| 0u8) && source@ == lost@ &&
          version > 0 && child@ == lost@),
     out matches Ok(cut) ==> cut.identity() == (digest@, child@, lost@, version, time),
 ))]
@@ -49,7 +49,7 @@ pub(super) fn checked(
     let same = source == lost;
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(empty@ =~= [0u8; 32usize]@);
+        assert(empty@ =~= Seq::new(32, |_i: int| 0u8));
         if missing { assert(digest@ =~= empty@); }
         if same { assert(source@ =~= lost@); }
     }
