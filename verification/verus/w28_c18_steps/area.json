@@ -70,8 +70,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/equivocation_step.rs",
-          "find": "        Some(Err(error)) => Judged::Failed { error, paused: last_pause(before) },\n        None => Judged::Spent { last: last_error(before) },\n    }\n}\n\n#[cfg(all(test",
-          "replace": "        Some(Err(error)) => Judged::Spent { last: Some(error) },\n        None => Judged::Spent { last: last_error(before) },\n    }\n}\n\n#[cfg(all(test"
+          "find": "fn judged<E, P>(answer: Option<Result<(), E>>, before: Option<(E, P)>) -> Judged<E, P> {\n    match answer {\n        Some(Ok(_)) => Judged::Recorded,\n        Some(Err(error)) => Judged::Failed { error, paused: last_pause(before) },\n        None => Judged::Spent { last: last_error(before) },\n    }\n}",
+          "replace": "fn judged<E, P>(answer: Option<Result<(), E>>, before: Option<(E, P)>) -> Judged<E, P> {\n    match answer {\n        Some(Ok(_)) => Judged::Recorded,\n        Some(Err(error)) => Judged::Spent { last: Some(error) },\n        None => Judged::Spent { last: last_error(before) },\n    }\n}"
         }
       ],
       "expect": [

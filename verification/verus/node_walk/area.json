@@ -255,8 +255,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/node_walk.rs",
-          "find": "    found\n}\n\n#[cfg(all(test",
-          "replace": "    let _ = found.pop();\n    found\n}\n\n#[cfg(all(test"
+          "find": "\n    found\n}",
+          "replace": "\n    let _ = found.pop();\n    found\n}"
         }
       ],
       "expect": [

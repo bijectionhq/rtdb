@@ -147,8 +147,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
-          "find": "    added > 0\n}\n\n#[cfg(all(test",
-          "replace": "    true\n}\n\n#[cfg(all(test"
+          "find": "fn samples_decision(added: usize) -> bool {\n    added > 0\n}",
+          "replace": "fn samples_decision(added: usize) -> bool {\n    true\n}"
         }
       ],
       "expect": [
@@ -164,8 +164,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/standing/standing_w41_step.rs",
-          "find": "    } else if same {\n        Begin::Repeated\n    } else {\n        Begin::Refused\n    }\n}\n\n#[cfg(all(test",
-          "replace": "    } else if same {\n        Begin::Repeated\n    } else {\n        Begin::Begins\n    }\n}\n\n#[cfg(all(test"
+          "find": "fn begin(serving: bool, same: bool) -> Begin {\n    if serving {\n        Begin::Begins\n    } else if same {\n        Begin::Repeated\n    } else {\n        Begin::Refused\n    }\n}",
+          "replace": "fn begin(serving: bool, same: bool) -> Begin {\n    if serving {\n        Begin::Begins\n    } else if same {\n        Begin::Repeated\n    } else {\n        Begin::Begins\n    }\n}"
         }
       ],
       "expect": [

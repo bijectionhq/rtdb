@@ -473,8 +473,8 @@
       "mutate": [
         {
           "file": "rust/crates/bounds/src/bound/ledger_step.rs",
-          "find": "{ Some(last) => last < owner, None => true }\n}\n\n#[cfg(all(test",
-          "replace": "{ Some(last) => last <= owner, None => true }\n}\n\n#[cfg(all(test"
+          "find": "fn lists_next(last: Option<u64>, owner: u64, granted: u64) -> bool {\n    granted > 0 && match last { Some(last) => last < owner, None => true }\n}",
+          "replace": "fn lists_next(last: Option<u64>, owner: u64, granted: u64) -> bool {\n    granted > 0 && match last { Some(last) => last <= owner, None => true }\n}"
         }
       ],
       "expect": [

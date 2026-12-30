@@ -175,8 +175,8 @@
       "mutate": [
         {
           "file": "rust/crates/index/src/activation_step.rs",
-          "find": "        Some(at) => now >= pause as i64 && now - pause as i64 >= at,\n        None => true,\n    }\n}\n\n#[cfg(all(test",
-          "replace": "        Some(at) => now >= at,\n        None => true,\n    }\n}\n\n#[cfg(all(test"
+          "find": "fn trains_again(now: i64, taken_at: Option<i64>, pause: u32) -> bool {\n    match taken_at {\n        Some(at) => now >= pause as i64 && now - pause as i64 >= at,\n        None => true,\n    }\n}",
+          "replace": "fn trains_again(now: i64, taken_at: Option<i64>, pause: u32) -> bool {\n    match taken_at {\n        Some(at) => now >= at,\n        None => true,\n    }\n}"
         }
       ],
       "expect": [

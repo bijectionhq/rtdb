@@ -446,8 +446,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/hash_split.rs",
-          "find": "        out\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl Nesting {",
-          "replace": "        let _ = out;\n        Self { first: None, varied: false }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl Nesting {"
+          "find": "                self.beside_of(other, out, seen, also);\n            }\n        }\n        out\n    }",
+          "replace": "                self.beside_of(other, out, seen, also);\n            }\n        }\n        let _ = out;\n        Self { first: None, varied: false }\n    }"
         }
       ],
       "expect": [

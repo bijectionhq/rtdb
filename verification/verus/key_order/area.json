@@ -46,8 +46,8 @@
       "defect": "DESC turns a tie into an order.",
       "mutate": [{
         "file": "rust/crates/scalar/src/key_order.rs",
-        "find": "        Order::Equal => Order::Equal,\n        Order::Greater => Order::Less,\n    }\n}\n\n#[cfg(all(test",
-        "replace": "        Order::Equal => Order::Less,\n        Order::Greater => Order::Less,\n    }\n}\n\n#[cfg(all(test"
+        "find": "fn directed(descending: bool, order: Order) -> Order {\n    if !descending {\n        return order;\n    }\n    match order {\n        Order::Less => Order::Greater,\n        Order::Equal => Order::Equal,\n        Order::Greater => Order::Less,\n    }\n}",
+        "replace": "fn directed(descending: bool, order: Order) -> Order {\n    if !descending {\n        return order;\n    }\n    match order {\n        Order::Less => Order::Greater,\n        Order::Equal => Order::Less,\n        Order::Greater => Order::Less,\n    }\n}"
       }],
       "expect": [{
         "file": "rust/crates/scalar/src/key_order.rs",

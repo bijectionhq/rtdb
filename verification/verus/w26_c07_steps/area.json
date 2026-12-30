@@ -110,8 +110,8 @@
       "mutate": [
         {
           "file": "rust/crates/submit/src/submit/edit_time.rs",
-          "find": "        None => ValidTime { from: i64::MIN, to: None },\n    }\n}\n\n#[cfg(test)]",
-          "replace": "        None => ValidTime { from: i64::MAX, to: None },\n    }\n}\n\n#[cfg(test)]"
+          "find": "fn or_always(covered: Option<ValidTime>) -> ValidTime {\n    match covered {\n        Some(valid) => valid,\n        None => ValidTime { from: i64::MIN, to: None },\n    }\n}",
+          "replace": "fn or_always(covered: Option<ValidTime>) -> ValidTime {\n    match covered {\n        Some(valid) => valid,\n        None => ValidTime { from: i64::MAX, to: None },\n    }\n}"
         }
       ],
       "expect": [

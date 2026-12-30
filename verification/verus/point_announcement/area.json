@@ -81,8 +81,8 @@
       "mutate": [
         {
           "file": "rust/crates/gc/src/announcement.rs",
-          "find": "        None => true,\n    }\n}\n\n#[cfg(test)]",
-          "replace": "        None => false,\n    }\n}\n\n#[cfg(test)]"
+          "find": "fn can_claim(at: u64, complete: Option<u64>) -> bool {\n    match complete {\n        Some(last) => at >= last,\n        None => true,\n    }\n}",
+          "replace": "fn can_claim(at: u64, complete: Option<u64>) -> bool {\n    match complete {\n        Some(last) => at >= last,\n        None => false,\n    }\n}"
         }
       ],
       "expect": [

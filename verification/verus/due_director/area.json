@@ -30,8 +30,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/dues/due_runner/director.rs",
-          "find": "        out\n    }\n}\n\n#[cfg(test)]",
-          "replace": "        let mut effects = out.1;\n        effects.push(DirectorStart::Read);\n        (out.0, effects)\n    }\n}\n\n#[cfg(test)]"
+          "find": "        }\n        out\n    }",
+          "replace": "        }\n        let mut effects = out.1;\n        effects.push(DirectorStart::Read);\n        (out.0, effects)\n    }"
         }
       ],
       "expect": [

@@ -15,8 +15,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/selection_step.rs",
-          "find": "    !(can_fail && leaves_out)\n}\n\n#[cfg(all(test",
-          "replace": "    true\n}\n\n#[cfg(all(test"
+          "find": "\n    !(can_fail && leaves_out)\n}",
+          "replace": "\n    true\n}"
         }
       ],
       "expect": [
@@ -32,8 +32,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/selection_step.rs",
-          "find": "    !(can_fail && leaves_out)\n}\n\n#[cfg(all(test",
-          "replace": "    !(can_fail && !leaves_out)\n}\n\n#[cfg(all(test"
+          "find": "\n    !(can_fail && leaves_out)\n}",
+          "replace": "\n    !(can_fail && !leaves_out)\n}"
         }
       ],
       "expect": [
@@ -49,8 +49,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/selection_step.rs",
-          "find": "    !(can_fail && leaves_out)\n}\n\n#[cfg(all(test",
-          "replace": "    false\n}\n\n#[cfg(all(test"
+          "find": "\n    !(can_fail && leaves_out)\n}",
+          "replace": "\n    false\n}"
         }
       ],
       "expect": [

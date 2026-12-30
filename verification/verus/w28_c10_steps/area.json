@@ -116,8 +116,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/dues/due_runner/director.rs",
-          "find": "        out\n    }\n}\n\n#[cfg(test)]",
-          "replace": "        (out.0, Vec::new())\n    }\n}\n\n#[cfg(test)]"
+          "find": "        }\n        out\n    }",
+          "replace": "        }\n        (out.0, Vec::new())\n    }"
         }
       ],
       "expect": [

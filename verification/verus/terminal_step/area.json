@@ -95,8 +95,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/decide/terminal_step.rs",
-          "find": "        None => false,\n    }\n}\n\n#[cfg(test)]",
-          "replace": "        None => true,\n    }\n}\n\n#[cfg(test)]"
+          "find": "fn ends_past_cut(decided: Option<u64>, cut: u64, head: u64) -> bool {\n    match decided {\n        Some(decided) => decided <= cut && cut <= head,\n        None => false,\n    }\n}",
+          "replace": "fn ends_past_cut(decided: Option<u64>, cut: u64, head: u64) -> bool {\n    match decided {\n        Some(decided) => decided <= cut && cut <= head,\n        None => true,\n    }\n}"
         }
       ],
       "expect": [
