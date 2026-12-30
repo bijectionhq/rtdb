@@ -907,6 +907,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Challenge 54 unplanted arms and operands in four thinly controlled areas (2026-12-30, unverified).**
+  Run the bindings gate and `python3 -B verification/rtdb/run_area.py <area> --full-controls` centrally for `staged_admission`, `row_batch_policy`, `attach_turns` and `seek_window`.
+  Each new control changes one production body and expects one failure in that function alone.
+
 - [ ] **test(bindings) Challenge 36 unplanted arms and operands in four thinly controlled areas (2026-12-30, unverified).**
   Run the bindings gate and `python3 -B verification/rtdb/run_area.py <area> --full-controls` centrally for `row_need`, `late_retirement`, `zone_map_entry` and `page_cut`.
   Each new control changes one production body and expects one failure in that function alone.

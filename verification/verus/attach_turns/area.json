@@ -22,6 +22,36 @@
     "proof::contract::every_run_keeps_the_invariant": "rust/crates/effects/src/actor/contract.rs"
   },
   "controls": {
+    "the_exact_deadline_is_not_overdue": {
+      "defect": "A failure at exactly the deadline is not reported.",
+      "mutate": [{"file": "rust/crates/cell/src/control/balancer/balancer_step.rs", "find": "now as i128 - since as i128 >= after as i128", "replace": "now as i128 - since as i128 > after as i128"}],
+      "expect": [{"file": "rust/crates/cell/src/control/balancer/balancer_step.rs", "function": "is_overdue", "category": "postcondition not satisfied"}]
+    },
+    "previous_scan_is_ignored": {
+      "defect": "A failure is forgotten after one scan that does not find its work.",
+      "mutate": [{"file": "rust/crates/cell/src/control/balancer/balancer_step.rs", "find": "    before || now\n}", "replace": "    now\n}"}],
+      "expect": [{"file": "rust/crates/cell/src/control/balancer/balancer_step.rs", "function": "still_waits", "category": "postcondition not satisfied"}]
+    },
+    "the_wrong_process_leads": {
+      "defect": "Another process on the first ranked node balances the class.",
+      "mutate": [{"file": "rust/crates/cell/src/control/balancer/balancer_step.rs", "find": "    same_instance && same_node\n}", "replace": "    same_node\n}"}],
+      "expect": [{"file": "rust/crates/cell/src/control/balancer/balancer_step.rs", "function": "leads", "category": "postcondition not satisfied"}]
+    },
+    "another_holder_counts_as_own": {
+      "defect": "The tenure of another member counts as held.",
+      "mutate": [{"file": "rust/crates/cell/src/control/balancer/balancer_step.rs", "find": "Some(holder) => holder == own,", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/cell/src/control/balancer/balancer_step.rs", "function": "holds_class", "category": "postcondition not satisfied"}]
+    },
+    "another_order_claims_the_move": {
+      "defect": "The work of another order counts as this move.",
+      "mutate": [{"file": "rust/crates/cell/src/control/balancer/balancer_step.rs", "find": "Some(named) => named == order,", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/cell/src/control/balancer/balancer_step.rs", "function": "carries_on", "category": "postcondition not satisfied"}]
+    },
+    "a_moved_name_confirms_the_route": {
+      "defect": "A birth name that leads to another database counts as confirmed.",
+      "mutate": [{"file": "rust/crates/cell/src/control/balancer/balancer_step.rs", "find": "Some(routed) => routed == db,", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/cell/src/control/balancer/balancer_step.rs", "function": "leads_to", "category": "postcondition not satisfied"}]
+    },
     "initial_balance_waits_for_a_change": {
       "defect": "The first membership scan waits for a publication.",
       "mutate": [{

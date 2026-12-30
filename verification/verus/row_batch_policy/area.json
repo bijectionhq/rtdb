@@ -18,6 +18,111 @@
     "proof::demand::crosses_inputs": "rust/crates/query/src/operators/row_batch_policy/demand.rs"
   },
   "controls": {
+    "default_requires_filling": {
+      "defect": "A plan without requirements fills its batches.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "fn default() -> Self { Self { fill: false, limit: false } }", "replace": "fn default() -> Self { Self { fill: true, limit: false } }"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "merge_loses_its_own_fill": {
+      "defect": "A union forgets the fill requirement already accumulated.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "fill: self.fill || other.fill", "replace": "fill: other.fill"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "merge", "category": "postcondition not satisfied"}]
+    },
+    "merge_loses_the_other_fill": {
+      "defect": "A union forgets the fill requirement of the next operator.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "fill: self.fill || other.fill", "replace": "fill: self.fill"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "merge", "category": "postcondition not satisfied"}]
+    },
+    "merge_loses_the_other_limit": {
+      "defect": "A union forgets the limit requirement of the next operator.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "limit: self.limit || other.limit", "replace": "limit: self.limit"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "merge", "category": "postcondition not satisfied"}]
+    },
+    "fill_alone_completes": {
+      "defect": "The walk stops before it can find a limit requirement.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "        self.fill && self.limit", "replace": "        self.fill"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "complete", "category": "postcondition not satisfied"}]
+    },
+    "limit_alone_completes": {
+      "defect": "The walk stops before it can find a fill requirement.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "        self.fill && self.limit", "replace": "        self.limit"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "complete", "category": "postcondition not satisfied"}]
+    },
+    "include_replaces_requirements": {
+      "defect": "Each operator replaces the requirements of the operators before it.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "*self = self.merge(next);", "replace": "*self = next;"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "include", "category": "postcondition not satisfied"}]
+    },
+    "aggregate_does_not_fill": {
+      "defect": "An aggregate takes partly filled batches.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "Self { fill: true, limit: groups != 0 }", "replace": "Self { fill: false, limit: groups != 0 }"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "aggregate", "category": "postcondition not satisfied"}]
+    },
+    "ungrouped_aggregate_limits": {
+      "defect": "An aggregate without groups limits its batches.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "Self { fill: true, limit: groups != 0 }", "replace": "Self { fill: true, limit: true }"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "aggregate", "category": "postcondition not satisfied"}]
+    },
+    "semi_and_anti_joins_do_not_limit": {
+      "defect": "Semi and anti joins lose their batch limit.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "            | JoinKind::Semi | JoinKind::Anti => true,", "replace": "            => true,\n            JoinKind::Semi | JoinKind::Anti => false,"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "join", "category": "postcondition not satisfied"}]
+    },
+    "inner_and_cross_joins_limit": {
+      "defect": "Inner and cross joins limit their batches.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "JoinKind::Inner | JoinKind::Cross => false,", "replace": "JoinKind::Inner | JoinKind::Cross => true,"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "join", "category": "postcondition not satisfied"}]
+    },
+    "a_cross_join_fills": {
+      "defect": "A cross join fills its batches.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "fill: !matches!(kind, JoinKind::Cross) && conditioned", "replace": "fill: conditioned"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "join", "category": "postcondition not satisfied"}]
+    },
+    "an_unconditioned_join_fills": {
+      "defect": "A join without a condition fills its batches.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "fill: !matches!(kind, JoinKind::Cross) && conditioned", "replace": "fill: !matches!(kind, JoinKind::Cross)"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "join", "category": "postcondition not satisfied"}]
+    },
+    "a_nested_direct_join_does_not_fill": {
+      "defect": "A direct join below another operator skips filling.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "(nested || !direct)", "replace": "!direct"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "join", "category": "postcondition not satisfied"}]
+    },
+    "a_single_computed_key_limits": {
+      "defect": "A computed sort over a single key limits its batches.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "limit: keys > 1 && computed", "replace": "limit: computed"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "sort", "category": "postcondition not satisfied"}]
+    },
+    "stored_sort_keys_limit": {
+      "defect": "A sort over stored keys limits its batches.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "limit: keys > 1 && computed", "replace": "limit: keys > 1"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "sort", "category": "postcondition not satisfied"}]
+    },
+    "a_simple_projection_fills": {
+      "defect": "A projection of plain columns fills its batches.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "complex && !scan, limit: complex", "replace": "!scan, limit: complex"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "project", "category": "postcondition not satisfied"}]
+    },
+    "a_complex_projection_does_not_limit": {
+      "defect": "A complex projection loses its batch limit.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "complex && !scan, limit: complex", "replace": "complex && !scan, limit: false"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "project", "category": "postcondition not satisfied"}]
+    },
+    "the_direct_orientation_is_refused": {
+      "defect": "An equality from the left input to the right one does not count as crossing.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "if a_left && b_right { true }", "replace": "if a_left && b_right { false }"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "crosses_inputs", "category": "postcondition not satisfied"}]
+    },
+    "the_second_side_is_not_asked": {
+      "defect": "An equality crosses when only its first side reads the right input.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "else { a_right && b_left }", "replace": "else { a_right }"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "crosses_inputs", "category": "postcondition not satisfied"}]
+    },
+    "the_first_side_is_not_asked": {
+      "defect": "An equality crosses when only its second side reads the left input.",
+      "mutate": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "find": "else { a_right && b_left }", "replace": "else { b_left }"}],
+      "expect": [{"file": "rust/crates/query/src/operators/row_batch_policy/demand.rs", "function": "crosses_inputs", "category": "postcondition not satisfied"}]
+    },
     "row_batch_policy_default": {
       "defect": "Limit batches before visiting any operator.",
       "mutate": [
