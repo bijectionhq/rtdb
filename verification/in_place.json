@@ -163265,6 +163265,18 @@
         "rtdb_storage_encoding::keyed::oracle::prefix_rest_front": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_rest_back": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_rest_middle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::consume_sparse_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_member_cursors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_member_draw": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::mixed_draw_hints": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::mixed_done": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::mixed_map_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::mixed_set_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::ordered_seed": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::ordered_transfer": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::ordered_guard": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_after_max": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::borrowed_tag_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::borrowed_tag_column": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -172993,6 +173005,90 @@
           "find": "draws == (last, if count >= 2 { first } else { None })",
           "replace": "draws == (last, if count >= 2 { last } else { None })",
           "defect": "Expect the last row again from the opposite end."
+        },
+        "keyed_oracle_sparse_cursor_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_cursor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "sparse_remaining(bounds.0, bounds.1, size, rest) && sparse_hint(slot_count(rest), hint)",
+          "replace": "sparse_hint(slot_count(rest), hint)",
+          "defect": "Accept a row cursor outside its ranked interval."
+        },
+        "keyed_oracle_consume_sparse_row_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::consume_sparse_row",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if slot_value(rows, key) != Some(value) { return None; }",
+          "replace": "if slot_value(rows, key).is_none() { return None; }",
+          "defect": "Consume a row with a stale payload."
+        },
+        "keyed_oracle_sparse_member_cursors_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_member_cursors",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "sparse_member_hints(rest, local, shared)",
+          "replace": "sparse_member_hints(rest, local, local)",
+          "defect": "Ignore the persistent cursor's remaining count."
+        },
+        "keyed_oracle_sparse_member_draw_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_member_draw",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "sparse_member_matches(ranked, hit, native, shared)",
+          "replace": "sparse_member_matches(ranked, hit, native, native)",
+          "defect": "Accept different keys from the two sets."
+        },
+        "keyed_oracle_mixed_draw_hints_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::mixed_draw_hints",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "turn < size && walk_hints(size, turn + 1, left, right)",
+          "replace": "turn < size && walk_hints(size, turn, left, right)",
+          "defect": "Check hints before charging the current draw."
+        },
+        "keyed_oracle_mixed_done_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::mixed_done",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "walk_exhausted(front, back) && sparse_hint(0, hint)",
+          "replace": "walk_exhausted(front, back) && sparse_hint(1, hint)",
+          "defect": "Allow a positive lower bound after exhaustion."
+        },
+        "keyed_oracle_mixed_map_pair_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::mixed_map_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "map_turn(front, turn, item) && mirror_map_turn(front, turn, opposite)",
+          "replace": "map_turn(front, turn, item) && map_turn(front, turn, opposite)",
+          "defect": "Read the mirrored map cursor at the forward rank."
+        },
+        "keyed_oracle_mixed_set_pair_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::mixed_set_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "set_turn(front, turn, item) && mirror_set_turn(front, turn, opposite)",
+          "replace": "set_turn(front, turn, item) && set_turn(front, turn, opposite)",
+          "defect": "Read the mirrored set cursor at the forward rank."
+        },
+        "keyed_oracle_ordered_seed_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::ordered_seed",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "replacement(key, slot_value(rows, key))",
+          "replace": "replacement(key, slot_value(rows, 0))",
+          "defect": "Seed every key from the zero slot."
+        },
+        "keyed_oracle_ordered_transfer_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::ordered_transfer",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "observed == persistent && transfer_result(src == dst, slot_value(rows, src), slot_value(rows, dst), observed)",
+          "replace": "observed == persistent && transfer_result(false, slot_value(rows, src), slot_value(rows, dst), observed)",
+          "defect": "Count a self-transfer as a collision."
+        },
+        "keyed_oracle_ordered_guard_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::ordered_guard",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if guard_matches(rows, guard, expected) { Some((key, value)) }",
+          "replace": "if guard_matches(rows, key, expected) { Some((key, value)) }",
+          "defect": "Check the edited key instead of the guard."
+        },
+        "keyed_oracle_ordered_guard_reply_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "&& displaced == if allow { Some(prior) } else { None }",
+          "replace": "&& displaced == Some(prior)",
+          "defect": "Report a displacement for a refused edit."
         },
         "keyed_oracle_prefix_rest_middle_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_middle",

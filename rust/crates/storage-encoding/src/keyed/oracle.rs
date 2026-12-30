@@ -12545,3 +12545,149 @@ pub(super) fn prefix_rest_back(count: usize, first: PrefixHit, last: PrefixHit, 
 pub(super) fn prefix_rest_middle(count: usize, front: usize, back: usize) -> bool {
     front == suffix_length(count, 2) && back == front
 }
+
+// A draw must leave both the ranked interval and the iterator hints consistent with the residual slots.
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn covers_count(hint: (usize, Option<usize>), n: int) -> bool {
+        hint.0 <= n && (hint.1 is Some ==> n <= hint.1->Some_0)
+    }
+
+    pub(super) open spec fn consumed_slot(rows: Slots, hit: SlotHit) -> Slots {
+        match hit { Some((k, _)) => edited_prefix_slots(rows, k, None), None => rows }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (bounds.1 <= size && bounds.0 + prefix_size(rest) == bounds.1
+        && covers_count(hint, prefix_size(rest))),
+))]
+pub(super) fn sparse_cursor(
+    size: usize, bounds: (usize, usize), rest: Slots, hint: (usize, Option<usize>),
+) -> bool {
+    sparse_remaining(bounds.0, bounds.1, size, rest) && sparse_hint(slot_count(rest), hint)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if (hit is Some) == (prefix_size(rows) > 0)
+        && prefix_size(consumed_slot(rows, hit)) == (if prefix_size(rows) > 0 { prefix_size(rows) - 1 } else { 0int })
+        && (hit is Some ==> slot_at_key(rows, hit->Some_0.0) == Some(hit->Some_0.1))
+        { Some(consumed_slot(rows, hit)) } else { None }),
+))]
+pub(super) fn consume_sparse_row(rows: Slots, hit: SlotHit) -> Option<Slots> {
+    let remaining = sparse_rest(rows, hit);
+    if let Some((key, value)) = hit {
+        if slot_value(rows, key) != Some(value) { return None; }
+    }
+    if sparse_step(slot_count(rows), slot_count(remaining), hit) { Some(remaining) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (bounds.1 <= size && bounds.0 + prefix_size(rest) == bounds.1
+        && covers_count(local, prefix_size(rest)) && covers_count(shared, prefix_size(rest))),
+))]
+pub(super) fn sparse_member_cursors(
+    size: usize, bounds: (usize, usize), rest: Slots, local: (usize, Option<usize>), shared: (usize, Option<usize>),
+) -> bool {
+    sparse_remaining(bounds.0, bounds.1, size, rest) && sparse_member_hints(rest, local, shared)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (ranked == hit && native == shared
+        && native == (match hit { Some((key, _)) => Some(key), None => None })
+        && (hit is Some ==> slot_at_key(rows, hit->Some_0.0) == Some(hit->Some_0.1))
+        && (hit is None ==> prefix_size(rows) == 0)),
+))]
+pub(super) fn sparse_member_draw(
+    rows: Slots, ranked: SlotHit, hit: SlotHit, native: Option<u32>, shared: Option<u32>,
+) -> bool {
+    sparse_member_matches(ranked, hit, native, shared) && match hit {
+        Some((k, v)) => slot_value(rows, k) == Some(v),
+        None => slot_count(rows) == 0,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (turn < size && covers_count(left, size - turn - 1) && covers_count(right, size - turn - 1)),
+))]
+pub(super) fn mixed_draw_hints(
+    size: usize, turn: usize, left: (usize, Option<usize>), right: (usize, Option<usize>),
+) -> bool {
+    turn < size && walk_hints(size, turn + 1, left, right)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (front is None && back is None && covers_count(hint, 0)),
+))]
+pub(super) fn mixed_done<T>(front: Option<T>, back: Option<T>, hint: (usize, Option<usize>)) -> bool {
+    walk_exhausted(front, back) && sparse_hint(0, hint)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires turn < front@.len(),
+    ensures out == ({
+        let low = (turn / 2) as int;
+        let high = front@.len() - 1 - low;
+        item == Some(front@[if turn % 2 == 0 { low } else { high }])
+            && opposite == Some(front@[if turn % 2 == 0 { high } else { low }])
+    }),
+))]
+pub(super) fn mixed_map_pair(
+    front: &[(u32, u32)], turn: usize, item: SlotHit, opposite: SlotHit,
+) -> bool {
+    map_turn(front, turn, item) && mirror_map_turn(front, turn, opposite)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires turn < front@.len(),
+    ensures out == ({
+        let low = (turn / 2) as int;
+        let high = front@.len() - 1 - low;
+        item == Some(front@[if turn % 2 == 0 { low } else { high }])
+            && opposite == Some(front@[if turn % 2 == 0 { high } else { low }])
+    }),
+))]
+pub(super) fn mixed_set_pair(
+    front: &[u32], turn: usize, item: Option<u32>, opposite: Option<u32>,
+) -> bool {
+    set_turn(front, turn, item) && mirror_set_turn(front, turn, opposite)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match slot_at_key(rows, key) { Some(v) => Some((key, v)), None => None }),
+))]
+pub(super) fn ordered_seed(rows: Slots, key: u32) -> SlotHit {
+    replacement(key, slot_value(rows, key))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed == persistent && observed.0 == slot_at_key(rows, src)
+        && observed.1 == (if src == dst || observed.0 is None { None } else { slot_at_key(rows, dst) })),
+))]
+pub(super) fn ordered_transfer(
+    rows: Slots, src: u32, dst: u32, observed: (Option<u32>, Option<u32>), persistent: (Option<u32>, Option<u32>),
+) -> bool {
+    observed == persistent && transfer_result(src == dst, slot_value(rows, src), slot_value(rows, dst), observed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if slot_at_key(rows, guard) == expected { Some((key, value)) } else { None }),
+))]
+pub(super) fn ordered_guard(
+    rows: Slots, guard: u32, expected: Option<u32>, key: u32, value: Option<u32>,
+) -> Option<(u32, Option<u32>)> {
+    if guard_matches(rows, guard, expected) { Some((key, value)) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (reply == (if allow { Some((prior, indexed(prior) != indexed(value))) } else { None })
+        && displaced == (if allow { Some(prior) } else { None })
+        && changed == (allow && (indexed(prior) != indexed(value)))),
+))]
+pub(super) fn ordered_guard_reply(
+    prior: Option<u32>, value: Option<u32>, allow: bool, reply: Option<(Option<u32>, bool)>,
+    displaced: Option<Option<u32>>, changed: bool,
+) -> bool {
+    guarded_reply(prior, value, allow, reply) && changed == guarded_change(prior, value, allow)
+        && displaced == if allow { Some(prior) } else { None }
+}
