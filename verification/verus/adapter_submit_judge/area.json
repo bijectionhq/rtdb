@@ -29,6 +29,23 @@
     "silent"
   ],
   "required_functions": {
+    "proof::algebra_fold::parts_join": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::adding_is_lawful": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::a_sum_folds": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::a_total_is_no_debt": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::a_part_fits": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::a_part_of_a_sum_fits": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::exposure::listed_values": "rust/crates/bounds/src/bound/exposure.rs",
+    "proof::exposure::held_prefix": "rust/crates/bounds/src/bound/exposure.rs",
+    "proof::exposure::unread_block": "rust/crates/bounds/src/bound/exposure.rs",
+    "proof::algebra_cut::boundary_cuts": "rust/crates/storage-encoding/src/algebra/cut.rs",
+    "proof::algebra_cut::partition_within": "rust/crates/storage-encoding/src/algebra/cut.rs",
+    "proof::algebra_cut::partition_point": "rust/crates/storage-encoding/src/algebra/cut.rs",
+    "proof::prefix::balance_prefix": "rust/crates/query/src/judge/bounds/prefix.rs",
+    "proof::prefix::Prefix::indexed": "rust/crates/query/src/judge/bounds/prefix.rs",
+    "proof::prefix::Prefix::recorded": "rust/crates/query/src/judge/bounds/prefix.rs",
+    "proof::prefix::Prefix::ranges": "rust/crates/query/src/judge/bounds/prefix.rs",
+    "proof::prefix::Prefix::decides": "rust/crates/query/src/judge/bounds/prefix.rs",
     "proof::guard_reads::generation_holds": "rust/crates/query/src/judge/guard_reads.rs",
     "proof::production::counter_expiry": "rust/crates/query/src/judge/judge_step.rs",
     "proof::laws::condition_expiry_uses_the_opening": "verification/verus/adapter_submit_judge/laws.rs",
@@ -207,6 +224,91 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "prefix_counted_twice": {
+      "defect": "Combining two groups counts the first group twice and drops the second.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "ensures total(left + right) == combined(by, total(left), total(right)),", "replace": "ensures total(left + right) == combined(by, total(left), total(right)), total(left + right) == combined(by, total(left), total(left)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "parts_join", "category": "postcondition not satisfied"}]
+    },
+    "opening_balance_one": {
+      "defect": "The additive identity contributes one unit to every account.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "ensures lawful(adding()),", "replace": "ensures lawful(adding()), adding().unit == 1,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "adding_is_lawful", "category": "postcondition not satisfied"}]
+    },
+    "empty_list_charged": {
+      "defect": "An empty list of amounts contributes one unit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "ensures folds(summing(), adding(), amount()),", "replace": "ensures folds(summing(), adding(), amount()), sum(Seq::<u64>::empty()) == 1,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "a_sum_folds", "category": "postcondition not satisfied"}]
+    },
+    "nonnegative_requires_positive": {
+      "defect": "Even an empty collection of nonnegative amounts has a positive total.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "ensures 0 <= total(rows),", "replace": "ensures 0 <= total(rows), total(rows) > 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "a_total_is_no_debt", "category": "postcondition not satisfied"}]
+    },
+    "prefix_requires_spare_capacity": {
+      "defect": "Every prefix leaves a positive remainder, even when it includes all rows.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "ensures 0 <= total(rows.take(count)) <= total(rows),", "replace": "ensures 0 <= total(rows.take(count)) <= total(rows), total(rows.take(count)) < total(rows),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "a_part_fits", "category": "postcondition not satisfied"}]
+    },
+    "prefix_includes_future_amounts": {
+      "defect": "A partial sum already includes every later amount.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "ensures sum(amounts.take(count)) <= sum(amounts),", "replace": "ensures sum(amounts.take(count)) <= sum(amounts), sum(amounts.take(count)) == sum(amounts),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "a_part_of_a_sum_fits", "category": "postcondition not satisfied"}]
+    },
+    "listing_requires_an_owner": {
+      "defect": "A complete listing of an empty account still has an owner.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/exposure.rs", "find": "ensures totals(map, sum(values.unref()) as int),", "replace": "ensures totals(map, sum(values.unref()) as int), values.len() > 0,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/exposure.rs", "function": "listed_values", "category": "postcondition not satisfied"}]
+    },
+    "all_spending_in_first_prefix": {
+      "defect": "Every prefix already accounts for spending in later rows.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/exposure.rs", "find": "ensures 0 <= held(listed.take(n)) <= held(listed),", "replace": "ensures 0 <= held(listed.take(n)) <= held(listed), held(listed.take(n)) == held(listed),"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/exposure.rs", "function": "held_prefix", "category": "postcondition not satisfied"}]
+    },
+    "one_missing_key_disallowed": {
+      "defect": "An unread block must identify at least two missing keys.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/exposure.rs", "find": "ensures missing(listed).len() > 0,", "replace": "ensures missing(listed).len() > 0, missing(listed).len() > 1,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/exposure.rs", "function": "unread_block", "category": "postcondition not satisfied"}]
+    },
+    "boundary_demands_rejection": {
+      "defect": "The search must find a rejected candidate even when all candidates fit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "find": "ensures cut(items, passes, from, at, to),", "replace": "ensures cut(items, passes, from, at, to), at < to,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "function": "boundary_cuts", "category": "postcondition not satisfied"}]
+    },
+    "search_skips_crossing": {
+      "defect": "The search returns the upper limit even when an earlier candidate crosses its bound.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "find": "            boundary_cuts(items@, passes, from as int, low as int, to as int);\n        }\n    }\n    low\n}", "replace": "            boundary_cuts(items@, passes, from as int, low as int, to as int);\n        }\n    }\n    to\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "function": "partition_within", "category": "postcondition not satisfied"}]
+    },
+    "search_prefers_first_candidate": {
+      "defect": "The first candidate is treated as a crossing even when it fits.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "find": "    let at = partition_within(items, 0, items.len(), test);\n    at\n}", "replace": "    let at = partition_within(items, 0, items.len(), test);\n    0\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "function": "partition_point", "category": "postcondition not satisfied"}]
+    },
+    "new_debit_changes_prior_balance": {
+      "defect": "Appending a debit also charges it to earlier prefixes.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/prefix.rs", "find": "ensures balance(steps.push(step), n) == balance(steps, n),", "replace": "ensures balance(steps.push(step), n) == balance(steps, n), balance(steps.push(step), n) == balance(steps, n) + step.delta,"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/prefix.rs", "function": "balance_prefix", "category": "postcondition not satisfied"}]
+    },
+    "every_step_adds_candidate": {
+      "defect": "Even a step that cannot refuse adds a crossing candidate.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/prefix.rs", "find": "ensures exists|at: Seq<int>| #[trigger] after.indexes(steps.push(step), at),", "replace": "ensures exists|at: Seq<int>| #[trigger] after.indexes(steps.push(step), at), after.candidates@.len() == before.candidates@.len() + 1,"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/prefix.rs", "function": "indexed", "category": "postcondition not satisfied"}]
+    },
+    "record_never_lowers_balance": {
+      "defect": "Recording a credit cannot lower the balance.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/prefix.rs", "find": "ensures after.summarizes(steps.push(step)),", "replace": "ensures after.summarizes(steps.push(step)), after.delta >= before.delta,"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/prefix.rs", "function": "recorded", "category": "postcondition not satisfied"}]
+    },
+    "range_excludes_flat_balance": {
+      "defect": "Even an empty prefix has distinct minimum and maximum balances.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/prefix.rs", "find": "                self.tightens(),", "replace": "                self.tightens(), self.low < self.high,"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/prefix.rs", "function": "ranges", "category": "postcondition not satisfied"}]
+    },
+    "crossing_cannot_be_first": {
+      "defect": "The first candidate always fits the opening exposure.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/prefix.rs", "find": "                cut == self.candidates@.len() ==> forall|i: int| 0 <= i < steps.len() ==> !#[trigger] crosses(steps, exposure, i),", "replace": "                cut == self.candidates@.len() ==> forall|i: int| 0 <= i < steps.len() ==> !#[trigger] crosses(steps, exposure, i), self.candidates@.len() > 0 ==> cut > 0,"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/prefix.rs", "function": "decides", "category": "postcondition not satisfied"}]
+    },
     "new_changes_charge_the_first_group": {
       "defect": "New changes begin with a change of a group that no write reached.",
       "mutate": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "find": "Self { by_group: BTreeMap::new() }", "replace": "let mut by_group = BTreeMap::new(); by_group.insert(0, (1, 0)); Self { by_group }"}],

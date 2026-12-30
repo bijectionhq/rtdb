@@ -9,6 +9,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::algebra_fold::parts_join": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::adding_is_lawful": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::a_sum_folds": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::sums_join": "rust/crates/storage-encoding/src/algebra/fold.rs",
+    "proof::algebra_fold::sum_from_the_front": "rust/crates/storage-encoding/src/algebra/fold.rs",
     "proof::fair_share::databases_are_keys": "rust/crates/budget/src/fair_share.rs",
     "proof::fair_share::holder_limit": "rust/crates/budget/src/fair_share.rs",
     "proof::fair_share::take_place": "rust/crates/budget/src/fair_share.rs",
@@ -51,6 +56,31 @@
     "proof::laws::memory_comes_back": "verification/verus/fair_shares/laws.rs"
   },
   "controls": {
+    "prefix_counted_twice": {
+      "defect": "Combining two groups counts the first group twice and drops the second.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "ensures total(left + right) == combined(by, total(left), total(right)),", "replace": "ensures total(left + right) == combined(by, total(left), total(right)), total(left + right) == combined(by, total(left), total(left)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "parts_join", "category": "postcondition not satisfied"}]
+    },
+    "opening_balance_one": {
+      "defect": "The additive identity contributes one unit to every account.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "ensures lawful(adding()),", "replace": "ensures lawful(adding()), adding().unit == 1,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "adding_is_lawful", "category": "postcondition not satisfied"}]
+    },
+    "empty_list_charged": {
+      "defect": "An empty list of amounts contributes one unit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "ensures folds(summing(), adding(), amount()),", "replace": "ensures folds(summing(), adding(), amount()), sum(Seq::<u64>::empty()) == 1,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "a_sum_folds", "category": "postcondition not satisfied"}]
+    },
+    "append_drops_previous_amounts": {
+      "defect": "Appending a group discards all previously held amounts.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "ensures sum(left + right) == sum(left) + sum(right),", "replace": "ensures sum(left + right) == sum(left) + sum(right), sum(left + right) == sum(right),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "sums_join", "category": "postcondition not satisfied"}]
+    },
+    "first_amount_ignored": {
+      "defect": "Removing the first amount never changes the total.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "ensures sum(amounts) == amounts[0] + sum(amounts.skip(1)),", "replace": "ensures sum(amounts) == amounts[0] + sum(amounts.skip(1)), sum(amounts) == sum(amounts.skip(1)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "sum_from_the_front", "category": "postcondition not satisfied"}]
+    },
     "database_keys_without_an_order": {
       "defect": "Uses the map axioms without establishing the order of database IDs.",
       "mutate": [
