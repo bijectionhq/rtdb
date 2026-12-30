@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::schema_step::dependent_output_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::checked_call_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::call_type_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::like_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -78,7 +79,7 @@
     "proof::schema_step::merge_declaration": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::resolved_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::emit_child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::aggregate_modifiers_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::after_filter_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::join_schema_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::emit_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::aggregate_input_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -87,6 +88,23 @@
     "proof::schema_step::between_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
+    "runtime_dependent_keeps_outer_schema": {
+      "defect": "Retain the input schema instead of the dependent output after successful typing.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "Ok((child, schema))",
+          "replace": "Ok((child, input))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "dependent_output_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "runtime_call_skips_equality_refusal": {
       "defect": "Resolve the result type without checking equality operands.",
       "mutate": [
@@ -122,7 +140,7 @@
       ]
     },
     "runtime_filter_skips_ordering": {
-      "defect": "Skip the ordering expressions after a successful filter check.",
+      "defect": "Skip aggregate ordering or the mark comparison after a successful filter check.",
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -133,7 +151,7 @@
       "expect": [
         {
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-          "function": "aggregate_modifiers_step",
+          "function": "after_filter_step",
           "category": "postcondition not satisfied"
         }
       ]

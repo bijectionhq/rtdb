@@ -163,9 +163,10 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         SchemaRule::Dependent(arguments, rule) => {
             let input = child()?;
             schema_step::emit_child_step(inputs, &mut children, |second| {
-                let runtime = dependent_relation(second, emitter, &input, arguments)?;
-                let schema = dependent_schema(rule, &input, runtime.schema(), emitter)?;
-                Ok((runtime, schema))
+                let dependent = dependent_relation(second, emitter, &input, arguments);
+                schema_step::dependent_output_step(input, dependent, |input, child| {
+                    dependent_schema(rule, input, child.schema(), emitter)
+                })
             }, absent)?
         }
     };
@@ -296,7 +297,8 @@ fn dependent_schema(
     match rule {
         SchemaDependent::Mark(condition, comparison, output) => {
             let comparison_schema = input.concat(dependent)?;
-            for predicate in condition.iter().chain([comparison]) { expression_type(predicate, &comparison_schema, emitter)?; }
+            let check = |predicate: &Expr| expression_type(predicate, &comparison_schema, emitter).map(drop);
+            schema_step::after_filter_step(condition.as_ref(), check, || check(comparison))?;
             input.concat(&Schema::new(vec![field_type(output, L::Scalar(ScalarType::Bool).maybe())])?)
         }
         SchemaDependent::Apply(kind, output) => kind.result_schema(input, dependent, output.as_ref()),
@@ -345,7 +347,7 @@ fn check_temporal(filter: &rtdb_plan::TemporalFilter, emitter: &Emitter<'_>) -> 
 fn aggregate_types(expression: &rtdb_plan::AggregateExpr, input: &Schema, global: bool, emitter: &Emitter<'_>) -> Result<crate::AggregateTypes> {
     let argument = expression.argument.as_ref().map(|argument| expression_type(argument, input, emitter));
     let input_type = schema_step::aggregate_input_step(argument, L::Nothing, || {
-        schema_step::aggregate_modifiers_step(
+        schema_step::after_filter_step(
             expression.filter.as_ref(), |filter| expression_type(filter, input, emitter).map(drop),
             || schema_step::check_inputs_step(&expression.order_by, |order| expression_type(&order.expr, input, emitter).map(drop)),
         )

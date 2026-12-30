@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::literals_step::finish_column_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::replay_batch_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::page_reservation_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::cut_step::same_database": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
@@ -110,6 +111,23 @@
     "proof::literals_step::cell_payload_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
+    "literals_recharge_borrowed_cell": {
+      "defect": "Treat a borrowed Arrow cell as a newly packed column and lose the funded append path.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "ColumnInput::Borrow(cell) => FinishedColumn::Funded(borrow(cell)?),",
+          "replace": "ColumnInput::Borrow(cell) => FinishedColumn::Packed(borrow(cell)?),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "finish_column_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "literal_replay_loses_empty_width": {
       "defect": "Emit an empty page without its declared columns.",
       "mutate": [

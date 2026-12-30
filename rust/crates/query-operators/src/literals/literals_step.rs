@@ -452,6 +452,59 @@ pub(super) enum ColumnInput<T> {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum FinishedColumn<T> {
+    Funded(T),
+    Packed(T),
+}
+
+/// Only a borrowed cell arrives with backing that must survive the append.
+/// Gathering and evaluation both produce a new column to charge.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        input matches ColumnInput::Borrow(cell) ==> call_requires(borrow, (cell,)),
+        input matches ColumnInput::Gather { nulls } ==> call_requires(gather, (nulls,)),
+        input is Evaluate ==> call_requires(pack, ()),
+    ensures match (input, out) {
+        (ColumnInput::Borrow(cell), Ok(FinishedColumn::Funded(value))) => call_ensures(borrow, (cell,), Ok::<T, E>(value)),
+        (ColumnInput::Borrow(cell), Err(error)) => call_ensures(borrow, (cell,), Err::<T, E>(error)),
+        (ColumnInput::Gather { nulls }, Ok(FinishedColumn::Packed(value))) => call_ensures(gather, (nulls,), Ok::<T, E>(value)),
+        (ColumnInput::Gather { nulls }, Err(error)) => call_ensures(gather, (nulls,), Err::<T, E>(error)),
+        (ColumnInput::Evaluate, Ok(FinishedColumn::Packed(value))) => call_ensures(pack, (), Ok::<T, E>(value)),
+        (ColumnInput::Evaluate, Err(error)) => call_ensures(pack, (), Err::<T, E>(error)),
+        _ => false,
+    },
+))]
+pub(super) fn finish_column_step<C, T, E, B, G, P>(
+    input: ColumnInput<C>, borrow: B, gather: G, pack: P,
+) -> Result<FinishedColumn<T>, E>
+where
+    B: FnOnce(C) -> Result<T, E>,
+    G: FnOnce(usize) -> Result<T, E>,
+    P: FnOnce() -> Result<T, E>,
+{
+    Ok(match input {
+        ColumnInput::Borrow(cell) => FinishedColumn::Funded(borrow(cell)?),
+        ColumnInput::Gather { nulls } => FinishedColumn::Packed(gather(nulls)?),
+        ColumnInput::Evaluate => FinishedColumn::Packed(pack()?),
+    })
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_borrowed_columns_use_funded_append_and_packing_errors_are_final() {
+    use ColumnInput::{Borrow, Evaluate, Gather};
+    use FinishedColumn::{Funded, Packed};
+    let funded = finish_column_step(Borrow(5), Ok::<_, u8>, |_| panic!(), || panic!());
+    assert!(matches!(funded, Ok(Funded(5))));
+    let gathered = finish_column_step(Gather { nulls: 3 }, |_: u8| panic!(), Ok::<_, u8>, || panic!());
+    assert!(matches!(gathered, Ok(Packed(3))));
+    let evaluated = finish_column_step(Evaluate, |_: u8| panic!(), |_| panic!(), || Ok::<_, u8>(7));
+    assert!(matches!(evaluated, Ok(Packed(7))));
+    let failed = finish_column_step(Gather { nulls: 2 }, |_: u8| panic!(), Err::<u8, _>, || panic!());
+    assert!(matches!(failed, Err(2)));
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum PreparedCell { Ready, TryBorrow, Evaluate }
 
 /// All expressions are prepared, even if an Arrow column supplies the value.

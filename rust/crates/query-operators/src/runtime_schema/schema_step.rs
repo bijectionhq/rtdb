@@ -95,6 +95,34 @@ fn paired_schemas_stop_at_the_first_refusal_and_preserve_both_positions() {
     assert_eq!(emit_pair_step(Ok(5), || Ok::<_, u8>(9)), Ok((5, 9)));
 }
 
+/// Keep the emitted dependent child with the output derived from it and the input.
+/// A failure at either stage must reach the parent without installing a child.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires dependent matches Ok(child) ==> call_requires(project, (&input, &child)),
+    ensures match dependent {
+        Err(error) => out == Err::<(T, S), E>(error),
+        Ok(child) => match out {
+            Ok((kept, schema)) => kept == child && call_ensures(project, (&input, &child), Ok::<S, E>(schema)),
+            Err(error) => call_ensures(project, (&input, &child), Err::<S, E>(error)),
+        },
+    },
+))]
+pub(super) fn dependent_output_step<S, T, E, F: FnOnce(&S, &T) -> Result<S, E>>(
+    input: S, dependent: Result<T, E>, project: F,
+) -> Result<(T, S), E> {
+    let child = dependent?;
+    let schema = project(&input, &child)?;
+    Ok((child, schema))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn dependent_outputs_keep_the_child_only_after_both_checks_succeed() {
+    assert_eq!(dependent_output_step(2, Err::<u8, _>(3), |_, _| panic!()), Err(3));
+    assert_eq!(dependent_output_step(2, Ok(5), |_, child| Err(*child)), Err(5));
+    assert_eq!(dependent_output_step(2, Ok(5), |a, b| Ok::<_, u8>(*a * 10 + *b)), Ok((5, 25)));
+}
+
 /// Check a written predicate against both inputs before applying join output nullability.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
@@ -489,32 +517,32 @@ fn runtime_input_checks_stop_before_the_item_after_a_refusal() {
     assert_eq!(check_inputs_step(&[0, 1, 2], check), Err(7));
 }
 
-/// A filter must type-check before any aggregate ordering expression is examined.
+/// Check a filter before the aggregate ordering expressions or the mark comparison.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         filter matches Some(expr) ==> call_requires(check, (expr,)),
-        filter is None ==> call_requires(order, ()),
-        filter matches Some(expr) && call_ensures(check, (expr,), Ok::<(), E>(())) ==> call_requires(order, ()),
+        filter is None ==> call_requires(next, ()),
+        filter matches Some(expr) && call_ensures(check, (expr,), Ok::<(), E>(())) ==> call_requires(next, ()),
     ensures match filter {
-        None => call_ensures(order, (), out),
+        None => call_ensures(next, (), out),
         Some(expr) => (out is Err && call_ensures(check, (expr,), out))
-            || (call_ensures(check, (expr,), Ok::<(), E>(())) && call_ensures(order, (), out)),
+            || (call_ensures(check, (expr,), Ok::<(), E>(())) && call_ensures(next, (), out)),
     },
 ))]
-pub(super) fn aggregate_modifiers_step<T, E, C: FnOnce(T) -> Result<(), E>, O: FnOnce() -> Result<(), E>>(
-    filter: Option<T>, check: C, order: O,
+pub(super) fn after_filter_step<T, E, C: FnOnce(T) -> Result<(), E>, O: FnOnce() -> Result<(), E>>(
+    filter: Option<T>, check: C, next: O,
 ) -> Result<(), E> {
     if let Some(expr) = filter { check(expr)?; }
-    order()
+    next()
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn aggregate_ordering_waits_for_the_optional_filter() {
-    assert_eq!(aggregate_modifiers_step(None::<u8>, |_| panic!(), || Err(2)), Err(2));
-    assert_eq!(aggregate_modifiers_step(Some(3), Err, || panic!()), Err(3));
-    assert_eq!(aggregate_modifiers_step(Some(3), |_| Ok(()), || Err(5)), Err(5));
-    assert_eq!(aggregate_modifiers_step(Some(3), |_| Ok(()), || Ok::<_, u8>(())), Ok(()));
+    assert_eq!(after_filter_step(None::<u8>, |_| panic!(), || Err(2)), Err(2));
+    assert_eq!(after_filter_step(Some(3), Err, || panic!()), Err(3));
+    assert_eq!(after_filter_step(Some(3), |_| Ok(()), || Err(5)), Err(5));
+    assert_eq!(after_filter_step(Some(3), |_| Ok(()), || Ok::<_, u8>(())), Ok(()));
 }
 
 /// An absent argument gets the empty type.

@@ -138,25 +138,28 @@ async fn fill_columns<'a>(
 fn finish_columns(
     rows: &[Vec<Expr>], execution: &ExpressionExecution, columns: Vec<PendingColumn<'_>>,
 ) -> Result<ColumnBatch> {
+    use literals_step::FinishedColumn;
     use rtdb_columnar::{Column, pack_evaluated_column};
     let memory = execution.context.memory();
     let mut output = ColumnBatch::settled(Vec::new(), rows.len(), memory.reserve(256)?)?;
     for (position, (values, scratch, mode)) in columns.into_iter().enumerate() {
-        let (column, reservation) = match mode {
-            ColumnInput::Borrow(cell) => {
+        let finished = literals_step::finish_column_step(
+            mode,
+            |cell| {
                 let reservation = memory.reserve_with_backing(1024, std::iter::once(Arc::clone(cell.owner)))?;
                 let field = Arc::new(arrow_schema::Field::new("value", cell.field.data_type().clone(), false));
                 let logical = rtdb_columnar::from_field(&field)?;
                 let column = Column::Arrow { array: cell.array.slice(cell.row, 1), field, logical: Some(logical) };
-                drop((values, scratch));
-                output.append_funded_column(column, reservation, memory)?;
-                continue;
-            }
-            ColumnInput::Gather { nulls } => pack_bound_values_column(rows, position, nulls, execution)?,
-            ColumnInput::Evaluate => pack_evaluated_column(&values, memory)?,
-        };
+                Ok((column, reservation))
+            },
+            |nulls| pack_bound_values_column(rows, position, nulls, execution),
+            || pack_evaluated_column(&values, memory),
+        )?;
         drop((values, scratch));
-        output.append_column(column, reservation, memory)?;
+        match finished {
+            FinishedColumn::Funded((column, lease)) => output.append_funded_column(column, lease, memory)?,
+            FinishedColumn::Packed((column, lease)) => output.append_column(column, lease, memory)?,
+        }
     }
     Ok(output)
 }

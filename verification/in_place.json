@@ -132374,6 +132374,8 @@
     },
     "rust/crates/query-operators": {
       "required": {
+        "rtdb_query_operators::runtime_schema::schema_step::dependent_output_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::literals::literals_step::finish_column_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::replay_batch_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::page_reservation_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::checked_call_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -133009,7 +133011,7 @@
         "rtdb_query_operators::runtime_schema::schema_step::dependent_scopes": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::emit_aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::emit_child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-        "rtdb_query_operators::runtime_schema::schema_step::aggregate_modifiers_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::after_filter_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::join_schema_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::emit_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::emitted_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -133335,9 +133337,9 @@
           "defect": "Give an unbound typed parameter the null type."
         },
         "aggregate_order_refusal_ignored": {
-          "function": "rtdb_query_operators::runtime_schema::schema_step::aggregate_modifiers_step",
+          "function": "rtdb_query_operators::runtime_schema::schema_step::after_filter_step",
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-          "find": "    order()\n}",
+          "find": "    next()\n}",
           "replace": "    Ok(())\n}",
           "defect": "Accept aggregate ordering without checking it after the filter passes."
         },
@@ -133501,6 +133503,20 @@
           "find": "None => ColumnInput::Evaluate,",
           "replace": "None => ColumnInput::Gather { nulls: 0 },",
           "defect": "Report an ungathered column as ready with zero nulls."
+        },
+        "runtime_dependent_keeps_outer_schema": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::dependent_output_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "Ok((child, schema))",
+          "replace": "Ok((child, input))",
+          "defect": "Retain the input schema instead of the dependent output after successful typing."
+        },
+        "literals_recharge_borrowed_cell": {
+          "function": "rtdb_query_operators::literals::literals_step::finish_column_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "ColumnInput::Borrow(cell) => FinishedColumn::Funded(borrow(cell)?),",
+          "replace": "ColumnInput::Borrow(cell) => FinishedColumn::Packed(borrow(cell)?),",
+          "defect": "Treat a borrowed Arrow cell as a newly packed column and lose the funded append path."
         },
         "literal_replay_loses_empty_width": {
           "function": "rtdb_query_operators::literals::literals_step::replay_batch_step",
@@ -135767,11 +135783,11 @@
           "replace": "if types.is_some() { *types = Some(emitted); }"
         },
         "runtime_filter_skips_ordering": {
-          "function": "rtdb_query_operators::runtime_schema::schema_step::aggregate_modifiers_step",
+          "function": "rtdb_query_operators::runtime_schema::schema_step::after_filter_step",
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
           "find": "if let Some(expr) = filter { check(expr)?; }",
           "replace": "if let Some(expr) = filter { return check(expr); }",
-          "defect": "Skip the ordering expressions after a successful filter check."
+          "defect": "Skip aggregate ordering or the mark comparison after a successful filter check."
         },
         "runtime_join_swaps_output_inputs": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::join_schema_step",
