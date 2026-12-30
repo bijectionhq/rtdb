@@ -69,7 +69,7 @@
   "controls": {
     "seal_counts_a_fifth_item": {
       "defect": "Frame a seal with one item more than it carries.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/seal_step.rs", "find": "    4\n}", "replace": "    5\n}"}],
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/seal_step.rs", "find": "fn seal_items() -> u64 {\n    4\n}", "replace": "fn seal_items() -> u64 {\n    5\n}"}],
       "expect": [{"file": "rust/crates/adapter-api/src/evidence/seal_step.rs", "function": "seal_items", "category": "postcondition not satisfied"}]
     },
     "seal_with_extra_items_is_read": {

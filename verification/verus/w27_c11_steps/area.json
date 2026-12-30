@@ -405,8 +405,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/control/store_admission_step.rs",
-          "find": "    \"No pool of the cell answered with keeper time\"\n",
-          "replace": "    \"No pools configured\"\n"
+          "find": "fn unwitnessed() -> &'static str {\n    \"No pool of the cell answered with keeper time\"\n}",
+          "replace": "fn unwitnessed() -> &'static str {\n    \"No pools configured\"\n}"
         }
       ],
       "expect": [
@@ -422,8 +422,8 @@
       "mutate": [
         {
           "file": "rust/crates/host-config/src/providers_step.rs",
-          "find": "    \"node\"\n",
-          "replace": "    \"worker\"\n"
+          "find": "fn node_name() -> &'static str {\n    \"node\"\n}",
+          "replace": "fn node_name() -> &'static str {\n    \"worker\"\n}"
         }
       ],
       "expect": [
@@ -439,8 +439,8 @@
       "mutate": [
         {
           "file": "rust/crates/host-config/src/providers_step.rs",
-          "find": "    \"worker\"\n",
-          "replace": "    \"follower\"\n"
+          "find": "fn worker_name() -> &'static str {\n    \"worker\"\n}",
+          "replace": "fn worker_name() -> &'static str {\n    \"follower\"\n}"
         }
       ],
       "expect": [
@@ -456,8 +456,8 @@
       "mutate": [
         {
           "file": "rust/crates/host-config/src/providers_step.rs",
-          "find": "    \"follower\"\n",
-          "replace": "    \"node\"\n"
+          "find": "fn follower_name() -> &'static str {\n    \"follower\"\n}",
+          "replace": "fn follower_name() -> &'static str {\n    \"node\"\n}"
         }
       ],
       "expect": [
@@ -473,8 +473,8 @@
       "mutate": [
         {
           "file": "rust/crates/host-config/src/providers_step.rs",
-          "find": "    \"ingress\"\n",
-          "replace": "    \"control\"\n"
+          "find": "fn ingress_name() -> &'static str {\n    \"ingress\"\n}",
+          "replace": "fn ingress_name() -> &'static str {\n    \"control\"\n}"
         }
       ],
       "expect": [
@@ -490,8 +490,8 @@
       "mutate": [
         {
           "file": "rust/crates/host-config/src/providers_step.rs",
-          "find": "    \"control\"\n",
-          "replace": "    \"ingress\"\n"
+          "find": "fn control_name() -> &'static str {\n    \"control\"\n}",
+          "replace": "fn control_name() -> &'static str {\n    \"ingress\"\n}"
         }
       ],
       "expect": [

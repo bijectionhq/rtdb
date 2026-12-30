@@ -174,8 +174,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
-          "find": "    \"rtdb.fold.CarriesFolded\"\n",
-          "replace": "    \"rtdb.fold.CarriesFoldedX\"\n"
+          "find": "fn folded_name() -> &'static str {\n    \"rtdb.fold.CarriesFolded\"\n}",
+          "replace": "fn folded_name() -> &'static str {\n    \"rtdb.fold.CarriesFoldedX\"\n}"
         }
       ],
       "expect": [
@@ -191,8 +191,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
-          "find": "    \"rtdb.fold.VersionedCarries\"\n",
-          "replace": "    \"rtdb.fold.VersionedCarriesX\"\n"
+          "find": "fn versioned_name() -> &'static str {\n    \"rtdb.fold.VersionedCarries\"\n}",
+          "replace": "fn versioned_name() -> &'static str {\n    \"rtdb.fold.VersionedCarriesX\"\n}"
         }
       ],
       "expect": [

@@ -361,8 +361,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/health/checks_step.rs",
-          "find": "    \"Started.\"\n",
-          "replace": "    \"Ready.\"\n"
+          "find": "fn started_body() -> &'static str {\n    \"Started.\"\n}",
+          "replace": "fn started_body() -> &'static str {\n    \"Ready.\"\n}"
         }
       ],
       "expect": [
@@ -378,8 +378,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/health/checks_step.rs",
-          "find": "    \"Alive.\"\n",
-          "replace": "    \"Ready.\"\n"
+          "find": "fn alive_body() -> &'static str {\n    \"Alive.\"\n}",
+          "replace": "fn alive_body() -> &'static str {\n    \"Ready.\"\n}"
         }
       ],
       "expect": [
@@ -395,8 +395,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/health/checks_step.rs",
-          "find": "    \"Ready.\"\n",
-          "replace": "    \"Draining.\"\n"
+          "find": "fn ready_body() -> &'static str {\n    \"Ready.\"\n}",
+          "replace": "fn ready_body() -> &'static str {\n    \"Draining.\"\n}"
         }
       ],
       "expect": [
@@ -412,8 +412,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/health/checks_step.rs",
-          "find": "    \"Draining.\"\n",
-          "replace": "    \"Ready.\"\n"
+          "find": "fn draining_body() -> &'static str {\n    \"Draining.\"\n}",
+          "replace": "fn draining_body() -> &'static str {\n    \"Ready.\"\n}"
         }
       ],
       "expect": [

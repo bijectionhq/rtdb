@@ -319,8 +319,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/meters/due_failures/due_failures_step.rs",
-          "find": "    \"rtdb_due_failures_total\"\n",
-          "replace": "    \"rtdb_due_failures\"\n"
+          "find": "fn series_name() -> &'static str {\n    \"rtdb_due_failures_total\"\n}",
+          "replace": "fn series_name() -> &'static str {\n    \"rtdb_due_failures\"\n}"
         }
       ],
       "expect": [

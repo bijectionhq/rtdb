@@ -157,8 +157,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/publication/claims_step.rs",
-          "find": "    \"epoch\"\n",
-          "replace": "    \"log-tail\"\n"
+          "find": "fn epoch_tag() -> &'static str {\n    \"epoch\"\n}",
+          "replace": "fn epoch_tag() -> &'static str {\n    \"log-tail\"\n}"
         }
       ],
       "expect": [
@@ -174,8 +174,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/publication/claims_step.rs",
-          "find": "    \"log-tail\"\n",
-          "replace": "    \"epoch\"\n"
+          "find": "fn tail_tag() -> &'static str {\n    \"log-tail\"\n}",
+          "replace": "fn tail_tag() -> &'static str {\n    \"epoch\"\n}"
         }
       ],
       "expect": [
@@ -191,8 +191,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/publication/claims_step.rs",
-          "find": "    \"rewrite\"\n",
-          "replace": "    \"epoch\"\n"
+          "find": "fn rewrite_tag() -> &'static str {\n    \"rewrite\"\n}",
+          "replace": "fn rewrite_tag() -> &'static str {\n    \"epoch\"\n}"
         }
       ],
       "expect": [
@@ -208,8 +208,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/publication/claims_step.rs",
-          "find": "    \"erase-job\"\n",
-          "replace": "    \"epoch\"\n"
+          "find": "fn erase_tag() -> &'static str {\n    \"erase-job\"\n}",
+          "replace": "fn erase_tag() -> &'static str {\n    \"epoch\"\n}"
         }
       ],
       "expect": [
@@ -225,8 +225,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/publication/claims_step.rs",
-          "find": "    \"-\"\n",
-          "replace": "    \"epoch\"\n"
+          "find": "fn unsealed_tag() -> &'static str {\n    \"-\"\n}",
+          "replace": "fn unsealed_tag() -> &'static str {\n    \"epoch\"\n}"
         }
       ],
       "expect": [
@@ -553,8 +553,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/trace_step.rs",
-          "find": "    \"cursor.apply.inner_executions\"\n",
-          "replace": "    \"cursor.left_unnest.candidates\"\n"
+          "find": "fn inner_executions() -> &'static str {\n    \"cursor.apply.inner_executions\"\n}",
+          "replace": "fn inner_executions() -> &'static str {\n    \"cursor.left_unnest.candidates\"\n}"
         }
       ],
       "expect": [
@@ -621,8 +621,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/trace_step.rs",
-          "find": "    \"cursor.join_spill.peak_build_partition_rows\"\n",
-          "replace": "    \"cursor.mark_spill.candidate_replay_frames\"\n"
+          "find": "fn peak_partition() -> &'static str {\n    \"cursor.join_spill.peak_build_partition_rows\"\n}",
+          "replace": "fn peak_partition() -> &'static str {\n    \"cursor.mark_spill.candidate_replay_frames\"\n}"
         }
       ],
       "expect": [
@@ -638,8 +638,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/trace_step.rs",
-          "find": "    \"cursor.mark_spill.candidate_replay_frames\"\n",
-          "replace": "    \"union_all_columnar\"\n"
+          "find": "fn mark_replay() -> &'static str {\n    \"cursor.mark_spill.candidate_replay_frames\"\n}",
+          "replace": "fn mark_replay() -> &'static str {\n    \"union_all_columnar\"\n}"
         }
       ],
       "expect": [
@@ -655,8 +655,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/trace_step.rs",
-          "find": "    \"union_all_columnar\"\n",
-          "replace": "    \"sort_columnar\"\n"
+          "find": "fn union_flag() -> &'static str {\n    \"union_all_columnar\"\n}",
+          "replace": "fn union_flag() -> &'static str {\n    \"sort_columnar\"\n}"
         }
       ],
       "expect": [

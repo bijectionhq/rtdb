@@ -89,7 +89,7 @@
       "defect": "Use the pending count series for the age gauge.",
       "mutate": [
         {"file": "rust/crates/host/src/meters/pending_retirements_step.rs", "find": "fn age_series() -> Seq<char> { \"rtdb_erase_retirement_pending_oldest_age_seconds\"@ }", "replace": "fn age_series() -> Seq<char> { count_series() }"},
-        {"file": "rust/crates/host/src/meters/pending_retirements_step.rs", "find": "    \"rtdb_erase_retirement_pending_oldest_age_seconds\"\n", "replace": "    \"rtdb_erase_retirement_pending\"\n"}
+        {"file": "rust/crates/host/src/meters/pending_retirements_step.rs", "find": "fn oldest_age_name() -> &'static str {\n    \"rtdb_erase_retirement_pending_oldest_age_seconds\"\n}", "replace": "fn oldest_age_name() -> &'static str {\n    \"rtdb_erase_retirement_pending\"\n}"}
       ],
       "expect": [{"file": "verification/verus/w27_c07_steps/laws.rs", "function": "the_two_gauges_have_two_names", "category": "assertion failed"}]
     },
@@ -193,8 +193,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/meters/pending_retirements_step.rs",
-          "find": "    \"rtdb_erase_retirement_pending\"\n",
-          "replace": "    \"rtdb_erase_retirement\"\n"
+          "find": "fn pending_name() -> &'static str {\n    \"rtdb_erase_retirement_pending\"\n}",
+          "replace": "fn pending_name() -> &'static str {\n    \"rtdb_erase_retirement\"\n}"
         }
       ],
       "expect": [
@@ -210,8 +210,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/meters/pending_retirements_step.rs",
-          "find": "    \"rtdb_erase_retirement_pending_oldest_age_seconds\"\n",
-          "replace": "    \"rtdb_erase_retirement_pending_oldest_age\"\n"
+          "find": "fn oldest_age_name() -> &'static str {\n    \"rtdb_erase_retirement_pending_oldest_age_seconds\"\n}",
+          "replace": "fn oldest_age_name() -> &'static str {\n    \"rtdb_erase_retirement_pending_oldest_age\"\n}"
         }
       ],
       "expect": [

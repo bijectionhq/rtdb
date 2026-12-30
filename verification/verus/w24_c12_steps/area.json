@@ -94,8 +94,8 @@
       "mutate": [
         {
           "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
-          "find": "    \"domain-media\"\n",
-          "replace": "    \"pool-domain\"\n"
+          "find": "fn media_family() -> &'static str {\n    \"domain-media\"\n}",
+          "replace": "fn media_family() -> &'static str {\n    \"pool-domain\"\n}"
         }
       ],
       "expect": [
@@ -111,8 +111,8 @@
       "mutate": [
         {
           "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
-          "find": "    \"names\"\n",
-          "replace": "    \"domain\"\n"
+          "find": "fn media_suffix() -> &'static str {\n    \"names\"\n}",
+          "replace": "fn media_suffix() -> &'static str {\n    \"domain\"\n}"
         }
       ],
       "expect": [
@@ -145,8 +145,8 @@
       "mutate": [
         {
           "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
-          "find": "    \"pool-domain\"\n",
-          "replace": "    \"domain-media\"\n"
+          "find": "fn pool_family() -> &'static str {\n    \"pool-domain\"\n}",
+          "replace": "fn pool_family() -> &'static str {\n    \"domain-media\"\n}"
         }
       ],
       "expect": [
@@ -162,8 +162,8 @@
       "mutate": [
         {
           "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
-          "find": "    \"domain\"\n",
-          "replace": "    \"names\"\n"
+          "find": "fn pool_suffix() -> &'static str {\n    \"domain\"\n}",
+          "replace": "fn pool_suffix() -> &'static str {\n    \"names\"\n}"
         }
       ],
       "expect": [
@@ -196,8 +196,8 @@
       "mutate": [
         {
           "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
-          "find": "    \"memory:objects\"\n",
-          "replace": "    \"memory:primary\"\n"
+          "find": "fn memory_objects() -> &'static str {\n    \"memory:objects\"\n}",
+          "replace": "fn memory_objects() -> &'static str {\n    \"memory:primary\"\n}"
         }
       ],
       "expect": [
@@ -230,8 +230,8 @@
       "mutate": [
         {
           "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
-          "find": "    \"memory:logkeeper\"\n",
-          "replace": "    \"memory:objects\"\n"
+          "find": "fn memory_log_registers() -> &'static str {\n    \"memory:logkeeper\"\n}",
+          "replace": "fn memory_log_registers() -> &'static str {\n    \"memory:objects\"\n}"
         }
       ],
       "expect": [
@@ -383,8 +383,8 @@
       "mutate": [
         {
           "file": "rust/crates/deploy/src/providers/key_home_step.rs",
-          "find": "    \"primary\"\n}\n",
-          "replace": "    \"secondary\"\n}\n"
+          "find": "fn primary_directory() -> &'static str {\n    \"primary\"\n}",
+          "replace": "fn primary_directory() -> &'static str {\n    \"secondary\"\n}"
         }
       ],
       "expect": [
@@ -400,8 +400,8 @@
       "mutate": [
         {
           "file": "rust/crates/deploy/src/providers/key_home_step.rs",
-          "find": "    \"secondary\"\n}\n",
-          "replace": "    \"primary\"\n}\n"
+          "find": "fn replica_directory() -> &'static str {\n    \"secondary\"\n}",
+          "replace": "fn replica_directory() -> &'static str {\n    \"primary\"\n}"
         }
       ],
       "expect": [
@@ -417,8 +417,8 @@
       "mutate": [
         {
           "file": "rust/crates/deploy/src/providers/key_home_step.rs",
-          "find": "    \"log\"\n}\n",
-          "replace": "    \"primary\"\n}\n"
+          "find": "fn log_directory() -> &'static str {\n    \"log\"\n}",
+          "replace": "fn log_directory() -> &'static str {\n    \"primary\"\n}"
         }
       ],
       "expect": [
@@ -434,8 +434,8 @@
       "mutate": [
         {
           "file": "rust/crates/deploy/src/providers/key_home_step.rs",
-          "find": "    \"kms.key\"\n}\n",
-          "replace": "    \"primary\"\n}\n"
+          "find": "fn kms_file() -> &'static str {\n    \"kms.key\"\n}",
+          "replace": "fn kms_file() -> &'static str {\n    \"primary\"\n}"
         }
       ],
       "expect": [

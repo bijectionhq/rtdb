@@ -349,8 +349,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
-          "find": "    \"This page cannot be continued. Begin the read again.\"\n",
-          "replace": "    \"This page cannot be continued. Retry this page.\"\n"
+          "find": "fn restart_message() -> &'static str {\n    \"This page cannot be continued. Begin the read again.\"\n}",
+          "replace": "fn restart_message() -> &'static str {\n    \"This page cannot be continued. Retry this page.\"\n}"
         }
       ],
       "expect": [

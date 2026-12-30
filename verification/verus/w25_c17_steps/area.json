@@ -377,8 +377,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/env_step.rs",
-          "find": "    \"en\"\n",
-          "replace": "    \"fr\"\n"
+          "find": "fn root_language() -> &'static str {\n    \"en\"\n}",
+          "replace": "fn root_language() -> &'static str {\n    \"fr\"\n}"
         }
       ],
       "expect": [
@@ -394,8 +394,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/env_step.rs",
-          "find": "    \"US\"\n",
-          "replace": "    \"GB\"\n"
+          "find": "fn root_region() -> &'static str {\n    \"US\"\n}",
+          "replace": "fn root_region() -> &'static str {\n    \"GB\"\n}"
         }
       ],
       "expect": [
@@ -411,8 +411,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/env_step.rs",
-          "find": "    \"public\"\n",
-          "replace": "    \"private\"\n"
+          "find": "fn default_schema() -> &'static str {\n    \"public\"\n}",
+          "replace": "fn default_schema() -> &'static str {\n    \"private\"\n}"
         }
       ],
       "expect": [

@@ -623,8 +623,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/errors_step.rs",
-          "find": "    \"Could not draw random bytes from the entropy source\"\n",
-          "replace": "    \"The task was cancelled\"\n"
+          "find": "fn entropy_message() -> &'static str {\n    \"Could not draw random bytes from the entropy source\"\n}",
+          "replace": "fn entropy_message() -> &'static str {\n    \"The task was cancelled\"\n}"
         }
       ],
       "expect": [

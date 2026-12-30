@@ -737,8 +737,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/request_step.rs",
-          "find": "    \"rtdb/v1/family-erase-receipt\\0\"\n}",
-          "replace": "    \"rtdb/v1/family-erase-receipt\"\n}"
+          "find": "fn receipt_domain() -> &'static str {\n    \"rtdb/v1/family-erase-receipt\\0\"\n}",
+          "replace": "fn receipt_domain() -> &'static str {\n    \"rtdb/v1/family-erase-receipt\"\n}"
         }
       ],
       "expect": [
@@ -754,8 +754,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/request_step.rs",
-          "find": "    \"rtdb/family-erase/v1\\0\"\n}",
-          "replace": "    \"rtdb/family-erase/v1\"\n}"
+          "find": "fn fingerprint_domain() -> &'static str {\n    \"rtdb/family-erase/v1\\0\"\n}",
+          "replace": "fn fingerprint_domain() -> &'static str {\n    \"rtdb/family-erase/v1\"\n}"
         }
       ],
       "expect": [
@@ -771,8 +771,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/request_step.rs",
-          "find": "    \"family-erase\\0\"\n}",
-          "replace": "    \"family-erase\"\n}"
+          "find": "fn key_prefix() -> &'static str {\n    \"family-erase\\0\"\n}",
+          "replace": "fn key_prefix() -> &'static str {\n    \"family-erase\"\n}"
         }
       ],
       "expect": [
