@@ -175,7 +175,7 @@ impl ObjectKey {
     /// No intermediate directory is allocated when retiring a physical name.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires space.address(root, key).len() <= isize::MAX ==>
-            allocate.requires((space.address(root, key).len() as usize,)),
+            call_requires(allocate, (space.address(root, key).len() as usize,)),
         ensures
             out.is_ok() == (space.address(root, key).len() <= isize::MAX),
             out matches Ok(q) ==> q.raw() == space.address(root, key),

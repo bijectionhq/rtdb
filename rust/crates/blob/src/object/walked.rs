@@ -99,8 +99,8 @@ impl<T, G> Walked<T, G> {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires derive.requires((self.names(),)),
-        ensures out.gap() == self.gap(), derive.ensures((self.names(),), out.names()),
+        requires call_requires(derive, (self.names(),)),
+        ensures out.gap() == self.gap(), call_ensures(derive, (self.names(),), out.names()),
     ))]
     pub fn map<U>(self, derive: impl FnOnce(T) -> U) -> Walked<U, G> {
         match self {
