@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Why a page is not taken. A refusal releases no cursor.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
     Bytes,
     Items,
@@ -20,9 +19,8 @@ pub enum Refused {
 }
 
 /// The bytes and items held together by one turn.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Work {
     pub bytes: usize,
     pub items: usize,

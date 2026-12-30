@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// What a read that ended without an anomaly of its own says.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: stored_damage
 pub enum FailedRead {
     /// The bytes end too early, which is a matter of the file.

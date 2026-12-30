@@ -42,8 +42,8 @@ pub(super) fn wire_width(width: i32) -> Option<u16> {
     if supported_width(width) { Some(width as u16) } else { None }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum WidthFault { Unsupported, BigEndian }
 
 /// The field's signed width is checked before the byte order of the schema.

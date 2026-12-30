@@ -11,9 +11,8 @@ use rtdb_storage_encoding::column_type::ColumnKind;
 use vstd::prelude::*;
 
 /// The types of one arrangement of buffers.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColumnShape {
     Null,
     RunEnds,
@@ -34,9 +33,8 @@ pub enum ColumnShape {
 
 /// What must be inspected before lending a column of one record.
 /// A map uses list offsets, but only a single exact record may lend it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpanWalk {
     Direct,
     Bitmap,

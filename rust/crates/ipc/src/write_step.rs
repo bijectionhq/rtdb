@@ -109,9 +109,8 @@ pub fn footer_reserve_bytes(
 }
 
 /// Dispatch between RTDB's canonical IPC stream encoder and the standard Arrow stream writer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamWriterMode {
     Canonical,
     Standard,
@@ -196,9 +195,8 @@ pub fn schema_frame_take(target: usize, pending_len: usize, input_len: usize) ->
 }
 
 /// Next transition for `FirstSchemaWriter` after appending bytes to `pending`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SchemaFrameProgress {
     NeedMore,
     ParseHeader,

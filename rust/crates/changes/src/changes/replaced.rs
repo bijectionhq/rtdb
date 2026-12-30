@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Where a put comes from, and what its reader may be told of the images it replaces. Each source of a put names one.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PutOrigin {
     /// The reader does not read every row of the table, or the history does not settle what the put replaced.
     Unstated,
@@ -27,9 +26,8 @@ impl PutOrigin {
 }
 
 /// What the feed says with a put of the images that it replaces.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Replaced {
     /// The feed does not say. No conclusion holds, whatever images the put shows.
     NotStated,

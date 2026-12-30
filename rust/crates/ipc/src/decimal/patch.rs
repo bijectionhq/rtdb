@@ -46,8 +46,8 @@ pub(super) fn wire(p: i32, s: i32, width: u16, stored: (i32, i32, i32)) -> Optio
     Some((if stored.0 == p { None } else { Some(p) }, if stored.1 == s { None } else { Some(s) }))
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Fault { Missing, Overflow, Outside }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

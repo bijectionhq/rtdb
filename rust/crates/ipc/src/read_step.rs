@@ -13,9 +13,8 @@
 use vstd::prelude::*;
 
 /// Routing choice for decoding a block whose metadata header may have been normalized.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NormalizedHeaderRoute {
     UseOriginal,
     DirectZeroCopy,
@@ -23,9 +22,8 @@ pub enum NormalizedHeaderRoute {
 }
 
 /// Handling choice for a retained IPC stream message body slice.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamBodyAction {
     Empty,
     BorrowAligned,
@@ -33,9 +31,8 @@ pub enum StreamBodyAction {
 }
 
 /// Backing kind of an `OwnedStream` contiguous source.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamSourceKind {
     Borrowed,
     Bytes,

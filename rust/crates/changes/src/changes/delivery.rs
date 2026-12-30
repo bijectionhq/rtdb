@@ -171,9 +171,8 @@ pub fn examined(limit: usize, resumes: bool) -> usize {
 
 /// What a page that may hold only so many receipts does with one more. It collects them place after place, each place in
 /// order, and ends with the least of them.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keep {
     /// The page has room.
     Add,
@@ -194,9 +193,8 @@ pub fn keep(full: bool, later: bool) -> Keep {
 }
 
 /// What a restore of `[cap, marker)` asks of a page.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RestoreStep {
     /// The restore undid the cursor's version. The reader rebuilds from the cap.
     Inside,

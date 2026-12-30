@@ -12,9 +12,8 @@ use rtdb_storage_encoding::field::{Misfit, span};
 use vstd::prelude::*;
 
 /// Why the numbers of a buffer are no layout.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayoutFault {
     /// A number is negative or no `usize`.
     NotACount,

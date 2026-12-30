@@ -116,9 +116,8 @@ pub fn patch_offset(node: usize, base: usize) -> Option<usize> {
 }
 
 /// A field node's null count occupies eight bytes, even at the last slot of the metadata.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PatchError { Overflow, Outside }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

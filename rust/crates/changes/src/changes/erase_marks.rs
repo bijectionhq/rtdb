@@ -19,17 +19,16 @@ use super::delivery::is_within;
 pub const MAX_ERASE_SPANS: usize = 64;
 
 /// One mark, or a joined run of them. An erase lies at `first` or was cut off below it by a floor, and all lie at or below `last`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EraseSpan {
     pub first: u64,
     pub last: u64,
 }
 
 /// The marks of one table, the oldest first. At least one.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EraseMarks {
     spans: Vec<EraseSpan>,
 }
