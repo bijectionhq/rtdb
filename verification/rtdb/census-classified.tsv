@@ -5095,6 +5095,7 @@ rust/crates/cell/src/agent/residency.rs	park	shell	thin residency orchestration 
 rust/crates/cell/src/agent/residency.rs	park_due	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	park_idle_seat	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	park_left	shell	Dispatches parking for the left holdings outside drain and logs failures.
+rust/crates/cell/src/agent/residency.rs	parked_snapshot	shell	Returns no snapshot for a local holding and otherwise forwards the database and minimum to PoolReads after releasing the lock.
 rust/crates/cell/src/agent/residency.rs	plan_jobs	shell	passes the call to plan_jobs_for; open callees: plan_jobs_for (this file)
 rust/crates/cell/src/agent/residency.rs	plan_jobs_candidate	shell	Combines job_root_progress with the job plan and checks plan_jobs_candidate_eligible under the lock.
 rust/crates/cell/src/agent/residency.rs	plan_jobs_for	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
