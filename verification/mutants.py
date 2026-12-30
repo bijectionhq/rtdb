@@ -228,7 +228,7 @@ class Source:
 
     # Configuration.
 
-    def configuration(self, start: int, end: int, ghost: bool) -> bool | None:
+    def configuration(self, start: int, end: int, ghost: bool, features: frozenset[str] = frozenset()) -> bool | None:
         """Evaluate a `cfg` predicate for Verus (`ghost`) or for production, where
         an unnamed option is unknown."""
         name = self.word(start)
@@ -237,10 +237,10 @@ class Source:
             close = self.pairs.get(start + 1, end)
             for index in self.top(start + 2, close):
                 if self.words[index] == ",":
-                    parts.append(self.configuration(first, index, ghost))
+                    parts.append(self.configuration(first, index, ghost, features))
                     first = index + 1
             if first < close:
-                parts.append(self.configuration(first, close, ghost))
+                parts.append(self.configuration(first, close, ghost, features))
             if name == "not":
                 return None if parts[0] is None else not parts[0]
             decisive = name == "any"
@@ -251,16 +251,22 @@ class Source:
             return ghost
         if name == "test":
             return False
+        if name == "feature" and self.word(start + 1) == "=" and features:
+            feature = self.word(start + 2).strip('"')
+            if ghost:
+                return feature in features
+            if feature == "verus":
+                return False
         return False if ghost else None
 
-    def shipped(self, opening: int) -> bool:
+    def shipped(self, opening: int, features: frozenset[str] = frozenset()) -> bool:
         """Whether the item under the attribute group at `opening` exists both in
         production and under Verus."""
         if self.word(opening + 1) != "cfg" or self.word(opening + 2) != "(":
             return self.word(opening + 1) != "test"
         close = self.pairs[opening + 2]
-        return (self.configuration(opening + 3, close, True) is True
-                and self.configuration(opening + 3, close, False) is not False)
+        return (self.configuration(opening + 3, close, True, features) is True
+                and self.configuration(opening + 3, close, False, features) is not False)
 
     # Items.
 
@@ -297,7 +303,7 @@ class Source:
                 return self.pairs[index] + 1
         return end
 
-    def functions(self) -> list[Function]:
+    def functions(self, *, features: frozenset[str] = frozenset()) -> list[Function]:
         """Every shipped executable function with a body."""
         absent: set[int] = set()
         blocks: list[tuple[int, int]] = []
@@ -305,7 +311,7 @@ class Source:
         found = []
         for index, word in enumerate(self.words):
             if word == "#" and self.word(index + 1) == "[" and index + 1 in self.pairs:
-                if not self.shipped(index + 1):
+                if not self.shipped(index + 1, features):
                     absent.update(range(index, self.item_end(index, len(self.words))))
             elif word == "macro_rules" and self.word(index + 1) == "!":
                 absent.update(range(index, self.pairs.get(index + 3, index) + 1))

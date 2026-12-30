@@ -465,6 +465,26 @@ impl From<u16> for Pair { fn from(n: u16) -> Self { Pair(n as u8) } }
 """)
         self.assertEqual(in_place.places(self.root, CRATE, {"required": {"rtdb_small::rule::Pair::from": FILE}}), {})
 
+    def test_storage_encoding_gates_record_only_shipped_functions_in_the_cargo_proof(self):
+        with (self.root / CRATE / "Cargo.toml").open("a") as cargo:
+            cargo.write('[features]\narrow = ["owned", "dep:arrow-array"]\nowned = []\nverus = ["value/verus"]\n')
+        (self.root / FILE).write_text("""
+#[cfg(feature = "owned")]
+fn encode() {}
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+fn enter_persistent() {}
+#[cfg(feature = "verus")]
+fn ghost_only() {}
+#[cfg(test)]
+fn test_only() {}
+""")
+        entry = {"required": {f"rtdb_small::rule::{name}": FILE
+                              for name in ("encode", "enter_persistent", "ghost_only", "test_only")}}
+        self.assertEqual(in_place.places(self.root, CRATE, entry), {FILE: {"5": "rtdb_small::rule::enter_persistent"}})
+        entry["features"] = ["arrow"]
+        self.assertEqual(in_place.places(self.root, CRATE, entry), {FILE: {
+            "3": "rtdb_small::rule::encode", "5": "rtdb_small::rule::enter_persistent"}})
+
     def test_a_contract_behind_the_feature_is_hidden_from_areas(self):
         (self.root / FILE).write_text(SOURCE.replace("verus_keep_ghost,", 'all(verus_keep_ghost, feature = "verus"),', 1))
         subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)

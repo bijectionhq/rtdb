@@ -1812,11 +1812,27 @@ def keyword_line(source, function) -> int:
     return source.line(source.tokens[at].start)
 
 
-def lines_of(source, places) -> dict:
+def proof_features(cargo: dict, entry: dict) -> frozenset[str]:
+    """Local features enabled by Cargo Verus, including those implied by the requested features."""
+    declared = cargo.get("features", {})
+    pending = ["verus", *entry.get("features", [])]
+    if "default" in declared:
+        pending.append("default")
+    enabled = set()
+    while pending:
+        feature = pending.pop()
+        if feature in enabled:
+            continue
+        enabled.add(feature)
+        pending.extend(child for child in declared.get(feature, ()) if "/" not in child and not child.startswith("dep:"))
+    return frozenset(enabled)
+
+
+def lines_of(source, places, features: frozenset[str]) -> dict:
     """The line of each function by its key in `mutants.Source`. Functions that share a key, as those of the impls of a
     type for two traits, have none."""
     found = {}
-    for function in source.functions():
+    for function in source.functions(features=features):
         found.setdefault(places(function), []).append(keyword_line(source, function))
     return {name: lines[0] for name, lines in found.items() if name and len(lines) == 1}
 
@@ -1824,11 +1840,13 @@ def lines_of(source, places) -> dict:
 def places(root: Path, crate: str, entry: dict, current: Snapshot | None = None) -> dict[str, dict[str, str]]:
     """The file and the line of each required function. One whose name fits several functions of its file has no line, so
     the census keeps it open."""
-    package = manifest(root, crate)["package"]["name"].replace("-", "_")
+    cargo = manifest(root, crate)
+    package = cargo["package"]["name"].replace("-", "_")
+    features = proof_features(cargo, entry)
     whole = in_place_gates.Crate(root, crate, package, entry)
     found: dict[str, dict[str, str]] = {}
     for file in sorted(set(entry["required"].values()) & whole.files.keys()):
-        named = lines_of(whole.files[file], lambda function: whole.name(file, *whole.binding(function)))
+        named = lines_of(whole.files[file], lambda function: whole.name(file, *whole.binding(function)), features)
         if current:
             index = current.indexes[module_path_of(crate, file)]
             live = declaration_lines(whole.files[file])
