@@ -3,8 +3,9 @@
 //! older marker in the family changes the answer at one common position.
 //! No assumption that an external issuer signs every projection is needed.
 
-use crate::interval::{RestoreMark, covers, wins};
-use marks::{answers, history, span};
+use crate::chain::{Named, projects};
+use crate::interval::{RestoreMark, UndoneSpan, clear, covers, wins};
+use crate::lookup::{Asked, newest, spans as lookup_spans};
 use crate::marker_bytes::canonical;
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
@@ -43,8 +44,19 @@ spec fn latest() -> RestoreMark {
 
 spec fn query() -> u64 { (R + 1) as u64 }
 
+spec fn span(mark: RestoreMark) -> UndoneSpan {
+    UndoneSpan { cap: mark.position, marker: mark.at }
+}
+
+spec fn history(mark: RestoreMark) -> Seq<UndoneSpan> {
+    seq![span(mark), span(following()), span(latest())]
+}
+
+/// The Undone search reports the newest covering record across both slices.
 spec fn observes(mark: RestoreMark, reply: Option<RestoreMark>) -> bool {
-    answers(seq![mark, following()], latest(), query(), reply)
+    let rows = seq![mark, following(), latest()];
+    &&& reply is None <==> clear(history(mark), query(), 0)
+    &&& forall|i: int| #[trigger] wins(history(mark), query(), i) ==> reply == Some(rows[i])
 }
 
 proof fn coordinates(i: int, timed: bool)
@@ -68,11 +80,61 @@ proof fn isolate(i: int, timed: bool, reply: Option<RestoreMark>)
 {
     coordinates(i, timed);
     let mark = sample(i, timed);
-    let spans = history(seq![mark, following()]);
-    assert(!covers(span(latest()), query()));
-    assert(spans[0] == span(mark));
-    assert(spans[1] == span(following()));
+    let spans = history(mark);
+    assert forall|j: int| 1 <= j < spans.len() implies !covers(#[trigger] spans[j], query()) by {
+        assert(j == 1 || j == 2);
+    }
     assert(wins(spans, query(), 0));
+}
+
+/// Each sample survives the compact codec and is observable behind two later restores.
+fn probe(mark: RestoreMark, timed: bool, suffix: &[u8], Ghost(i): Ghost<int>) -> (out: Option<RestoreMark>)
+    requires 0 <= i < population(timed), mark == sample(i, timed),
+    ensures observes(mark, out), out == Some(mark),
+{
+    proof { coordinates(i, timed); }
+    let (decoded, size) = crate::compact_field(mark, suffix)?;
+    assert(size == width(timed));
+    let second = RestoreMark { position: 3 * R, at: 3 * R + 2, cap: Timestamp(i64::MIN) };
+    let last = RestoreMark { position: 3 * R + 2, at: 3 * R + 4, cap: Timestamp(i64::MIN) };
+    let x = decoded.link(Some(Timestamp(R as i64)));
+    let y = second.link(Some(Timestamp(R as i64 + 1)));
+    let z = last.link(Some(Timestamp(R as i64 + 2)));
+    let starts = x.follows(None, None);
+    let next = y.follows(Some(x), Some(mark.at));
+    let end = z.follows(Some(y), Some(second.at));
+    assert(starts && next && end);
+    let compact = [(None, x), (Some(mark.at), y)];
+    let full = [(Some(second.at), z)];
+    let id = |e: &Named| -> (out: Named)
+        ensures out == *e,
+    {
+        *e
+    };
+    let selected = newest(&compact, &full, id, id, Asked::Undone(R + 1));
+    proof {
+        assert(projects(compact@, id, compact@));
+        assert(projects(full@, id, full@));
+        let all = lookup_spans(compact@ + full@);
+        assert(all[0] == span(mark));
+        assert(all[1] == span(following()));
+        assert(all[2] == span(latest()));
+        assert(all =~= history(mark));
+        assert forall|j: int| 1 <= j < all.len() implies !covers(#[trigger] all[j], query()) by {
+            assert(j == 1 || j == 2);
+        }
+        assert(wins(all, query(), 0));
+        assert(selected == Some(x));
+    }
+    let answer = selected?.mark();
+    assert(answer == mark);
+    proof {
+        assert forall|j: int| #[trigger] wins(history(mark), query(), j) implies j == 0 by {
+            assert(j == 0 || j == 1 || j == 2);
+        }
+        assert(covers(history(mark)[0], query()));
+    }
+    Some(answer)
 }
 
 spec fn width(timed: bool) -> nat { if timed { 24 } else { 16 } }

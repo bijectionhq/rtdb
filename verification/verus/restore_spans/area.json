@@ -34,6 +34,7 @@
     "proof::head_word::bytes_value32": "rust/crates/scalar/src/big_endian.rs",
     "proof::storage::coordinates": "verification/verus/restore_spans/storage.rs",
     "proof::storage::isolate": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::probe": "verification/verus/restore_spans/storage.rs",
     "proof::width::rank_bound": "verification/verus/restore_spans/width.rs",
     "proof::width::faithful": "verification/verus/restore_spans/width.rs",
     "proof::width::lower_bound": "verification/verus/restore_spans/width.rs",
@@ -158,6 +159,41 @@
     "proof::marker_bytes::nonzero_predecessor_marker": "rust/crates/history/src/basis/marker_bytes.rs"
   },
   "controls": {
+    "storage_skip_compact_history": {
+      "defect": "Search the full slice twice and miss the only restore covering the query.",
+      "mutate": [{"file": "verification/verus/restore_spans/storage.rs", "find": "    let selected = newest(&compact, &full, id, id, Asked::Undone(R + 1));", "replace": "    let selected = newest(&full, &full, id, id, Asked::Undone(R + 1));"}],
+      "expect": [{"file": "verification/verus/restore_spans/storage.rs", "function": "probe", "category": "assertion failed"}]
+    },
+    "storage_query_surviving_cap": {
+      "defect": "Query the surviving cap instead of the hidden version shared by all samples.",
+      "mutate": [{"file": "verification/verus/restore_spans/storage.rs", "find": "    let selected = newest(&compact, &full, id, id, Asked::Undone(R + 1));", "replace": "    let selected = newest(&compact, &full, id, id, Asked::Undone(mark.position));"}],
+      "expect": [{"file": "verification/verus/restore_spans/storage.rs", "function": "probe", "category": "assertion failed"}]
+    },
+    "storage_skip_predecessor": {
+      "defect": "Have the last restore name the sampled marker instead of its immediate predecessor.",
+      "mutate": [{"file": "verification/verus/restore_spans/storage.rs", "find": "    let end = z.follows(Some(y), Some(second.at));", "replace": "    let end = z.follows(Some(y), Some(mark.at));"}],
+      "expect": [{"file": "verification/verus/restore_spans/storage.rs", "function": "probe", "category": "assertion failed"}]
+    },
+    "reverse_partition_omit_cap": {
+      "defect": "Discard a new positive cap when partitioning the unresolved versions.",
+      "mutate": [{"file": "rust/crates/history/src/basis/reverse.rs", "find": "    let after = if add { before.take(k).push(cap) } else { before.take(k) };", "replace": "    let after = before.take(k);"}],
+      "expect": [{"file": "rust/crates/history/src/basis/reverse.rs", "function": "partition", "category": "assertion failed"}]
+    },
+    "reverse_advance_forget_cap": {
+      "defect": "Claim that the next boundary represents only the caps known before this step.",
+      "mutate": [{"file": "rust/crates/history/src/basis/reverse.rs", "find": "        <==> (0 < q < next.marker && all.push(cap).contains(q)) by {", "replace": "        <==> (0 < q < next.marker && all.contains(q)) by {"}],
+      "expect": [{"file": "rust/crates/history/src/basis/reverse.rs", "function": "advance", "category": "assertion failed"}]
+    },
+    "chain_prefix_includes_current": {
+      "defect": "Include the current restore in the prefix used to admit it.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "find": "        assert(part.take(i) =~= history.take(i));", "replace": "        assert(part.take(i) =~= history.take(i + 1));"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "function": "prefix", "category": "assertion failed"}]
+    },
+    "chain_advance_drop_link": {
+      "defect": "Treat the extended history as unchanged after admitting another link.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "find": "        assert(all =~= older.push(pair.1));", "replace": "        assert(all =~= older);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "function": "advance", "category": "assertion failed"}]
+    },
     "a_tip_tells_its_epoch": {
       "defect": "A tip tells the epoch of its writer as its position.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "fn head(&self) -> u64 { self.head }", "replace": "fn head(&self) -> u64 { self.epoch.0 }"}],
