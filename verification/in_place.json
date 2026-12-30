@@ -158627,16 +158627,16 @@
         "session_after_cancel_defect": {
           "function": "rtdb_session::statement_time::poll_step::after_cancel",
           "file": "rust/crates/session/src/statement_time.rs",
-          "find": "match completed {\n            Some(end) => Ok(end),",
-          "replace": "match completed {\n            Some(_end) => Err(pending),",
+          "find": "Some(end) => Ok(end),",
+          "replace": "Some(_end) => Err(pending),",
           "defect": "Poll a completed future again instead of returning its settled result."
         },
-        "session_skips_pending_settlement": {
+        "session_skips_pending_cancellation": {
           "function": "rtdb_session::statement_time::poll_step::after_cancel",
           "file": "rust/crates/session/src/statement_time.rs",
-          "find": "None => out == Err(pending),",
-          "replace": "None => out.is_ok(),",
-          "defect": "Require an immediate settled result when the cancelled future is still pending."
+          "find": "match settlement::cancel_pending(completed, work, cancel) {",
+          "replace": "match settlement::race_end(completed) {",
+          "defect": "Return the pending future for settlement without cancelling its work."
         },
         "an_idle_session_counts_as_interrupted": {
           "function": "rtdb_session::session::state::transaction_step::interrupted_stage",

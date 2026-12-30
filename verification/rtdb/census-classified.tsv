@@ -26991,7 +26991,7 @@ rust/crates/session/src/statement_time.rs	check	shell	Supplies the sampled deadl
 rust/crates/session/src/statement_time.rs	lapsed	shell	samples the monotonic clock for Limit::lapsed
 rust/crates/session/src/statement_time.rs	retold	shell	Projects prior use and cancellation into statement_error to preserve unsettled writes.
 rust/crates/session/src/statement_time.rs	run	shell	Returns reported_end for the step settled by run_step.
-rust/crates/session/src/statement_time.rs	run_step	shell	Races the deadline from start_action and awaits only the future returned by after_cancel following cancel_pending.
+rust/crates/session/src/statement_time.rs	run_step	shell	Races the deadline from start_action and awaits only the pending future returned by after_cancel.
 rust/crates/session/src/statement_time.rs	run_retold	shell	supplies the session error translator to run_retold_with
 rust/crates/session/src/statement_time.rs	run_retold_with	shell	Hands the completed step and protocol translator to translated_end.
 rust/crates/session/src/statement_time.rs	timed_out	shell	constructs the fixed StatementTime stop with NotSent and STATEMENT_TIMEOUT
