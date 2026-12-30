@@ -870,8 +870,15 @@ class LogShellTests(ShellCase):
              "let head = state.head;", "let head = state.head.0;"),
             ("writer publishes the applied LSN from the installed state",
              "self.seat.phase.install(state);\n        self.publish_exact_mirror();", ""),
+        ):
+            self.check_rejected_replacements("log-progress-coordinates", law, original, (mutant,))
+
+    def test_exact_mirror_retains_and_returns_a_physical_position(self):
+        for law, original, mutant in (
             ("the mirror stores the confirmed LSN beside the versioned head",
-             "committed_lsn: Lsn,\n    pub probe:", "committed_lsn: u64,\n    pub probe:"),
+             "committed_lsn: Lsn,\n    head: Arc<MirrorHead>,", "committed_lsn: u64,\n    head: Arc<MirrorHead>,"),
+            ("the mirror stores the confirmed LSN beside the versioned head",
+             "pub committed_lsn: Lsn,", "pub committed_lsn: u64,"),
         ):
             self.check_rejected_replacements("log-progress-coordinates", law, original, (mutant,))
 

@@ -4380,3 +4380,10 @@ The scoped right and receipt projection in `authz-deny-by-default` establish how
 The release rules follow that admission through `check_still_attached` and `attached_admission`.
 The `capability-use` rule connects the attachment check to the current authority.
 Both `grant_check` and `attached_admission` must propagate its refusal before the caller can use the admission.
+
+## Exact mirror positions
+
+The mirror law of `log-progress-coordinates` requires a typed position in both the retained state and the returned view.
+Previously the parameter of `VerifiedExactState::capture` could satisfy the rule even if the stored field lost its type.
+Separate mutations change each field to a raw integer.
+The writer's obligation to record a served claim before publication remains open.
