@@ -153703,13 +153703,13 @@
           "function": "rtdb_scalar::murmur3::murmur3_step::finished",
           "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
           "find": "    let first = over_16(hash ^ length)",
-          "replace": "    let first = over_16(hash)"
+          "replace": "    return hash;\n    #[allow(unreachable_code)]\n    let first = over_16(hash ^ length)"
         },
         "w38_c10_murmur3_mixed": {
           "function": "rtdb_scalar::murmur3::murmur3_step::mixed",
           "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
           "find": "    turned.wrapping_mul(0x1b87_3593u32)\n",
-          "replace": "    turned\n"
+          "replace": "    0\n"
         },
         "w38_c10_murmur3_over_13": {
           "function": "rtdb_scalar::murmur3::murmur3_step::over_13",

@@ -266,6 +266,19 @@ def execute(root: Path, crate: str, entry: dict, *arguments: str, solver: Solver
     return result.returncode, result.stdout
 
 
+def report_succeeded(report: dict | None) -> bool:
+    if not report:
+        return False
+    results = report.get("verification-results")
+    if not isinstance(results, dict):
+        return False
+    if results.get("success") is not None:
+        return results["success"] is True
+    return (not results.get("encountered-error")
+            and not results.get("encountered-vir-error")
+            and results.get("errors", 1) == 0)
+
+
 def report_of(output: str) -> dict | None:
     decoder = json.JSONDecoder()
     for start in re.finditer(r"^\{", output, re.MULTILINE):
@@ -515,7 +528,7 @@ def verify(root: Path, crate: str, entry: dict, required: dict, *flags: str, sol
                                 *retry_flags, solver=solver)
                         print(r_output, end="")
                         r_report = report_of("\n" + r_output)
-                        if r_status == 0 and r_report and r_report["verification-results"].get("success"):
+                        if r_status == 0 and report_succeeded(r_report):
                             merge_reports(report, r_report)
                             save_rlimit_override(crate, mod, leaf, limit)
                             fn_passed = True
@@ -526,7 +539,7 @@ def verify(root: Path, crate: str, entry: dict, required: dict, *flags: str, sol
                     report["verification-results"]["success"] = True
                     report["verification-results"]["errors"] = 0
                     status = 0
-        if status or not report["verification-results"].get("success"):
+        if status or not report_succeeded(report):
             raise _VerifyFailed(f"{crate}: Verus refused the crate", report, output)
     try:
         require_verified_functions(report, required, crate)
@@ -2204,11 +2217,20 @@ def hidden_from_areas(root: Path) -> frozenset[tuple[str, int]]:
     return frozenset(found)
 
 
+JUDGED_CATEGORIES = frozenset({
+    "postcondition not satisfied",
+    "assertion failed",
+    "loop invariant not satisfied",
+    "invariant not satisfied before loop",
+    "invariant not satisfied at end of loop body",
+})
+
+
 def judged(output: str, root: Path, function: str, file: str) -> bool:
-    """Whether the postcondition of `function` in `file` failed. No other error counts."""
+    """Whether a postcondition, loop invariant or proof assertion of `function` in `file` failed."""
     answer = mutants.answered(output, root)
     for where, line, category, _ in answer.failures:
-        if category != "postcondition not satisfied" or where != file:
+        if category not in JUDGED_CATEGORIES or where != file:
             continue
         try:
             if rust_function_at(root / where, line) == function.rpartition("::")[2]:
