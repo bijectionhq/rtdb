@@ -15,8 +15,7 @@ use crate::access_step::{admitted, held, lifecycle_admitted};
 /// Access bits: Read 1, Write 2, Shape 4, Recover 8, Erase 16, Export 32, and one for each act on one database: Suspend 64,
 /// ReadSuspension 128, Resume 256, Restore 512, Drop 1024, Split 4096, RaiseFloor 16384. The bits
 /// 2048 and 8192 mean nothing, and a grant with one of them is refused.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Access(u16);
 

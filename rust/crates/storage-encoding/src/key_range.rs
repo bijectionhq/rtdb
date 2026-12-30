@@ -22,7 +22,8 @@ use rtdb_value::lex_native;
 pub const MAX_KEY_RANGE_BYTES: usize = 64;
 
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Both the order and the hash use the two endpoints.")]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Hash, Serialize, Deserialize))]
+#[derive(Clone, Debug, Hash)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "KeyRangeFields", into = "KeyRangeFields"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct KeyRange {
