@@ -154814,9 +154814,16 @@
         "session_submission_floor_defect": {
           "function": "rtdb_session::session::state::install_step::submission_floor",
           "file": "rust/crates/session/src/session/state.rs",
-          "find": "(floor, 1)",
-          "replace": "(floor, 0)",
-          "defect": "Omit the reservation for the new database position on submission."
+          "find": "Some(floor) => floor,",
+          "replace": "Some(floor) => return (floor, 0),",
+          "defect": "Treat an existing read floor as sufficient room for a new database position."
+        },
+        "session_first_submission_without_reservation": {
+          "function": "rtdb_session::session::state::install_step::submission_floor",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "None => empty,",
+          "replace": "None => return (empty, 0),",
+          "defect": "Skip the first position reservation when the session has no read floor."
         },
         "session_resets_submission_floor": {
           "function": "rtdb_session::session::state::install_step::submission_floor",
