@@ -1644,6 +1644,8 @@ class ProtocolsShellTests(ShellCase):
 
     def test_certificate_producers_keep_the_incarnation_lsn_separate_from_the_cut_version(self):
         for law, original, mutant in (
+            ("a critical frame cannot be returned as aligned Exact evidence",
+             "StoredFrame::decode(&frame.body)?.opening.header.requires_extension()", "false"),
             ("the incarnation projects the physical Home position of the restore marker (R79 §6)",
              "        marker_position,\n        marker_version: coordinates.version(marker_position)?,", "        marker_position: Lsn(coordinates.version(marker_position)?.0),\n        marker_version: coordinates.version(marker_position)?,"),
         ):

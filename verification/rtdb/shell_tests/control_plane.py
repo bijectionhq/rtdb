@@ -3500,7 +3500,7 @@ class ControlPlaneShellTests(ShellCase):
             ("idle collection counts what the log still owes",
              "self.certify_collected(seen, lost, pending_keys, &mut collected)", "self.certify_collected(seen, lost, 0, &mut collected)"),
             ("a follow-up for pending collection leaves the work outstanding",
-             "self.collect_follow_up(db, mover).await?;", "return Ok(Default::default());"),
+             "self.collect_follow_up(db, mover.as_ref()).await?;", "return Ok(Default::default());"),
             ("a follow-up for pending collection leaves the work outstanding",
              "collection_step::after_collection(collected.pending, revisit, now)",
              "collection_step::after_collection(0, revisit, now)"),

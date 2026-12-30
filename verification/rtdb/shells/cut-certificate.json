@@ -13,7 +13,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a critical frame cannot be returned as aligned Exact evidence": "if exact\\.frame\\.opening\\.header\\.requires_extension\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_frame_evidence::errors::CERTIFICATE_REQUIRED"
+        "a critical frame cannot be returned as aligned Exact evidence": "CutOpening::Frame\\(packet\\) => \\{\\s*let \\(at, frame\\) = cut_frame\\(&packet, position\\)\\?;\\s*if StoredFrame::decode\\(&frame\\.body\\)\\?\\.opening\\.header\\.requires_extension\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_frame_evidence::errors::CERTIFICATE_REQUIRED"
       }
     }
   ]

@@ -1350,13 +1350,13 @@ class HistoryShellTests(ShellCase):
         shell = "captured-erasure"
         for law, original, mutation in (
             ("a flush examines stored attachments even when its table has no coordinate mask",
-             "&& unit_mask_columns(erased, table).iter().all(|&column| !live.column_types.contains_key(column))", ""),
+             "unit_mask_columns(erased, table).iter().any(|&column| live.column_types.contains_key(column))", "false"),
             ("a flush examines stored attachments even when its table has no coordinate mask",
-             "&& !(erased.has_closed_units() && live.carries_delete_units())", ""),
+             "TableMask::CheckDeletes if !live.carries_delete_units() => continue,", "TableMask::CheckDeletes => continue,"),
             ("a frozen row uses the shared mask to redact an attachment match and remove its entries",
              "masked_row(page_event_mask(erased, &self.table, &event, memory)?, deletes, carries)", "masked_row(EventMask::Retain, deletes, carries)"),
             ("a frozen row's index entries are removed where the shared mask hides the version",
-             "|| local.is_some_and(|versions| versions.contains(version))", ""),
+             "index_step::section_version_hidden(hidden, tombstoned)", "hidden"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutation,))
 
