@@ -17759,6 +17759,34 @@
           "find": "ensures watched(level, before, seen, seen.push(now), least),",
           "replace": "ensures watched(level, before, seen.push(now), seen, least),",
           "defect": "Lose the sheet that was just seen."
+        },
+        "overdrawn_level_offers_its_limit": {
+          "function": "rtdb_budget::memory::memory_step::available_at_level",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "let room = if limit >= used { limit - used } else { 0 };",
+          "replace": "let room = if limit >= used { limit - used } else { limit };",
+          "defect": "Offer the whole limit of a level that is overdrawn."
+        },
+        "shared_level_adds_no_share": {
+          "function": "rtdb_budget::memory::memory_step::available_walk_next",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "UpKind::Shared => AvailableWalk::ParentWithShare,",
+          "replace": "UpKind::Shared => AvailableWalk::Parent,",
+          "defect": "Walk past a shared level without its share."
+        },
+        "oversized_request_reads_as_lent": {
+          "function": "rtdb_budget::memory::memory_step::cause_for_denied",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "DeniedKind::TooLarge => CauseKind::Full,",
+          "replace": "DeniedKind::TooLarge => CauseKind::ReserveLent,",
+          "defect": "Blame a lent reserve for a request that is too large."
+        },
+        "too_many_levels_read_as_full": {
+          "function": "rtdb_budget::memory::memory_step::cause_for_level",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "UpKind::TooDeep => CauseKind::TooManyLevels,",
+          "replace": "UpKind::TooDeep => CauseKind::Full,",
+          "defect": "Report a budget that is nested too deep as a full one."
         }
       },
       "left_out": {
@@ -54554,6 +54582,55 @@
           "find": "fn reflected_at(&self) -> u64 { self.reflected_at }",
           "replace": "fn reflected_at(&self) -> u64 { 0 }",
           "defect": "Takes every upload of the member for one that reflects the erase."
+        },
+        "batch_at_the_limit_is_split": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::separate_batch",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "added > limit - named",
+          "replace": "added >= limit - named",
+          "defect": "Split a batch that exactly fills its limit."
+        },
+        "changed_claim_does_not_wait": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::claim_waits",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    recorded || leased || changed\n",
+          "replace": "    recorded || leased\n",
+          "defect": "Go on with a claim that changed since it was read."
+        },
+        "unrecorded_transfer_is_dropped": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::transfer_keeps_record",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    !recorded || owner_reads || own_page\n",
+          "replace": "    owner_reads || own_page\n",
+          "defect": "Drop the record of a transfer that has no recorded position."
+        },
+        "disposed_upload_is_not_probed": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::probe_upload",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    expired || disposed || !receipt\n",
+          "replace": "    expired || !receipt\n",
+          "defect": "Skip the probe of a disposed upload."
+        },
+        "released_withdrawal_still_warns": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::warn_custody",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    late && waiting && !released\n",
+          "replace": "    late && waiting\n",
+          "defect": "Warn about a withdrawal that was released."
+        },
+        "certified_position_reads_as_zero": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::root_generation",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "Some(Some(through)) => Some(through),",
+          "replace": "Some(Some(_)) => Some(0),",
+          "defect": "Answer position zero for a cold root that opens."
+        },
+        "parked_root_at_another_position": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::same_parked_root",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    database && position && digest\n",
+          "replace": "    database && digest\n",
+          "defect": "Take a root at another position for the parked one."
         }
       },
       "left_out": {
@@ -93896,6 +93973,125 @@
           "find": "(1u64 << bits) * 16 == 1u64 << ((bits + 4) as u32),",
           "replace": "(1u64 << bits) * 8 == 1u64 << ((bits + 4) as u32),",
           "defect": "Scale by eight for four more bits."
+        },
+        "unread_pin_covers_every_acknowledgement": {
+          "function": "rtdb_history::history_pin::policy::HistoryPinState::covers_acknowledgement",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "requested.0 <= current, None => false",
+          "replace": "requested.0 <= current, None => true",
+          "defect": "Cover an acknowledgement by a pin that has read nothing."
+        },
+        "read_pins_get_the_durable_limit": {
+          "function": "rtdb_history::history_pin::policy::PinLimits::of",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "pub const fn of(self, class: PinClass) -> usize {\n        match class {\n            PinClass::Read => self.read,",
+          "replace": "pub const fn of(self, class: PinClass) -> usize {\n        match class {\n            PinClass::Read => self.durable,",
+          "defect": "Hold read pins to the limit of durable ones."
+        },
+        "acknowledgement_may_stand_still": {
+          "function": "rtdb_history::history_pin::policy::acknowledges",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": " && !same_version(held.after, pin.after)",
+          "replace": "",
+          "defect": "Count a cursor that did not move as an acknowledgement."
+        },
+        "endless_tombstone_does_not_hold": {
+          "function": "rtdb_history::history_pin::policy::closed_pin_holds",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "history_pin_w29_step::outlasts(witnessed_lo, until.0), None => true",
+          "replace": "history_pin_w29_step::outlasts(witnessed_lo, until.0), None => false",
+          "defect": "Drop a closed-pin tombstone that has no end."
+        },
+        "history_end_alone_is_lost": {
+          "function": "rtdb_history::history_pin::policy::first_end",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "        (None, right) => right,",
+          "replace": "        (None, _) => None,",
+          "defect": "Forget the end of the history where the lifetime has none."
+        },
+        "empty_window_fits": {
+          "function": "rtdb_history::history_pin::policy::fits_window",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "time < expires && match expires.checked_sub(time)",
+          "replace": "match expires.checked_sub(time)",
+          "defect": "Admit a pin that ends at or before its own cut."
+        },
+        "cursor_enrollment_is_a_feed_hold": {
+          "function": "rtdb_history::history_pin::policy::is_feed_hold",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "held.cursor_started.is_none() && same_version(held.after, Some(after))",
+          "replace": "same_version(held.after, Some(after))",
+          "defect": "Take the enrollment of a cursor for a feed hold."
+        },
+        "every_class_pays": {
+          "function": "rtdb_history::history_pin::policy::is_paid_by",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "Payer::Class(class) => pin.class.number() == class.number(),",
+          "replace": "Payer::Class(_) => true,",
+          "defect": "Charge a pin to a class that is not its own."
+        },
+        "release_of_a_standing_end_is_not_recorded": {
+          "function": "rtdb_history::history_pin::policy::longer",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "{ Some(held.expires) } else { None }",
+          "replace": "{ None } else { None }",
+          "defect": "Drop the release that a renewal asks for where the end stays."
+        },
+        "known_tombstone_end_is_lost": {
+          "function": "rtdb_history::history_pin::policy::merge_closed_until",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "(Some(a), None) => Some(a),",
+          "replace": "(Some(_), None) => None,",
+          "defect": "Forget the recorded end where none is observed."
+        },
+        "time_may_move_back": {
+          "function": "rtdb_history::history_pin::policy::reads_on",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "history_pin_follow_step::starts_no_earlier(on, held.time.0, pin.time.0)",
+          "replace": "history_pin_follow_step::starts_no_earlier(on, held.time.0, held.time.0)",
+          "defect": "Let a pin read on from an earlier time."
+        },
+        "second_request_rearms_a_held_pin": {
+          "function": "rtdb_history::history_pin::policy::renewed_arming",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "(Some(_), _) => held,",
+          "replace": "(Some(_), _) => asked,",
+          "defect": "Replace the first arming of a held pin by that of a later request."
+        },
+        "armings_of_two_answers_are_one": {
+          "function": "rtdb_history::history_pin::policy::same_arming",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "named && left.on.number() == right.on.number() && left.fence.0",
+          "replace": "named && left.fence.0",
+          "defect": "Take an arming on a commit for one on a refusal."
+        },
+        "two_absent_instants_differ": {
+          "function": "rtdb_history::history_pin::policy::same_instant",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "(Some(left), Some(right)) => left.0 == right.0,\n        (None, None) => true,",
+          "replace": "(Some(left), Some(right)) => left.0 == right.0,\n        (None, None) => false,",
+          "defect": "Say that two absent instants differ."
+        },
+        "two_absent_versions_differ": {
+          "function": "rtdb_history::history_pin::policy::same_version",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "(Some(left), Some(right)) => left == right,\n        (None, None) => true,",
+          "replace": "(Some(left), Some(right)) => left == right,\n        (None, None) => false,",
+          "defect": "Say that two absent versions differ."
+        },
+        "hold_without_a_cursor_is_superseded": {
+          "function": "rtdb_history::history_pin::policy::supersedes",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "held.cursor_started.is_some() && later && reads_on(held, pin)",
+          "replace": "later && reads_on(held, pin)",
+          "defect": "Supersede a hold that is no enrollment of a cursor."
+        },
+        "attempt_ending_at_the_fence_is_refused": {
+          "function": "rtdb_history::history_pin::policy::within_arm_fence",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "before.0 <= settling.fence.0",
+          "replace": "before.0 < settling.fence.0",
+          "defect": "Refuse an attempt whose window ends exactly at the fence."
         }
       }
     },
@@ -111089,6 +111285,97 @@
           "find": "-> i64 {\n    match span {\n        Span::Month => 1,\n        Span::Quarter => 3,",
           "replace": "-> i64 {\n    match span {\n        Span::Month => 1,\n        Span::Quarter => 4,",
           "defect": "Lets a quarter last four months."
+        },
+        "inherited_mask_is_ignored": {
+          "function": "rtdb_maintenance::job_plan_step::index_mask_applies",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "    named || inherited || closed_units\n}",
+          "replace": "    named || closed_units\n}",
+          "defect": "Ignore a mask that the index inherits."
+        },
+        "publication_without_inputs_is_a_candidate": {
+          "function": "rtdb_maintenance::job_plan_step::cap_rewrite_eligible_publication",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": ") -> bool {\n    !inputs_empty && !has_tail && !absorbs_erase\n}",
+          "replace": ") -> bool {\n    !has_tail && !absorbs_erase\n}",
+          "defect": "Take a publication without inputs for a cap rewrite."
+        },
+        "horizon_rewrite_without_a_horizon": {
+          "function": "rtdb_maintenance::job_plan_step::is_horizon_rewrite_rule",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "    certifies_pruning || (has_horizon && !absorbs_erase && single_historical)\n}",
+          "replace": "    certifies_pruning || (!absorbs_erase && single_historical)\n}",
+          "defect": "Call a job without a horizon a horizon rewrite."
+        },
+        "cold_graduation_ranks_as_compaction": {
+          "function": "rtdb_maintenance::job_plan_step::non_erasure_rank",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "    } else if is_cold_grad {\n        NonErasureRank::ColdGraduation",
+          "replace": "    } else if is_cold_grad {\n        NonErasureRank::Compaction",
+          "defect": "Rank a cold graduation as an ordinary compaction."
+        },
+        "uncapped_file_needs_a_slot": {
+          "function": "rtdb_maintenance::job_plan_step::redate_slot_needed",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": ") -> bool {\n    single_input && has_cap && preserve_recency\n}",
+          "replace": ") -> bool {\n    single_input && preserve_recency\n}",
+          "defect": "Ask for a slot to redate a file without a cap."
+        },
+        "table_with_nothing_below_is_pruned": {
+          "function": "rtdb_maintenance::job_plan_step::table_pruning_eligible",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": ") -> bool {\n    has_pruning && pruned_below && !table_apart && !any_idle\n}",
+          "replace": ") -> bool {\n    has_pruning && !table_apart && !any_idle\n}",
+          "defect": "Prune a table that has nothing below the floor."
+        },
+        "unread_files_hide_a_late_removal": {
+          "function": "rtdb_maintenance::jobs::domain::domain_step::classify_removal_report",
+          "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+          "find": "} else if has_unread && witnessed_finishes {",
+          "replace": "} else if has_unread {",
+          "defect": "Report a late removal as unread files."
+        },
+        "rowless_failure_is_recorded_twice": {
+          "function": "rtdb_maintenance::jobs::domain::domain_step::section_failure_already_recorded",
+          "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+          "find": "    has_held && (held_has_row || !new_has_row)\n",
+          "replace": "    has_held && held_has_row\n",
+          "defect": "Record again a failure that names no row."
+        },
+        "owed_files_read_for_a_timely_removal": {
+          "function": "rtdb_maintenance::jobs::domain::domain_step::should_read_owed_before_judging",
+          "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+          "find": "    evaluate && has_witnessed && !finishes_within\n",
+          "replace": "    evaluate && has_witnessed\n",
+          "defect": "Read the owed files of a removal that finishes in time."
+        },
+        "unreconciled_index_is_ahead": {
+          "function": "rtdb_maintenance::unit_purge::unit_purge_step::is_ahead",
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "Some(at) => at > snapshot,\n        None => false,",
+          "replace": "Some(at) => at > snapshot,\n        None => true,",
+          "defect": "Trust an index that was never reconciled."
+        },
+        "file_of_another_length_is_current": {
+          "function": "rtdb_maintenance::unit_purge::unit_purge_step::is_current",
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "same_evidence && same_length && match same_filter",
+          "replace": "same_evidence && match same_filter",
+          "defect": "Keep the evidence of a file whose length changed."
+        },
+        "excluded_unit_may_be_held": {
+          "function": "rtdb_maintenance::unit_purge::unit_purge_step::may_hold",
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "        Some(holds) => holds,\n",
+          "replace": "        Some(_) => true,\n",
+          "defect": "Search a file whose evidence excludes the unit."
+        },
+        "later_scan_relaxes_the_rewrite": {
+          "function": "rtdb_maintenance::unit_purge::unit_purge_step::owing",
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "if held.rewrite <= found.rewrite { held.rewrite } else { found.rewrite }",
+          "replace": "found.rewrite",
+          "defect": "Relax the rewrite deadline that an earlier part of the scan found."
         }
       }
     },
@@ -141943,6 +142230,62 @@
           "find": "return Some(End::IdSpent);",
           "replace": "return Some(End::Serves);",
           "defect": "Reports that a database whose id is spent serves."
+        },
+        "lost_create_reply_is_forgotten": {
+          "function": "rtdb_recovery_proof::recovery_step::after_create",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "Ok(stored) => Ok((stored, put)),",
+          "replace": "Ok(stored) => Ok((stored, Ok(()))),",
+          "defect": "Forget the failed create reply once the winner is readable."
+        },
+        "bucket_with_another_expiry": {
+          "function": "rtdb_recovery_proof::recovery_step::bucket_fields_valid",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "        && expires_matches\n        && at_micros >= term_start\n",
+          "replace": "        && at_micros >= term_start\n",
+          "defect": "Admit a bucket whose expiry is not that of its policy."
+        },
+        "manifest_cut_at_another_position": {
+          "function": "rtdb_recovery_proof::recovery_step::manifest_cut_matches",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "    epoch_ok && through_ok && version_ok && covered_time_ok && bucket_time_ok\n",
+          "replace": "    epoch_ok && version_ok && covered_time_ok && bucket_time_ok\n",
+          "defect": "Match a manifest cut at another log position."
+        },
+        "plaintext_of_another_size": {
+          "function": "rtdb_recovery_proof::recovery_step::object_plaintext_matches",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "    len_fits_u64 && size_matches && digest_matches\n",
+          "replace": "    len_fits_u64 && digest_matches\n",
+          "defect": "Match plaintext whose length is not the inventoried one."
+        },
+        "open_erase_at_the_cut_is_refused": {
+          "function": "rtdb_recovery_proof::recovery_step::open_erase_within_cut",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "(erase_version > 0 && erase_version <= through_version)",
+          "replace": "(erase_version > 0 && erase_version < through_version)",
+          "defect": "Refuse an open erase at the last version of the cut."
+        },
+        "fault_reads_as_unavailability": {
+          "function": "rtdb_recovery_proof::recovery_step::refusal_is_integrity",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "    is_fault || is_incorrect || is_missing_object\n",
+          "replace": "    is_incorrect || is_missing_object\n",
+          "defect": "Report a fault as mere unavailability."
+        },
+        "shipment_one_object_short": {
+          "function": "rtdb_recovery_proof::recovery_step::shipment_inventory_count_ok",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "suffix_len < usize::MAX && objects_len == suffix_len + 1\n",
+          "replace": "suffix_len < usize::MAX && objects_len == suffix_len\n",
+          "defect": "Admit a shipment that lacks one of its objects."
+        },
+        "tenure_of_another_epoch": {
+          "function": "rtdb_recovery_proof::recovery_step::tenure_covers_cut",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "    domain_matches && db_matches && epoch_matches && start <= through",
+          "replace": "    domain_matches && db_matches && start <= through",
+          "defect": "Cover a cut by the tenure of another epoch."
         }
       }
     },
@@ -152551,6 +152894,41 @@
           "find": "CommitResult::Executed(result) => Some(result),",
           "replace": "CommitResult::Executed(_) => None,",
           "defect": "The result of an executed transaction is lost."
+        },
+        "zone_moves_are_refused_when_free": {
+          "function": "rtdb_session::session::state::transaction_step::zone_change",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Zone::Session | Zone::Transaction => Ok(())",
+          "replace": "Zone::Session | Zone::Transaction => Err(())",
+          "defect": "Refuse a zone change where nothing is staged."
+        },
+        "read_only_closes_the_open_key": {
+          "function": "rtdb_session::session::state::transaction_step::scope_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Declares::ReadOnly => (Opens::ReadOnly, unresolved)",
+          "replace": "Declares::ReadOnly => (Opens::ReadOnly, false)",
+          "defect": "Close an unresolved key when the transaction is declared read-only."
+        },
+        "rolled_back_key_reads_as_committed": {
+          "function": "rtdb_session::session::state::transaction_step::lookup_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "classify_key_lookup(true, true, applied, false)",
+          "replace": "classify_key_lookup(true, true, true, false)",
+          "defect": "Report a recorded rollback as a commit."
+        },
+        "heard_submission_keeps_the_earlier_decision": {
+          "function": "rtdb_session::session::state::transaction_step::submission_decision",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Ok(result) => (submission_heard(true, false), Some(result))",
+          "replace": "Ok(_) => (submission_heard(true, false), None)",
+          "defect": "Lose the decision that the submission answered."
+        },
+        "outside_write_reads_as_unopened": {
+          "function": "rtdb_session::session::state::transaction_step::read_target",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        None => Err(ReadRefusal::OutsideWrite)",
+          "replace": "        None => Err(ReadRefusal::Unopened)",
+          "defect": "Report a read outside a write as one whose write is not open yet."
         }
       }
     },

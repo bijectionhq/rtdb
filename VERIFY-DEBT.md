@@ -14599,3 +14599,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The other 53 go to functions of `adapter-api`, `adapter-feeds` and `adapter-services` that had exactly one control in `in_place.json`. Each edit changes the function body and breaks a clause or branch that the first control left alone.
   A text search found each edit once, inside the function that must fail, and no edit repeats a control of an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 5 crates.
+- **test(in-place): 54 planted errors in `in_place.json`, one in each of 54 functions whose contract one control had challenged (2026-12-30, by reading).** A text search over `in_place.json` and the area registers under `verification/verus/` found no required function without a control.
+  So each edit goes to a function that had one planted error, and breaks its contract in another way.
+  They cover 6 crates: `budget`, `erasure`, `history`, `maintenance`, `recovery-proof` and `session`.
+  A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 6 crates.
