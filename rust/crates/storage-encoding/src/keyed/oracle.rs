@@ -10903,6 +10903,7 @@ pub(super) fn prefix_take_pair<T, M: Rows<T, u32>>(map: &mut M, key: T, peer: T)
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!old(set).has(key), old(set).has(peer) || key == peer),
         forall|item: T| #[trigger] final(set).has(item) == (old(set).has(item) || item == key),
+        forall|item: T| super::edited_member(item == key && out.0, #[trigger] final(set).has(item), true) == old(set).has(item),
 ))]
 pub(super) fn prefix_enter_pair<T, S: Members<T> + super::Asked<T>>(set: &mut S, key: T, peer: T) -> (bool, bool) {
     let added = set.enter(key);
@@ -10912,6 +10913,7 @@ pub(super) fn prefix_enter_pair<T, S: Members<T> + super::Asked<T>>(set: &mut S,
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (old(set).has(key), old(set).has(peer) && key != peer),
         forall|item: T| #[trigger] final(set).has(item) == (old(set).has(item) && item != key),
+        forall|item: T| super::edited_member(item == key && out.0, #[trigger] final(set).has(item), false) == old(set).has(item),
 ))]
 pub(super) fn prefix_leave_pair<T, S: Members<T> + super::Asked<T>>(set: &mut S, key: T, peer: T) -> (bool, bool) {
     let removed = set.leave(&key);

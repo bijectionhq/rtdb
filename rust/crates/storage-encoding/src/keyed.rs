@@ -1013,6 +1013,7 @@ mod believed {
     requires forall|held: Option<&V>| #[trigger] call_requires(change, (held,)),
     ensures
         forall|other: K| other != table ==> #[trigger] final(tables).held(other) == old(tables).held(other),
+        forall|other: K| defined_entry(table, other, #[trigger] final(tables).held(other), old(tables).held(table)) == old(tables).held(other),
         out is Ok ==> final(tables).held(table) is Some,
         out is Ok ==> exists|made: V| #[trigger] makes(change, old(tables).held(table), made)
             && only(*old(tables), *final(tables), table, Some(made)),
@@ -1049,6 +1050,7 @@ pub fn change_one<K: Copy, V, E, M: Edited<K, V>, Change: FnOnce(Option<&V>) -> 
         call_ensures(change, (old(map).held(key),), final(map).held(key)),
         only(*old(map), *final(map), key, final(map).held(key)),
         forall|other: K| other != key ==> #[trigger] final(map).held(other) == old(map).held(other),
+        forall|other: K| defined_entry(key, other, #[trigger] final(map).held(other), old(map).held(key)) == old(map).held(other),
 ))]
 pub fn alter<K, V, M: Rows<K, V>, Change: FnOnce(Option<V>) -> Option<V>>(map: &mut M, key: K, change: Change) {
     let held = map.take(&key);

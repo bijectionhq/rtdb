@@ -179837,8 +179837,8 @@
         "keyed_take_invents_absent_value": {
           "function": "rtdb_storage_encoding::keyed::alter",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "out == old(self).held(*key)",
-          "replace": "old(self).held(*key) is Some ==> out == old(self).held(*key)",
+          "find": "out == old(self).held(*key),\n        forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == *key && out is Some),",
+          "replace": "old(self).held(*key) is Some ==> out == old(self).held(*key),\n        forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),",
           "defect": "Allows removal of an absent key to supply a fabricated value to the callback."
         },
         "keyed_contract_get_wrong_payload": {
@@ -179851,15 +179851,15 @@
         "keyed_contract_set_wrong_payload": {
           "function": "rtdb_storage_encoding::keyed::oracle::write_and_read",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "ensures forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(key, other, old(self).held(other), Some(made))",
-          "replace": "ensures forall|other: K| if other == key { #[trigger] final(self).held(other) is Some }\n            else { final(self).held(other) == old(self).held(other) }",
+          "find": "ensures forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(key, other, old(self).held(other), Some(made)),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == key && old(self).held(key) != Some(made)),",
+          "replace": "ensures forall|other: K| if other == key { #[trigger] final(self).held(other) is Some }\n            else { final(self).held(other) == old(self).held(other) },",
           "defect": "Preserves which keys are present but loses the value written at the edited key."
         },
         "keyed_contract_take_wrong_payload": {
           "function": "rtdb_storage_encoding::keyed::oracle::take_and_read",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "out == old(self).held(*key)",
-          "replace": "(out is Some) == (old(self).held(*key) is Some)",
+          "find": "out == old(self).held(*key),\n        forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == *key && out is Some),",
+          "replace": "(out is Some) == (old(self).held(*key) is Some),\n        forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),",
           "defect": "Removes the right entry but allows a different displaced value."
         },
         "keyed_contract_first_where_misses_open_tail": {
@@ -179872,15 +179872,15 @@
         "keyed_contract_enter_invents_peer": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_enter_pair",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "== edited_member(other == item, old(self).has(other), false)",
-          "replace": "== true",
+          "find": "== edited_member(other == item, old(self).has(other), false),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == item && out),",
+          "replace": "== true,",
           "defect": "Makes every absent peer a member on insertion."
         },
         "keyed_contract_leave_invents_peer": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_leave_pair",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "== edited_member(other == *item, old(self).has(other), true)",
-          "replace": "== (other != *item)",
+          "find": "== edited_member(other == *item, old(self).has(other), true),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == *item && out),",
+          "replace": "== (other != *item),",
           "defect": "Populates absent peers while removing the requested item."
         },
         "keyed_contract_get_misses_live_key": {
@@ -179893,22 +179893,22 @@
         "keyed_contract_set_forgets_neighbors": {
           "function": "rtdb_storage_encoding::keyed::change_one",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "ensures forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(key, other, old(self).held(other), Some(made))",
-          "replace": "ensures final(self).held(key) == Some(made)",
+          "find": "ensures forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(key, other, old(self).held(other), Some(made)),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == key && old(self).held(key) != Some(made)),",
+          "replace": "ensures final(self).held(key) == Some(made),",
           "defect": "Allows a successful write to erase unrelated entries."
         },
         "keyed_contract_take_clears_neighbors": {
           "function": "rtdb_storage_encoding::keyed::alter",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "== defined_entry(*key, other, old(self).held(other), None)",
-          "replace": "== None",
+          "find": "== defined_entry(*key, other, old(self).held(other), None),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == *key && out is Some),",
+          "replace": "== None,",
           "defect": "Allows taking one entry to clear every unrelated key before the callback runs."
         },
         "keyed_contract_take_retains_entry": {
           "function": "rtdb_storage_encoding::keyed::alter",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "== defined_entry(*key, other, old(self).held(other), None)",
-          "replace": "== old(self).held(other)",
+          "find": "== defined_entry(*key, other, old(self).held(other), None),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == *key && out is Some),",
+          "replace": "== old(self).held(other),",
           "defect": "Returns the previous value without removing it when the callback declines to replace it."
         },
         "keyed_contract_holds_misses_member": {
@@ -179921,29 +179921,29 @@
         "keyed_contract_enter_leaves_set_unchanged": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_enter_pair",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "membership_transition(old(self).has(item), false, out, final(self).has(item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false)",
-          "replace": "forall|other: T| #[trigger] final(self).has(other) == old(self).has(other)",
+          "find": "membership_transition(old(self).has(item), false, out, final(self).has(item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == item && out),",
+          "replace": "forall|other: T| #[trigger] final(self).has(other) == old(self).has(other),",
           "defect": "Allows either set to report a successful insertion while leaving the edited member unchanged."
         },
         "keyed_contract_enter_drops_peer": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_enter_pair",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "== edited_member(other == item, old(self).has(other), false)",
-          "replace": "== (other == item)",
+          "find": "== edited_member(other == item, old(self).has(other), false),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == item && out),",
+          "replace": "== (other == item),",
           "defect": "Allows either set to lose every other member on insertion."
         },
         "keyed_contract_leave_leaves_set_unchanged": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_leave_pair",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "membership_transition(old(self).has(*item), true, out, final(self).has(*item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true)",
-          "replace": "forall|other: T| #[trigger] final(self).has(other) == old(self).has(other)",
+          "find": "membership_transition(old(self).has(*item), true, out, final(self).has(*item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == *item && out),",
+          "replace": "forall|other: T| #[trigger] final(self).has(other) == old(self).has(other),",
           "defect": "Allows either set to report a successful removal while leaving the edited member unchanged."
         },
         "keyed_contract_leave_drops_peer": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_leave_pair",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "== edited_member(other == *item, old(self).has(other), true)",
-          "replace": "== (other != *item && !old(self).has(other))",
+          "find": "== edited_member(other == *item, old(self).has(other), true),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == *item && out),",
+          "replace": "== (other != *item && !old(self).has(other)),",
           "defect": "Flips membership at unrelated keys during removal."
         },
         "keyed_contract_none_contains_item": {
@@ -179970,15 +179970,15 @@
         "keyed_contract_set_keeps_previous": {
           "function": "rtdb_storage_encoding::keyed::change_one",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "== defined_entry(key, other, old(self).held(other), Some(made))",
-          "replace": "== old(self).held(other)",
+          "find": "== defined_entry(key, other, old(self).held(other), Some(made)),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == key && old(self).held(key) != Some(made)),",
+          "replace": "== old(self).held(other),",
           "defect": "Allows a successful write to leave the previous entry untouched."
         },
         "keyed_contract_take_loses_value": {
           "function": "rtdb_storage_encoding::keyed::alter",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "out == old(self).held(*key)",
-          "replace": "out is Some ==> out == old(self).held(*key)",
+          "find": "out == old(self).held(*key),\n        forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == *key && out is Some),",
+          "replace": "out is Some ==> out == old(self).held(*key),\n        forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),",
           "defect": "Allows removal of a live entry without returning its value to the callback."
         },
         "keyed_contract_first_where_includes_lower_cut": {
@@ -180012,15 +180012,15 @@
         "keyed_contract_enter_reverses_change": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_enter_pair",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "out == !old(self).has(item),\n        membership_transition(old(self).has(item), false, out, final(self).has(item))",
-          "replace": "out == old(self).has(item),\n        membership_transition(old(self).has(item), false, !out, final(self).has(item))",
+          "find": "out == !old(self).has(item),\n        membership_transition(old(self).has(item), false, out, final(self).has(item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == item && out),",
+          "replace": "out == old(self).has(item),\n        membership_transition(old(self).has(item), false, !out, final(self).has(item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false),",
           "defect": "Reports a replacement as a new insertion and a new insertion as a replacement."
         },
         "keyed_contract_leave_reverses_change": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_leave_pair",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "out == old(self).has(*item),\n        membership_transition(old(self).has(*item), true, out, final(self).has(*item))",
-          "replace": "out == !old(self).has(*item),\n        membership_transition(old(self).has(*item), true, !out, final(self).has(*item))",
+          "find": "out == old(self).has(*item),\n        membership_transition(old(self).has(*item), true, out, final(self).has(*item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == *item && out),",
+          "replace": "out == !old(self).has(*item),\n        membership_transition(old(self).has(*item), true, !out, final(self).has(*item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true),",
           "defect": "Reports a removal as a miss and a miss as a removal."
         },
         "keyed_contract_none_allows_residual_members": {
@@ -180036,6 +180036,34 @@
           "find": "out ==> forall|item: T| !#[trigger] self.has(item)",
           "replace": "out ==> exists|item: T| !#[trigger] self.has(item)",
           "defect": "Allows a group with both present and absent items to report emptiness."
+        },
+        "keyed_change_one_undo_at_peer": {
+          "function": "rtdb_storage_encoding::keyed::change_one",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "defined_entry(table, other, #[trigger] final(tables).held(other), old(tables).held(table)) == old(tables).held(other)",
+          "replace": "defined_entry(other, other, #[trigger] final(tables).held(other), old(tables).held(table)) == old(tables).held(other)",
+          "defect": "Restores the edited key's previous value at every unrelated key."
+        },
+        "keyed_alter_undo_at_peer": {
+          "function": "rtdb_storage_encoding::keyed::alter",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "defined_entry(key, other, #[trigger] final(map).held(other), old(map).held(key)) == old(map).held(other)",
+          "replace": "defined_entry(other, other, #[trigger] final(map).held(other), old(map).held(key)) == old(map).held(other)",
+          "defect": "Restores the edited key's previous value at every unrelated key."
+        },
+        "keyed_enter_undo_noop": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_enter_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "super::edited_member(item == key && out.0, #[trigger] final(set).has(item), true) == old(set).has(item)",
+          "replace": "super::edited_member(item == key, #[trigger] final(set).has(item), true) == old(set).has(item)",
+          "defect": "Reverses a membership edit even when the reported change bit is false."
+        },
+        "keyed_leave_undo_noop": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_leave_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "super::edited_member(item == key && out.0, #[trigger] final(set).has(item), false) == old(set).has(item)",
+          "replace": "super::edited_member(item == key, #[trigger] final(set).has(item), false) == old(set).has(item)",
+          "defect": "Reverses a membership edit even when the reported change bit is false."
         },
         "keyed_change_loses_write": {
           "function": "rtdb_storage_encoding::keyed::change_one",
