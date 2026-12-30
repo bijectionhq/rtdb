@@ -176,3 +176,9 @@ pub(super) fn race_end<T>(completed: Option<T>) -> Option<StepEnd<T>> {
         None => None,
     }
 }
+
+/// Cancellation changes the elapsed flag without replacing the step's own result.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == StepEnd::AfterCancellation(value)))]
+pub(super) fn cancelled_end<T>(value: T) -> StepEnd<T> {
+    StepEnd::AfterCancellation(value)
+}

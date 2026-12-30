@@ -1009,3 +1009,60 @@ pub(super) fn decided_settings<T>(before: T, now: T, committed: Option<bool>) ->
         None => None,
     }
 }
+
+/// A collected settings allocation can no longer identify the session.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> identity == Some(true)))]
+pub(super) fn settings_match(identity: Option<bool>) -> bool {
+    matches!(identity, Some(true))
+}
+
+/// A merged operation needs no additional buffer entry or reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match remaining {
+        Some(operation) => out == Some((operation, reservation)),
+        None => out is None,
+    },
+))]
+pub(super) fn buffer_entry<T, R>(remaining: Option<T>, reservation: R) -> Option<(T, R)> {
+    match remaining {
+        Some(operation) => Some((operation, reservation)),
+        None => None,
+    }
+}
+
+/// Use the session database or sample the service clock only for a missing override.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires supplied is None ==> call_requires(default_value, ()),
+    ensures match supplied {
+        Some(value) => out == value,
+        None => call_ensures(default_value, (), out),
+    },
+))]
+pub(super) fn session_default<T, F: FnOnce() -> T>(supplied: Option<T>, default_value: F) -> T {
+    match supplied {
+        Some(value) => value,
+        None => default_value(),
+    }
+}
+
+/// A live token stays attached to work already in progress.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires cancelled ==> call_requires(child, ()),
+    ensures
+        out is Some <==> cancelled,
+        out matches Some(token) ==> call_ensures(child, (), token),
+))]
+pub(super) fn renewed_work<T, F: FnOnce() -> T>(cancelled: bool, child: F) -> Option<T> {
+    if cancelled { Some(child()) } else { None }
+}
+
+/// Only an image carrying progress needs authority to import it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !empty ==> call_requires(authorize, ()),
+    ensures
+        empty ==> out == Ok(()),
+        !empty ==> call_ensures(authorize, (), out),
+))]
+pub(super) fn restore_progress<E, F: FnOnce() -> Result<(), E>>(empty: bool, authorize: F) -> Result<(), E> {
+    if empty { Ok(()) } else { authorize() }
+}

@@ -152097,6 +152097,15 @@
         "rust/crates/session/src/txn.rs"
       ],
       "required": {
+        "rtdb_session::session::state::transaction_step::settings_match": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::buffer_entry": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::session_default": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::renewed_work": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::restore_progress": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::admission::admission_step::grant_check": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::admission::admission_step::authority_binding": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::admission::admission_step::replica_access": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::statement_time::settlement::cancelled_end": "rust/crates/session/src/statement_time/settlement.rs",
         "rtdb_session::session::state::transaction_step::effective_zone": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::application_name": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::retain_with": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -152618,6 +152627,69 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_settings_match_defect": {
+          "function": "rtdb_session::session::state::transaction_step::settings_match",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "matches!(identity, Some(true))",
+          "replace": "identity.is_some()",
+          "defect": "Accept a live handle to a different settings allocation."
+        },
+        "session_buffer_entry_defect": {
+          "function": "rtdb_session::session::state::transaction_step::buffer_entry",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(operation) => Some((operation, reservation)),",
+          "replace": "Some(_) => None,",
+          "defect": "Discard a pending operation that did not merge."
+        },
+        "session_session_default_defect": {
+          "function": "rtdb_session::session::state::transaction_step::session_default",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(value) => out == value,\n        None => call_ensures(default_value, (), out),",
+          "replace": "Some(value) => out != value,\n        None => call_ensures(default_value, (), out),",
+          "defect": "Claim that an explicit override is replaced."
+        },
+        "session_renewed_work_defect": {
+          "function": "rtdb_session::session::state::transaction_step::renewed_work",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "if cancelled { Some(child()) } else { None }",
+          "replace": "if cancelled { let _ = child(); None } else { None }",
+          "defect": "Discard the replacement token after cancellation."
+        },
+        "session_restore_progress_defect": {
+          "function": "rtdb_session::session::state::transaction_step::restore_progress",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "if empty { Ok(()) } else { authorize() }",
+          "replace": "if empty { Ok(()) } else { let _ = authorize(); Ok(()) }",
+          "defect": "Ignore a refusal to import progress."
+        },
+        "session_grant_check_defect": {
+          "function": "rtdb_session::admission::admission_step::grant_check",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Ok(_grant) => Ok(()),\n        Err(reason) => Err(reason),",
+          "replace": "Ok(_grant) => Ok(()),\n        Err(_) => Ok(()),",
+          "defect": "Accept a failed authority recheck."
+        },
+        "session_authority_binding_defect": {
+          "function": "rtdb_session::admission::admission_step::authority_binding",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Some((_, None)) => Err(denied()),",
+          "replace": "Some((_, None)) => Ok(None),",
+          "defect": "Fall back to configured rights for a capability missing its scope."
+        },
+        "session_replica_access_defect": {
+          "function": "rtdb_session::admission::admission_step::replica_access",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Ok(selected) => Ok(selected),",
+          "replace": "Ok(_) => Ok(None),",
+          "defect": "Discard a same-cell capability and select configured access."
+        },
+        "session_cancelled_end_defect": {
+          "function": "rtdb_session::statement_time::settlement::cancelled_end",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "StepEnd::AfterCancellation(value)\n}",
+          "replace": "StepEnd::Finished(value)\n}",
+          "defect": "Report a step settled after cancellation as an ordinary completion."
+        },
         "session_effective_zone_defect": {
           "function": "rtdb_session::session::state::transaction_step::effective_zone",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",

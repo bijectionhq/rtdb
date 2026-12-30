@@ -63,7 +63,7 @@ impl StatementTime {
         };
         if let Some(end) = settlement::race_end(completed) { return end; }
         self.work.cancel();
-        StepEnd::AfterCancellation(step.await)
+        settlement::cancelled_end(step.await)
     }
 
     /// Waits for settlement and reports a timeout only for work cancelled by the deadline.

@@ -330,3 +330,50 @@ pub(super) fn replay_check<T, E>(replay: Option<(T, Result<(), E>)>) -> Result<O
         Some((_, Err(reason))) => Err(reason),
     }
 }
+
+/// A recheck discards the grant but preserves the exact refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    grant is Ok <==> out is Ok,
+    grant matches Err(reason) ==> out == Err(reason),
+))]
+pub(super) fn grant_check<T, E>(grant: Result<T, E>) -> Result<(), E> {
+    match grant {
+        Ok(_grant) => Ok(()),
+        Err(reason) => Err(reason),
+    }
+}
+
+/// A capability without an attachment scope cannot fall back to a configured grant.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires binding matches Some((_, None)) ==> call_requires(denied, ()),
+    ensures match binding {
+        None => out == Ok(None),
+        Some((permit, Some(scope))) => out == Ok(Some((permit, scope))),
+        Some((_, None)) => out matches Err(reason) && call_ensures(denied, (), reason),
+    },
+))]
+pub(super) fn authority_binding<C, S, E, F: FnOnce() -> E>(
+    binding: Option<(C, Option<S>)>, denied: F,
+) -> Result<Option<(C, S)>, E> {
+    match binding {
+        None => Ok(None),
+        Some((permit, Some(scope))) => Ok(Some((permit, scope))),
+        Some((_, None)) => Err(denied()),
+    }
+}
+
+/// A foreign cell is concealed, while a configured reader needs no capability.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires scoped matches Some((_, false)) ==> call_requires(denied, ()),
+    ensures match scoped {
+        None => out == Ok(None),
+        Some((permit, true)) => out == Ok(Some(permit)),
+        Some((_, false)) => out matches Err(reason) && call_ensures(denied, (), reason),
+    },
+))]
+pub(super) fn replica_access<C, E, F: FnOnce() -> E>(scoped: Option<(C, bool)>, denied: F) -> Result<Option<C>, E> {
+    match replica_capability(scoped) {
+        Ok(selected) => Ok(selected),
+        Err(()) => Err(denied()),
+    }
+}

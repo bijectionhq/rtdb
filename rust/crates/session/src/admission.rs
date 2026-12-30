@@ -49,7 +49,7 @@ impl DatabaseAdmission {
                 let capability = admission_step::page_capability(principal.role_session(), catalog_not_admitted)?;
                 permit.check_page(capability, node.monotonic().now(), WallTime::from_micros(node.now().0))
             }
-            Self::Configured(_) => principal.configured_read(database).map(drop),
+            Self::Configured(_) => admission_step::grant_check(principal.configured_read(database)),
         }
     }
 }
@@ -129,7 +129,7 @@ impl ServiceAdmission {
         admission_step::replica_tenant(target.access.admits(principal.tenant_member()))
             .map_err(|()| catalog_not_admitted())?;
         let scoped = principal.role_session().map(|capability| (capability, capability.cell() == &target.cell));
-        let authority = if let Some(capability) = admission_step::replica_capability(scoped).map_err(|()| catalog_not_admitted())? {
+        let authority = if let Some(capability) = admission_step::replica_access(scoped, catalog_not_admitted)? {
             capability.authorize_database(
                 target.pool.as_str(), target.id, &target.birth_key, target.access.explicit_ceilings(), RightSet::only(Right::Read),
                 WallTime::from_micros(self.node.now().0),
@@ -186,8 +186,8 @@ pub(crate) fn authorize_principal(
     now: Timestamp,
 ) -> Result<DatabaseAdmission> {
     let needed = needed.into();
-    if let Some(capability) = principal.role_session() {
-        let (pool, birth_key) = database.serving().placed().capability_scope().ok_or_else(catalog_not_admitted)?;
+    let binding = principal.role_session().map(|permit| (permit, database.serving().placed().capability_scope()));
+    if let Some((capability, (pool, birth_key))) = admission_step::authority_binding(binding, catalog_not_admitted)? {
         let ceilings = database.serving().placed().explicit_ceilings();
         capability.authorize_database(pool, database.database_id(), birth_key, ceilings, needed, WallTime::from_micros(now.0))
             .map(DatabaseAdmission::Capability)
@@ -219,8 +219,7 @@ impl Admitted<'_> {
     }
 
     pub fn check_still_attached(&self) -> Result<()> {
-        self.current_authority()?;
-        Ok(())
+        admission_step::grant_check(self.current_authority())
     }
 
     /// This admission as it stands now, on an attachment that is still the current one.
@@ -307,7 +306,7 @@ impl Admitted<'_> {
     ) -> Result<rtdb_tx_contract::receipt::Receipt> {
         let ports = &self.ports;
         self.check_still_attached()?;
-        let replay = again.map(|write| (write, self.authorize_write(write).map(drop)));
+        let replay = again.map(|write| (write, admission_step::grant_check(self.authorize_write(write))));
         if let Some(write) = admission_step::replay_check(replay)? {
             self.transaction_writer().require_recorded(key, write, ports.cancellation).await?;
         }

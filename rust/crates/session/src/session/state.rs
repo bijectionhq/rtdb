@@ -95,7 +95,7 @@ impl HeldReadFloor {
 impl SessionSettingsHandle {
     /// Whether `session`'s settings are still the ones this handle was taken from.
     pub fn matches(&self, session: &SessionState) -> bool {
-        self.0.upgrade().is_some_and(|settings| Arc::ptr_eq(&settings, &session.settings))
+        transaction_step::settings_match(self.0.upgrade().map(|settings| Arc::ptr_eq(&settings, &session.settings)))
     }
 }
 
@@ -115,7 +115,7 @@ impl<O: ScheduledWrite> DmlBuffer<O> {
             Some(entry) => entry.operation.append_sql(operation)?,
             None => Some(operation),
         };
-        if let Some(operation) = operation {
+        if let Some((operation, reservation)) = transaction_step::buffer_entry(operation, reservation) {
             self.operations.push(BufferedOperation { operation, _reservation: reservation });
         }
         Ok(())
@@ -435,7 +435,7 @@ impl SessionState {
         &mut self, database: Option<&str>, basis: &QueryBasis<QueryCapture<Database>>, selector: Option<ReadSelector>,
         cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
-        let database = database.unwrap_or_else(|| self.database());
+        let database = transaction_step::session_default(database, || self.database());
         let admission = self.service.query_admission_at_cut(database, basis, selector, self.application_name(), cancellation).await;
         let read = self.told_undone_floor(admission)?;
         Ok(read.with_traffic_lane(self.settings().traffic_lane()?))
@@ -462,7 +462,9 @@ impl SessionState {
     pub fn work(&self) -> &CancellationToken { &self.work }
     /// Lets the session go on after the time of a statement has run out.
     pub fn renew_work(&mut self) {
-        if self.work.is_cancelled() { self.work = self.cancellation.child_token(); }
+        if let Some(child) = transaction_step::renewed_work(self.work.is_cancelled(), || self.cancellation.child_token()) {
+            self.work = child;
+        }
         self.watch.runs(self.work.clone());
     }
     /// Starts a statement under the `statement_timeout` that is set now.
@@ -614,9 +616,7 @@ impl SessionState {
             Anomaly::from_code(IMAGE_REQUIRES_IDLE, "A session image can only be restored into an idle session")
         })?;
         let SessionImage { settings, mut read_floor, prepared } = image;
-        if !read_floor.is_empty() {
-            self.service.require_progress_authority()?;
-        }
+        transaction_step::restore_progress(read_floor.is_empty(), || self.service.require_progress_authority())?;
         let timezone = settings.timezone().to_owned();
         let settings = settings.with_database(self.settings().database()).with_timezone(&timezone)?;
         if let Some(current) = &self.read_floor { read_floor.merge(&current.value); }
@@ -968,8 +968,7 @@ impl SessionState {
             basis.search_path = self.settings().search_path().to_vec();
             return Ok(basis);
         }
-        let current_time = self.clock_time()
-            .unwrap_or_else(|| self.service.query_instant());
+        let current_time = transaction_step::session_default(self.clock_time(), || self.service.query_instant());
         Ok(QueryBasis { snapshot: self.service.snapshot_basis()?, capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time, timezone: self.effective_timezone().to_owned(), search_path: self.settings().search_path().to_vec() })
     }
     pub fn require_live_clock(&self) -> Result<()> {
@@ -1257,7 +1256,7 @@ impl SessionState {
         let timezone = rtdb_lang::normalize_timezone(session_state_step::setting_or(options.default_timezone.as_deref(), self.settings().timezone()))?;
         let binding = self.sql_binding(&timezone);
         operations.iter_mut().for_each(|operation| operation.bind_sql(&binding));
-        let database = options.database.unwrap_or_else(|| self.database().to_owned());
+        let database = transaction_step::session_default(options.database, || self.database().to_owned());
         let commit = self.commit_key(None);
         rtdb_budget::future::boxed_with(self, |this| this.submit_to(database, operations.into(),
             SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, None, commit)).await.map_err(WriteEnd::into_anomaly)
