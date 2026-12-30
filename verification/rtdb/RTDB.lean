@@ -231,6 +231,7 @@ import RTDB.Recovery.FrameIndex
 import RTDB.Recovery.Framing
 import RTDB.Recovery.Install
 import RTDB.Recovery.Successor
+import RTDB.Log.Adapter
 import RTDB.Log.Cursor
 import RTDB.Recovery.MemoryCut
 import RTDB.Recovery.Image

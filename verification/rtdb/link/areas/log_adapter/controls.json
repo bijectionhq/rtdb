@@ -1,0 +1,121 @@
+[
+  {
+    "name": "cursor_swaps_database",
+    "file": "rust/crates/log/src/proof/cursor.rs",
+    "find": "number == identity",
+    "replace": "number != identity",
+    "theorem": "link_cursor_database"
+  },
+  {
+    "name": "cursor_moves_past_cut",
+    "file": "rust/crates/log/src/proof/cursor.rs",
+    "find": "through == position",
+    "replace": "through > position",
+    "theorem": "link_cursor_through"
+  },
+  {
+    "name": "cursor_repeats_position",
+    "file": "rust/crates/log/src/proof/cursor.rs",
+    "find": "n == position + 1",
+    "replace": "n == position",
+    "theorem": "link_cursor_next"
+  },
+  {
+    "name": "serve_foreign_owner",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "cluster && owner",
+    "replace": "cluster || owner",
+    "theorem": "link_scope_allowed"
+  },
+  {
+    "name": "drop_singleton_read",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "start > 0 && start <= stop",
+    "replace": "start > 0 && start < stop",
+    "theorem": "link_read_allowed"
+  },
+  {
+    "name": "require_empty_proof",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "    kind && !empty",
+    "replace": "    kind && empty",
+    "theorem": "link_proof_allowed"
+  },
+  {
+    "name": "reject_exact_header",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "tagged && header <= bytes",
+    "replace": "tagged && header < bytes",
+    "theorem": "link_header_present"
+  },
+  {
+    "name": "accept_misplaced_frame",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "database && position == named",
+    "replace": "database && position != named",
+    "theorem": "link_frame_named"
+  },
+  {
+    "name": "mix_writer_epochs",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "database && epoch",
+    "replace": "database || epoch",
+    "theorem": "link_batch_member"
+  },
+  {
+    "name": "reject_final_position",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "start + index <= u64::MAX",
+    "replace": "start + index < u64::MAX",
+    "theorem": "link_batch_slot"
+  },
+  {
+    "name": "park_without_successor",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "!missing && cut < u64::MAX",
+    "replace": "!missing && cut <= u64::MAX",
+    "theorem": "link_park_allowed"
+  },
+  {
+    "name": "send_after_roll",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "else if generation { Admission::Sent }",
+    "replace": "else if generation { Admission::Rolled }",
+    "theorem": "link_append_decision"
+  },
+  {
+    "name": "drop_last_frame",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "n + 1 == start + count",
+    "replace": "n + 2 == start + count",
+    "theorem": "link_packet_end"
+  },
+  {
+    "name": "accept_later_cursor",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "database && through == last",
+    "replace": "database && through >= last",
+    "theorem": "link_packet_confirmed"
+  },
+  {
+    "name": "exclude_packet_tail",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "start + i == position && position <= last",
+    "replace": "start + i == position && position < last",
+    "theorem": "link_packet_slot"
+  },
+  {
+    "name": "reject_full_width",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "bytes <= u32::MAX",
+    "replace": "bytes < u32::MAX",
+    "theorem": "link_wire_size"
+  },
+  {
+    "name": "reject_exact_payload",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "bytes <= remaining",
+    "replace": "bytes < remaining",
+    "theorem": "link_payload_held"
+  }
+]
