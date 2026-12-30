@@ -102,6 +102,141 @@
     "proof::fork_step::published_here": "rust/crates/writer/src/pipeline/fork/fork_step.rs"
   },
   "controls": {
+    "field_descriptors_are_free": {
+      "defect": "Drop field descriptor costs from the base charge.",
+      "mutate": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "find": "field.checked_mul(8)", "replace": "field.checked_mul(0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "function": "base_charge", "category": "postcondition not satisfied"}]
+    },
+    "cell_replaces_prior_charge": {
+      "defect": "Discard the accumulated charge when adding a cell.",
+      "mutate": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "find": "add_estimate(charged, bytes)", "replace": "add_estimate(0, bytes)"}],
+      "expect": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "function": "cell_charge", "category": "postcondition not satisfied"}]
+    },
+    "span_counts_rows_as_bytes": {
+      "defect": "Use one byte per row even for wider cells.",
+      "mutate": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "find": "rows.checked_mul(width)", "replace": "rows.checked_mul(1)"}],
+      "expect": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "function": "cell_span", "category": "postcondition not satisfied"}]
+    },
+    "unclaimed_suffix_is_whole": {
+      "defect": "Accept a prefix that leaves trailing items unclaimed.",
+      "mutate": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "find": "{ first == 0 && last == items }", "replace": "{ first == 0 && last <= items }"}],
+      "expect": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "function": "items_are_whole", "category": "postcondition not satisfied"}]
+    },
+    "list_restarts_at_zero": {
+      "defect": "Advance a list view from zero instead of its current end.",
+      "mutate": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "find": "match end.checked_add(size) {", "replace": "match 0usize.checked_add(size) {"}],
+      "expect": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "function": "list_view_step", "category": "postcondition not satisfied"}]
+    },
+    "text_overflow_is_misplacement": {
+      "defect": "Report an overflowing text view as a gap.",
+      "mutate": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "find": "match end.checked_add(length) {\n        Some(next) => ViewStep::Next(next),\n        None => ViewStep::Overflow,", "replace": "match end.checked_add(length) {\n        Some(next) => ViewStep::Next(next),\n        None => ViewStep::Misplaced,"}],
+      "expect": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "function": "text_view_step", "category": "postcondition not satisfied"}]
+    },
+    "absent_buffer_loses_offset": {
+      "defect": "Reset the cursor offset when the buffer length is absent.",
+      "mutate": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "find": "None => (buffer, end),", "replace": "None => (buffer, 0),"}],
+      "expect": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "function": "text_cursor", "category": "postcondition not satisfied"}]
+    },
+    "unfinished_last_text_buffer": {
+      "defect": "Accept unconsumed bytes in the last text buffer.",
+      "mutate": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "find": "Some(length) => length == end && buffers != 0", "replace": "Some(length) => length >= end && buffers != 0"}],
+      "expect": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "function": "texts_are_whole", "category": "postcondition not satisfied"}]
+    },
+    "visible_row_requires_first_leg": {
+      "defect": "Apply the hidden row restriction to a visible row.",
+      "mutate": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "find": "if !seen && named != first { None }", "replace": "if named != first { None }"}],
+      "expect": [{"file": "rust/crates/columnar/src/rows_only/rows_only_step.rs", "function": "sparse_row", "category": "postcondition not satisfied"}]
+    },
+    "one_byte_frame_slots": {
+      "defect": "Charge just one byte for each frame table slot.",
+      "mutate": [{"file": "rust/crates/ipc/src/funded_step.rs", "find": "slots.checked_mul(width)?", "replace": "slots.checked_mul(1)?"}],
+      "expect": [{"file": "rust/crates/ipc/src/funded_step.rs", "function": "frame_table", "category": "postcondition not satisfied"}]
+    },
+    "frame_omits_body": {
+      "defect": "Exclude body bytes from the retained frame size.",
+      "mutate": [{"file": "rust/crates/ipc/src/funded_step.rs", "find": "header.checked_add(body)?", "replace": "header.checked_add(0)?"}],
+      "expect": [{"file": "rust/crates/ipc/src/funded_step.rs", "function": "retained_frame", "category": "postcondition not satisfied"}]
+    },
+    "growth_overflow_loses_headroom": {
+      "defect": "Fall back to the requested size when headroom overflows.",
+      "mutate": [{"file": "rust/crates/ipc/src/funded_step.rs", "find": "{ required + room } else { usize::MAX }", "replace": "{ required + room } else { required }"}],
+      "expect": [{"file": "rust/crates/ipc/src/funded_step.rs", "function": "preferred_capacity", "category": "postcondition not satisfied"}]
+    },
+    "short_frame_prefix": {
+      "defect": "Count only four of the eight prefix bytes.",
+      "mutate": [{"file": "rust/crates/ipc/src/funded_step.rs", "find": "offset.checked_add(8)", "replace": "offset.checked_add(4)"}],
+      "expect": [{"file": "rust/crates/ipc/src/funded_step.rs", "function": "frame_end", "category": "postcondition not satisfied"}]
+    },
+    "held_bytes_taken_again": {
+      "defect": "Read the bytes already held a second time.",
+      "mutate": [{"file": "rust/crates/ipc/src/funded_step.rs", "find": "end.saturating_sub(held)", "replace": "end.saturating_sub(0)"}],
+      "expect": [{"file": "rust/crates/ipc/src/funded_step.rs", "function": "taken", "category": "postcondition not satisfied"}]
+    },
+    "empty_metadata_accepted": {
+      "defect": "Accept a continuation with zero metadata length.",
+      "mutate": [{"file": "rust/crates/ipc/src/funded_step.rs", "find": "{ continuation && length > 0 }", "replace": "{ continuation && length >= 0 }"}],
+      "expect": [{"file": "rust/crates/ipc/src/funded_step.rs", "function": "prefix_is_valid", "category": "postcondition not satisfied"}]
+    },
+    "metadata_overflow_restarts_prefix": {
+      "defect": "Restart prefix parsing when the metadata end overflows.",
+      "mutate": [{"file": "rust/crates/ipc/src/funded_step.rs", "find": "end: metadata_end }),\n        None => None,", "replace": "end: metadata_end }),\n        None => Some(Framing::Prefix { offset: end }),"}],
+      "expect": [{"file": "rust/crates/ipc/src/funded_step.rs", "function": "after_prefix", "category": "postcondition not satisfied"}]
+    },
+    "record_stream_omits_marker": {
+      "defect": "End a record stream before its closing marker.",
+      "mutate": [{"file": "rust/crates/ipc/src/funded_step.rs", "find": "next.checked_add(marker)", "replace": "next.checked_add(0)"}],
+      "expect": [{"file": "rust/crates/ipc/src/funded_step.rs", "function": "after_message", "category": "postcondition not satisfied"}]
+    },
+    "partial_frame_is_whole": {
+      "defect": "Declare the stream complete before reaching the record body.",
+      "mutate": [{"file": "rust/crates/ipc/src/funded_step.rs", "find": "Framing::Prefix { .. } | Framing::Metadata { .. } => false,", "replace": "Framing::Prefix { .. } | Framing::Metadata { .. } => true,"}],
+      "expect": [{"file": "rust/crates/ipc/src/funded_step.rs", "function": "is_whole", "category": "postcondition not satisfied"}]
+    },
+    "initial_variadic_skipped": {
+      "defect": "Skip the first variadic descriptor at initialization.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "find": "Self { node: 0, buffer: 0, variadic: 0 }", "replace": "Self { node: 0, buffer: 0, variadic: 1 }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "absent_buffer_count_admitted": {
+      "defect": "Treat an absent buffer count as sufficient.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "find": "Some(count) => end <= count,\n        None => false,", "replace": "Some(count) => end <= count,\n        None => true,"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "function": "has_buffers", "category": "postcondition not satisfied"}]
+    },
+    "continuation_ignores_buffer": {
+      "defect": "Continue across a gap in the buffer positions.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "find": "last.node == start.node && last.buffer == start.buffer && last.variadic == start.variadic", "replace": "last.node == start.node && last.variadic == start.variadic"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "function": "continues", "category": "postcondition not satisfied"}]
+    },
+    "kept_variadic_span_lost": {
+      "defect": "Keep the old variadic count when retaining a nonempty span.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "find": "variadic: held.variadic.saturating_add(end.variadic.saturating_sub(start.variadic)),", "replace": "variadic: held.variadic,"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "function": "kept_with", "category": "postcondition not satisfied"}]
+    },
+    "buffer_room_ignored": {
+      "defect": "Accept a layout with more buffers than the available room.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "find": "size.node <= room.node && size.buffer <= room.buffer && size.variadic <= room.variadic\n}", "replace": "size.node <= room.node && size.variadic <= room.variadic\n}"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "function": "fits", "category": "postcondition not satisfied"}]
+    },
+    "arrow_accepts_nested_columns": {
+      "defect": "Permit nested columns on the flat Arrow projection path.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "find": "whole_columns && !nested && !unknown_null_counts && !incompatible\n}", "replace": "whole_columns && !unknown_null_counts && !incompatible\n}"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "function": "arrow_projects", "category": "postcondition not satisfied"}]
+    },
+    "partial_inventory_projects": {
+      "defect": "Accept a walk that stops short of the descriptor inventory.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "find": "walked && continues(reached, inventory) &&", "replace": "walked &&"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "function": "projects", "category": "postcondition not satisfied"}]
+    },
+    "dense_union_copied_without_measurement": {
+      "defect": "Copy an unaligned dense union even when measurement is disabled.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "find": "{ measure && dense_union && !aligned }", "replace": "{ dense_union && !aligned }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "function": "copies_body", "category": "postcondition not satisfied"}]
+    },
+    "nested_projection_never_narrows": {
+      "defect": "Ignore nesting when deciding whether projection narrows the schema.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "find": "{ nested || (keep && !child_kept) }", "replace": "{ keep && !child_kept }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "function": "narrows", "category": "postcondition not satisfied"}]
+    },
     "format_layout_step_default": {
       "defect": "Skip the first buffer before reading any descriptors.",
       "mutate": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "find": "fn default() -> Self { Self { node: 0, buffer: 0, variadic: 0 } }", "replace": "fn default() -> Self { Self { node: 0, buffer: 1, variadic: 0 } }"}],
