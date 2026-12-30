@@ -9,12 +9,10 @@
         "rust/crates/*/src/**/tests/**/*.rs",
         "rust/crates/*/src/**/test_support/**/*.rs",
         "rust/crates/adapter-services/src/protocol/seal_evidence.rs",
-        "rust/crates/cell/src/head_access.rs",
         "rust/crates/frame-evidence/src/certificate.rs",
         "rust/crates/frame-evidence/src/fence_evidence.rs",
         "rust/crates/frame-evidence/src/frame_header.rs",
         "rust/crates/frame-evidence/src/frame_header/idle.rs",
-        "rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs",
         "rust/crates/writer/src/image_export_tests.rs"
       ],
       "forbid": {
@@ -26,10 +24,7 @@
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "`signed_binding` judges kept evidence": "^ {4}(?:pub(?:\\([^)]*\\))? )?(?:(?:const|async|unsafe) )*fn signed_binding\\b(?:(?!^ {4}\\}$|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])"
-      },
-      "forbid": {
-        "no other function of `cell/src/head_access.rs` judges by the anchors of kept evidence": "\\A(?:(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub )?mod \\w+ \\{|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])){2}"
+        "the signed binding answers only when the signed birth states this database and its recorded terms": "pub async fn signed_binding\\([^{]*\\{\\s*let database = database\\.uuid\\(\\);\\s*let db = Db\\(database\\);\\s*let binding = self\\.registers\\.control_records\\(\\)\\.binding\\(&self\\.cell, db\\)\\.await\\?\\.ok_or_else\\([^;]*;\\s*let terms = binding\\.terms\\(db\\)\\?\\.signed\\(binding\\.birth\\.seed\\(db\\)\\?\\.salt\\(\\)\\);\\s*let \\(log, observed\\) = self\\.observe\\(&Pool::new\\(pool\\), database\\)\\.await\\?;\\s*let packet = birth_packet\\(&log, &observed, history\\)\\.await\\?;\\s*if let Some\\(packet\\) = &packet\\s*&& let Some\\(birth\\) = stated_birth\\(&log, &observed, Some\\(packet\\)\\)\\.await\\?\\s*&& !head_access_step::signed_binding_terms_valid\\(birth\\.database\\(\\) == database\\.into\\(\\), birth\\.terms\\(\\) == terms\\)\\s*\\{\\s*return Err\\(StorageRefusal::IntegrityFault\\.anomaly\\(\\)\\);\\s*\\}\\s*Ok\\(\\(binding, packet\\)\\)\\s*\\}"
       }
     },
     {
@@ -99,25 +94,6 @@
       },
       "forbid": {
         "no other function of `history/src/frame_header/idle.rs` judges by the anchors of kept evidence": "\\A(?:(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub )?mod \\w+ \\{|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])){4}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs"
-      ],
-      "require": {
-        "`verified` judges kept evidence": "^ {4}(?:pub(?:\\([^)]*\\))? )?(?:(?:const|async|unsafe) )*fn verified\\b(?:(?!^ {4}\\}$|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])"
-      },
-      "forbid": {
-        "no other function of `dr-recovery/src/family_head/recovery/witness/tenure.rs` judges by the anchors of kept evidence": "\\A(?:(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub )?mod \\w+ \\{|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])){2}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs"
-      ],
-      "require": {
-        "a tenure is stated only after its committed checkpoint verified for the same hold": "pub fn verified\\((?:(?!^    \\}$)[\\s\\S])*?checkpoint\\.verify_evidence\\(verifier\\)(?:(?!^    \\}$)[\\s\\S])*?CheckpointEvidence::Committed(?:(?!^    \\}$)[\\s\\S])*?!generation\\.is_of\\(genesis\\.id\\(\\)\\)(?:(?!^    \\}$)[\\s\\S])*?Ok\\(Self \\{"
       }
     },
     {

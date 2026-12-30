@@ -14545,3 +14545,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover 8 crates: `cell`, `domain`, `fold-persisted`, `frame-evidence`, `reclaim-ledger`, `session`, `sql` and `text`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 8 crates.
+- **fix(preflight): three laws of `kept-evidence` leave the births and tenures that the log verifies (2026-12-30, by reading).** `head_access.rs` and `witness/tenure.rs` call no kept form any more, so both lose their exception from the rule over all crates. One new law binds the birth that `signed_binding` answers beside the recorded terms, with five planted errors, and two more challenge the rule over all crates.
+  `SealHistoryRead::check_kept` is `require_page_kept` now, because that rule took its name for a kept form of Logkeeper.
+  Throwaway text searches listed the words that a required law or a registered edit names and its own file lacks. In the area registers, the Link controls, the cases and `in_place.json` they found none. The new law was compared with its source by reading. Nothing was compiled, tested or proved, and no gate ran.
+  Left red, because a decision is needed: the law of `frame-commitment` on two signed votes. Nothing in `rust/` raises `LOG_HISTORY_SPLIT` any more, but `monitoring/rtdb-alerts.yml` and `monitoring/README.adoc` still tell of its counter.
+  `dev/architecture/logkeeper-verifier-split.md` still describes the tenure evidence and the files of the segment protocol.
+  - [ ] Decide whether split votes are still reported, or the law and the alert go.
+  - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest`, `python3 -B verification/rtdb/proof_index.py --write` and `cargo test --locked -p rtdb-cell seal_history`.

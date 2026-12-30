@@ -4276,3 +4276,14 @@ The serving node now supplies the published pool quota when constructing its dat
 Two new laws follow that quota through the opener and into the writer options alongside the unpublished limit.
 The writer law requires a typed refusal below the limit before the seat can be leased.
 The startup check remains independent.
+
+## Births and tenures judge no kept evidence
+
+On the scoped log the packet that holds a birth and the packet behind a tenure are verified by the log itself.
+Neither `cell/src/head_access.rs` nor `dr-recovery/src/family_head/recovery/witness/tenure.rs` calls a kept form of Logkeeper's evidence any more.
+Both files are no exceptions now, so the rule over all crates refuses such a judgment there, and their own rules on "no other function" go with the exceptions.
+
+| Rule | Disposition |
+| --- | --- |
+| `kept-evidence` · `signed_binding` judges kept evidence | REPLACED. `inherited-restore` holds that the kept birth packet is verified for its own database at the birth position. The new rule holds that the binding is refused unless that birth states this database and the recorded terms. |
+| `kept-evidence` · `verified` judges kept evidence; a tenure is stated only after its committed checkpoint verified for the same hold | DELETED with `TenureStatement::verified`. `recovery-certificate` holds that a tenure is stated only from a packet that the log verified as committed, with the epoch and the positions of that packet. |

@@ -1474,13 +1474,25 @@ class LogShellTests(ShellCase):
             ".verify(&SegmentRef::new(genesis.clone()), round, verifier.now())",
             (".verify_kept(&SegmentRef::new(genesis.clone()), round, verifier)",),
         )
-        for path, original, mutant in (
-            ("dr-recovery/src/family_head/recovery/witness/tenure.rs", "statement.check(domain, database, epoch, through)?;\n        Ok((statement, key))",
+        for original, mutant in (
+            ("statement.check(domain, database, epoch, through)?;\n        Ok((statement, key))",
              "checkpoint.verify_evidence(self.verifier.as_ref())?;\n        Ok((statement, key))"),
+            ("birth_packet(&log, &observed, history).await?;\n        if let Some(packet) = &packet",
+             "birth_packet(&log, &observed, history).await?;\n        checkpoint.verify_evidence(identities)?;\n        if let Some(packet) = &packet"),
         ):
             self.check_forbidden_replacements(
-                shell, f"no other function of `{path}` judges by the anchors of kept evidence", original, (mutant,),
+                shell, "only the listed functions judge by the anchors of kept evidence, because a fresh answer under them lets a retired CA act today",
+                original, (mutant,),
             )
+        binding = "the signed binding answers only when the signed birth states this database and its recorded terms"
+        for original, mutant in (
+            ("&& !head_access_step::signed_binding_terms_valid(", "&& head_access_step::signed_binding_terms_valid("),
+            ("birth.database() == database.into(), birth", "true, birth"),
+            ("birth.terms() == terms)", "true)"),
+            ("stated_birth(&log, &observed, Some(packet)).await?", "stated_birth(&log, &observed, None).await?"),
+            ("return Err(StorageRefusal::IntegrityFault.anomaly());", "return Ok((binding, None));"),
+        ):
+            self.check_rejected_replacements(shell, binding, original, (mutant,))
         for law, original, mutant in (
             ("stored roots read back only the requested digest at the requested position and owner",
              "readback_matches(image.through.0, through.0, image.is_owned_by(db))", "readback_matches(image.through.0, through.0, true)"),
