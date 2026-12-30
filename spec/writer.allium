@@ -203,7 +203,7 @@
 -- A pre-append idle Beacon superseded by in-flight policy widening rolls back locally without write recovery and maps to no idle advance or receipt witness RetrySoon.
 -- The writer appends a Beacon when its projected lower bound strictly advances the folded HeadWitness and the current line time, and the certificate verifies the signed groups offline solely from the durable header.
 -- No keeper judges the time of an append, so every decision takes its time from a Stamp round and none from the wall clock of its host.
--- An open-window write without an earlier receipt joins its round while its reads are prepared; every other write is ordered on a round that began after its intake closed, and one such round serves the rest of its group.
+-- Every write is ordered on a round that began after its intake closed, and one such round serves its whole group.
 -- The sequencer covers the upper bound of that round and the census floor and steps strictly past the predecessor.
 -- The decision sees the lower bound of that round as now even when reusing a pre-resolved candidate.
 -- A simulation pause reports the first batchable FIFO head by its actual retry identity before releasing a second caller.
@@ -212,7 +212,6 @@
 -- Neither observation guarantees settlement.
 -- The FIFO owner advances the retained lower bound from verified append stamps before publishing the group.
 -- A hot read-only seat uses the cell clock and cannot consume prepared writer evidence.
--- A grant requiring prior evidence joins a fresh unsent Stamp round of its segment, and an unseated caller uses the coalesced Witness verb.
 -- A stamped grant's logical commit instant is at least the maximum timestamp of its seed round and therefore at least that round's not_durable_before of the grant's position, when the bound exists.
 -- That round is sent after the grant's request arrived, so a caller that submits a windowed request only after an earlier commit was acknowledged or read back may use the new commit's instant as an upper bound, in keeper time, on when the earlier commit became durable.
 -- Under X-7 the online bound uses the verified round and the active per-answer policy floor.
@@ -223,12 +222,10 @@
 -- No decision judges durable_by, Appended stamps, or any other quantity obtained after the append.
 -- Decisions and grants never order a logical commit instant against a keeper reading from another round.
 -- A Beacon's time is checkpointed before an owner reader can advertise it.
--- A caller may close intake for one eligible request and join an unsent Stamp round while preparing reads.
--- Only this request may consume its prepared evidence.
--- On missing or invalid evidence the ordered writer may share a fresh round started after group intake closes.
--- A stamped decision waits for its own preparation and the verified response, in either completion order.
--- A receipt-only group requires no stamp and may discard speculative evidence.
--- A deferred suffix, refresh or later intake gets a new subscription and cannot inherit an outstanding or completed response.
+-- Preparing or refreshing the reads of a write takes no time evidence.
+-- Preparation and refresh read under the authority, visibility and writer epoch of the request, and charge one read admission.
+-- A group that only answers receipts requires no round.
+-- A deferred suffix, refresh or later intake is decided in a later pass and cannot inherit the round of an earlier one.
 -- Every member retains its own time window, authority check, predecessor and grant.
 -- A candidate may stage only against the speculative generation and immutable metadata that completed its ordered decision.
 -- Advancing a witness can invalidate that predecessor even when the timed cut is unchanged.
@@ -811,7 +808,6 @@ rule GroupCommitQueuedWrites {
     -- Each grouped write decides at the version and system time of its own witnessed grant, using the prior staged decision as its predecessor when present.
     -- The ordered attempt spends its reservation even on a cache hit, refusal or cancellation.
     -- A lower-bounded request uses only a challenge dispatched after group intake closed.
-    -- A prepared witness belongs only to its request and cannot set time for a later member of a parallel group.
     -- After a serial decision, a disjoint suffix may rebind in parallel against the new predecessor until the first read miss.
     -- Rewound reads resume in groups of at most eight writes, one at a time under serial simulation.
     -- Rebinding runs in at most eight ordered chunks on the runtime port and in one chunk under serial simulation.
@@ -1080,10 +1076,10 @@ rule GroupCommitQueuedWrites {
     -- A pinned request cannot be bypassed, and the writer drains outstanding refresh work before crossing an ordering barrier or ending the turn.
     -- A parallel wave takes the exact family mask mark held for this pass only before its first miss and with enough members for parallel admission.
     -- Each decision borrows its own preparation slot and consumes transaction reads only when it reaches the first read round.
-    -- Only deferred requests discard their prepared witnesses, and each repair remains associated with its originating request.
+    -- Each repair remains associated with its originating request.
     -- Refresh can replace missing keys of a deferred member only at the identical predecessor and generation.
     -- Only read credit accompanies a repair and a changed generation discards the old reads.
-    -- A refresh worker fixes membership before issuing a shared Stamp only for members needing prior evidence.
+    -- A refresh worker fixes membership and samples one snapshot and one writer epoch for all its members.
     -- The ready prefix can append and settle while a single owned side-refresh worker prepares deferred requests in parallel at a new immutable snapshot.
     -- A yield drops provisional grants and admissions without staging a candidate, reserving a key, notifying Decided or changing the generation.
     -- A failed adoption keeps the affected decision and its retry identity together until recovery withdraws the suffix.

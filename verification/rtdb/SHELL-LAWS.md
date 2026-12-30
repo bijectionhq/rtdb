@@ -4178,3 +4178,9 @@ Opening the sealed view now requires a fresh keeper sample from the reader's poo
 The log converts that sample to a finite interval, rejecting overflow and the reserved upper endpoint.
 The lower bound determines whether the retention hold has expired.
 After bounding the encoded page, the adapter confirms the hold again before release and discards the work if confirmation fails.
+
+## Time evidence of a prepared write
+
+| Prior law of `group-commit` | What enforces it now |
+| --- | --- |
+| `caller and refresh use the same authority and read budget`, its parts on a stamp that preparation or refresh takes | RETIRED with `witness_time`, `RefreshCohort` and `PreparedWitness`. No preparation carries time. `window-pending` holds that every write is witnessed by the keepers and that a closed group shares only its own window under the same seat and epoch. The law keeps the authority, the visibility, the writer epoch and the one read admission of both paths. |

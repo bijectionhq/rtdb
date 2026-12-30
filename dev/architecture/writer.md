@@ -381,14 +381,11 @@ The sequencer takes the maximum of that round's upper bound, the retained keeper
 Both the ordinary judge and the pre-resolved judge use that grant and the retained verified lower bound as `now`.
 The FIFO owner folds the verified append interval into `KeeperTime` before publication.
 
-A caller needing prior evidence can join an unsent Stamp round alongside speculative reads after a receipt miss.
-Only that request may consume the result.
-Without usable evidence the ordered writer obtains a fresh sample after closing group intake and may share that sample with the remaining members.
-Time windows, explicit grants and publication checks stay on the ordered path.
-Preparation and the Stamp response can finish in either order.
-Only a fresh decision after receipt lookup consumes the interval, once its reads are ready and the log has verified a distinct signed quorum for that segment and the round's nonzero challenge.
-The writer checks that the epoch and segment still match at consumption.
-A refresh, deferred suffix or later intake drops the old subscription and its result, even if a response arrives late under the same seat.
+Preparing or refreshing the reads of a write takes no time sample.
+The ordered writer asks the log for a window after it closes group intake, and the members of that pass share it (`GroupClock`).
+Only a fresh decision after receipt lookup needs the window.
+The writer checks its seat and epoch before and after it asks.
+A deferred suffix or later intake is decided in a later pass, which asks again.
 Each member gets its own grant strictly after the latest predecessor, including staged writes and the folded HeadWitness.
 The grant covers both the verified upper bound and the current census floor.
 A plain write still checks `not_before` against the original lower bound, even if the census advanced during preparation.
@@ -399,18 +396,15 @@ A decision borrows its preparation slot and consumes the transaction reads only 
 On a miss the worker replaces residual keys at the identical predecessor using a private read admission.
 Unvisited requests keep their read sets, original snapshot marks and memory reservations.
 A changed generation requires new reads, and every decision still validates the full interval up to its own predecessor.
-The refresh worker discards old time evidence and requests a fresh round only if a member needs prior evidence.
-The first eligible member starts the request and all eligible members draw at most one interval each.
-The worker owns the finite subscription set until the deferred intake drains or is cancelled.
+The refresh worker reads for all its members under one snapshot and one writer epoch, and asks for no time sample.
 An acknowledgement can advance a prepared receipt through the retained interval from its durable basis to the current durable position.
 The writer checks consecutive positions only through the acknowledged cut for receipts and through the speculative predecessor for decision reads.
 A gap in the unacknowledged tail can therefore invalidate decision reads while leaving the durable receipt usable.
 Unprovable intervals, generation changes and incomplete history leave the key for a fresh read.
 A short `decide_group` result defers only the missing request and any later retry of a refreshing key, letting ready disjoint writes keep their preparations and join the current append group while refresh proceeds.
-Each burst owns a bounded side-refresh lane with one active worker, one immutable decision snapshot and one closed witness cohort per refresh round.
-Only deferred requests discard their prepared witnesses, and each repair remains associated with its originating request.
+Each burst owns a bounded side-refresh lane with one active worker, one immutable decision snapshot and one writer epoch per refresh round.
+Each repair remains associated with its originating request.
 The writer can form successive groups of disjoint prepared writes within a closed decision pass.
-A request with a private timestamp sample runs individually.
 Each parallel group uses a shared ordered round and validates conflicts against every earlier installed decision.
 The passive unpublished candidate borrows no mutable pipeline state.
 It holds its generation and a strong reference to the immutable predecessor metadata until staging.
