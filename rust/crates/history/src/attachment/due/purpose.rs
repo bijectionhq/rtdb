@@ -14,7 +14,8 @@ use super::{due_step::{self, Evidence}, first_step::fires_no_later};
 use super::first_step::{first, no_later};
 
 /// Work owed by an erase after its patch or purge.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "AfterEraseWire", into = "AfterEraseWire"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct AfterErase {
@@ -23,7 +24,7 @@ pub struct AfterErase {
     pub purpose: AfterErasePurpose,
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AfterErasePurpose {
     ReviewArchive { turn: u64 },
@@ -130,21 +131,20 @@ pub(super) fn invitation<R, F>(
 }
 
 /// One retention-hold close invitation per issuer (§2.10-H.2.5, H.19 G3).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HoldFenceClose(pub Uuid);
 
 /// Payload of the existing scope-job report, queue and member envelopes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ScopeJobDue {
     HoldFenceClose(HoldFenceClose),
 }
 
 /// Every due purpose a database's [`DueSet`](super::DueSet) can carry.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum DuePurpose {
@@ -308,7 +308,8 @@ impl DuePurpose {
 }
 
 /// Unique key of one due purpose within a database's [`DueSet`](super::DueSet).
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum DueKey {
     Erase,

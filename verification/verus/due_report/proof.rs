@@ -4,12 +4,16 @@ extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as uuid;
 
-// UUIDs are only carried. No operation on their representation is used.
-#[derive(Clone, Copy)]
+// Due keys derive their comparisons over the UUID's sixteen bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Uuid([u8; 16]);
 
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
+#[path = "../../../rust/crates/scalar/src/lawful_keys.rs"]
+mod lawful_keys;
+#[path = "../../../rust/crates/scalar/src/timestamp_order.rs"]
+mod timestamp_order;
 #[path = "../../../rust/crates/storage-encoding/src/id/table.rs"]
 pub mod id;
 #[path = "../../../rust/crates/history/src/attachment/due/due_step.rs"]
