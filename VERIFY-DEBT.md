@@ -14527,3 +14527,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Left red, because the source and not the law may have to change: the law of `log-progress-coordinates` that the writer publishes the applied LSN from the installed state.
   `install_committed` no longer calls `Observed::serve`, which put the served claim in a log before a reader could see the position. `spec/rtdb.allium` still asks for that order. Decide whether the scoped log makes the claim needless, and then change either the spec and the law or the writer.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write`.
+- **test(bindings): 60 planted errors, one in each of 60 contracted functions (2026-12-30, by reading).** Each function had exactly one control over `verification/in_place.json` and the area registers, and the new edit breaks its contract in another way.
+  A text search found no contracted function with a body, outside tests, that a control could be added to for the first time.
+  They cover 14 crates: `adapter-api`, `domain`, `fold-persisted`, `frame-evidence`, `history`, `index-section`, `local-log`, `log`, `plan`, `reclaim-ledger`, `session`, `tx-derive`, `value` and `wire`.
+  A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 14 crates.

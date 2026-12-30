@@ -479,6 +479,13 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "a_table_takes_its_schema_for_its_name": {
+          "function": "rtdb_adapter_api::table_name::table_to_wire",
+          "file": "rust/crates/adapter-api/src/table_name.rs",
+          "find": "name: table.name.clone()",
+          "replace": "name: table.schema.clone()",
+          "defect": "The wire table carries the schema where its name belongs."
+        },
         "conflict_leaf_head_moved_is_told_as_another": {
           "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -44525,6 +44532,90 @@
         "rtdb_domain::witness_key::key::spell": "rust/crates/domain/src/witness_key/key.rs"
       },
       "controls": {
+        "a_checked_range_starts_at_zero": {
+          "function": "rtdb_domain::cell::interval::CellRange::new",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "Self::checked(start, end).map_err",
+          "replace": "Self::checked(0, end).map_err",
+          "defect": "A range starts at cell zero, whatever start was asked."
+        },
+        "an_end_bound_loses_its_coordinate": {
+          "function": "rtdb_domain::cell::interval::CellRange::end_bound",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "Self::checked_end(place, coordinate).map_err",
+          "replace": "Self::checked_end(place, 0).map_err",
+          "defect": "An end bound names the start of its place, and a coordinate above the top is admitted."
+        },
+        "a_lifecycle_nonce_stays_zero": {
+          "function": "rtdb_domain::retry_identity::lifecycle_nonce",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "    nonce.copy_from_slice(prefix);\n",
+          "replace": "    let _ = prefix;\n",
+          "defect": "The nonce of a lifecycle order holds zeros in place of the digest prefix."
+        },
+        "a_lifecycle_key_drops_its_nonce": {
+          "function": "rtdb_domain::retry_identity::lifecycle_key",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "tail.copy_from_slice(&nonce);",
+          "replace": "tail.copy_from_slice(&[0u8; 24]);",
+          "defect": "Two lifecycle orders issued at one instant share a key."
+        },
+        "a_lifecycle_stamp_is_read_as_zero": {
+          "function": "rtdb_domain::retry_identity::lifecycle_parts",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "    Some((stamp, nonce))\n",
+          "replace": "    Some((0, nonce))\n",
+          "defect": "The issue stamp of a lifecycle key is lost."
+        },
+        "a_bad_identity_is_told_as_a_bad_range": {
+          "function": "rtdb_domain::retry_identity::identity_result",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "        Ok(key) => Ok(key),\n        Err(reason) => Err(invalid(reason)),",
+          "replace": "        Ok(key) => Ok(key),\n        Err(reason) => Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, reason.said())),",
+          "defect": "An invalid retry identity is refused with the code of a cell range."
+        },
+        "a_receipt_loses_its_horizon": {
+          "function": "rtdb_domain::retry_identity::ledger::ReceiptKey::horizon",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match ledger::receipt_horizon(self, stored) {\n            Ok(value) => Ok(value),",
+          "replace": "match ledger::receipt_horizon(self, stored) {\n            Ok(_) => Ok(None),",
+          "defect": "A receipt with a deadline is read as one that never expires."
+        },
+        "a_perpetual_identity_is_called_bounded": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::lifetime",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "Self::Perpetual(_) => RetryLifetime::Perpetual,",
+          "replace": "Self::Perpetual(_) => RetryLifetime::Bounded,",
+          "defect": "A perpetual identity reports a bounded lifetime."
+        },
+        "the_horizon_of_other_bytes_is_read": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::horizon_of_ledger_bytes",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match ledger::inspect(bytes) {",
+          "replace": "match ledger::inspect(&[]) {",
+          "defect": "The horizon is read from empty bytes in place of the ledger bytes."
+        },
+        "any_text_names_a_zone": {
+          "function": "rtdb_domain::names::AvailabilityZoneId::parse",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "if is_zone_id(value.as_bytes()) { Some(Self(value.to_owned())) } else { None }",
+          "replace": "Some(Self(value.to_owned()))",
+          "defect": "Text that is no zone identifier is admitted as one."
+        },
+        "a_foreign_revocation_is_accepted": {
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::observe",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "Taken::Foreign => Err(unavailable(\"The terminal revocation does not belong to this cell\")),",
+          "replace": "Taken::Foreign => Ok(()),",
+          "defect": "A revocation of another cell is reported as taken."
+        },
+        "a_foreign_observation_has_no_news": {
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::delta",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "Err(DeltaRefusal::Foreign) => Err(unavailable(\"A terminal revocation observation belongs to another cell\")),",
+          "replace": "Err(DeltaRefusal::Foreign) => Ok(Vec::new()),",
+          "defect": "An observation of another cell is read as one that adds nothing."
+        },
         "revocation_walk_requires_entry": {
           "function": "rtdb_domain::principal_revocation::a_walk_lists_every_row",
           "file": "rust/crates/domain/src/principal_revocation.rs",
@@ -59763,6 +59854,139 @@
         "rtdb_fold_persisted::witness::reopened": "rust/crates/fold-persisted/src/witness.rs"
       },
       "controls": {
+        "no_added_column_makes_a_compound_key": {
+          "function": "rtdb_fold_persisted::sql_step::compound_key",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
+          "find": "    additional != 0\n",
+          "replace": "    additional != 1\n",
+          "defect": "A key without an additional column is compound."
+        },
+        "a_compound_key_may_be_a_byte_range": {
+          "function": "rtdb_fold_persisted::sql_step::byte_range",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
+          "find": "    !compound && compatible()\n",
+          "replace": "    compatible()\n",
+          "defect": "A compound key is asked whether it is a byte range."
+        },
+        "an_installed_cut_drops_its_digest": {
+          "function": "rtdb_fold_persisted::durable_roots::basis::RootCut::installed_fields",
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+          "find": "(cursor.database(), cursor.through(), root.digest())",
+          "replace": "(cursor.database(), cursor.through(), [0; 32])",
+          "defect": "The cut of an installed root carries no digest of it."
+        },
+        "a_parent_cut_is_called_own": {
+          "function": "rtdb_fold_persisted::durable_roots::basis::RootBasis::own",
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+          "find": "            Self::Own(cut) => Some(cut),\n            Self::Empty | Self::Fork { .. } => None,\n        }\n    }",
+          "replace": "            Self::Own(cut) => Some(cut),\n            Self::Fork { parent } => Some(parent),\n            Self::Empty => None,\n        }\n    }",
+          "defect": "A fork takes its parent's cut for a cut in its own log."
+        },
+        "an_own_cut_is_called_parent": {
+          "function": "rtdb_fold_persisted::durable_roots::basis::RootBasis::parent",
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+          "find": "            Self::Fork { parent } => Some(parent),\n            Self::Empty | Self::Own(_) => None,\n        }\n    }",
+          "replace": "            Self::Fork { parent } => Some(parent),\n            Self::Own(cut) => Some(cut),\n            Self::Empty => None,\n        }\n    }",
+          "defect": "A root on its own log names its own cut as a parent."
+        },
+        "an_own_basis_stands_at_the_start": {
+          "function": "rtdb_fold_persisted::durable_roots::basis::RootBasis::through",
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+          "find": "            Some(cut) => Some(cut.through.0),\n",
+          "replace": "            Some(_) => None,\n",
+          "defect": "A root on its own cut stands at position zero."
+        },
+        "a_standalone_run_swaps_its_objects": {
+          "function": "rtdb_fold_persisted::catalog::retirement::retirement_step::run_objects",
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "find": "        None => RunObjects::Standalone(data, meta),\n    }\n}",
+          "replace": "        None => RunObjects::Standalone(meta, data),\n    }\n}",
+          "defect": "A standalone run names its metadata as data and its data as metadata."
+        },
+        "an_unmasked_series_never_changed": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::last_change_at",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "None => created }",
+          "replace": "None => 0 }",
+          "defect": "A series without a mask loses the time of its creation."
+        },
+        "an_older_version_is_after_the_cut": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::after_cut",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "    version > cut\n",
+          "replace": "    version != cut\n",
+          "defect": "A version before the cut counts as after it."
+        },
+        "a_slot_past_the_retained_ones_survives": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::slot_survives",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "    block < retained\n",
+          "replace": "    block != retained\n",
+          "defect": "A slot past the retained blocks survives."
+        },
+        "no_mask_is_folded": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::fold_masks",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "Some(at) => at <= floor, None => false }",
+          "replace": "Some(at) => at <= floor, None => true }",
+          "defect": "A series without a mask is folded for its masks."
+        },
+        "a_creation_ignores_its_rows": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::creation_matches",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "    created == at && rows == puts\n",
+          "replace": "    created == at\n",
+          "defect": "A creation matches with another number of rows."
+        },
+        "a_checkpoint_runs_past_its_input": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::checkpoint_at_cut",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "    if through > cut { cut } else { through }",
+          "replace": "    cut",
+          "defect": "A checkpoint claims a cut that its input has not reached."
+        },
+        "a_sample_starts_at_its_creation": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::sample_origin",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "Some(origin) } else { None }",
+          "replace": "Some(created) } else { None }",
+          "defect": "A sample reports its creation as its origin."
+        },
+        "decoding_columns_is_free": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::decode_charge",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "payload.saturating_add(columns).saturating_add(1024)",
+          "replace": "payload.saturating_add(1024)",
+          "defect": "The charge of a decoded block omits its columns."
+        },
+        "a_sample_value_is_free": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::sample_charge",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "held.saturating_add(256).saturating_add(label).saturating_add(value)",
+          "replace": "held.saturating_add(256).saturating_add(label)",
+          "defect": "The charge of a sample omits its value."
+        },
+        "the_bytes_of_a_unit_are_free": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::sample_unit_charge",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "held.saturating_add(512).saturating_add(bytes)",
+          "replace": "held.saturating_add(512)",
+          "defect": "The charge of a unit of samples omits its bytes."
+        },
+        "a_puncture_is_put_first": {
+          "function": "rtdb_fold_persisted::history::snapshots_step::append_puncture",
+          "file": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
+          "find": "    markers.push(marker);\n",
+          "replace": "    markers.insert(0, marker);\n",
+          "defect": "A new puncture is replayed before the older ones."
+        },
+        "a_stored_index_opens_empty": {
+          "function": "rtdb_fold_persisted::catalog_image::pages::root_step::cold_index",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+          "find": "        Some(Ok(Some(index))) => Ok(index),\n        Some(Err(error)) => Err(error),\n        None |",
+          "replace": "        Some(Ok(Some(_))) => Ok(empty),\n        Some(Err(error)) => Err(error),\n        None |",
+          "defect": "A decoded cold index is replaced by the empty one."
+        },
         "a_head_birth_takes_a_shared_catalog": {
           "function": "rtdb_fold_persisted::durable_roots::fork_catalog::judge",
           "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
@@ -84106,6 +84330,13 @@
         "rust/crates/frame-evidence/src/writer_evidence/path.rs"
       ],
       "controls": {
+        "a_batch_ends_in_the_first_segment": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::end",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "    pub fn end(&self) -> BatchEnd {\n        BatchEnd { segment: self.segment, last: self.seal.last, chain: self.seal.chain }",
+          "replace": "    pub fn end(&self) -> BatchEnd {\n        BatchEnd { segment: SegmentId(0), last: self.seal.last, chain: self.seal.chain }",
+          "defect": "The end of a sealed batch names segment zero."
+        },
         "restore_continuation_names_nothing": {
           "function": "rtdb_frame_evidence::chain_page::RestoreContinuation::names",
           "file": "rust/crates/frame-evidence/src/chain_page.rs",
@@ -89612,6 +89843,34 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "a_lapsed_pin_still_charges": {
+          "function": "rtdb_history::history_pin::charged",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "policy::charged(pin, asking, floor(witnessed))",
+          "replace": "policy::charged(pin, asking, None)",
+          "defect": "A pin past its expiry keeps its slot, because the witnessed bound is dropped."
+        },
+        "no_witness_is_a_floor_of_zero": {
+          "function": "rtdb_history::history_pin::floor",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "Some(lo) => Some(lo.as_timestamp().0), None => None }",
+          "replace": "Some(lo) => Some(lo.as_timestamp().0), None => Some(0) }",
+          "defect": "A register without a witnessed bound gets a floor."
+        },
+        "a_restore_scope_needs_no_cell": {
+          "function": "rtdb_history::lineage::restore::check_scope",
+          "file": "rust/crates/history/src/identity/restore.rs",
+          "find": "advances_scope(predecessor_epoch, successor_epoch, pool, cell)",
+          "replace": "advances_scope(predecessor_epoch, successor_epoch, pool, pool)",
+          "defect": "A restore scope that names no cell is admitted."
+        },
+        "a_restore_commits_before_its_cap": {
+          "function": "rtdb_history::lineage::restore::check_marker_time",
+          "file": "rust/crates/history/src/identity/restore.rs",
+          "find": "if !restore_step::marker_time(cap, marker_commit_micros)",
+          "replace": "if !restore_step::marker_time(marker_commit_micros, cap)",
+          "defect": "A restore marker must be earlier than its cap."
+        },
         "import_distinct_origins": {
           "function": "rtdb_history::lineage::birth::one_import",
           "file": "rust/crates/history/src/identity/birth.rs",
@@ -97344,6 +97603,55 @@
         "rtdb_index_section::zone_rules::SectionZoneMap::with": "rust/crates/index-section/src/zone_rules.rs"
       },
       "controls": {
+        "a_slice_starts_where_it_ends": {
+          "function": "rtdb_index_section::section::ValidSlice::append",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "&big_endian::encode(self.from as u64)",
+          "replace": "&big_endian::encode(self.to as u64)",
+          "defect": "The key of a slice holds its end in both places."
+        },
+        "a_split_slice_starts_where_it_ends": {
+          "function": "rtdb_index_section::section::ValidSlice::split",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "from: from as i64",
+          "replace": "from: to as i64",
+          "defect": "A slice read from a key starts at its end."
+        },
+        "a_live_width_turns_its_window_round": {
+          "function": "rtdb_index_section::section::ValidSlice::live_width",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "window.from, window.to, now, expiry)",
+          "replace": "window.to, window.from, now, expiry)",
+          "defect": "The live width is taken over a window whose bounds are swapped."
+        },
+        "the_second_byte_of_a_word_is_shifted_short": {
+          "function": "rtdb_index_section::version::word",
+          "file": "rust/crates/index-section/src/version.rs",
+          "find": "(bytes[at + 1] as u64) << 48",
+          "replace": "(bytes[at + 1] as u64) << 40",
+          "defect": "The second byte of a word lands on the third."
+        },
+        "a_row_loses_its_transaction_version": {
+          "function": "rtdb_index_section::version::VersionId::from_row",
+          "file": "rust/crates/index-section/src/version.rs",
+          "find": "version: row.transaction_version().0",
+          "replace": "version: 0",
+          "defect": "A row that a transaction placed is ordered as if it had no version."
+        },
+        "an_encoded_version_repeats_its_ordinal": {
+          "function": "rtdb_index_section::version::VersionId::to_bytes",
+          "file": "rust/crates/index-section/src/version.rs",
+          "find": "let v = big_endian::encode(self.version);",
+          "replace": "let v = big_endian::encode(self.ordinal);",
+          "defect": "An encoded version holds the ordinal in place of the transaction version."
+        },
+        "an_ordinal_is_read_from_the_version": {
+          "function": "rtdb_index_section::version::VersionId::decode",
+          "file": "rust/crates/index-section/src/version.rs",
+          "find": "ordinal: word(bytes, 32)",
+          "replace": "ordinal: word(bytes, 24)",
+          "defect": "A decoded ordinal comes from the bytes of the version."
+        },
         "prefix_scan_starts_after_first": {
           "function": "rtdb_index_section::section::blocks::prefixes_init",
           "file": "rust/crates/index-section/src/section/blocks.rs",
@@ -105847,6 +106155,20 @@
         "rtdb_local_log::payload::payload_step::key_held": "rust/crates/local-log/src/payload/payload_step.rs"
       },
       "controls": {
+        "a_decimal_digit_is_one_too_high": {
+          "function": "rtdb_local_log::installation_step::digit",
+          "file": "rust/crates/local-log/src/installation_step.rs",
+          "find": "48 + n } else { 87 + n }",
+          "replace": "49 + n } else { 87 + n }",
+          "defect": "The digit zero is written as one."
+        },
+        "a_byte_repeats_its_high_digit": {
+          "function": "rtdb_local_log::installation_step::hex_pair",
+          "file": "rust/crates/local-log/src/installation_step.rs",
+          "find": "(digit(byte / 16), digit(byte % 16))",
+          "replace": "(digit(byte / 16), digit(byte / 16))",
+          "defect": "The low digit of a byte is lost."
+        },
         "local_log_clock_wraps": {
           "function": "rtdb_local_log::client::client_w33_step::counted_on",
           "file": "rust/crates/local-log/src/client/client_w33_step.rs",
@@ -105925,6 +106247,13 @@
         "rtdb_log::proof::cursor::LogCursor::through": "rust/crates/log/src/proof/cursor.rs"
       },
       "controls": {
+        "an_observed_generation_loses_its_identity": {
+          "function": "rtdb_log::writer::Generation::observed",
+          "file": "rust/crates/log/src/writer.rs",
+          "find": "Self { epoch: WriterEpoch(epoch), id }",
+          "replace": "Self { epoch: WriterEpoch(epoch), id: [0; 24] }",
+          "defect": "Every observed generation has the same identity."
+        },
         "log_corrupt_certificate_as_invalid": {
           "function": "rtdb_log::refusal_step::certificate_result",
           "file": "rust/crates/log/src/refusal_step.rs",
@@ -111806,6 +112135,13 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "an_issued_column_is_not_reserved": {
+          "function": "rtdb_plan::rewrite::issue_column_step",
+          "file": "rust/crates/plan/src/rewrite.rs",
+          "find": "    *next = rtdb_storage_encoding::counter::next_u32(id, refuse)?;",
+          "replace": "    let _ = rtdb_storage_encoding::counter::next_u32(id, refuse)?;",
+          "defect": "The next request is issued the same column."
+        },
         "covered_by_is_its_own_inverse": {
           "function": "rtdb_plan::side_index::spatial_step::inverse_step",
           "file": "rust/crates/plan/src/side_index/spatial_step.rs",
@@ -135585,6 +135921,20 @@
         "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
       },
       "controls": {
+        "the_longest_opening_is_refused": {
+          "function": "rtdb_reclaim_ledger::receipt_seals::address::opening_length",
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "if length as u64 > u32::MAX as u64 { None }",
+          "replace": "if length as u64 >= u32::MAX as u64 { None }",
+          "defect": "An opening of the greatest length that fits is refused."
+        },
+        "no_root_is_withheld": {
+          "function": "rtdb_reclaim_ledger::collection::opening::WriterRoots::withheld",
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "find": "self.history.uncovered_root(self.newest)",
+          "replace": "None",
+          "defect": "An uncovered newest root is not reported."
+        },
         "lease_reading_is_constant": {
           "function": "rtdb_reclaim_ledger::collection::key_leases::total_projects",
           "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
@@ -146327,6 +146677,48 @@
         "rtdb_session::session::state::session_state_step::begin_gate": "rust/crates/session/src/session/state/session_state_step.rs"
       },
       "controls": {
+        "a_reading_write_needs_no_read_right": {
+          "function": "rtdb_session::admission::session_access::row_rights",
+          "file": "rust/crates/session/src/admission/session_access.rs",
+          "find": "WriteUse { erases, writes, reads }",
+          "replace": "WriteUse { erases, writes, reads: false }",
+          "defect": "A write that reads rows does not ask for the right to read."
+        },
+        "no_deadline_cancels_the_step": {
+          "function": "rtdb_session::statement_time::settlement::deadline_action",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "None => DeadlineAction::Unbounded,",
+          "replace": "None => DeadlineAction::Cancel,",
+          "defect": "A step without a deadline is cancelled."
+        },
+        "a_finished_step_reports_cancellation": {
+          "function": "rtdb_session::statement_time::settlement::reported_end",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "StepEnd::Finished(value) => (value, false),",
+          "replace": "StepEnd::Finished(value) => (value, true),",
+          "defect": "A step that finished in time is reported as cancelled."
+        },
+        "an_undone_floor_hides_its_refusal": {
+          "function": "rtdb_session::session::state::transaction_step::floor_seen",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "FloorHeld::Undone(error) => Err(Some(error)),",
+          "replace": "FloorHeld::Undone(_) => Err(None),",
+          "defect": "A transaction whose floor a restore undid is refused without the refusal of the restore."
+        },
+        "a_read_only_default_may_write": {
+          "function": "rtdb_session::session::state::transaction_step::default_read_only",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(AccessMode::ReadOnly) => Some(true),",
+          "replace": "Some(AccessMode::ReadOnly) => Some(false),",
+          "defect": "A session that defaults to read only opens transactions that write."
+        },
+        "a_definite_refusal_is_unknown": {
+          "function": "rtdb_session::session::state::transaction_step::submission_heard",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "SubmitReplyClass::NotApplied => Heard::NotApplied,",
+          "replace": "SubmitReplyClass::NotApplied => Heard::Unknown,",
+          "defect": "A submission that was certainly not applied is reported as unknown."
+        },
         "session_floor_seen_defect": {
           "function": "rtdb_session::session::state::transaction_step::floor_seen",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -185808,6 +186200,20 @@
         "rtdb_tx_derive::transact_step::version_subjects": "rust/crates/tx-derive/src/transact_step.rs"
       },
       "controls": {
+        "an_incarnation_ignores_its_marker": {
+          "function": "rtdb_tx_derive::publication::admission::admission_step::agree_incarnation",
+          "file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+          "find": "!existing.database.same(expected.database) || existing.marker.0 != expected.marker.0",
+          "replace": "!existing.database.same(expected.database)",
+          "defect": "Two incarnations of one database agree."
+        },
+        "an_opened_batch_is_dropped": {
+          "function": "rtdb_tx_derive::log_entry::transaction_step::open_local",
+          "file": "rust/crates/tx-derive/src/log_entry/transaction_step.rs",
+          "find": "Ok(batch) => Ok(Some(batch)),",
+          "replace": "Ok(_) => Ok(None),",
+          "defect": "A payload that opens is read as an entry without a transaction."
+        },
         "a_longer_table_name_is_the_marker": {
           "function": "rtdb_tx_derive::erased_units::marker_step::is_marker_name",
           "file": "rust/crates/tx-derive/src/erased_units/marker_step.rs",
@@ -191813,6 +192219,13 @@
         "rtdb_value::valid_time::overlaps": "rust/crates/value/src/valid_time.rs"
       },
       "controls": {
+        "a_canonical_nan_is_infinite": {
+          "function": "rtdb_value::model::canonical_component",
+          "file": "rust/crates/value/src/model.rs",
+          "find": "{ 0x7fc0_0000 } else { bits }",
+          "replace": "{ 0x7f80_0000 } else { bits }",
+          "defect": "A component that is no number is stored as infinity."
+        },
         "any_two_incorrect_kinds_are_one": {
           "function": "rtdb_value::error::same_kind::same_kind",
           "file": "rust/crates/value/src/error/same_kind.rs",
@@ -194010,6 +194423,13 @@
         "rtdb_wire::whole_stream::step::request_step": "rust/crates/wire/src/whole_stream/step.rs"
       },
       "controls": {
+        "a_birth_that_goes_on_has_ended": {
+          "function": "rtdb_wire::error_codec::table::ended_birth",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "    kind == 1 && key == 0 && !fork && ended\n",
+          "replace": "    kind == 1 && key == 0 && !fork\n",
+          "defect": "A birth that has not ended is reported as ended."
+        },
         "a_missing_birth_pool_is_exhaustion": {
           "function": "rtdb_wire::error_codec::table::grpc_code_number",
           "file": "rust/crates/wire/src/error_codec/table.rs",
