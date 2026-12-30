@@ -14,6 +14,25 @@
     },
     {
       "paths": [
+        "rust/crates/plan/src/rewrite.rs"
+      ],
+      "require": {
+        "rewriting a parent preserves refusal and rebuilds changed children under the original schema": "^ *pub fn with_children\\(relation: &Arc<Relation>, f: impl FnMut\\(&Arc<Relation>\\) -> Result<Arc<Relation>>\\) -> Result<Arc<Relation>> \\{\\s*edges::parent_step\\(over_children\\(relation, f\\), \\|\\| Arc::clone\\(relation\\), \\|node\\| \\{\\s*Relation::new\\(relation\\.schema\\(\\)\\.clone\\(\\), node\\)\\.map\\(Arc::new\\)\\s*\\}\\)\\s*\\}",
+        "child reuse compares the returned arc with the original child and installation receives the entire traversal result": "^ *pub fn over_children\\(relation: &Relation, mut f: impl FnMut\\(&Arc<Relation>\\) -> Result<Arc<Relation>>\\) -> Result<Option<RelationNode>> \\{\\s*let node = relation\\.node\\(\\);\\s*let mapped = edges::map_inputs_step\\(&mut f, node\\.rewrite_inputs_step\\(\\), \\|rewrite, child\\| -> Result<_> \\{\\s*let mapped = edges::mapped_child_step\\(rewrite\\(child\\), \\|next\\| Arc::ptr_eq\\(next, child\\)\\)\\?;\\s*Ok\\(\\(rewrite, mapped\\)\\)\\s*\\}\\);\\s*edges::install_step\\(mapped, \\|edges\\| \\{\\s*node\\.clone\\(\\)\\.rewrite_step\\(edges\\)\\.expect\\(\"mapped edges retain the rewrite arity of this operator\"\\)\\s*\\}\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/plan/src/physical.rs"
+      ],
+      "require": {
+        "window planning keeps the original layout while tracing each key through the child schema": "^ *pub fn plan\\(input: &PhysicalNode, partition_by: &\\[ColumnId\\], order_by: &\\[SortExpr\\]\\) -> Option<Self> \\{\\s*let mut columns = window_columns_step\\(partition_by, order_by, \\|order\\| order\\.expr\\.direct_column_id\\(\\)\\)\\?;\\s*let schema = input\\.schema\\(\\);\\s*let keys = window_layouts_step\\(&columns, \\|id\\| schema\\.position\\(id\\), \\|position\\| \\{\\s*WindowKeyLayout::bind\\(&schema\\.fields\\(\\)\\.get\\(position\\)\\?\\.data_type\\)\\s*\\}\\)\\?;\\s*let mut source = input;\\s*loop \\{\\s*let \\(projections, extends\\) = match physical_step::order_step\\(source\\.operator\\(\\)\\)\\? \\{\\s*OrderStep::Trace \\{ projections, extends \\} => \\(projections, extends\\),\\s*OrderStep::Check\\(provided\\) => \\{\\s*return window_order\\(provided, &columns, partition_by\\.len\\(\\), order_by, Self \\{ keys \\}\\);\\s*\\}\\s*\\};\\s*let child = source\\.children\\(\\)\\.first\\(\\)\\?;\\s*columns = trace_keys_step\\(columns, \\|id\\| \\{\\s*physical_step::trace_key_step\\(\\s*id, extends, \\|key\\| child\\.schema\\(\\)\\.get\\(key\\)\\.is_some\\(\\), \\|key\\| projection_source\\(projections, key\\),\\s*\\)\\s*\\}\\)\\?;\\s*source = child;\\s*\\}\\s*\\}",
+        "projection tracing uses the direct column of the first matching output": "^ *fn projection_source\\(projections: &\\[NamedExpr\\], id: ColumnId\\) -> Option<ColumnId> \\{\\s*let source = rtdb_storage_encoding::walks::find\\(projections\\.iter\\(\\), \\|named\\| \\{\\s*crate::column_need::order_source\\(id\\.0, named\\.field\\.id\\.0, &named\\.expr\\)\\s*\\}\\)\\?;\\s*source\\.direct_column_id\\(\\)\\s*\\}",
+        "window order compares provided and traced keys with their own direction and null placement": "^ *fn window_order\\(\\s*provided: &\\[SortExpr\\], columns: &\\[ColumnId\\], partition: usize, order_by: &\\[SortExpr\\], layout: WindowInputOrder,\\s*\\) -> Option<WindowInputOrder> \\{\\s*let sorted: Vec<Key> = provided\\.iter\\(\\)\\s*\\.map\\(\\|key\\| Key \\{ column: key\\.expr\\.direct_column_id\\(\\)\\.map\\(\\|id\\| id\\.0\\), descending: key\\.descending, nulls_first: key\\.nulls_first \\}\\)\\s*\\.collect\\(\\);\\s*let mut asked = Vec::with_capacity\\(columns\\.len\\(\\)\\);\\s*for \\(at, id\\) in columns\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*let \\(descending, nulls_first\\) = physical_step::order_flags_step\\(at, partition, \\|slot\\| \\{\\s*order_by\\.get\\(slot\\)\\.map\\(\\|key\\| \\(key\\.descending, key\\.nulls_first\\)\\)\\s*\\}\\)\\?;\\s*asked\\.push\\(Key \\{ column: Some\\(id\\.0\\), descending, nulls_first \\}\\);\\s*\\}\\s*window_order_step\\(&sorted, &asked, partition, layout\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/plan/src/physical_step.rs"
       ],
       "require": {

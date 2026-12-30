@@ -2207,6 +2207,55 @@ class ReadShellTests(ShellCase):
             with self.subTest(law=law):
                 self.check_rejected_replacements("answer-guard", law, original, mutants)
 
+    def test_planner_rewrites_preserve_failures_and_child_identity(self):
+        parent = "rewriting a parent preserves refusal and rebuilds changed children under the original schema"
+        traversal = "child reuse compares the returned arc with the original child and installation receives the entire traversal result"
+        for law, original, mutants in (
+            (parent, "edges::parent_step(over_children(relation, f),",
+             ("edges::parent_step(over_children(relation, f).or(Ok::<_, rtdb_value::error::Anomaly>(None)),",)),
+            (parent, "Relation::new(relation.schema().clone(), node)",
+             ("Relation::new(relation.schema().clone(), relation.node().clone())",)),
+            (traversal, "node.rewrite_inputs_step()",
+             ("crate::node_walk::ChildInputs::Leaf",)),
+            (traversal, "Arc::ptr_eq(next, child)",
+             ("Arc::ptr_eq(next, next)", "!Arc::ptr_eq(next, child)")),
+            (traversal, "edges::install_step(mapped,",
+             ("if mapped.is_err() { return Ok(None); }\n    edges::install_step(mapped,",)),
+            (traversal, "node.clone().rewrite_step(edges)",
+             ("node.clone().rewrite_step(crate::node_walk::ChildInputs::Leaf)",)),
+        ):
+            self.check_rejected_replacements("scalar-trace", law, original, mutants)
+
+    def test_window_order_traces_columns_without_changing_input_slots(self):
+        plan = "window planning keeps the original layout while tracing each key through the child schema"
+        projection = "projection tracing uses the direct column of the first matching output"
+        order = "window order compares provided and traced keys with their own direction and null placement"
+        for law, original, mutants in (
+            (plan, "window_layouts_step(&columns, |id| schema.position(id)",
+             ("window_layouts_step(&columns, |_| Some(0)",)),
+            (plan, "window_order(provided, &columns, partition_by.len(), order_by, Self { keys })",
+             ("window_order(provided, &columns, 0, order_by, Self { keys })",
+              "window_order(provided, &columns, partition_by.len(), order_by, Self { keys: vec![] })")),
+            (plan, "id, extends, |key| child.schema().get(key).is_some()",
+             ("id, !extends, |key| child.schema().get(key).is_some()",
+              "id, extends, |key| source.schema().get(key).is_some()")),
+            (plan, "|key| projection_source(projections, key)", ("|key| Some(key)",)),
+            (projection, "walks::find(projections.iter(),", ("walks::find(projections.iter().rev(),",)),
+            (projection, "order_source(id.0, named.field.id.0, &named.expr)",
+             ("order_source(id.0, id.0, &named.expr)",)),
+            (projection, "source.direct_column_id()", ("Some(id)",)),
+            (order, "descending: key.descending, nulls_first: key.nulls_first",
+             ("descending: !key.descending, nulls_first: key.nulls_first",
+              "descending: key.descending, nulls_first: !key.nulls_first")),
+            (order, "order_by.get(slot).map(|key| (key.descending, key.nulls_first))",
+             ("order_by.first().map(|key| (key.descending, key.nulls_first))",
+              "order_by.get(slot).map(|key| (key.nulls_first, key.descending))")),
+            (order, "window_order_step(&sorted, &asked, partition, layout)",
+             ("window_order_step(&asked, &sorted, partition, layout)",
+              "window_order_step(&sorted, &asked, asked.len(), layout)")),
+        ):
+            self.check_rejected_replacements("scalar-trace", law, original, mutants)
+
     def test_sql_effects_follow_the_bound_expression(self):
         for law, original, mutant in (
             ("the exact window or aggregate occurrence precedes the expression key",
