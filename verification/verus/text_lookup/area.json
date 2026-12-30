@@ -20,6 +20,46 @@
     "proof::laws::one_name_is_found_and_no_other": "verification/verus/text_lookup/laws.rs"
   },
   "controls": {
+    "prefix_needs_a_differing_byte": {
+      "defect": "Excludes proper prefixes from the strict byte order.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, b) == smaller(a, b, i),", "replace": "ensures before(a, b) == smaller(a, b, i), before(a, b) ==> i < a.len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "first_difference", "category": "postcondition not satisfied"}]
+    },
+    "shared_prefix_decides_equality": {
+      "defect": "Concludes equality as soon as the two keys have a nonempty common prefix.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "requires shared(a, b, i),\n    ensures", "replace": "requires shared(a, b, i),\n    ensures\n        i > 0 ==> a == b,"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare_at", "category": "postcondition not satisfied"}]
+    },
+    "equal_keys_have_a_strict_order": {
+      "defect": "Requires a strict comparison even for identical byte sequences.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "compare_at(a, b, 0);", "replace": "compare_at(a, b, 0);\n    assert(before(a, b) || before(b, a));"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "order", "category": "assertion failed"}]
+    },
+    "later_difference_decides": {
+      "defect": "Uses the later of two differences to order the endpoints of a chain.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "assert(smaller(a, c, k));", "replace": "assert(smaller(a, c, k));\n    assert(shared(a, c, if i < j { j } else { i }));"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "transitive", "category": "assertion failed"}]
+    },
+    "equal_text_lengths_imply_equality": {
+      "defect": "Concludes text equality from character counts alone.",
+      "mutate": [{"file": "rust/crates/scalar/src/text_order.rs", "find": "text_order(a, b) == Ordering::Equal <==> a == b,", "replace": "text_order(a, b) == Ordering::Equal <==> a == b,\n        a.len() == b.len() ==> a == b,"}],
+      "expect": [{"file": "rust/crates/scalar/src/text_order.rs", "function": "two_texts", "category": "postcondition not satisfied"}]
+    },
+    "text_order_implies_length_order": {
+      "defect": "Requires lexicographically increasing texts to have nondecreasing lengths.",
+      "mutate": [{"file": "rust/crates/scalar/src/text_order.rs", "find": "ensures text_order(a, c) == Ordering::Less,", "replace": "ensures text_order(a, c) == Ordering::Less, a.len() <= c.len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/text_order.rs", "function": "three_texts", "category": "postcondition not satisfied"}]
+    },
+    "same_direction_on_reversal": {
+      "defect": "Reversing the operands preserves a strict less-than result.",
+      "mutate": [{"file": "rust/crates/scalar/src/text_order.rs", "find": "<==> y.partial_cmp_spec(&x) == Some(Ordering::Greater) by {", "replace": "<==> y.partial_cmp_spec(&x) == Some(Ordering::Greater) by {\n        assert(x.partial_cmp_spec(&y) == Some(Ordering::Less) ==> y.partial_cmp_spec(&x) == Some(Ordering::Less));"}],
+      "expect": [{"file": "rust/crates/scalar/src/text_order.rs", "function": "lawful", "category": "assertion failed"}]
+    },
+    "borrowed_name_matches_by_length": {
+      "defect": "Treats distinct borrowed names of equal length as equal.",
+      "mutate": [{"file": "rust/crates/scalar/src/text_order.rs", "find": "assert forall|a: &str, b: &str| (#[trigger] <str as OrdSpec>::cmp_spec(a, b) == Ordering::Equal) <==> a@ == b@ by {", "replace": "assert forall|a: &str, b: &str| (#[trigger] <str as OrdSpec>::cmp_spec(a, b) == Ordering::Equal) <==> a@ == b@ by {\n        assert(a@.len() == b@.len() ==> a@ == b@);"}],
+      "expect": [{"file": "rust/crates/scalar/src/text_order.rs", "function": "texts_are_ordered", "category": "assertion failed"}]
+    },
     "name_loses_its_value": {
       "defect": "A borrowed name finds the right entry but the contract permits an unrelated value.",
       "mutate": [

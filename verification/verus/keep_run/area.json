@@ -27,6 +27,31 @@
     "proof::laws::publication_discharges_the_packet": "verification/verus/keep_run/laws.rs"
   },
   "controls": {
+    "exclude_last_record": {
+      "defect": "A pack excludes its own final record.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "find": "first <= at && at <= last", "replace": "first <= at && at < last"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "function": "contains", "category": "postcondition not satisfied"}]
+    },
+    "retain_at_archive_frontier": {
+      "defect": "A packet remains outstanding when the archive covers its last record exactly.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "find": "{ last <= archived }", "replace": "{ last < archived }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "function": "forgettable", "category": "postcondition not satisfied"}]
+    },
+    "allow_one_missing_record": {
+      "defect": "Two packets can share a pack despite a missing record between them.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "find": "last < first && first - last == 1", "replace": "last < first && first - last <= 2"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "function": "continues", "category": "postcondition not satisfied"}]
+    },
+    "wait_for_both_limits": {
+      "defect": "A pack stays open until it hits both the record and byte limits.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "find": "{ records >= PACK_RECORDS || bytes >= PACK_BYTES }", "replace": "{ records >= PACK_RECORDS && bytes >= PACK_BYTES }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "function": "full", "category": "postcondition not satisfied"}]
+    },
+    "require_full_interior_pack": {
+      "defect": "The full-pack check also applies before the end of the batch.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "find": "!short && end == count", "replace": "!short && end <= count"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/kept_packets_step.rs", "function": "needs_full_pack", "category": "postcondition not satisfied"}]
+    },
     "partial_pack": {
       "defect": "An indexed pack containing only the start is accepted for the whole packet.",
       "mutate": [

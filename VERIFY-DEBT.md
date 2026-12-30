@@ -14153,3 +14153,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Left open, since a decision is needed: `spec/writer.allium` says that a send which the seat refuses Busy is always sent again, but `BurstStage::on_send_refused` stops the burst where no batch is in flight before it.
   Left open, since nothing shows where the behaviour went: the laws of `hold-private-rewind` on `settle_hidden_restore`, and the law of `seal-evidence` that a sealed cut opens through the log of its own database.
   - [ ] Run `python3 -B verification/preflight.py --all`, and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- **test(bindings): challenge 29 required bindings across four areas (unverified)**
+  These controls cover 28 distinct functions because both key harnesses require `texts_are_ordered`.
+  Only source review and Git whitespace checks ran.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py AREA --full-controls` for each of `keep_run`, `lawful_keys`, `text_lookup` and `top_rows`.

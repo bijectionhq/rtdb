@@ -30,6 +30,46 @@
     "proof::top_rows::heap_bytes": "rust/crates/query-operators/src/sort/top_rows.rs"
   },
   "controls": {
+    "comparable_means_tied": {
+      "defect": "Treats every pair of comparable heads as tied.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures no_later(order, a, b) || no_later(order, b, a),", "replace": "ensures no_later(order, a, b) && no_later(order, b, a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "comparable", "category": "postcondition not satisfied"}]
+    },
+    "reverse_chain": {
+      "defect": "Infers the reverse order from two forward comparisons.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures no_later(order, a, c),", "replace": "ensures no_later(order, a, c), no_later(order, c, a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "chained", "category": "postcondition not satisfied"}]
+    },
+    "swap_preserves_positions": {
+      "defect": "Confuses preservation of occurrences with preservation of sequence order.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures swapped(heads, left, right).to_multiset() =~= heads.to_multiset(),", "replace": "ensures swapped(heads, left, right).to_multiset() =~= heads.to_multiset(), swapped(heads, left, right) =~= heads,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "swap_keeps_occurrences", "category": "postcondition not satisfied"}]
+    },
+    "one_swap_finishes_sifting": {
+      "defect": "Declares the subtree ordered while the displaced head may still need to sink.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ordered_except(order, swapped(heads, hole, child), start, child),", "replace": "ordered_except(order, swapped(heads, hole, child), start, child),\n        ordered_from(order, swapped(heads, hole, child), start),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "move_hole", "category": "postcondition not satisfied"}]
+    },
+    "descendant_precedes_root": {
+      "defect": "Extends the root bound in the opposite direction to every descendant.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures no_later(order, heads[0], heads[index]),", "replace": "ensures no_later(order, heads[0], heads[index]), no_later(order, heads[index], heads[0]),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "root_is_no_later", "category": "postcondition not satisfied"}]
+    },
+    "last_head_is_also_least": {
+      "defect": "Assumes the last leaf shares the minimum rank of the root.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures least(order, heads[0], heads),", "replace": "ensures least(order, heads[0], heads), least(order, heads[heads.len() - 1], heads),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "root_is_least", "category": "postcondition not satisfied"}]
+    },
+    "bound_must_be_present": {
+      "defect": "Treats a lower bound as an element of the permuted heap.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures least(order, head, to),", "replace": "ensures least(order, head, to), to.contains(head),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "least_survives", "category": "postcondition not satisfied"}]
+    },
+    "lose_offered_occurrence": {
+      "defect": "Balances the retained and discarded rows without counting the incoming occurrence.",
+      "mutate": [{"file": "verification/verus/top_rows/laws.rs", "find": "after.to_multiset().add(gone_after(gone, item, out)) =~= before.to_multiset().add(gone).insert(item),", "replace": "after.to_multiset().add(gone_after(gone, item, out)) =~= before.to_multiset().add(gone).insert(item),\n        after.to_multiset().add(gone_after(gone, item, out)) =~= before.to_multiset().add(gone),"}],
+      "expect": [{"file": "verification/verus/top_rows/laws.rs", "function": "an_offer_keeps_the_split", "category": "postcondition not satisfied"}]
+    },
     "last_row_is_not_at_the_root": {
       "defect": "The heap skips the root when the selection first fills.",
       "mutate": [{"file":"rust/crates/storage-encoding/src/algebra/heap.rs","find":"while start > 0 {","replace":"while start > 1 {"}],

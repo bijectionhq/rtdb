@@ -31,6 +31,46 @@
     "proof::laws::one_uuid_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs"
   },
   "controls": {
+    "projection_is_injective": {
+      "defect": "Assumes a comparison projection uniquely identifies the original key.",
+      "mutate": [{"file": "rust/crates/scalar/src/lawful_keys.rs", "find": "ensures obeys_cmp::<K>(),", "replace": "ensures obeys_cmp::<K>(), forall|x: K, y: K| (#[trigger] x.cmp_spec(&y) == core::cmp::Ordering::Equal) ==> x == y,"}],
+      "expect": [{"file": "rust/crates/scalar/src/lawful_keys.rs", "function": "lawful_through", "category": "postcondition not satisfied"}]
+    },
+    "ignore_schema_in_table_order": {
+      "defect": "Compares tables by name alone even across schemas.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/identity_order.rs", "find": "two_texts(a.table@, b.table@);", "replace": "two_texts(a.table@, b.table@);\n        assert(a.table@ == b.table@ ==> one_table(a, b));"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/identity_order.rs", "function": "tables_are_ordered", "category": "assertion failed"}]
+    },
+    "database_prefix_collision": {
+      "defect": "Treats a matching first byte as sufficient for database identity.",
+      "mutate": [{"file": "rust/crates/value/src/database/order.rs", "find": "assert(shown(a) == a.0@ && shown(b) == b.0@);", "replace": "assert(shown(a) == a.0@ && shown(b) == b.0@);\n        assert(shown(a)[0] == shown(b)[0] ==> a == b);"}],
+      "expect": [{"file": "rust/crates/value/src/database/order.rs", "function": "databases_are_ordered", "category": "assertion failed"}]
+    },
+    "unit_prefix_collision": {
+      "defect": "Treats a matching first byte as sufficient for unit identity.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/lawful_keys.rs", "find": "assert(shown(a) == a.0@ && shown(b) == b.0@);", "replace": "assert(shown(a) == a.0@ && shown(b) == b.0@);\n        assert(shown(a)[0] == shown(b)[0] ==> a == b);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/lawful_keys.rs", "function": "units_are_ordered", "category": "assertion failed"}]
+    },
+    "uuid_prefix_collision": {
+      "defect": "Treats a matching first byte as sufficient for uuid identity.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/identity_order.rs", "find": "assert(shown(a) == a.0@ && shown(b) == b.0@);", "replace": "assert(shown(a) == a.0@ && shown(b) == b.0@);\n        assert(shown(a)[0] == shown(b)[0] ==> a == b);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/identity_order.rs", "function": "uuids_are_ordered", "category": "assertion failed"}]
+    },
+    "byte_key_length_decides_order": {
+      "defect": "Treats equal byte counts as enough for keys to compare equal.",
+      "mutate": [{"file": "rust/crates/scalar/src/byte_order_keys.rs", "find": "assert forall|x: K, y: K| (#[trigger] x.cmp_spec(&y) == Ordering::Equal) <==> shown(x) == shown(y) by {", "replace": "assert forall|x: K, y: K| (#[trigger] x.cmp_spec(&y) == Ordering::Equal) <==> shown(x) == shown(y) by {\n        assert(shown(x).len() == shown(y).len() ==> shown(x) == shown(y));"}],
+      "expect": [{"file": "rust/crates/scalar/src/byte_order_keys.rs", "function": "lawful_by", "category": "assertion failed"}]
+    },
+    "borrowed_name_matches_by_length": {
+      "defect": "Treats distinct borrowed names of equal length as equal.",
+      "mutate": [{"file": "rust/crates/scalar/src/text_order.rs", "find": "assert forall|a: &str, b: &str| (#[trigger] <str as OrdSpec>::cmp_spec(a, b) == Ordering::Equal) <==> a@ == b@ by {", "replace": "assert forall|a: &str, b: &str| (#[trigger] <str as OrdSpec>::cmp_spec(a, b) == Ordering::Equal) <==> a@ == b@ by {\n        assert(a@.len() == b@.len() ==> a@ == b@);"}],
+      "expect": [{"file": "rust/crates/scalar/src/text_order.rs", "function": "texts_are_ordered", "category": "assertion failed"}]
+    },
+    "discard_lookup_result": {
+      "defect": "Returns a miss even when the map contains the requested key.",
+      "mutate": [{"file": "rust/crates/scalar/src/lookup.rs", "find": "    found\n}", "replace": "    None\n}"}],
+      "expect": [{"file": "rust/crates/scalar/src/lookup.rs", "function": "at", "category": "postcondition not satisfied"}]
+    },
     "lookup_loses_the_stored_value": {
       "defect": "A lookup matches the requested key but may return an unrelated value.",
       "mutate": [
