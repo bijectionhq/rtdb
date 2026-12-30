@@ -32,6 +32,51 @@
     "proof::laws::a_forgotten_publication_is_not_applied_again": "verification/verus/publication_rule/laws.rs"
   },
   "controls": {
+    "first_use_counts_as_duplicate": {
+      "defect": "Reject a file on its first appearance.",
+      "mutate": [{"file": "verification/verus/publication_rule/laws.rs", "find": "    requires 0 <= twice@ < inputs@.len(), inputs@[twice@].again,", "replace": "    requires 0 <= twice@ < inputs@.len(), !inputs@[twice@].again,"}],
+      "expect": [{"file": "verification/verus/publication_rule/laws.rs", "function": "a_file_is_read_once", "category": "postcondition not satisfied"}]
+    },
+    "adjacent_flush_is_a_gap": {
+      "defect": "Refuse a flush that begins exactly at the flushed frontier.",
+      "mutate": [{"file": "verification/verus/publication_rule/laws.rs", "find": "    requires claim.tail is Some, (claim.tail->0).0.0 != table.flushed.0,", "replace": "    requires claim.tail is Some, (claim.tail->0).0.0 == table.flushed.0,"}],
+      "expect": [{"file": "verification/verus/publication_rule/laws.rs", "function": "no_row_is_left_between_flushes", "category": "postcondition not satisfied"}]
+    },
+    "clean_input_is_tainted": {
+      "defect": "Treat an input clean of erasures as grounds for refusal.",
+      "mutate": [{"file": "verification/verus/publication_rule/laws.rs", "find": "    requires 0 <= old@ < inputs@.len(), !clean(*table, *plan, admitted_of(inputs@[old@])),", "replace": "    requires 0 <= old@ < inputs@.len(), clean(*table, *plan, admitted_of(inputs@[old@])),"}],
+      "expect": [{"file": "verification/verus/publication_rule/laws.rs", "function": "no_erased_row_is_copied", "category": "postcondition not satisfied"}]
+    },
+    "forget_reused_name": {
+      "defect": "Hide a reused name whenever the publication also drops files.",
+      "mutate": [{"file": "verification/verus/publication_rule/laws.rs", "find": "    judge_derived(table, plan, tries, drops, Some(known))", "replace": "    judge_derived(table, plan, tries, drops, if drops { None } else { Some(known) })"}],
+      "expect": [{"file": "verification/verus/publication_rule/laws.rs", "function": "a_derived_file_has_a_name_of_its_own", "category": "postcondition not satisfied"}]
+    },
+    "exact_settlement_still_waits": {
+      "defect": "Require sections to wait even after settlement through the last erase.",
+      "mutate": [{"file": "verification/verus/publication_rule/laws.rs", "find": "    requires table.last_erase is Some, settled.0 < (table.last_erase->0).0,", "replace": "    requires table.last_erase is Some, settled.0 <= (table.last_erase->0).0,"}],
+      "expect": [{"file": "verification/verus/publication_rule/laws.rs", "function": "sections_wait_for_the_erase", "category": "postcondition not satisfied"}]
+    },
+    "skip_first_kept_version": {
+      "defect": "Require the output to start strictly before its first retained row.",
+      "mutate": [{"file": "verification/verus/publication_rule/laws.rs", "find": "    ensures out.0 <= row@,", "replace": "    ensures out.0 < row@,"}],
+      "expect": [{"file": "verification/verus/publication_rule/laws.rs", "function": "a_kept_row_is_not_passed_over", "category": "postcondition not satisfied"}]
+    },
+    "retain_covered_removal": {
+      "defect": "Keep a file whose removal is already covered at the exact root version.",
+      "mutate": [{"file": "verification/verus/publication_rule/laws.rs", "find": "    requires 0 <= file@ < removed@.len(), removed@[file@] == Some(again@), again@.0 > covered.0,", "replace": "    requires 0 <= file@ < removed@.len(), removed@[file@] == Some(again@), again@.0 >= covered.0,"}],
+      "expect": [{"file": "verification/verus/publication_rule/laws.rs", "function": "a_start_finds_the_lifetimes_it_asks_for", "category": "postcondition not satisfied"}]
+    },
+    "merge_at_forgotten_boundary_is_stale": {
+      "defect": "Refuse a merge planned exactly at the forgotten frontier.",
+      "mutate": [{"file": "verification/verus/publication_rule/laws.rs", "find": "    requires claim.complete, 0 <= gone@ < taken@.len(), taken@[gone@].0 > plan.base.0,", "replace": "    requires claim.complete, 0 <= gone@ < taken@.len(), taken@[gone@].0 >= plan.base.0,"}],
+      "expect": [{"file": "verification/verus/publication_rule/laws.rs", "function": "a_merge_older_than_a_forgotten_file_is_refused", "category": "postcondition not satisfied"}]
+    },
+    "live_input_counts_as_forgotten": {
+      "defect": "Refuse a publication because an input is still live.",
+      "mutate": [{"file": "verification/verus/publication_rule/laws.rs", "find": "    requires 0 <= gone@ < inputs@.len(), !inputs@[gone@].live,", "replace": "    requires 0 <= gone@ < inputs@.len(), inputs@[gone@].live,"}],
+      "expect": [{"file": "verification/verus/publication_rule/laws.rs", "function": "a_forgotten_publication_is_not_applied_again", "category": "postcondition not satisfied"}]
+    },
     "reads_a_file_twice": {
       "defect": "A record may name an input twice, by the rule and by its check.",
       "mutate": [

@@ -41,6 +41,26 @@
     "proof::refusal_step::by_statement_time": "rust/crates/grpc/src/refusal_step.rs"
   },
   "controls": {
+    "reset_doubt_on_second_effect": {
+      "defect": "Require both effects to leave doubt before resolving a fresh key.",
+      "mutate": [{"file": "verification/verus/refusal_reading/laws.rs", "find": "    kind.retry_under(doubt_after(doubt_after(held, first), then))", "replace": "    kind.retry_under(doubt_after(held, first) && doubt_after(held, then))"}],
+      "expect": [{"file": "verification/verus/refusal_reading/laws.rs", "function": "a_doubt_stays", "category": "postcondition not satisfied"}]
+    },
+    "reply_forgets_earlier_doubt": {
+      "defect": "Classify the reply without the doubt already known at the origin.",
+      "mutate": [{"file": "verification/verus/refusal_reading/laws.rs", "find": "    (kind.fate_under(doubt), kind.fate_of_reply(doubt))", "replace": "    (kind.fate_under(doubt), kind.fate_of_reply(false))"}],
+      "expect": [{"file": "verification/verus/refusal_reading/laws.rs", "function": "a_reply_claims_no_more", "category": "postcondition not satisfied"}]
+    },
+    "cancellation_requires_receipt": {
+      "defect": "Report a peer cancellation as requiring receipt resolution instead of same-key retry.",
+      "mutate": [{"file": "verification/verus/refusal_reading/laws.rs", "find": "    kind.fate_of_reply(false)", "replace": "    kind.fate_of_reply(true)"}],
+      "expect": [{"file": "verification/verus/refusal_reading/laws.rs", "function": "a_reported_cancellation_is_unknown", "category": "postcondition not satisfied"}]
+    },
+    "blameless_refusal_counts_as_move": {
+      "defect": "Report every refusal that leaves the request unjudged as a move.",
+      "mutate": [{"file": "verification/verus/refusal_reading/laws.rs", "find": "    moved && kind.is_caller_error()", "replace": "    moved || !kind.is_caller_error()"}],
+      "expect": [{"file": "verification/verus/refusal_reading/laws.rs", "function": "a_move_is_no_end", "category": "postcondition not satisfied"}]
+    },
     "grpc_upload_reported_as_read": {
       "defect": "An expired Flight write that reached its handler is reported as a read.",
       "mutate": [

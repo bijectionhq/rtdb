@@ -44,6 +44,26 @@
     "proof::laws::the_catalog_takes_a_declared_class": "verification/verus/row_identity/laws.rs"
   },
   "controls": {
+    "exclude_integer_handles": {
+      "defect": "Invert membership in the integer tag range.",
+      "mutate": [{"file": "verification/verus/row_identity/laws.rs", "find": "        Ok(range) => range.contains(id),", "replace": "        Ok(range) => !range.contains(id),"}],
+      "expect": [{"file": "verification/verus/row_identity/laws.rs", "function": "a_range_over_one_tag_holds_one_type", "category": "postcondition not satisfied"}]
+    },
+    "read_home_instead_of_placed_iid": {
+      "defect": "Read the original home identifier instead of the identifier with the placement prefix.",
+      "mutate": [{"file": "verification/verus/row_identity/laws.rs", "find": "    let out = Iid::exactly(stated.as_bytes());", "replace": "    let out = Iid::exactly(home.as_bytes());"}],
+      "expect": [{"file": "verification/verus/row_identity/laws.rs", "function": "a_placed_iid_reads_back", "category": "postcondition not satisfied"}]
+    },
+    "discard_receipts_on_restore": {
+      "defect": "Discard the receipts table when restoring.",
+      "mutate": [{"file": "verification/verus/row_identity/laws.rs", "find": "    survives_restore(table)", "replace": "    !survives_restore(table)"}],
+      "expect": [{"file": "verification/verus/row_identity/laws.rs", "function": "the_receipts_table_survives", "category": "postcondition not satisfied"}]
+    },
+    "reject_catalog_success": {
+      "defect": "Treat catalog admission as a rejection.",
+      "mutate": [{"file": "verification/verus/row_identity/laws.rs", "find": "    (stated, taken)", "replace": "    (stated, !taken)"}],
+      "expect": [{"file": "verification/verus/row_identity/laws.rs", "function": "the_catalog_takes_a_declared_class", "category": "postcondition not satisfied"}]
+    },
     "storage_id_iid_default": {
       "defect": "The default row identifier contains nonzero bytes.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/id/iid.rs", "find": "fn default() -> Self { Self([0; 16]) }", "replace": "fn default() -> Self { Self([1; 16]) }"}],

@@ -12,6 +12,26 @@
     "proof::link_projection::projection_projects_to_the_link": "verification/verus/interval_intersection/link_projection.rs"
   },
   "controls": {
+    "intersection_ignores_right_end": {
+      "defect": "Use the left upper bound in place of the right upper bound.",
+      "mutate": [{"file": "verification/verus/interval_intersection/laws.rs", "find": "point: i64) -> Option<(i64, i64)> {\n    intersect(left, right)", "replace": "point: i64) -> Option<(i64, i64)> {\n    intersect(left, (right.0, left.1))"}],
+      "expect": [{"file": "verification/verus/interval_intersection/laws.rs", "function": "intersection_preserves_point_membership", "category": "postcondition not satisfied"}]
+    },
+    "adjacency_extends_to_right_end": {
+      "defect": "Extend the left range through its neighbour before intersecting.",
+      "mutate": [{"file": "verification/verus/interval_intersection/laws.rs", "find": "right: (i64, i64)) -> Option<(i64, i64)> {\n    intersect(left, right)", "replace": "right: (i64, i64)) -> Option<(i64, i64)> {\n    intersect((left.0, right.1), right)"}],
+      "expect": [{"file": "verification/verus/interval_intersection/laws.rs", "function": "adjacent_validity_ranges_never_intersect", "category": "postcondition not satisfied"}]
+    },
+    "admission_swaps_requested_axes": {
+      "defect": "Exchange the requested validity and system spans.",
+      "mutate": [{"file": "verification/verus/interval_intersection/laws.rs", "find": "    valid_point: i64, system_point: i64,\n) -> Option<(i64, i64)> {\n    admit_fragment(valid, system, requested_valid, requested_system, clamp)", "replace": "    valid_point: i64, system_point: i64,\n) -> Option<(i64, i64)> {\n    admit_fragment(valid, system, requested_system, requested_valid, clamp)"}],
+      "expect": [{"file": "verification/verus/interval_intersection/laws.rs", "function": "admission_preserves_the_answer_inside_the_query", "category": "postcondition not satisfied"}]
+    },
+    "system_lower_bound_comes_from_row": {
+      "defect": "Start the requested system span at the row start, admitting a disjoint row.",
+      "mutate": [{"file": "verification/verus/interval_intersection/laws.rs", "find": "    requested_valid: (i64, i64), requested_system: (i64, i64), clamp: bool,\n) -> Option<(i64, i64)> {\n    admit_fragment(valid, system, requested_valid, requested_system, clamp)", "replace": "    requested_valid: (i64, i64), requested_system: (i64, i64), clamp: bool,\n) -> Option<(i64, i64)> {\n    admit_fragment(valid, system, requested_valid, (system.0, requested_system.1), clamp)"}],
+      "expect": [{"file": "verification/verus/interval_intersection/laws.rs", "function": "a_disjoint_system_span_cannot_emit_a_fragment", "category": "postcondition not satisfied"}]
+    },
     "admit_touching_ranges": {
       "defect": "A zero-width overlap is returned as an intersection.",
       "mutate": [{

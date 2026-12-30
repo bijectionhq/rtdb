@@ -30,6 +30,26 @@
     "proof::local_time::LocalTime::reading": "rust/crates/storage-encoding/src/order/local_time.rs"
   },
   "controls": {
+    "reverse_epoch_order": {
+      "defect": "Compare elapsed nanoseconds in reverse order.",
+      "mutate": [{"file": "verification/verus/time_order/laws.rs", "find": "    ensures instant_order(left, right) == int_order(left.since_epoch(), right.since_epoch()),", "replace": "    ensures instant_order(left, right) == int_order(right.since_epoch(), left.since_epoch()),"}],
+      "expect": [{"file": "verification/verus/time_order/laws.rs", "function": "instants_order_as_time", "category": "postcondition not satisfied"}]
+    },
+    "midnight_in_milliseconds": {
+      "defect": "Compare milliseconds at midnight with nanoseconds at the instant.",
+      "mutate": [{"file": "verification/verus/time_order/laws.rs", "find": "    ensures day_order(day, instant) == int_order(day * 86_400 * 1_000_000_000, instant.since_epoch()),", "replace": "    ensures day_order(day, instant) == int_order(day * 86_400 * 1_000, instant.since_epoch()),"}],
+      "expect": [{"file": "verification/verus/time_order/laws.rs", "function": "a_day_is_its_midnight", "category": "postcondition not satisfied"}]
+    },
+    "tie_requires_distinct_places": {
+      "defect": "Make equal times occupy distinct places.",
+      "mutate": [{"file": "verification/verus/time_order/laws.rs", "find": "    ensures local.beside(instant) is Equal <==> local.placed_at() == place_at(instant),", "replace": "    ensures local.beside(instant) is Equal <==> local.placed_at() != place_at(instant),"}],
+      "expect": [{"file": "verification/verus/time_order/laws.rs", "function": "a_tie_is_one_place", "category": "postcondition not satisfied"}]
+    },
+    "equal_instants_force_strict_order": {
+      "defect": "Demand strict separation even when the two instants coincide.",
+      "mutate": [{"file": "verification/verus/time_order/laws.rs", "find": "    requires instant_order(first, second) is Less, !(local.beside(first) is Greater),", "replace": "    requires !(instant_order(first, second) is Greater), !(local.beside(first) is Greater),"}],
+      "expect": [{"file": "verification/verus/time_order/laws.rs", "function": "a_place_keeps_the_order_of_instants", "category": "postcondition not satisfied"}]
+    },
     "no_local_time_is_skipped": {
       "defect": "Claim that no local time was skipped.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/order/local_time.rs", "find": "ensures self.shown() == self.reading, self.resolved() == self.instant, self.skipped() == self.skipped_at,", "replace": "ensures self.shown() == self.reading, self.resolved() == self.instant, self.skipped() == self.skipped_at, self.skipped() is None,"}],
