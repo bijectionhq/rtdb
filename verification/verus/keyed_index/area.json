@@ -1653,6 +1653,16 @@
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    item.with_ref(operation)", "replace": "    false"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "probe_named", "category": "postcondition not satisfied"}]
     },
+    "keyed_lookup_named_restores_displaced": {
+      "defect": "A removal restores the displaced entry instead of clearing the requested key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "== defined_entry(*key, other, prior, None::<V>)),", "replace": "== defined_entry(*key, other, prior, out)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "lookup_named", "category": "postcondition not satisfied"}]
+    },
+    "keyed_replace_named_restores_displaced": {
+      "defect": "A replacement keeps the old value instead of installing the supplied payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "== defined_entry(key, other, prior, Some(made))),", "replace": "== defined_entry(key, other, prior, out)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "replace_named", "category": "postcondition not satisfied"}]
+    },
     "a_named_lookup_loses_the_entry": {
       "defect": "A lookup under a lent name drops the entry that the library returned.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    key.with_ref(lookup)", "replace": "    let _ = key.with_ref(lookup);\n    None"}],

@@ -646,25 +646,49 @@ fn leave_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, _item: &T, name: &S) 
 }
 
 /// Lookup and removal both return the entry at the borrowed name, including absence.
+/// For removal, a point edit at a faithful stored name clears exactly the caller's key.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|name: &S| #[trigger] call_requires(lookup, (name,)),
     ensures
-        exists|name: S| <K as Lent<S>>::lent(*key, name) && #[trigger] call_ensures(lookup, (&name,), out),
+        exists|name: S| <K as Lent<S>>::lent(*key, name)
+            && #[trigger] call_ensures(lookup, (&name,), out)
+            && (faithful_name::<S, K>(*key) ==> forall|other: K, prior: Option<V>|
+                #[trigger] defined_entry(name, <K as Stored<S>>::stored(other), prior, None::<V>)
+                    == defined_entry(*key, other, prior, None::<V>)),
         faithful_name::<S, K>(*key) ==> call_ensures(lookup, (&<K as Stored<S>>::stored(*key),), out),
 ))]
 fn lookup_named<S, K: KeyOf<S>, V, F: FnOnce(&S) -> Option<V>>(key: &K, lookup: F) -> Option<V> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|other: K| (<K as Stored<S>>::stored(*key) == #[trigger] <K as Stored<S>>::stored(other))
+            == (*key == other) by {
+            <K as Stored<S>>::same_name(*key, other);
+        }
+    }
     key.with_ref(lookup)
 }
 
 /// Pass the payload unchanged under a name lent by the key and return the library's prior value.
+/// A point edit at a faithful stored name replaces exactly the caller's entry.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|name: S| #[trigger] call_requires(insert, (name, made)),
-    ensures exists|name: S| <K as Lent<S>>::lent(key, name)
-        && #[trigger] call_ensures(insert, (name, made), out),
+    ensures
+        exists|name: S| <K as Lent<S>>::lent(key, name)
+            && #[trigger] call_ensures(insert, (name, made), out)
+            && (faithful_name::<S, K>(key) ==> forall|other: K, prior: Option<V>|
+                #[trigger] defined_entry(name, <K as Stored<S>>::stored(other), prior, Some(made))
+                    == defined_entry(key, other, prior, Some(made))),
         faithful_name::<S, K>(key) ==> call_ensures(insert, (<K as Stored<S>>::stored(key), made), out),
 ))]
 fn replace_named<S, K: KeyOf<S>, V, F: FnOnce(S, V) -> Option<V>>(key: K, made: V, insert: F) -> Option<V> {
     let name = key.into_stored();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|other: K| (<K as Stored<S>>::stored(key) == #[trigger] <K as Stored<S>>::stored(other))
+            == (key == other) by {
+            <K as Stored<S>>::same_name(key, other);
+        }
+    }
     insert(name, made)
 }
 

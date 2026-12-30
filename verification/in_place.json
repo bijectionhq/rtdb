@@ -189278,6 +189278,20 @@
           "find": "    item.with_ref(operation)",
           "replace": "    !item.with_ref(operation)"
         },
+        "keyed_lookup_named_restores_displaced": {
+          "function": "rtdb_storage_encoding::keyed::lookup_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "== defined_entry(*key, other, prior, None::<V>)),",
+          "replace": "== defined_entry(*key, other, prior, out)),",
+          "defect": "A removal restores the displaced entry instead of clearing the requested key."
+        },
+        "keyed_replace_named_restores_displaced": {
+          "function": "rtdb_storage_encoding::keyed::replace_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "== defined_entry(key, other, prior, Some(made))),",
+          "replace": "== defined_entry(key, other, prior, out)),",
+          "defect": "A replacement keeps the old value instead of installing the supplied payload."
+        },
         "keyed_lookup_named_drops_hit": {
           "function": "rtdb_storage_encoding::keyed::lookup_named",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
