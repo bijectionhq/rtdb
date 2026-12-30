@@ -113,9 +113,12 @@ pub fn tie(descending: bool, left: Option<u128>, right: Option<u128>) -> Order {
         out matches Turn::Unread(at) ==> at < heads@.len() && heads@[at as int] is Unread,
         out matches Turn::First(at) ==> {
             &&& at < heads@.len()
-            &&& heads@[at as int] matches Head::Bounded(bound)
-            &&& forall|before: Before<B>| #[trigger] compares_bounds(precedes, before) && strict(before)
-                ==> leads(before, bound, heads@, heads@.len() as int)
+            &&& match heads@[at as int] {
+                Head::Bounded(bound) => forall|before: Before<B>|
+                    #[trigger] compares_bounds(precedes, before) && strict(before)
+                        ==> leads(before, bound, heads@, heads@.len() as int),
+                Head::Spent | Head::Unread => false,
+            }
         },
         out is Done ==> forall|at: int| 0 <= at < heads@.len() ==> #[trigger] heads@[at] is Spent,
 ))]
