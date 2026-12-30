@@ -235,6 +235,14 @@ pub fn put_occupied_admitted(created: bool, has_existing: bool, bytes_match: boo
     created || (has_existing && bytes_match)
 }
 
+/// Bypass affects fills only. Either local tier can serve an existing sealed range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (is_unit && (nvme || tiers)),
+))]
+pub(crate) fn scan_cache_available(nvme: bool, tiers: bool, is_unit: bool) -> bool {
+    (nvme || tiers) && is_unit
+}
+
 /// Whether a scan read is eligible to coalesce its ranges into a single sealed window read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (has_tiers && range_count >= 1 && is_sealed_family && !is_page_view),

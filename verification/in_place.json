@@ -209893,6 +209893,7 @@
         "rtdb_unit_store::unit_store_step::scan_range_valid": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::scan_ranges_contiguous": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::scan_window_complete": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::scan_cache_available": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::scan_window_eligible": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::sealer_needs_claim_tag": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::sealer_precheck": "rust/crates/unit-store/src/unit_store_step.rs",
@@ -210923,6 +210924,13 @@
           "file": "rust/crates/unit-store/src/unit_store_step.rs",
           "find": "observed_len == expected_len\n}",
           "replace": "observed_len <= expected_len\n}"
+        },
+        "scan_cache_serves_registers": {
+          "function": "rtdb_unit_store::unit_store_step::scan_cache_available",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "(nvme || tiers) && is_unit",
+          "replace": "nvme || (tiers && is_unit)",
+          "defect": "Allow a non-unit key to use NVMe when a local cache is present."
         },
         "scan_window_eligible_allows_page_view": {
           "function": "rtdb_unit_store::unit_store_step::scan_window_eligible",

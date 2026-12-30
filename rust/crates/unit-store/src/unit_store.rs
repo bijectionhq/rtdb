@@ -1051,28 +1051,31 @@ impl UnitStore {
         }
     }
 
+    /// A refusal that stands stops the read. Only an untrusted copy is a cache miss.
+    async fn open_local_copy(&self, key: &ObjectKey, sealed: &[u8], expected: &[u8; 32]) -> Result<Option<Leased>> {
+        match self.opened(key, sealed, expected).await {
+            Ok(Opened::Verified(plaintext)) => Ok(Some(plaintext)),
+            Err(error) if stands(from_copy(&error)) => Err(error),
+            Ok(Opened::Mismatched) | Err(_) => Ok(None),
+        }
+    }
+
     /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
     /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
     async fn open_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Leased> {
         if let Some(cache) = &self.nvme && let Some(sealed) = cache.get(key, None).await {
-            match self.opened(key, &sealed, expected).await {
-                Ok(Opened::Verified(plaintext)) => return Ok(plaintext),
-                Err(error) if stands(from_copy(&error)) => return Err(error),
-                Ok(Opened::Mismatched) | Err(_) => cache.forget(key),
+            if let Some(plaintext) = self.open_local_copy(key, &sealed, expected).await? {
+                return Ok(plaintext);
             }
+            cache.forget(key);
         }
         let tiers = self.tiers(key);
-        if let Some(tiers) = tiers {
-            if let Some(sealed) = tiers.local(key).await {
-                match self.opened(key, &sealed, expected).await {
-                    Ok(Opened::Verified(plaintext)) => {
-                        self.keep_sealed(key, &sealed);
-                        return Ok(plaintext);
-                    }
-                    Err(error) if stands(from_copy(&error)) => return Err(error),
-                    Ok(Opened::Mismatched) | Err(_) => tiers.forget(key).await,
-                }
+        if let Some(tiers) = tiers && let Some(sealed) = tiers.local(key).await {
+            if let Some(plaintext) = self.open_local_copy(key, &sealed, expected).await? {
+                self.keep_sealed(key, &sealed);
+                return Ok(plaintext);
             }
+            tiers.forget(key).await;
         }
         self.open_expecting_beyond(tiers, key, expected).await
     }
@@ -1657,7 +1660,9 @@ impl UnitStore {
 
     /// Whether a windowed scan can reuse sealed ranges from a local tier.
     /// Bypass scans can still hit previously admitted ranges.
-    pub fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { (self.nvme.is_some() || self.tiers.is_some()) && is_unit(key) }
+    pub fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool {
+        crate::unit_store_step::scan_cache_available(self.nvme.is_some(), self.tiers.is_some(), is_unit(key))
+    }
 
     /// Retains the allocation charge during the read and with the returned bytes.
     pub async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {

@@ -35,6 +35,7 @@
     "proof::unit_store_step::peer_copy_outcome": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::put_space_action": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::put_occupied_admitted": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::scan_cache_available": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::scan_window_eligible": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::scan_range_valid": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::scan_ranges_contiguous": "rust/crates/unit-store/src/unit_store_step.rs",
@@ -134,6 +135,11 @@
     "proof::laws::commit_failed_states_partition": "verification/verus/infra_engine_steps/laws.rs"
   },
   "controls": {
+    "scan_cache_requires_both_tiers": {
+      "defect": "A store with only one local tier cannot reuse its sealed ranges.",
+      "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "(nvme || tiers) && is_unit", "replace": "(nvme && tiers) && is_unit"}],
+      "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "scan_cache_available", "category": "postcondition not satisfied"}]
+    },
     "cache_accepts_empty_extent": {
       "defect": "A zero-length extent consumes a cache entry.",
       "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "start > end || len == 0 || len > end - start", "replace": "start > end || len > end - start"}],

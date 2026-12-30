@@ -35268,8 +35268,7 @@ rust/crates/unit-store/src/unit_store.rs	ephemeral_parts	shell	copies the provid
 rust/crates/unit-store/src/unit_store.rs	erase	shell	erases the objects, then drops their cached text whatever the answer was; open callees: erase (unit-store/src/retirement.rs), forget_objects (this file)
 rust/crates/unit-store/src/unit_store.rs	existing_stream	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	forget	shell	drops the copies of the tiers, if there are any; open callees: tiers (this file)
-rust/crates/unit-store/src/unit_store.rs	forget_objects	shell	evicts the objects from the cache, if there is one; open callees: evict_objects (unit-store/src/plaintext_cache.rs)
-rust/crates/unit-store/src/unit_store.rs	forget_view_tiers	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	forget_objects	shell	forwards each object to the attached NVMe and plaintext caches for eviction
 rust/crates/unit-store/src/unit_store.rs	found	shell	gives answer_step::unless the provider result and the MissingObject pattern checked by shared-reach
 rust/crates/unit-store/src/unit_store.rs	from_copy	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	get_reserved_object	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
@@ -35285,7 +35284,8 @@ rust/crates/unit-store/src/unit_store.rs	header_of	shell	delegates pure storage 
 rust/crates/unit-store/src/unit_store.rs	header_of_source	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	hold_to_record	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	holds_another_unit	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
-rust/crates/unit-store/src/unit_store.rs	keeps_scan_ranges	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	keep_sealed	shell	passes the sealed bytes and handle hint to the attached NVMe cache
+rust/crates/unit-store/src/unit_store.rs	keeps_scan_ranges	shell	supplies both tier presences and the key family to scan_cache_available
 rust/crates/unit-store/src/unit_store.rs	lease_ended	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	leased_range	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	list	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
@@ -35299,12 +35299,13 @@ rust/crates/unit-store/src/unit_store.rs	namespace	shell	delegates pure storage 
 rust/crates/unit-store/src/unit_store.rs	next	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	next_retry_sequence	shell	one relaxed fetch_add of the retry counter
 rust/crates/unit-store/src/unit_store.rs	open	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
-rust/crates/unit-store/src/unit_store.rs	open_expecting	shell	reads the local copy and keeps it only where it opens to the digest; otherwise it is forgotten and open_expecting_beyond reads on
+rust/crates/unit-store/src/unit_store.rs	open_expecting	shell	tries NVMe and local disk through open_local_copy, forgets rejected copies and continues to peer and provider
 rust/crates/unit-store/src/unit_store.rs	open_expecting_beyond	shell	asks the zone peer where there is one, then the provider
 rust/crates/unit-store/src/unit_store.rs	open_expecting_peer	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	open_expecting_provider	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	open_expecting_sealed	shell	digest_is decides over the local copy; forgets one that differs
 rust/crates/unit-store/src/unit_store.rs	open_leased	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	open_local_copy	shell	opens one local copy and applies stands to propagate authoritative errors before the caller evicts a miss
 rust/crates/unit-store/src/unit_store.rs	open_provider	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	open_remaining_chunk	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	open_scan_range	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
@@ -35348,7 +35349,7 @@ rust/crates/unit-store/src/unit_store.rs	read_register	shell	delegates pure stor
 rust/crates/unit-store/src/unit_store.rs	read_sealed	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	read_source	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	read_view	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
-rust/crates/unit-store/src/unit_store.rs	read_view_prepared	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_view_prepared	shell	uses use_tiered_view and stands, forgetting the base and patches before retrying direct
 rust/crates/unit-store/src/unit_store.rs	read_view_range	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	read_whole	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	recovery_bucket	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
@@ -35376,13 +35377,13 @@ rust/crates/unit-store/src/unit_store.rs	stage	shell	delegates pure storage tran
 rust/crates/unit-store/src/unit_store.rs	start	shell	submits one read to the group on its captured executor and drops the submission result
 rust/crates/unit-store/src/unit_store.rs	store	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	stored_digest	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	stored_range	shell	tries the scoped physical range, reads the next tier or provider on a miss and passes the result to keep
 rust/crates/unit-store/src/unit_store.rs	tiered	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	tiers	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	unit_reader	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	unlike_record	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	verify_provider_read	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	view_length	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
-rust/crates/unit-store/src/unit_store.rs	view_tiers	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	with_damage_told_to	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	with_disk_cache	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	with_read_context	shell	passes the call to with_read_context_source; open callees: with_read_context_source (this file)
