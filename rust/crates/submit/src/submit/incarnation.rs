@@ -6,8 +6,9 @@ use rtdb_value::database::{DatabaseId, Version};
 use {rtdb_value::big_endian, vstd::prelude::*};
 
 /// Identifies the database incarnation even when a name has moved to a different history line.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[derive(Clone, Copy, Debug, Hash)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Eq, PartialEq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct DatabaseIncarnation {
     pub database: DatabaseId,

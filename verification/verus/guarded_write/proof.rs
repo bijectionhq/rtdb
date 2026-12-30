@@ -13,6 +13,8 @@ extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_domain;
 
 // A type that no checked function looks into has an opaque carrier of its own here, so each varies on its own.
+#[vstd::prelude::verus_verify]
+#[derive(Clone, Debug)]
 pub struct Payload<const FIELD: usize>(Vec<u8>);
 
 pub mod error {

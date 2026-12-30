@@ -12,8 +12,8 @@ use crate::model::{Declaration, PlacedEntity, Row, effect_use::{Does, EffectUse}
 use rtdb_tx_contract::valid_time::ValidTime;
 
 /// A typed row effect of a guarded write, keyed by `(table, _id)` (Pass E §2, §3.6).
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug)]
 pub enum RowEffect<R = Row, P = PlacedEntity> {
     Put { table: TableRef, rows: Vec<R>, if_absent: bool },
     Delete { table: TableRef, ids: Vec<EntityId>, valid: Option<ValidTime> },
@@ -24,8 +24,8 @@ pub enum RowEffect<R = Row, P = PlacedEntity> {
 }
 
 /// A typed catalog effect of a guarded write (Pass E §2, §3.6).
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug)]
 pub enum CatalogEffect<D = Declaration> {
     Declare { table: TableRef, change: D },
 }
@@ -66,8 +66,8 @@ impl<D> CatalogEffect<D> {
 }
 
 /// The effects one branch of a guarded write applies: its catalog effects, then its row effects (Pass E §2, §3.2).
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug)]
 pub struct Effects<R = Row, P = PlacedEntity, D = Declaration> {
     pub catalog: Vec<CatalogEffect<D>>,
     pub rows: Vec<RowEffect<R, P>>,

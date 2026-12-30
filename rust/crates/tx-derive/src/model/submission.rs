@@ -26,8 +26,8 @@ pub enum Span {
 /// Work and Replay are supplied by the judge and excluded from the canonical request.
 /// An `rtdb.v1.tables` typed-table submission carried as its own typed arm on [`GuardedWrite`],
 /// separate from ordinary row/catalog operations.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug)]
 pub struct AdapterSubmission<
     Work,
     Replay,
@@ -81,8 +81,8 @@ pub struct AdapterSubmission<
 /// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
 /// and the `otherwise` [`Effects`] when they do not, under the request's key, window and requirements.
 /// Its canonical bytes are the tx outcome family's `rtdb.tx.GuardedWrite` message, key first.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug)]
 pub struct GuardedWrite<
     Work,
     Replay,
