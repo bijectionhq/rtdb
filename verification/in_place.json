@@ -3856,6 +3856,202 @@
           "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
           "find": "    marker != 0\n",
           "replace": "    true\n"
+        },
+        "an_opened_import_loses_its_root": {
+          "function": "rtdb_adapter_api::certificate_step::birth_root",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "BirthRoot::Imported { root, opened: true } => Some(Some(root)),",
+          "replace": "BirthRoot::Imported { opened: true, .. } => Some(None),",
+          "defect": "Admits an opened import without the root that it was opened from."
+        },
+        "an_open_window_is_never_complete": {
+          "function": "rtdb_adapter_api::certificate_step::completes_window",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "        (None, None) => true,\n        (Some(ends_at), Some(requested)) => ends_at == requested,",
+          "replace": "        (None, None) => false,\n        (Some(ends_at), Some(requested)) => ends_at == requested,",
+          "defect": "Calls a window without an end incomplete after it was read whole."
+        },
+        "a_later_key_does_not_follow": {
+          "function": "rtdb_adapter_api::certificate_step::event_follows",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "        Ordering::Less => true,",
+          "replace": "        Ordering::Less => previous < next,",
+          "defect": "Compares positions even where the keys already order two events."
+        },
+        "an_open_event_window_takes_a_longer_key": {
+          "function": "rtdb_adapter_api::certificate_step::event_window_admitted",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "(Some(start), None) => start == 32,",
+          "replace": "(Some(start), None) => start >= 32,",
+          "defect": "Admits a start key that is longer than a digest when the window has no end."
+        },
+        "one_failed_owner_check_is_not_enough": {
+          "function": "rtdb_adapter_api::certificate_step::owner_route",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "if !bare_page || !owner_page_bounds(resumed == after, position, after, complete) {",
+          "replace": "if !bare_page && !owner_page_bounds(resumed == after, position, after, complete) {",
+          "defect": "Refuses an owner page only when its shape and its bounds are both wrong."
+        },
+        "a_foreign_predecessor_reads_as_absent": {
+          "function": "rtdb_adapter_api::certificate_step::scan_tokens",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "let predecessor = match before {\n        Some((false, _)) => return None,",
+          "replace": "let predecessor = match before {\n        Some((false, _)) => None,",
+          "defect": "Drops a predecessor token of another scan instead of refusing the page."
+        },
+        "an_unsigned_time_is_refused": {
+          "function": "rtdb_adapter_api::certificate_step::signed_time_stands",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "        (None, _) => true,\n        (Some(_), None) => false,",
+          "replace": "        (None, _) => false,\n        (Some(_), None) => false,",
+          "defect": "Refuses a page whose certificate signs no time."
+        },
+        "two_unplaced_cuts_differ": {
+          "function": "rtdb_adapter_api::evidence::read_selection::selection_step::same_cut",
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "let position = match (held.1, asked.1) {\n        (None, None) => true,",
+          "replace": "let position = match (held.1, asked.1) {\n        (None, None) => false,",
+          "defect": "Tells two equal cuts apart when neither states a position."
+        },
+        "a_refusal_answers_only_its_own_order": {
+          "function": "rtdb_adapter_api::evidence::routes::routes_w29_step::answers_order",
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "find": "Told::Refusal => true,",
+          "replace": "Told::Refusal => own,",
+          "defect": "Leaves an order open after a refusal that names another order."
+        },
+        "two_closed_pools_are_one_mark": {
+          "function": "rtdb_adapter_api::evidence::routes::routes_w29_step::pool_mark_of",
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "find": "} else if closed == 1 && draining == 0 {",
+          "replace": "} else if closed >= 1 && draining == 0 {",
+          "defect": "Reads several closing marks as one."
+        },
+        "any_number_of_statements_is_one": {
+          "function": "rtdb_adapter_api::message_step::query_list",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "(1, true, true) => Some(QueryList::Statement),",
+          "replace": "(_, true, true) => Some(QueryList::Statement),",
+          "defect": "Takes a list of several queries for one standalone statement."
+        },
+        "one_of_several_statements_is_alone": {
+          "function": "rtdb_adapter_api::message_step::statement_alone",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "count == 1 && bytes != 0 && !",
+          "replace": "count >= 1 && bytes != 0 && !",
+          "defect": "Calls a statement alone when other queries stand beside it."
+        },
+        "an_empty_transaction_is_a_statement": {
+          "function": "rtdb_adapter_api::message_step::transaction_program",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "(false, false, false) if common => Some(TransactionProgram::Statement),",
+          "replace": "(false, false, false) if !common => Some(TransactionProgram::Statement),",
+          "defect": "Takes a transaction without any field for a statement and refuses one that has common fields."
+        },
+        "an_open_effect_reads_as_not_applied": {
+          "function": "rtdb_adapter_api::reply_step::unrecorded_refusal",
+          "file": "rust/crates/adapter-api/src/reply_step.rs",
+          "find": "(MAY_HAVE_APPLIED, false) => Refusal::MayHaveApplied,",
+          "replace": "(MAY_HAVE_APPLIED, false) => Refusal::NotApplied,",
+          "defect": "Says that a request was not applied when it may have been."
+        },
+        "every_other_refusal_is_malformed": {
+          "function": "rtdb_adapter_api::reply_step::writer_effect",
+          "file": "rust/crates/adapter-api/src/reply_step.rs",
+          "find": "        other => other,",
+          "replace": "        _ => Refusal::Malformed,",
+          "defect": "Loses the effect of each refusal that needs no change."
+        },
+        "the_leading_kind_yields_when_it_leads": {
+          "function": "rtdb_adapter_api::status::received::received_step::chosen",
+          "file": "rust/crates/adapter-api/src/status/received/received_step.rs",
+          "find": "    if leads {\n        return leading;",
+          "replace": "    if !leads {\n        return leading;",
+          "defect": "Prefers the leading kind exactly where it does not lead."
+        },
+        "a_cut_not_retained_is_invalid": {
+          "function": "rtdb_adapter_api::status::refusal_step::absence",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(NotFoundKind::NotRetained, _) | (_, Some(public::CUT_RETIRED)) => Absence::Retired,",
+          "replace": "(_, Some(public::CUT_RETIRED)) => Absence::Retired,",
+          "defect": "Calls a cut that is no longer retained invalid when no detail repeats it."
+        },
+        "an_interrupted_call_is_an_internal_fault": {
+          "function": "rtdb_adapter_api::status::refusal_step::fallback",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Kind::Interrupted(_) => Fallback::Cancelled,",
+          "replace": "Kind::Interrupted(_) => Fallback::Internal,",
+          "defect": "Reports a cancelled call as a fault of the server."
+        },
+        "drifted_configuration_reads_as_a_missing_actor": {
+          "function": "rtdb_adapter_api::status::refusal_step::forbidden_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(public::CONFIGURATION_DRIFT) => ForbiddenLeaf::ConfigurationDrift,",
+          "replace": "Some(public::CONFIGURATION_DRIFT) => ForbiddenLeaf::NoStableActor,",
+          "defect": "Blames the caller's identity for a drifted configuration."
+        },
+        "a_publication_of_another_database_is_a_bad_query": {
+          "function": "rtdb_adapter_api::status::refusal_step::incorrect_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(public::PUBLICATION_WRONG_DATABASE) => IncorrectLeaf::PublicationWrongDatabase,",
+          "replace": "Some(public::PUBLICATION_WRONG_DATABASE) => IncorrectLeaf::Query,",
+          "defect": "Hides that a publication belongs to another database."
+        },
+        "a_fenced_erasure_is_only_behind": {
+          "function": "rtdb_adapter_api::status::refusal_step::pressure",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(public::ERASURE_FENCED) => Pressure::ErasureFenced,",
+          "replace": "Some(public::ERASURE_FENCED) => Pressure::ErasureBehind,",
+          "defect": "Reports a fenced erasure as one that is late."
+        },
+        "a_zero_ceiling_is_a_page_budget": {
+          "function": "rtdb_adapter_api::typed::analytical::analytical_step::page_budget",
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "find": "None => if ceiling > 0 { Some(ceiling) } else { None },",
+          "replace": "None => Some(ceiling),",
+          "defect": "Admits a page of zero bytes when the caller asks for no size."
+        },
+        "the_next_reading_is_the_previous_one": {
+          "function": "rtdb_adapter_api::typed::series::series_step::reading_of",
+          "file": "rust/crates/adapter-api/src/typed/series/series_step.rs",
+          "find": "2 => Some(Reading::Next),",
+          "replace": "2 => Some(Reading::Previous),",
+          "defect": "Reads a series backwards for the number of the next sample."
+        },
+        "a_projection_of_ids_returns_whole_rows": {
+          "function": "rtdb_adapter_api::typed_step::change_projection_kind",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "(true, false) => ChangeProjectionKind::Ids,",
+          "replace": "(true, false) => ChangeProjectionKind::Full,",
+          "defect": "Returns whole rows to a caller that asked for ids alone."
+        },
+        "text_options_are_refused_when_absent": {
+          "function": "rtdb_adapter_api::typed_step::index_options_consistent",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "if !is_text && !text_opts_empty {",
+          "replace": "if !is_text && text_opts_empty {",
+          "defect": "Asks for a text index where no text option was given."
+        },
+        "a_ranked_place_exceeds_the_key_limit": {
+          "function": "rtdb_adapter_api::typed_step::ranked_cursor_bounds_valid",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "        && place_len >= 1\n        && place_len <= max_key_bytes\n}",
+          "replace": "        && place_len >= 1\n}",
+          "defect": "Admits a ranked cursor whose place is longer than a key may be."
+        },
+        "a_waiting_stage_is_final": {
+          "function": "rtdb_adapter_api::typed_step::stage_failure_shape",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "(true, false) => StageFailureShape::Waits,",
+          "replace": "(true, false) => StageFailureShape::Final,",
+          "defect": "Ends a staged write that still waits for its row."
+        },
+        "a_series_beside_rows_is_no_conflict": {
+          "function": "rtdb_adapter_api::typed_step::staged_overlay_kind",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "if has_arrow_ipc || has_proto_rows {",
+          "replace": "if has_arrow_ipc && has_proto_rows {",
+          "defect": "Admits a series beside one other overlay and ignores that overlay."
         }
       },
       "in_part": [

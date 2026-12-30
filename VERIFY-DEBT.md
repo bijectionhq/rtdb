@@ -14445,3 +14445,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The 1894 edits reported as drifted at `3b389b20218` are all the edits over `datum/` sources. By a plain text count, each matches one place at the pinned Datum commit, so none of them changed.
   Nothing was compiled, tested or proved, and no gate ran.
   - [ ] Run the Verus area `common_type` with its controls.
+- **test(bindings): 28 `adapter-api` decisions have a control on a branch that none had broken (2026-12-30, by reading).** Each function already had one control, on another branch or conjunct of its body. The new edits are in `verification/in_place.json`.
+  A text search found each edit once, inside the body of the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/adapter-api --controls`.
