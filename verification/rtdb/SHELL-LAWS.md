@@ -4184,3 +4184,15 @@ After bounding the encoded page, the adapter confirms the hold again before rele
 | Prior law of `group-commit` | What enforces it now |
 | --- | --- |
 | `caller and refresh use the same authority and read budget`, its parts on a stamp that preparation or refresh takes | RETIRED with `witness_time`, `RefreshCohort` and `PreparedWitness`. No preparation carries time. `window-pending` holds that every write is witnessed by the keepers and that a closed group shares only its own window under the same seat and epoch. The law keeps the authority, the visibility, the writer epoch and the one read admission of both paths. |
+
+## ConfirmScopes test coverage
+
+The mixed directory batch test calls `verbs::confirm_scopes` under `#[cfg(test)]`.
+`authz-read-release` requires that guard and follows each decoded database through scope validation, optional recovery coverage, directory release and the ordered batch.
+Coverage requires a verified latest cut for the same cell and database with no fence on the view.
+A failed release replaces the entire entry with a refusal that carries no coverage, birth or audience salt.
+
+The scoped log change removed the separate regional replacement check in `directory::confirm_scope`.
+A fenced view suppresses coverage but does not refuse the scope itself.
+The test helper therefore supplies no evidence that a production caller can renew permission to serve held rows after regional replacement.
+Any production implementation needs its own regional authority check and a binding to the shipped call path.
