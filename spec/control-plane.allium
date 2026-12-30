@@ -1560,6 +1560,7 @@ rule AdmitLifecycleReceipt {
 rule LifecycleReadWritesNoReceipt {
     -- LifecycleDesk answers LifecycleRead queries (Head, Suspension, Forks, RestorePoints, ForkBirth, ForkTime, ForkPoint, RestoreTime, ReplayRestore, ReplayTerminal) under the same pool scope without writing a receipt.
     -- Suspension and ReplayRestore finish a restore whose record is committed before they answer, so neither is older than that restore.
+    -- Both take the database turn and finish parking a local writer even if the caller leaves.
     -- ForkPoint is the version of a reader at the latest head. A fork without a time is cut there, and never at the log position of the register.
     when: LifecycleReadDispatched(desk)
 
@@ -1948,6 +1949,9 @@ rule RestoreDatabaseAdvancesWriterEpoch {
     -- The last commit of the head must be exactly that one, when the order is judged and again on the parked head that the restore replaces. Records that only maintain storage are no commits.
     -- A refusal leaves the suspension as it was. The write that records the parked end behind the restore ends the suspension and retires every epoch through the writer that it replaced.
     -- If the writer died between its commit and that write, the next act on the database reads the committed restore from the log, records it, and ends the suspension then. The restore ends only a suspension whose cut lies below it.
+    -- A due settles the restore under the database turn before sampling the place and standing for classification.
+    -- A fork settles the parent under its turn before checking that it is rebuildable, releasing that turn before it takes the child's.
+    -- A settlement error stops the suspension answer, due classification or fork birth.
     -- A restore to the current head undoes nothing and leaves the suspension.
     -- The retry digest covers the retry key, the cut and the decision, and not the pool. Two orders for one cut are two restores.
     -- A repeat is answered from the restore that its own order committed, found by the retry digest, before it is judged.

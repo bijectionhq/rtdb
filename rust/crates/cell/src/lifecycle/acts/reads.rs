@@ -47,10 +47,11 @@ fn replay_unheard(child: Db, unheard: Unheard<Anomaly>) -> Anomaly {
 }
 
 impl LifecycleActs {
-    /// [`Self::read`] for a caller that may leave and whose right to ask ends with `right`. The restore points can seat a writer,
-    /// which is parked again although nobody hears the answer. No other read seats one.
+    /// [`Self::read`] for a caller that may leave and whose right to ask ends with `right`.
+    /// Restore points can seat a writer. Suspension and restore replay can finish its park.
     pub(crate) async fn read_for_caller(self: &Arc<Self>, read: LifecycleRead, right: &DispatchBudget) -> Result<LifecycleReadAnswer> {
-        match reads_w41_step::course(matches!(read, LifecycleRead::RestorePoints { .. })) {
+        let manages_seat = matches!(read, LifecycleRead::RestorePoints { .. } | LifecycleRead::Suspension { .. } | LifecycleRead::ReplayRestore { .. });
+        match reads_w41_step::course(manages_seat) {
             Course::Direct => right.run(self.read(read)).await.ok_or_else(dispatch_unavailable)?,
             Course::Started => {
                 let acts = Arc::clone(self);
@@ -135,6 +136,9 @@ impl LifecycleActs {
 
     /// The committed head of `db` with the packet at its suspension fence. One that is missing or altered fails the read.
     async fn sealed_view(&self, db: Db) -> Result<Option<SealedView>> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        self.heads.settle_standing_restore(db).await?;
         let Some(view) = self.heads.head_view(db).await? else { return Ok(None) };
         let fence_seal = match &view.standing {
             Standing::Live { service: Service::Suspended { fence, fence_sealed, .. }, .. } =>

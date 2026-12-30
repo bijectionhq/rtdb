@@ -2092,8 +2092,6 @@ async fn a_restore_during_the_wait_for_the_turn_changes_the_dues_that_an_act_sea
     }
 }
 
-/// The caller that began the restore is gone. A read ends nothing; a wake, a restore, a suspension and a resume each settle
-/// the restore before they read the head.
 #[tokio::test]
 async fn an_act_settles_the_restore_another_caller_left() {
     use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
@@ -2106,11 +2104,14 @@ async fn an_act_settles_the_restore_another_caller_left() {
     };
 
     let (trace, acts, _) = left();
-    assert!(matches!(acts.read(LifecycleRead::Head { db }).await.unwrap(), LifecycleReadAnswer::Head(Some(_))));
     assert!(matches!(acts.read(LifecycleRead::Suspension { db }).await.unwrap(), LifecycleReadAnswer::Suspension(Some(_))));
+    assert!(!*trace.left_restore.lock());
+
+    let (trace, acts, _) = left();
+    assert!(matches!(acts.read(LifecycleRead::Head { db }).await.unwrap(), LifecycleReadAnswer::Head(Some(_))));
     let cut = acts.read(LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.unwrap();
     assert!(matches!(cut, LifecycleReadAnswer::RestoreTime { .. }));
-    assert!(*trace.left_restore.lock(), "a read ends no restore");
+    assert!(*trace.left_restore.lock());
     let woken = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap();
     assert_eq!(woken, rtdb_cell_records::outcome::Outcome::Writing { db });
     assert!(!*trace.left_restore.lock());
@@ -2141,6 +2142,23 @@ async fn an_act_settles_the_restore_another_caller_left() {
     assert!(!*trace.left_restore.lock(), "the repeat of an order learns what became of it");
 }
 
+#[tokio::test]
+async fn unsettled_restore_blocks_the_suspension_answer_and_the_child_birth() {
+    use crate::lifecycle::desk::LifecycleRead;
+
+    let db = Db(Uuid::from_u128(100));
+    let child = Db(Uuid::from_u128(101));
+    let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+    *trace.left_restore.lock() = true;
+    *trace.unfinished_by.lock() = Some(Anomaly::from_code(UNAVAILABLE, "restore unavailable"));
+    let read = acts.read(LifecycleRead::Suspension { db }).await.unwrap_err();
+    assert_eq!(read.code, UNAVAILABLE);
+    let fork = acts.fork(db, child, &name("child"), 6, None).await.unwrap_err();
+    assert_eq!(fork.code, UNAVAILABLE);
+    assert!(trace.births.lock().is_empty());
+    assert!(*trace.left_restore.lock());
+}
+
 /// The plan of the move reads the parked head and leaves the restore alone. The act ends it.
 #[tokio::test]
 async fn a_move_settles_the_restore_another_caller_left() {
@@ -2154,7 +2172,7 @@ async fn a_move_settles_the_restore_another_caller_left() {
     *trace.left_restore.lock() = true;
     let LifecycleReadAnswer::Head(Some(basis)) = acts.read(LifecycleRead::Head { db }).await.unwrap() else { panic!("a head") };
     assert_eq!((basis.version, basis.standing), (4, Standing::default()));
-    assert!(*trace.left_restore.lock(), "a read ends no restore");
+    assert!(*trace.left_restore.lock());
     let MoveReservation::Selected(stamp) = records.reserve_route_move(
         &cell, &from, &to, db, RouteGeneration::FIRST, &Relocation::Balance(Uuid::from_u128(63)), MoveAdmission::Order { name: None },
     ).await.unwrap() else { panic!("expected a selected move") };

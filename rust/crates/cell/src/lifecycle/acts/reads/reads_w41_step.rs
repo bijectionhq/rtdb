@@ -14,11 +14,11 @@ use vstd::prelude::*;
 pub(super) enum Course {
     /// The caller's. It ends when the caller leaves.
     Direct,
-    /// Its own. It goes on without the caller, so that a writer which it seated is parked again.
+    /// Its own. It goes on without the caller so that the writer finishes parking.
     Started,
 }
 
-/// `seats` says that the read can seat a writer.
+/// `seats` says that the read can take or release a writer seat.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Started <==> seats, out is Direct <==> !seats))]
 pub(super) fn course(seats: bool) -> Course {
     if seats { Course::Started } else { Course::Direct }

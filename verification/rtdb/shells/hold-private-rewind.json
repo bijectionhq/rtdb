@@ -164,7 +164,7 @@
         "rust/crates/cell/src/lifecycle/acts/reads.rs"
       ],
       "require": {
-        "a suspension is read after the restore that may have ended it is finished": "pub async fn read\\([\\s\\S]*?LifecycleRead::Head\\s+\\{\\s+db\\s+\\}\\s+\\|\\s+LifecycleRead::Basis\\s+\\{\\s+db\\s+\\}\\s+\\|\\s+LifecycleRead::Suspension\\s+\\{\\s+db\\s+\\}\\s+\\|\\s+LifecycleRead::RestorePoints\\s+\\{\\s+db\\s+\\}\\s+\\|\\s+LifecycleRead::ForkPoint\\s+\\{\\s+db\\s+\\}\\s+\\|\\s+LifecycleRead::ReplayTerminal\\s+\\{\\s+db\\s+\\}\\s+\\|\\s+LifecycleRead::LostErases\\s+\\{\\s+db\\s+\\}\\s+=>\\s+self\\.read_database\\(db,\\s+\\&read\\)\\.await\\?,[\\s\\S]*?async fn read_database\\([\\s\\S]*?head\\s+=>\\s+self\\.read_head\\(db,\\s+reads_w50_step::head\\(\\s+matches!\\(head,\\s+LifecycleRead::Basis\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+matches!\\(head,\\s+LifecycleRead::Suspension\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+\\)\\)\\.await\\?,[\\s\\S]*?async fn read_head\\([\\s\\S]*?match head \\{[\\s\\S]*?Head::SettleSuspension\\s+=>\\s+\\{\\s+self\\.settle_hidden_restore\\(db\\)\\.await\\?;\\s+LifecycleReadAnswer::Suspension\\(self\\.sealed_view\\(db\\)\\.await\\?\\)\\s+\\}"
+        "a suspension is read after the restore that may have ended it is finished": "let manages_seat = matches!\\(read, LifecycleRead::RestorePoints \\{ \\.\\. \\} \\| LifecycleRead::Suspension \\{ \\.\\. \\} \\| LifecycleRead::ReplayRestore \\{ \\.\\. \\}\\);\\s+match reads_w41_step::course\\(manages_seat\\)[\\s\\S]*?pub async fn read\\([\\s\\S]*?LifecycleRead::Head \\{ db \\} \\| LifecycleRead::Suspension \\{ db \\}\\s+\\| LifecycleRead::RestorePoints \\{ db \\} \\| LifecycleRead::ForkPoint \\{ db \\}\\s+\\| LifecycleRead::ReplayTerminal \\{ db \\} \\| LifecycleRead::LostErases \\{ db \\} => self\\.read_database\\(db, &read\\)\\.await\\?,[\\s\\S]*?async fn read_database\\([\\s\\S]*?LifecycleRead::Suspension \\{ \\.\\. \\} => LifecycleReadAnswer::Suspension\\(self\\.sealed_view\\(db\\)\\.await\\?\\),[\\s\\S]*?async fn sealed_view\\(&self, db: Db\\) -> Result<Option<SealedView>> \\{\\s+let tenancy = self\\.residency\\.tenancy\\(db\\);\\s+let _turn = tenancy\\.lock_turn\\(\\)\\.await;\\s+self\\.heads\\.settle_standing_restore\\(db\\)\\.await\\?;\\s+let Some\\(view\\) = self\\.heads\\.head_view\\(db\\)\\.await\\? else \\{ return Ok\\(None\\) \\};"
       }
     },
     {
@@ -204,7 +204,7 @@
         "rust/crates/cell/src/maintenance/executor.rs"
       ],
       "require": {
-        "a due finishes the restore that hides its head before it reads the head": "async\\s+fn\\s+classify_head\\(\\&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<HeadFireState>\\s+\\{\\s+self\\.acts\\.settle_hidden_restore\\(db\\)\\.await\\?;\\s+let\\s+mut\\s+place\\s+=\\s+self\\.acts\\.heads\\(\\)\\.locate\\(db\\)\\.await\\?;"
+        "a due finishes the restore that hides its head before it reads the head": "async fn classify_head\\(&self, db: Db\\) -> Result<HeadFireState> \\{\\s+use std::ops::ControlFlow::\\{Break, Continue\\};\\s+let acts = Arc::clone\\(&self\\.acts\\);\\s+let sampled = self\\.acts\\.started\\(\\)\\.once_it_has_the_turn\\(Arc::clone\\(&self\\.monotonic\\), async move \\{\\s+let tenancy = acts\\.residency\\(\\)\\.tenancy\\(db\\);\\s+let _turn = tenancy\\.lock_turn\\(\\)\\.await;\\s+acts\\.heads\\(\\)\\.settle_standing_restore\\(db\\)\\.await\\?;\\s+let place = acts\\.heads\\(\\)\\.locate\\(db\\)\\.await\\?;\\s+if matches!\\(&place, Some\\(\\(_, Place::Ended \\{ moved: Some\\(_\\) \\}\\)\\)\\) \\{\\s+return Ok\\(Break\\(HeadFireState::EndMoved\\)\\);\\s+\\}\\s+let Some\\(view\\) = acts\\.heads\\(\\)\\.head_view\\(db\\)\\.await\\? else \\{\\s+return Ok\\(Break\\(HeadFireState::OtherEnd\\)\\);\\s+\\};\\s+if view\\.standing\\.is_resuming\\(\\) \\{ return Ok\\(Continue\\(\\(\\)\\)\\); \\}\\s+Ok\\(Break\\(Self::head_state_from_standing\\(&view\\.standing, place\\.as_ref\\(\\)\\.map\\(\\|\\(_, p\\)\\| p\\)\\)\\)\\)\\s+\\}\\)\\.await\\?;"
       }
     },
     {
@@ -220,7 +220,7 @@
         "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
-        "a fork ends a pending restore of its parent before the birth": "let\\s+forked\\s+=\\s+async\\s+\\{\\s+self\\.settle_hidden_restore\\(parent\\)\\.await\\?;\\s+self\\.fork_under_turn\\(parent,"
+        "a fork ends a pending restore of its parent before the birth": "pub async fn fork\\([\\s\\S]*?match self\\.fork_under_turn\\(parent, child, name, cut_position, window\\)\\.await \\{[\\s\\S]*?async fn fork_under_turn\\([^{]*\\{\\s+if !birth_w46_step::distinct_child\\(parent\\.0\\.as_u128\\(\\), child\\.0\\.as_u128\\(\\)\\) \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_cell_registers::errors::FORK, \"A fork requires a distinct child database\"\\)\\);\\s+\\}\\s+(?://[^\\n]*\\s+)*\\{\\s+let tenancy = self\\.residency\\.tenancy\\(parent\\);\\s+let _turn = tenancy\\.lock_turn\\(\\)\\.await;\\s+crate::lifecycle::aside\\(self\\.heads\\.settle_standing_restore\\(parent\\)\\)\\.await\\?;\\s+\\}\\s+let source = self\\.records\\.require_rebuildable\\(&self\\.cell, parent\\)\\.await\\?;[\\s\\S]*?let plan = BirthPlan::Forked \\{ parent: source, cut_position, window \\};\\s+let born = self\\.execute_birth\\(child, plan, named, IdClaim::Again\\)\\.await\\?;"
       }
     },
     {

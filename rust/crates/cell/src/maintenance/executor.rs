@@ -920,21 +920,30 @@ impl NodeDueExecutor {
         }
     }
 
-    /// A Resume that its caller left is finished here, because the standing refuses every other act until it is complete.
-    /// While it cannot be finished, the error gives this due its growing wait.
+    /// Settle a committed restore before sampling the place and standing under the same turn.
+    /// A Resume takes its own turn, so release this one before finishing it.
     async fn classify_head(&self, db: Db) -> Result<HeadFireState> {
-        let mut place = self.acts.heads().locate(db).await?;
-        if matches!(&place, Some((_, Place::Ended { moved: Some(_) }))) {
-            return Ok(HeadFireState::EndMoved);
-        }
-        let Some(mut view) = self.acts.heads().head_view(db).await? else {
-            return Ok(HeadFireState::OtherEnd);
-        };
-        if view.standing.is_resuming() {
-            self.acts.settle_left_resume(db).await?;
-            place = self.acts.heads().locate(db).await?;
-            view = self.acts.heads().head_view(db).await?.ok_or_else(rtdb_log::no_head)?;
-        }
+        use std::ops::ControlFlow::{Break, Continue};
+
+        let acts = Arc::clone(&self.acts);
+        let sampled = self.acts.started().once_it_has_the_turn(Arc::clone(&self.monotonic), async move {
+            let tenancy = acts.residency().tenancy(db);
+            let _turn = tenancy.lock_turn().await;
+            acts.heads().settle_standing_restore(db).await?;
+            let place = acts.heads().locate(db).await?;
+            if matches!(&place, Some((_, Place::Ended { moved: Some(_) }))) {
+                return Ok(Break(HeadFireState::EndMoved));
+            }
+            let Some(view) = acts.heads().head_view(db).await? else {
+                return Ok(Break(HeadFireState::OtherEnd));
+            };
+            if view.standing.is_resuming() { return Ok(Continue(())); }
+            Ok(Break(Self::head_state_from_standing(&view.standing, place.as_ref().map(|(_, p)| p))))
+        }).await?;
+        if let Break(state) = sampled { return Ok(state); }
+        self.acts.settle_left_resume(db).await?;
+        let place = self.acts.heads().locate(db).await?;
+        let view = self.acts.heads().head_view(db).await?.ok_or_else(rtdb_log::no_head)?;
         Ok(Self::head_state_from_standing(&view.standing, place.as_ref().map(|(_, p)| p)))
     }
 

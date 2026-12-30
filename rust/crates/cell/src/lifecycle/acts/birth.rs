@@ -497,6 +497,12 @@ impl LifecycleActs {
         if !birth_w46_step::distinct_child(parent.0.as_u128(), child.0.as_u128()) {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK, "A fork requires a distinct child database"));
         }
+        // Release the parent's turn before taking the child's, even for two forks with reversed ids.
+        {
+            let tenancy = self.residency.tenancy(parent);
+            let _turn = tenancy.lock_turn().await;
+            crate::lifecycle::aside(self.heads.settle_standing_restore(parent)).await?;
+        }
         let source = self.records.require_rebuildable(&self.cell, parent).await?;
         // The child takes its parent's whole audience, so it keeps its parent's statement.
         let (terms, seed) = self.records.birth_terms(&self.cell, parent).await?;
