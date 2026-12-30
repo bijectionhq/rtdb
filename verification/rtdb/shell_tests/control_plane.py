@@ -3077,6 +3077,8 @@ class ControlPlaneShellTests(ShellCase):
              "ended.audience(db, &realm, member), covered)", "rtdb_head_look::told_end::AudienceRead::Admits, covered)"),
             ("an end is read only after the birth admits the caller and its grant covers the kept key",
              "Some(access) => covers(&access.pool, birth_key)?,", "Some(_) => true,"),
+            ("an end is read only after the birth admits the caller and its grant covers the kept key",
+             "if matches!(through, ReadThrough::Domain { .. }) && !covers(&settled.pool, &birth_key)? { return Ok(None); }", ""),
             ("the kept end holds a digest of the birth key and no name", "Members(BTreeSet<[u8; 32]>)", "Members(BTreeSet<TenantSelector>)"),
             ("an end is read only after the birth admits the caller and its grant covers the kept key",
              "if matches!(&through, ReadThrough::Route(pool) if !covers(pool, &birth_key)?) { return Ok(None); }", ""),
