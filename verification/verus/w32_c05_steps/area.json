@@ -105,6 +105,23 @@
         }
       ]
     },
+    "another_installation_names_the_store": {
+      "defect": "Accepts the incarnation of another installation.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "    installation && incarnation\n",
+          "replace": "    incarnation\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "names_store",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w32_c05_journal_is_covered": {
       "defect": "Looks for the receipt of the last decision that a checkpoint covers.",
       "mutate": [
@@ -129,6 +146,23 @@
           "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "    if found { Standing::Held } else { Standing::Excluded }",
           "replace": "    Standing::Held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "decision_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_found_decision_is_excluded": {
+      "defect": "Excludes the decision that was found and holds the missing one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "if found { Standing::Held } else { Standing::Excluded }",
+          "replace": "if found { Standing::Excluded } else { Standing::Held }"
         }
       ],
       "expect": [
@@ -241,6 +275,23 @@
         }
       ]
     },
+    "a_narrow_limit_leaves_no_room": {
+      "defect": "Leaves no room for a byte under a limit of one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "if limit > 1 { limit - 1 } else { 1 }",
+          "replace": "if limit > 1 { limit - 1 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "chunk_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w32_c05_local_log_record_count": {
       "defect": "Drops the record for an empty decision.",
       "mutate": [
@@ -248,6 +299,23 @@
           "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "if chunks == 0 { 1 } else { chunks }",
           "replace": "chunks"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "record_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_decision_has_no_record": {
+      "defect": "Writes no record for a decision without chunks.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "if chunks == 0 { 1 } else { chunks }",
+          "replace": "if chunks == 0 { 0 } else { chunks }"
         }
       ],
       "expect": [
@@ -360,6 +428,23 @@
         }
       ]
     },
+    "every_digest_has_the_first_slot": {
+      "defect": "Reads the first slot for each position.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "Some(at - through - 1)",
+          "replace": "Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "digest_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w32_c05_local_log_append_action": {
       "defect": "Accepts a conflicting digest as a retry.",
       "mutate": [
@@ -401,6 +486,23 @@
           "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "if previous == u64::MAX { None }",
           "replace": "if previous == u64::MAX { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ordinal_follows_itself": {
+      "defect": "Repeats the ordinal instead of advancing.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "Some(previous + 1)",
+          "replace": "Some(previous)"
         }
       ],
       "expect": [
@@ -462,6 +564,23 @@
         }
       ]
     },
+    "coverage_is_counted_backwards": {
+      "defect": "Subtracts the installed cut from the previous one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "installed.saturating_sub(previous)",
+          "replace": "previous.saturating_sub(installed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "newly_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w32_c05_local_log_retired_digests": {
       "defect": "Retires all receipts after a partial checkpoint.",
       "mutate": [
@@ -469,6 +588,23 @@
           "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "if covered < held { covered } else { held }",
           "replace": "held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "retired_digests",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "more_digests_are_retired_than_held": {
+      "defect": "Retires digests that are not held.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "if covered < held { covered } else { held }",
+          "replace": "covered"
         }
       ],
       "expect": [

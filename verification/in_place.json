@@ -152634,6 +152634,13 @@
           "replace": "identity.is_some()",
           "defect": "Accept a live handle to a different settings allocation."
         },
+        "a_collected_handle_still_matches": {
+          "function": "rtdb_session::session::state::transaction_step::settings_match",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "matches!(identity, Some(true))",
+          "replace": "!matches!(identity, Some(false))",
+          "defect": "Accept a handle whose settings allocation is gone."
+        },
         "session_buffer_entry_defect": {
           "function": "rtdb_session::session::state::transaction_step::buffer_entry",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -152648,6 +152655,13 @@
           "replace": "Some(value) => out != value,\n        None => call_ensures(default_value, (), out),",
           "defect": "Claim that an explicit override is replaced."
         },
+        "an_explicit_override_is_ignored": {
+          "function": "rtdb_session::session::state::transaction_step::session_default",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(value) => value,\n        None => default_value(),",
+          "replace": "Some(_) => default_value(),\n        None => default_value(),",
+          "defect": "Use the default in place of a supplied value."
+        },
         "session_renewed_work_defect": {
           "function": "rtdb_session::session::state::transaction_step::renewed_work",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -152655,12 +152669,26 @@
           "replace": "if cancelled { let _ = child(); None } else { None }",
           "defect": "Discard the replacement token after cancellation."
         },
+        "a_live_token_is_replaced": {
+          "function": "rtdb_session::session::state::transaction_step::renewed_work",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "if cancelled { Some(child()) } else { None }",
+          "replace": "if cancelled { None } else { Some(child()) }",
+          "defect": "Replace a live token and keep a cancelled one."
+        },
         "session_restore_progress_defect": {
           "function": "rtdb_session::session::state::transaction_step::restore_progress",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
           "find": "if empty { Ok(()) } else { authorize() }",
           "replace": "if empty { Ok(()) } else { let _ = authorize(); Ok(()) }",
           "defect": "Ignore a refusal to import progress."
+        },
+        "an_empty_image_needs_authority": {
+          "function": "rtdb_session::session::state::transaction_step::restore_progress",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "if empty { Ok(()) } else { authorize() }",
+          "replace": "if empty { authorize() } else { Ok(()) }",
+          "defect": "Ask for authority where the image carries no progress, and import progress without it."
         },
         "session_grant_check_defect": {
           "function": "rtdb_session::admission::admission_step::grant_check",
@@ -152752,6 +152780,13 @@
           "find": "FailedBy::Snapshot => snapshot(),",
           "replace": "FailedBy::Snapshot => statement(),",
           "defect": "Report snapshot loss as a statement failure."
+        },
+        "a_failed_statement_blames_the_snapshot": {
+          "function": "rtdb_session::session::state::transaction_step::failure_reason",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "FailedBy::Statement => statement(),",
+          "replace": "FailedBy::Statement => snapshot(),",
+          "defect": "Give the reason of an overtaken snapshot for a failed statement."
         },
         "session_decided_settings_defect": {
           "function": "rtdb_session::session::state::transaction_step::decided_settings",
@@ -152907,6 +152942,13 @@
           "replace": "if same { Vec::new() } else { Vec::new() }",
           "defect": "Suppress changes even when the settings differ."
         },
+        "unchanged_settings_are_compared": {
+          "function": "rtdb_session::session::state::transaction_step::settings_delta",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "if same { Vec::new() } else { diff() }",
+          "replace": "if same { diff() } else { Vec::new() }",
+          "defect": "Compare unchanged settings and drop the difference of changed ones."
+        },
         "session_page_capability_defect": {
           "function": "rtdb_session::admission::admission_step::page_capability",
           "file": "rust/crates/session/src/admission/admission_step.rs",
@@ -153004,6 +153046,13 @@
             "find": "match original_error(error, elapsed) {",
             "replace": "match original_error(error, false) {",
             "defect": "Keep the original cancellation even when the timeout owns it."
+          },
+          "an_unexpired_error_becomes_a_timeout": {
+            "function": "rtdb_session::statement_time::settlement::retold_error",
+            "file": "rust/crates/session/src/statement_time/settlement.rs",
+            "find": "Some(original) => original,\n        None => timeout(),",
+            "replace": "Some(_) => timeout(),\n        None => timeout(),",
+            "defect": "Report a timeout for an error before the deadline."
           },
         "session_opening_phase": {
           "function": "rtdb_session::session::state::transaction_step::opening_phase",
@@ -171876,12 +171925,26 @@
           "replace": "(0, suffix_length(prefix_inclusive_count(size, rank), 1))",
           "defect": "Keep the penultimate lower row after two back draws."
         },
+        "the_lower_rest_loses_its_boundary_row": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_lower_rest",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(0, suffix_length(prefix_inclusive_count(size, rank), 2))",
+          "replace": "(0, suffix_length(rank, 2))",
+          "defect": "Leave the row at the split out of the lower page."
+        },
         "keyed_oracle_prefix_upper_rest_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_upper_rest",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "sparse_bounds(start, size, true)",
           "replace": "sparse_bounds(start, size, false)",
           "defect": "Drop the upper minimum instead of the maximum."
+        },
+        "the_upper_rest_repeats_the_boundary_row": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_upper_rest",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let start = prefix_inclusive_count(size, rank);\n    sparse_bounds(start, size, true)",
+          "replace": "let start = rank;\n    sparse_bounds(start, size, true)",
+          "defect": "Start the upper page at the row that the lower page holds."
         },
         "keyed_oracle_prefix_rest_first_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_first",
@@ -171890,12 +171953,26 @@
           "replace": "if rest.0 <= rest.1 { prefix_ranked(left, right, rest.0) }",
           "defect": "Read a first row from an empty interval."
         },
+        "the_first_row_is_the_last": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_first",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if rest.0 < rest.1 { prefix_ranked(left, right, rest.0) }",
+          "replace": "if rest.0 < rest.1 { prefix_ranked(left, right, rest.1 - 1) }",
+          "defect": "Read the last row of the interval as its first."
+        },
         "keyed_oracle_prefix_rest_last_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_last",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "prefix_ranked(left, right, rest.1 - 1)",
           "replace": "prefix_ranked(left, right, rest.1)",
           "defect": "Read the exclusive end as the last row."
+        },
+        "the_last_row_is_the_first": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_last",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_ranked(left, right, rest.1 - 1)",
+          "replace": "prefix_ranked(left, right, rest.0)",
+          "defect": "Read the first row of the interval as its last."
         },
         "keyed_oracle_prefix_rest_span_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_span",
@@ -171904,12 +171981,26 @@
           "replace": "sparse_span(rest.0, rest.1, size, count) && sparse_hint(size, hint)",
           "defect": "Check the hint against the entire scan."
         },
+        "a_rest_is_bounded_by_its_own_count": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_span",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "sparse_span(rest.0, rest.1, size, count) && sparse_hint(count, hint)",
+          "replace": "sparse_span(rest.0, rest.1, count, count) && sparse_hint(count, hint)",
+          "defect": "Bound the end of the interval by its length instead of the size of the scan."
+        },
         "keyed_oracle_prefix_rest_edges_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_edges",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "last == prefix_rest_last(left, right, rest)",
           "replace": "last == prefix_rest_first(left, right, rest)",
           "defect": "Accept the first row as the last across multiple ranks."
+        },
+        "the_first_edge_is_compared_with_the_last": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_edges",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "first == prefix_rest_first(left, right, rest)",
+          "replace": "first == prefix_rest_last(left, right, rest)",
+          "defect": "Accept the last row as the first across multiple ranks."
         },
         "keyed_oracle_prefix_rest_left_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_left",
@@ -171918,12 +172009,26 @@
           "replace": "suffix_length(end, 0)",
           "defect": "Include discarded ranks below the left interval."
         },
+        "the_left_count_passes_the_split": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_left",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let end = if rest.1 < split { rest.1 } else { split };",
+          "replace": "let end = if rest.1 < split { split } else { rest.1 };",
+          "defect": "Count rows above the split as rows of the left page."
+        },
         "keyed_oracle_prefix_rest_right_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_right",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "suffix_length(rest.1, start)",
           "replace": "suffix_length(start, rest.1)",
           "defect": "Reverse the right interval when counting surviving ranks."
+        },
+        "the_right_count_starts_too_low": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_right",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let start = if rest.0 > split { rest.0 } else { split };",
+          "replace": "let start = if rest.0 > split { split } else { rest.0 };",
+          "defect": "Count from the lower of the split and the start of the interval."
         },
         "keyed_oracle_prefix_rest_counts_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_counts",
@@ -171932,12 +172037,26 @@
           "replace": "upper == prefix_rest_left(split, rest)",
           "defect": "Use the left count for both tags."
         },
+        "the_right_count_serves_both_tags": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_counts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "lower == prefix_rest_left(split, rest)",
+          "replace": "lower == prefix_rest_right(split, rest)",
+          "defect": "Use the right count for both tags."
+        },
         "keyed_oracle_prefix_rest_front_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_front",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "draws == (first, if count >= 2 { last } else { None })",
           "replace": "draws == (first, if count >= 1 { last } else { None })",
           "defect": "Return the singleton again on a back draw."
+        },
+        "a_back_draw_repeats_the_first_row": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_front",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "draws == (first, if count >= 2 { last } else { None })",
+          "replace": "draws == (first, if count >= 2 { first } else { None })",
+          "defect": "Expect the first row again from the opposite end."
         },
         "keyed_oracle_prefix_rest_back_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_back",
@@ -171946,12 +172065,26 @@
           "replace": "draws == (last, if count >= 1 { first } else { None })",
           "defect": "Return the singleton again on a front draw."
         },
+        "a_front_draw_repeats_the_last_row": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_back",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "draws == (last, if count >= 2 { first } else { None })",
+          "replace": "draws == (last, if count >= 2 { last } else { None })",
+          "defect": "Expect the last row again from the opposite end."
+        },
         "keyed_oracle_prefix_rest_middle_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_middle",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "front == suffix_length(count, 2) && back == front",
           "replace": "front == suffix_length(count, 1) && back == front",
           "defect": "Charge only one of the two opposite draws."
+        },
+        "the_back_middle_may_be_short": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_rest_middle",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "front == suffix_length(count, 2) && back == front",
+          "replace": "front == suffix_length(count, 2) && back <= front",
+          "defect": "Accept a backward walk that lost rows."
         },
         "keyed_oracle_prefix_after_max_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_after_max",

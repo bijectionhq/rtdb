@@ -122,6 +122,23 @@
         }
       ]
     },
+    "an_image_tip_ignores_a_later_slot": {
+      "defect": "Accepts an earlier part of the image as its tip.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    sequence == expected && ordinal == slot\n",
+          "replace": "    sequence == expected && ordinal <= slot\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "image_tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_matches_cut": {
       "defect": "Installs registers from a different database.",
       "mutate": [
@@ -129,6 +146,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "    same_database && at == expected",
           "replace": "    at == expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "matches_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_cut_matches": {
+      "defect": "Accepts a cut before the expected one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    same_database && at == expected\n",
+          "replace": "    same_database && at <= expected\n"
         }
       ],
       "expect": [
@@ -496,6 +530,23 @@
         }
       ]
     },
+    "a_hidden_transition_is_allowed": {
+      "defect": "Shows a transition of a row that is not visible.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    same && visible && !masked && (ordinal == 0 || at != start)",
+          "replace": "    same && !masked && (ordinal == 0 || at != start)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "transition_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_project_touch": {
       "defect": "Discloses a withheld touch.",
       "mutate": [
@@ -513,6 +564,23 @@
         }
       ]
     },
+    "a_touch_needs_no_schema": {
+      "defect": "Projects a touch whose schema is needed and not defined.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "(!needs_schema || defined)",
+          "replace": "(needs_schema || defined)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "project_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_named_touch": {
       "defect": "Treats a schema change as a row address.",
       "mutate": [
@@ -520,6 +588,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "    !empty && !schema",
           "replace": "    !empty"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "named_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_touch_is_named": {
+      "defect": "Names a touch without rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    !empty && !schema\n",
+          "replace": "    !schema\n"
         }
       ],
       "expect": [
@@ -581,6 +666,23 @@
         }
       ]
     },
+    "a_receipt_repeats_the_last_index": {
+      "defect": "Gives the next receipt of a group the index of the one before.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if continues_group(previous, at) { count.checked_add(1) }",
+          "replace": "if continues_group(previous, at) { Some(count) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "receipt_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_publication": {
       "defect": "A held tip different from the proposed tip installs the tentative fold.",
       "mutate": [
@@ -622,6 +724,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "    prior_matches && kind_matches\n",
           "replace": "    prior_matches || kind_matches\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "replay_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replay_ignores_the_kind": {
+      "defect": "Follows a record of another kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    prior_matches && kind_matches\n",
+          "replace": "    prior_matches\n"
         }
       ],
       "expect": [
@@ -717,6 +836,23 @@
         }
       ]
     },
+    "a_floor_falls_below_the_retained_one": {
+      "defect": "Takes the lower of the two floors.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if at < retained { retained } else { at }",
+          "replace": "if at < retained { at } else { retained }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "floor_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_expiry_candidate": {
       "defect": "An index entry with a later visible version is swept.",
       "mutate": [
@@ -724,6 +860,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "    unread || exact && all_ended\n",
           "replace": "    unread || exact\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "expiry_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_unit_is_no_candidate": {
+      "defect": "Passes over a unit whose expiry was not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    unread || exact && all_ended\n",
+          "replace": "    exact && all_ended\n"
         }
       ],
       "expect": [
@@ -870,6 +1023,23 @@
         }
       ]
     },
+    "a_sweep_forgets_the_memory_limit": {
+      "defect": "Keeps the size of a sweep that ran out of memory.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "request || memory || record\n}",
+          "replace": "request || record\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "sweeps_fewer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_fewer_rows_divides_one": {
       "defect": "A sweep of one row goes on with none.",
       "mutate": [
@@ -887,6 +1057,23 @@
         }
       ]
     },
+    "a_sweep_gives_up_one_row": {
+      "defect": "Lowers the row count by one instead of by half.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if rows > 1 { Some(rows / 2) }",
+          "replace": "if rows > 1 { Some(rows - 1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "fewer_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_full_page_complete": {
       "defect": "Treat a full page of due entries as proof that no more entries are due.",
       "mutate": [
@@ -894,6 +1081,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "due_count != page_size",
           "replace": "due_count <= page_size"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "whole_due_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_page_is_whole": {
+      "defect": "Takes a full page for the whole of what is due.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "due_count != page_size",
+          "replace": "due_count >= page_size"
         }
       ],
       "expect": [
@@ -1006,6 +1210,23 @@
         }
       ]
     },
+    "a_notice_below_the_head_is_at_it": {
+      "defect": "Takes a record above the head for the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    head == recorded\n",
+          "replace": "    head <= recorded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "at_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_forget_units": {
       "defect": "Drops a closed unit when its erase falls below the floor.",
       "mutate": [
@@ -1074,6 +1295,23 @@
         }
       ]
     },
+    "a_defined_section_has_no_generation": {
+      "defect": "Forgets the generation of a defined section.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(generation) => generation, None => 0",
+          "replace": "Some(_) => 0, None => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "section_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_needs_sections": {
       "defect": "Skips repair when exactly one section is missing.",
       "mutate": [
@@ -1108,6 +1346,23 @@
         }
       ]
     },
+    "an_activation_needs_both_reasons": {
+      "defect": "Leaves a pending activation until its definition changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    redefined || pending\n",
+          "replace": "    redefined && pending\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "activation_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_activation_stage": {
       "defect": "Skips the final staged index of a table.",
       "mutate": [
@@ -1115,6 +1370,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "if stages.is_empty() { None }",
           "replace": "if stages.len() <= 1 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "activation_stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_activation_starts_at_its_last_stage": {
+      "defect": "Starts with the last stage instead of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(&stages[0])",
+          "replace": "Some(&stages[stages.len() - 1])"
         }
       ],
       "expect": [
@@ -1159,6 +1431,23 @@
         }
       ]
     },
+    "every_recorded_definition_changed": {
+      "defect": "Reports a change for a definition that is not at the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "match last { Some(at) => at_head(at, head), None => false }",
+          "replace": "match last { Some(_) => true, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "definition_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_table_check_version": {
       "defect": "Checks the head even for an explicit historical version.",
       "mutate": [
@@ -1166,6 +1455,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "match requested { Some(version) => version, None => head }",
           "replace": "match requested { Some(_) => head, None => head }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "table_check_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_table_without_a_version_is_checked_at_zero": {
+      "defect": "Checks a table at version zero where none was requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "match requested { Some(version) => version, None => head }",
+          "replace": "match requested { Some(version) => version, None => 0 }"
         }
       ],
       "expect": [
@@ -1193,6 +1499,23 @@
         }
       ]
     },
+    "a_put_loses_its_column": {
+      "defect": "Reads the column only from an event that is no put.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if is_put { column } else { None }",
+          "replace": "if is_put { None } else { column }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "put_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_index_candidate": {
       "defect": "Preserves stale entries exactly at the retained floor.",
       "mutate": [
@@ -1200,6 +1523,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "if advances(at, floor) { None } else { reached }",
           "replace": "if at >= floor { None } else { reached }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "index_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_a_stale_entry_is_a_candidate": {
+      "defect": "Keeps the entry above the floor and drops the one at it.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if advances(at, floor) { None } else { reached }",
+          "replace": "if advances(at, floor) { reached } else { None }"
         }
       ],
       "expect": [
@@ -1227,6 +1567,23 @@
         }
       ]
     },
+    "an_entry_is_filed_among_the_keys": {
+      "defect": "Files an entry without a row key among the keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(key) => (keys, key), None => (places, entry)",
+          "replace": "Some(key) => (keys, key), None => (keys, entry)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "index_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_omit_index_entry": {
       "defect": "Drops a checkpoint event without a binary put identifier as if its target were gone.",
       "mutate": [
@@ -1234,6 +1591,23 @@
           "file": "rust/crates/embedded/src/fold_step.rs",
           "find": "matches!(survives, Some(false))",
           "replace": "!matches!(survives, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "omit_index_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_surviving_entry_is_omitted": {
+      "defect": "Omits an entry that survives.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "matches!(survives, Some(false))",
+          "replace": "matches!(survives, Some(_))"
         }
       ],
       "expect": [

@@ -14770,6 +14770,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   So each edit goes to a function with a single control in `in_place.json`, and breaks another arm, argument or clause of its contract. No register holds an edit with the same result.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 6 crates.
+- **test(controls): 49 planted errors, over 49 functions of `session`, `storage-encoding` and `embedded` (2026-12-30, by reading).** Each contracted function with a verified body already has a control, here or in an area.
+  So each edit breaks another arm, argument or clause of a contract that had few controls: 19 edits in `in_place.json`, 22 in the area `embedded_fold` and 8 in the area `w32_c05_steps`. No register holds an edit with the same result.
+  A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure and its category is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `session` and `storage-encoding`, and the controls of the areas `embedded_fold` and `w32_c05_steps`.
 - **fix(preflight): the law of `hold-private-rewind` on a restore that stays unfinished goes with the due of a restore (2026-12-30, by reading).** `78767b8ebc` removed that due, the mark that it settled and the metric `rtdb_restore_unfinished_total`. `spec/history.allium` says that no restore is pending across a stop of its writer and that no due of its own waits for it. `SHELL-LAWS.md` names what holds the rest.
   The alert `RtdbRestoreUnfinished`, its row in `contracts/telemetry.json`, its runbook and the CLI help on it are gone too, since nothing could raise it. Nothing was compiled, tested or proved, and no gate ran.
   Not changed: the CLI help on `declare_loss` still speaks of a pending restore that lost its keepers and of a restore due.
