@@ -678,7 +678,7 @@ class ReadShellTests(ShellCase):
             self.check_forbidden_replacements(
                 shell, "an unopened head gives serving its registers and definitions alone", original, (replacement,))
         self.check_forbidden_replacements(
-            shell, "only serving reads the registers of an unopened head",
+            shell, "only serving and feed readers read the registers of an unopened head",
             "        let read = read_capture::admit(&admission.mask(&head), storage, at).await?;",
             ("        let read = read_capture::admit(head.registers(), storage, at).await?;",))
         self.check_forbidden_replacements(
@@ -1219,7 +1219,7 @@ class ReadShellTests(ShellCase):
     def test_rtdb_v1_query_cannot_open_its_view_inside_the_response_stream(self):
         self.check_rejected_replacements(
             "view-cache", "an rtdb.v1 query finishes opening its first batch before constructing the response stream",
-            "let (mut opened, first) = self.open_first_batch(&call, request).await",
+            "let (mut opened, first) = time.run_retold_with(retold_status, self.open_first_batch(&call, request)).await",
             ("let (mut opened, first) = self.open_v1_query(&call, request).await.map(|opened| (opened, None))",),
         )
         self.check_rejected_replacements(
@@ -1430,7 +1430,7 @@ class ReadShellTests(ShellCase):
             ("snapshot evidence opens the exact answered cut and refuses an inherited prefix or an extended frame",
              "inherited_through: Some(through.0)", "inherited_through: None"),
             ("snapshot evidence opens the exact answered cut and refuses an inherited prefix or an extended frame",
-             "if exact.frame.opening.header.requires_extension()", "if false"),
+             "if requires_certificate(&packet, cut)?", "if false"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
              "beyond_terminal(request.after, request.through, terminal)",
              "beyond_terminal(request.after, None, terminal)"),
@@ -2347,10 +2347,10 @@ class ReadShellTests(ShellCase):
             ("a row has no value for a column that the batch lacks",
              "Err(_) => None,", ("Err(_) => Some(filled(page, true)),",)),
             ("a page is filtered in columns by the verified evaluator",
-             "Some(masked(&Page { batch, def }, filter, true))", ("Some(Ok(BooleanBuffer::new_set(batch.num_rows())))",)),
+             "masked(&Page { batch, def }, filter, true)", ("Ok(BooleanBuffer::new_set(batch.num_rows()))",)),
             ("a primary page counts the rows of the verified mask",
-             "masked(&Page { batch, def: &self.defined.def }, filter, true)",
-             ("masked(&Page { batch, def: &self.defined.def }, filter, false)",)),
+             "evaluate_filter_mask_raw(batch, &self.defined.def, filter)",
+             ("Ok(BooleanBuffer::new_set(batch.num_rows()))",)),
         ):
             self.check_rejected_replacements("row-filter", law, original, mutants)
 

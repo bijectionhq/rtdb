@@ -609,9 +609,9 @@ class WriterShellTests(ShellCase):
             ("the writer installs the expiry deadline and retry pause from one decision",
              "owner_step::arm(self.next, self.retry_at, deadline)", "owner_step::arm(self.next, None, deadline)"),
             ('an expiry page checks the exact row end before nominating the row',
-             '.is_some_and(|ends| nominates(ends, entry.at_micros))', '.is_some_and(|ends| nominates(ends, 0))'),
+             '.map(|ends| nominates(ends, entry.at_micros))', '.map(|ends| nominates(ends, 0))'),
             ('an expiry page checks the exact row end before nominating the row',
-             '.filter(|entry| shown.get(&entry.row.row_key)', '.filter(|entry| !shown.contains_key(&entry.row.row_key) || shown.get(&entry.row.row_key)'),
+             'expiry_entries_step::nominated(nomination)', 'nomination.unwrap_or(true)'),
             ('an expiry page checks the exact row end before nominating the row',
              'entries_in_window(&rows, named_rows(&keys)?, &in_window)', 'entries_in_window(&rows, named_rows(&keys)?, |_| true)'),
         ):
@@ -2412,7 +2412,7 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
         for original, mutant in (
-            ("self.leave.room(self.db_log.ready()).await", "{ self.db_log.ready().await; Ok(()) }"),
+            ("let mut batch = self.prepare(writes).await?;", "{ self.db_log.ready().await; Ok(()) }"),
         ):
             self.check_forbidden_replacements(
                 "group-commit", "the writer waits for room only through its leave signal", original, (mutant,))
@@ -2810,7 +2810,7 @@ class WriterShellTests(ShellCase):
              "issuer, rtdb_unit_store::ending::EndMark::Erases).await.unwrap_or(true)"),
             (coverage, "for issuer in chain {", "for issuer in chain.into_iter().take(1) {"),
             (coverage, "let ran = self.dispatch_erase_job(issuer, root, arming, job).await;", "let ran = Ok(());"),
-            (coverage, "Job::RunHere => self.run_here(issuer).await,", "Job::RunHere => Ok(()),"),
+            (coverage, "Job::RunHere => match self.run_here(issuer).await {", "Job::RunHere => match Ok(()) {"),
             (coverage, "settled &= cover_step::is_settled(job, ran.is_ok());",
              "settled = cover_step::is_settled(job, ran.is_ok());"),
             ("at N = 1 today's cut masks its upload under the ledgers it read and holds their mark",
@@ -3509,10 +3509,10 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_a_placed_claim_cannot_skip_exact_validation(self):
-        check = "Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time, visibility, written),"
+        check = "Guard::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time, visibility, written),"
         self.check_rejected_replacements(
             "funded-clock-range", "the placed writer validates a session read at its exact claim",
-            check, ("Self::Unchanged(_) => Ok(true),",),
+            check, ("Guard::Unchanged(_) => Ok(true),",),
         )
 
     def test_unchanged_index_range_keeps_half_open_bounds(self):
@@ -3809,7 +3809,7 @@ class WriterShellTests(ShellCase):
              "rtdb_value::errors::FORMAT_UNSUPPORTED, \"Placed catalog references require placed schema admission\"",
              ("crate::errors::CORRUPT_PAGE, \"Placed catalog references require placed schema admission\"",)),
             ("checkpoint opening refuses retired families before using the composed Home interpreter",
-             "if crate::catalog::placed(admitted.schemas()) { return Err(retired_layout()); }",
+             "if crate::catalog_image::placed(admitted.schemas()) { return Err(retired_layout()); }",
              ("if false { return Err(retired_layout()); }",)),
             ("checkpoint opening refuses retired families before using the composed Home interpreter",
              "let mut head = extension.open(&snapshots, inventory, frontier)?;",
@@ -5374,7 +5374,7 @@ class WriterShellTests(ShellCase):
             ("A turn has ended at its lapse or under a later restore",
              "!standing::stands(*sequence, turn.lapse, now, incarnation)).map(", "turn.lapse <= now.0).map("),
             ("A head checkpoint opens past every lapsed turn",
-             "}?;\n        self.database.record_lapsed_turns(writer_epoch).await", "}"),
+             "self.database.record_lapsed_turns(writer_epoch).await?;\n        self.stand_on_a_proof(writer_epoch).await", "self.stand_on_a_proof(writer_epoch).await"),
             ("A quiet writer replaces a root that holds a lapsed turn",
              "if flushed.is_none() && self.database.root_holds_lapsed_turn()? {", "if false {"),
             ("checkpointed redemptions restore the recorded lease and an end removes its named turn",
@@ -5455,7 +5455,7 @@ class WriterShellTests(ShellCase):
             ("a new root passes a page name whose unit no key opens",
              "refusal.code.is(&rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT)", "false"),
             ("a new root passes a page name whose unit no key opens",
-             "Err(error) if store.holds_another_unit(&key, &error).await? =>", "Err(error) if false =>"),
+             "Err(error) if may_skip_name(RootWrite::Published, &error) => Ok(None),", "Err(error) => Ok(None),"),
             ("Every root is read back before a page of it is stored",
              "    catalog.require_openable()?;\n    let mut candidate", "    let mut candidate"),
             ("Every root is read back before a page of it is stored",

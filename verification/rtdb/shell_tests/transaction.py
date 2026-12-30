@@ -384,9 +384,9 @@ class TransactionShellTests(ShellCase):
              ('Self::checked_end(0, coordinate).map_err(|error| error.with_context("coordinate", coordinate.into()))',
               'Self::checked_end(place, coordinate).map_err(|error| error.with_context("coordinate", place.into()))')),
             ("a decoded hash window goes through the same range constructor",
-             'Self::new(start, end).ok_or("The hash range is outside the placement coordinate")',
-             ('Self::new(0, end).ok_or("The hash range is outside the placement coordinate")',
-              'Self::new(start, PLACE_CELLS).ok_or("The hash range is outside the placement coordinate")')),
+             'match Self::new(bounds.0, bounds.1) {',
+             ('match Self::new(0, bounds.1) {',
+              'match Self::new(bounds.0, PLACE_CELLS) {')),
             ("a typed row's cell is its place and its coordinate, from the one placer (SHARD-v2 R57 §1)",
              "Place::At(_) => Cell::in_place(place, keys.row_coordinate(table, key)),",
              ("Place::At(_) => Cell::in_place(place, 0),", "Place::At(_) => Cell::in_place(place, keys.row_coordinate(table, b\"\")),")),
@@ -2144,8 +2144,8 @@ class TransactionShellTests(ShellCase):
              "self.index_overlays(key).all(|section| section.is_some())",
              ("self.index_overlays(key).any(|section| section.is_some())", "true")),
             ("a coverage read is answered from the signed sections at the cut, files and live segments",
-             "crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())",
-             ("crate::index::SectionCoverage { held: 1, missing: 0, owners: 1 }",)),
+             "crate::persisted::section_read::section_coverage(&reader.snapshot, &section, at.basis.position())",
+             ("crate::persisted::section_read::SectionCoverage { held: 1, missing: 0, owners: 1 }",)),
             ("a write to the table touches its coverage read",
              "if written.iter().any(|write| write.meets_table(table)) {\n                touched.insert(ReadKey::Coverage",
              ("if false {\n                touched.insert(ReadKey::Coverage",)),
@@ -2239,8 +2239,8 @@ class TransactionShellTests(ShellCase):
              ("resident = head.clone();",)),
             ('if !head.unresident([table]).is_empty() {\n            return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',
              ('if false {\n            return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',)),
-            ("crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())",
-             ("crate::index::section_coverage(&reader.snapshot, &section, head.cut().basis.position())",)),
+            ("crate::persisted::section_read::section_coverage(&reader.snapshot, &section, at.basis.position())",
+             ("crate::persisted::section_read::section_coverage(&reader.snapshot, &section, head.cut().basis.position())",)),
         ):
             self.check_rejected_replacements(
                 shell, "section coverage is read at the prefetched decision basis with the catalog resident",
@@ -3065,7 +3065,7 @@ class TransactionShellTests(ShellCase):
              "if follow != Names::Birth {",
              "if follow == Names::Birth {"),
             ("checkpoint retirement compares the old and new staging graphs",
-             "into.retired.extend(old.difference(&new).cloned());", ""),
+             "into.retired.extend(old.difference(&new).cloned());\n    into.added.extend(new.difference(&old).cloned());", "into.added.extend(new.difference(&old).cloned());"),
             ("the staging keyring publishes before ordering the root edit",
              "pages.finish().await?;\n            self.commit_staging_root(",
              "self.commit_staging_root("),
@@ -4087,8 +4087,8 @@ class TransactionShellTests(ShellCase):
     def test_native_decisions_refuse_unreadable_versions(self):
         for law, original, replacement in (
             ("a native point guard checks version visibility before deciding",
-             "require_version(visibility, version)?;\n                }",
-             "let _ = version;\n                }"),
+             "require_version(visibility, version)?;\n            }",
+             "let _ = version;\n            }"),
             ("an OCC conflict checks visibility before judging changes in the history",
              "require_version(visibility, version)?;\n        }",
              "let _ = version;\n        }"),
@@ -4206,8 +4206,8 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("held-copy-subject-erase", law, original, mutants)
         for original, mutant in (
-            ("persisted::seek_ranges(head.fold(), &self.0, table, head.selected(), seeks,", "persisted::seek_ranges(head.fold(), &self.0, table, cut, seeks,"),
-            ("persisted::seek_row_window(head.fold(), &self.0, table, head.selected(), range,", "persisted::seek_row_window(head, &self.0, table, head.cut(), range,"),
+            ("persisted::seek_ranges(head.fold(), self.engine_files(), table, head.selected(), seeks,", "persisted::seek_ranges(head.fold(), self.engine_files(), table, cut, seeks,"),
+            ("persisted::seek_row_window(head.fold(), self.engine_files(), table, head.selected(), range,", "persisted::seek_row_window(head, self.engine_files(), table, head.cut(), range,"),
         ):
             self.check_forbidden_replacements("held-copy-subject-erase", "rows of an older cut read past the head of a read", original, (mutant,))
         for law, original, mutant in (

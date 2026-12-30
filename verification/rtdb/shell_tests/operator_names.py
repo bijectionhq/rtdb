@@ -21,7 +21,7 @@ class OperatorAdmissionTests(ShellCase):
             ("account admission preserves leading zeroes or returns the account refusal",
              "Ok(Self(account.to_owned()))", "Ok(Self(account.trim_start_matches('0').to_owned()))"),
             ("account conversion forwards the entire input",
-             "Self::parse(&account)", "Self::parse(account.trim())"),
+             "Self::parse(account.as_str())", "Self::parse(account.trim())"),
             ("revision admission counts the full prefix of the distinct set and keeps exactly that set",
              "revisions.into_iter().collect()", "revisions.into_iter().take(MAX_REVISIONS).collect()"),
             ("revision admission counts the full prefix of the distinct set and keeps exactly that set",

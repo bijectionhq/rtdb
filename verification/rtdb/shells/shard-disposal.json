@@ -5,7 +5,7 @@
         "rust/crates/erasure/src/domain_collection.rs"
       ],
       "require": {
-        "the cell disposes of an ended shard database as of any ended database, and reports Gone only for a gone one (SHARD-v2 R1)": "async\\s+fn\\s+dispose_ended\\([\\s\\S]*?match\\s+self\\.reach\\.dispose\\(&self\\.erasure_for\\(floor\\),\\s+pool,\\s+ended\\)\\.await\\?\\s+\\{\\s+DisposalStep::Gone\\s+=>\\s+DisposalProgress::Gone,\\s+DisposalStep::Deferred\\s+\\|\\s+DisposalStep::Remaining\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+DisposalProgress::Pending,"
+        "the cell disposes of an ended shard database as of any ended database, and reports Gone only for a gone one (SHARD-v2 R1)": "async fn dispose_ended\\(&self, floor: &Arc<dyn DomainFloor>, log: &Arc<dyn RtdbLog>, ended: EndedDatabase\\) -> Result<DisposalProgress> \\{\\s*Ok\\(match self\\.reach\\.dispose\\(&self\\.erasure_for\\(floor\\), log, ended\\)\\.await\\? \\{\\s*DisposalStep::Gone => DisposalProgress::Gone,\\s*DisposalStep::Deferred \\| DisposalStep::Remaining \\{ \\.\\. \\} => DisposalProgress::Pending,"
       }
     },
     {

@@ -77,20 +77,20 @@ class NativeDecisions(ShellCase):
              "error.code == crate::errors::UNKNOWN_TRANSACTION, error.prior_use_unknown()",
              "error.kind == crate::errors::UNKNOWN_TRANSACTION.kind, false"),
             ("current and anchored receipt reads propagate refresh failure before looking up the key",
-             "let current = self.database.refresh_receipts().await.map_err(Anomaly::with_prior_use_unknown)?;\n        let receipt = self.database.write_view().current_tx_status",
-             "let current = self.database.refresh().await?;\n        let receipt = self.database.write_view().current_tx_status"),
+             "let current = self.database.refresh_receipts().await.map_err(Anomaly::with_prior_use_unknown)?;\n        let answer = self.database.write_view().current_tx_status",
+             "let current = self.database.refresh().await?;\n        let answer = self.database.write_view().current_tx_status"),
             ("current and anchored receipt reads propagate refresh failure before looking up the key",
-             'current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status)?;\n'
-             '        Ok(self.tell(receipt).await?)', 'current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status)?;\n        Ok(receipt)'),
+             'current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status);\n'
+             '        self.tell_status(answer).await', 'current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status);\n        answer'),
             ("current and anchored receipt reads propagate refresh failure before looking up the key",
              "async fn tell(&mut self, receipt: Receipt) -> AfterApply<Receipt> {", "async fn tell(&mut self, receipt: Receipt) -> Result<Receipt> {"),
             ("current and anchored receipt reads propagate refresh failure before looking up the key",
-             'Recorded::at(applied, found).answer(&current)?.map_err(unread_status)?;\n'
-             '        Ok(self.tell(receipt).await?)',
-             'Recorded::at(applied, found).answer(&current)?.map_err(unread_status)?;\n        Ok(receipt)'),
+             'Recorded::at(applied, found).answer(&current)?.map_err(unread_status);\n'
+             '        self.tell_status(answer).await',
+             'Recorded::at(applied, found).answer(&current)?.map_err(unread_status);\n        answer'),
             ("current and anchored receipt reads propagate refresh failure before looking up the key",
-             "current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status)?;",
-             "current_tx_status(key, scope).await?.answer(&current)??;"),
+             "current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status);",
+             "current_tx_status(key, scope).await?.answer(&current)?;"),
             ("resumable requests stop on an uncertain status before resolution",
              "rtdb_tx_contract::receipt_status::optional_receipt(status)",
              "Ok(status.ok())"),
@@ -435,8 +435,8 @@ class NativeDecisions(ShellCase):
             ("            write.entry.sections = sections;\n            writes.push(write);",))
         self.check_forbidden_replacements(
             "native-decisions", "a restore makes its record only from RecordSections",
-            "let mut entry = RecordSections::plain(sections)?.into_beacon(epoch);",
-            ("let mut entry = Entry { epoch: successor, record: Record::Beacon,sections};",))
+            "rtdb_history::Entry::new(sections)",
+            ("Ok(Entry { epoch: successor, record: Record::Beacon, sections })",))
         self.check_rejected_replacements(
             "native-decisions", "a record that names stored objects cannot be sealed without a writer",
             "    pub(super) fn files(", ("    pub(in crate::pipeline) fn files(",))

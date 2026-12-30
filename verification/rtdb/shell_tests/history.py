@@ -2249,9 +2249,9 @@ class HistoryShellTests(ShellCase):
         shell = "no-place-owner"
         self.check_forbidden_replacements(
             shell, "no production site asks a Place for its owner: a row asks by its cell, a place by owners_at or sole_owner_at",
-            "pub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {",
-            ("fn guessed_owner(&self) { self.ranges.owner(Place::Home); }\npub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {",
-             "fn guessed_owner(&self) { self.ranges.owner_at(Place::At([0; 4]), 0); }\npub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {"))
+            "fn session_resolution(request: &GuardedWrite) -> bool {",
+            ("fn guessed_owner(&self) { self.ranges.owner(Place::Home); }\nfn session_resolution(request: &GuardedWrite) -> bool {",
+             "fn guessed_owner(&self) { self.ranges.owner_at(Place::At([0; 4]), 0); }\nfn session_resolution(request: &GuardedWrite) -> bool {"))
 
     def test_a_read_across_shards_serves_each_owned_row_once(self):
         shell = "shard-shares"
@@ -2776,13 +2776,13 @@ class HistoryShellTests(ShellCase):
     def test_placed_frame_header_fields_are_forbidden_outside_the_extension(self):
         self.check_forbidden_replacements(
             "frame-facts", "L2 only the shard extension reads placed frame-header fields",
-            "if exact.frame.opening.header.requires_extension() {",
-            ("if exact.frame.opening.header.placed() {",
-             "if exact.frame.opening.header.control().is_some() {",
-             "if let ContinuingTime::Pending(_) = exact.frame.opening.header.time {",
-             "if let PlacedTime::Terminal(_) = exact.frame.opening.header.time {",
+            "if StoredFrame::decode(&frame.body)?.opening.header.requires_extension() {",
+            ("if StoredFrame::decode(&frame.body)?.opening.header.placed() {",
+             "if StoredFrame::decode(&frame.body)?.opening.header.control().is_some() {",
+             "if let ContinuingTime::Pending(_) = StoredFrame::decode(&frame.body)?.opening.header.time {",
+             "if let PlacedTime::Terminal(_) = StoredFrame::decode(&frame.body)?.opening.header.time {",
              "if PlacedFrameHeader::decode(bytes)?.placed {",
-             "if exact.frame.opening.header.extension_bytes().is_some() {"),
+             "if StoredFrame::decode(&frame.body)?.opening.header.extension_bytes().is_some() {"),
         )
 
     def test_verified_frame_facts_reject_altered_admission(self):
@@ -2816,7 +2816,7 @@ class HistoryShellTests(ShellCase):
             )
         self.check_forbidden_replacements(
             "frame-facts", "evidence services obtain frame facts through the installed interpreter",
-            "read_proof(point).ok_or(SealRefused::Malformed)?", ("frame.opening().header.system_time()",),
+            "let (sealed, frame) = encode_frame(&committed_frame(packet, at)?)?;", ("frame.opening().header.system_time()",),
         )
         self.check_forbidden_replacements(
             "frame-facts", "a version comes from a log position only through the frame coordinates",
@@ -3082,7 +3082,7 @@ class HistoryShellTests(ShellCase):
             ("a restore opening parses canonically and verifies only an untimed continuing header's digest",
              "Ok(self.fields.valid() && self.digest()? == digest)", "Ok(self.fields.valid())"),
             ("the writer binds public frame metadata to the payload digest and leaf",
-             "record_leaf: payload.leaf()", "record_leaf: [0; 32]"),
+             "let opening = FrameOpening { header, record_leaf: payload.leaf() };", "let opening = FrameOpening { header, record_leaf: [0; 32] };"),
             ("the writer binds public frame metadata to the payload digest and leaf",
              "fields.marker_position.0, fields.marker_version.0, at.0, address.stream, address.version.0",
              "at.0, address.version.0, at.0, address.stream, address.version.0"),
@@ -4482,9 +4482,9 @@ class HistoryShellTests(ShellCase):
             ("A reported idle time advances the HeadWitness and the current line time",
              "if !self.pending_bound().is_some_and(|bound| moves_witness(floor.0, bound)) { return Ok(None); }", "let _ = floor;"),
             ("A reported idle time advances the HeadWitness and the current line time",
-             "self.database.require_settled_epoch(epoch)?;", ""),
+             "if !plan_step::epoch_matches(current.epoch.0, epoch.epoch.0) { return Err(no_writer()); }", ""),
             ("A reported idle time advances the HeadWitness and the current line time",
-             "self.database.seat.witnessed.observe(through, window);", ""),
+             "self.database.seat.witnessed.observe(through, window);\n        Ok(window)", "Ok(window)"),
             ("the committed witness must strictly exceed both the folded witness and system time",
              "floor < lower && lower < i64::MAX - 1", "floor <= lower && lower < i64::MAX - 1"),
             ("the committed witness must strictly exceed both the folded witness and system time",

@@ -32,8 +32,8 @@
         "rust/crates/read/src/read/primary.rs", "rust/crates/query/src/sections/read/primary.rs"
       ],
       "require": {
-        "a page is filtered in columns by the verified evaluator": "Some\\(masked\\(&Page \\{ batch, def \\}, filter, true\\)\\)",
-        "a primary page counts the rows of the verified mask": "\\.map\\(\\|filter\\| masked\\(&Page \\{ batch, def: &self\\.defined\\.def \\}, filter, true\\)\\)\\.transpose\\(\\)\\?;"
+        "a page is filtered in columns by the verified evaluator": "fn evaluate_filter_mask_raw\\(\\s*batch: &RecordBatch,\\s*def: &TableDef,\\s*filter: &Filter,\\s*\\) -> Result<BooleanBuffer> \\{\\s*if filter_compares_id\\(filter\\) \\{\\s*let batch = with_logical_id_column\\(batch\\)\\?;\\s*return masked\\(&Page \\{ batch: &batch, def \\}, filter, true\\);\\s*\\}\\s*masked\\(&Page \\{ batch, def \\}, filter, true\\)\\s*\\}[\\s\\S]*?pub fn evaluate_filter_mask\\(\\s*batch: &RecordBatch,\\s*def: &TableDef,\\s*filter: &Filter,\\s*\\) -> Option<Result<BooleanBuffer>> \\{\\s*if !filter_supports_vectorized\\(filter, def\\) \\{\\s*return None;\\s*\\}\\s*Some\\(evaluate_filter_mask_raw\\(batch, def, filter\\)\\)\\s*\\}",
+        "a primary page counts the rows of the verified mask": "let mask = self\\.predicate\\.row_filter\\(\\)\\s*\\.map\\(\\|filter\\| evaluate_filter_mask_raw\\(batch, &self\\.defined\\.def, filter\\)\\)\\.transpose\\(\\)\\?;\\s*let hits = mask\\.as_ref\\(\\)\\.map\\(\\|bits\\| bits\\.set_indices\\(\\)\\.take\\(self\\.room\\.saturating_add\\(1\\)\\)\\.collect::<Vec<_>>\\(\\)\\);\\s*let cut = page_cut\\(hits\\.as_deref\\(\\), batch\\.num_rows\\(\\), self\\.room\\);"
       }
     }
   ]

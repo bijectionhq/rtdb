@@ -447,8 +447,8 @@ class StorageShellTests(ShellCase):
              'fence.publish_hold(self.store.as_ref(), |phase| phase.is_hold(), position).await?;',
              ('let _ = position;',)),
             ('root-publication-exclusive', "H.19 G4 a successor settles the stopped writer's hold before its owed entry publishes (§2.10-H.19 G4)",
-             "self.settle_previous_family_hold(writer_epoch).await?;\n            self.erasure_work().finish_owed_erasure().await?;\n            if cut_boundary {\n                self.flush_writer().complete_empty_boundary(writer_epoch).await;\n            }\n            Ok(())\n        }.await;",
-             ("\n            self.erasure_work().finish_owed_erasure().await?;\n            self.settle_previous_family_hold(writer_epoch).await?;\n            if cut_boundary {\n                self.flush_writer().complete_empty_boundary(writer_epoch).await;\n            }\n            Ok(())\n        }.await;",)),
+             "self.settle_previous_family_hold(writer_epoch).await?;\n            self.erasure_work().finish_owed_erasure().await\n        }.await;",
+             ("\n            self.erasure_work().finish_owed_erasure().await?;\n            self.settle_previous_family_hold(writer_epoch).await\n        }.await;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for shell, law, original, mutants in (
@@ -711,7 +711,7 @@ class StorageShellTests(ShellCase):
     def test_pool_and_session_key_addresses(self):
         for law, original, mutant in (
             ("the granted directory uses the purpose and the supplied cell and pool",
-             "pool_keys_step::pool_directory(self.name, cell, pool)", "pool_keys_step::pool_directory(self.name, pool, cell)"),
+             "directory_step::pool_directory(self.name, cell, pool)", "directory_step::pool_directory(self.name, pool, cell)"),
             ("the generation path uses that directory and the entire decimal version",
              "&version.to_string()", "&(version as u32).to_string()"),
             ("session keys use the session purpose",
@@ -732,8 +732,8 @@ class StorageShellTests(ShellCase):
              "if key.generation.space != self.domain {\n            return Err(invalid_metadata());",
              "if false {\n            return Err(invalid_metadata());"),
             ("a pool key is wrapped for its purpose and its path",
-             "pool_keys_step::wrapping_context(self.purpose.context, self.domain.as_bytes(), path.as_bytes())",
-             "self.purpose.context.to_vec()"),
+             "pool_keys_step::wrapping_context(self.purpose.context_start(), self.domain.as_bytes(), path.as_bytes())",
+             "self.purpose.context_start().to_vec()"),
             ("the KMS opens only the ciphertext of this purpose under the same path",
              "self.kms.unwrap(&self.context(path), ciphertext).await",
              "self.kms.unwrap(&self.context(path), wrapped).await"),

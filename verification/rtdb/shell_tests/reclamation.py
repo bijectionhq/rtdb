@@ -1294,8 +1294,8 @@ class ReclamationShellTests(ShellCase):
                 "    ResolveFamily { member: DatabaseId, issuer: DatabaseId, position: u64 },\n    /// The pool's due owner reports a superseded upstream lease that it released.",
             ))
         self.check_forbidden_replacements(shell, law,
-            "        let publisher = Publisher { ledger: &ledger, epoch: self.seated_epoch()?, hot: None, wakes: false };\n",
-            ("        self.arm_family_resolution(position).await?;\n        let publisher = Publisher { ledger: &ledger, epoch: self.seated_epoch()?, hot: None, wakes: false };\n",))
+            "        let publisher = Publisher { ledger: &ledger, epoch: self.seated_epoch()?, wakes: false };\n",
+            ("        self.arm_family_resolution(position).await?;\n        let publisher = Publisher { ledger: &ledger, epoch: self.seated_epoch()?, wakes: false };\n",))
         self.check_forbidden_replacements(shell, law,
             "    Erasure,\n    /// Collection of retired files (GC by reachability).\n    Collect,", (
                 "    Erasure,\n    ResolveFamily,\n    /// Collection of retired files (GC by reachability).\n    Collect,",

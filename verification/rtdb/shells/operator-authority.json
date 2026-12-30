@@ -38,7 +38,7 @@
         "rust/crates/cell/src/control/administration.rs"
       ],
       "require": {
-        "each admin operation carries its typed target, write effect and exact request digest": "(?s)let effect = if request\\.mutates\\(\\) \\{ OperatorEffect::Write \\} else \\{ OperatorEffect::Read \\};\\s+let target = target_of\\(request\\);\\s+Ok\\(OperatorOperation \\{ target, effect, request: rtdb_trust::operator::request_digest\\(request\\)\\? \\}\\)"
+        "each admin operation carries its typed target, write effect and exact request digest": "pub\\(crate\\) fn operation\\(request: &Request\\) -> Result<OperatorOperation> \\{\\s*let effect = if crate::admin::mutates\\(request\\) \\{ OperatorEffect::Write \\} else \\{ OperatorEffect::Read \\};\\s*let target = target_of\\(request\\);\\s*Ok\\(OperatorOperation \\{ target, effect, request: rtdb_trust::operator::request_digest\\(request\\)\\? \\}\\)"
       }
     },
     {

@@ -58,7 +58,7 @@
         "rust/crates/reclaim-ledger/src/collection/register.rs"
       ],
       "require": {
-        "an imported birth is the only covered entry without its own object": "(?s)pub struct PublishedRoot<'a>\\(&'a RegisteredEntry\\);.*?fn own_object\\(entry: &'a RegisteredEntry\\) -> Option<Self> \\{\\s+if entry\\.is_birth\\(\\) \\{ None \\} else \\{ Some\\(Self\\(entry\\)\\) \\}\\s+\\}"
+        "an imported birth is the only covered entry without its own object": "(?s)pub struct PublishedRoot<'a>\\(pub\\(super\\) &'a RegisteredEntry\\);.*?fn own_object\\(entry: &'a RegisteredEntry\\) -> Option<Self> \\{\\s+if entry\\.is_birth\\(\\) \\{ None \\} else \\{ Some\\(Self\\(entry\\)\\) \\}\\s+\\}"
       }
     },
     {

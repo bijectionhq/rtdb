@@ -139,7 +139,7 @@
         "rust/crates/cell/src/lifecycle/seats/parking.rs"
       ],
       "require": {
-        "an erase park records what its writer read past the fence": "StandingEvent::EraseWhileSuspended\\s+\\{[^}]*?\\}[\\s\\S]{0,400}?writer_epoch,\\s+non_erase_at:\\s+parked\\.non_erase_at,"
+        "an erase park records what its writer read past the fence": "ParkPurpose::Erase \\{ writer_epoch, standing \\} => ParkChange::Erase \\{\\s*standing, writer_epoch: \\*writer_epoch, non_erase_at: parked\\.non_erase_at, record: self\\.end_frame\\(db, end\\)\\.await\\?,\\s*\\},[\\s\\S]*?ParkChange::Erase \\{ standing, writer_epoch, record, non_erase_at \\} =>\\s*erased\\(standing, record\\.cut\\(through, successor\\), \\*writer_epoch, \\*non_erase_at\\)\\.map\\(Some\\),[\\s\\S]*?standing\\.step\\(StandingEvent::EraseWhileSuspended \\{\\s*expected_head: ExpectedHead \\{ position: held\\.head_position, version: held\\.head_version \\}, next_cut, writer_epoch, non_erase_at,"
       }
     },
     {

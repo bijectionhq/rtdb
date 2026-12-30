@@ -804,8 +804,8 @@ class ProtocolsShellTests(ShellCase):
             "submitted, relay_effect(Verb::Transact)).await;", ("submitted, RefusalEffect::MayHaveApplied).await;",))
         self.check_forbidden_replacements(
             "adapter-controls", "a door of a write that sets by hand whether the write stands",
-            "self.restore_cut_proof(receipt, &cut.proof).await?",
-            ("self.restore_cut_proof(receipt, &cut.proof).await.map_err(Anomaly::with_prior_use_unknown)?",))
+            "self.restore_cut_proof(receipt, cut).await?",
+            ("self.restore_cut_proof(receipt, cut).await.map_err(Anomaly::with_prior_use_unknown)?",))
         self.check_rejected_replacements(
             "adapter-controls", "subscription rejection routes the named reason through the redaction filter",
             "super::anomaly_refusal(error), Reason::InvalidRequest(Default::default()),",
@@ -1259,8 +1259,8 @@ class ProtocolsShellTests(ShellCase):
             ("an applied reply never leaves without its own proved frame",
              "applied.batch_digest.len(), cut.is_some_and", "32, cut.is_some_and"),
             ("a kept packet opens the requested frame at its own position",
-             "adapter_step::packet_offset(self.first.0, self.last.0, at.0)?",
-             "adapter_step::packet_offset(1, self.last.0, at.0)?"),
+             "adapter_step::packet_offset(self.first.0, self.last.0, at.0)?;\n        self.frames.get",
+             "adapter_step::packet_offset(1, self.last.0, at.0)?;\n        self.frames.get"),
             ("a kept packet opens the requested frame at its own position",
              "self.frames.get(usize::try_from(offset).ok()?)", "self.frames.first()"),
             ("a packet is proved whole and only up to its own last position",
@@ -1728,7 +1728,7 @@ class ProtocolsShellTests(ShellCase):
              "if let Some(basis) = family && self.adapter_feed_family_advanced(basis).await? {",
              ("if false {",)),
             ("the live family probe shares read admission and checks again without a local apply",
-             "applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;",
+             "applied.changed(self.monotonic.now() + Duration::from_secs(30)).await?;",
              ("applied.local_changed().await?;",)),
             ("a family advance invalidates live change delivery and the idle wait under the original baseline",
              "FeedAdvance::FamilyMaskAdvanced => Err(Reason::ReadOvertaken(proto::Empty {})),",
@@ -2902,7 +2902,7 @@ class ProtocolsShellTests(ShellCase):
              "if archive.home().placed_from().is_none() { return Err(invalid_owner_feed()); }"),
             ("home.check_not_undone(request.after).map_err(|error| refusal(&error))?;",
              "if home.shard_placement().mark_fold_state().placed_from() == 0 { return Err(Reason::InvalidRequest(Default::default())); }"),
-            ("let limit = through.min(home.cut().basis.version());",
+            ("let (current, current_pool, current_scope) = self.sealed_read_scope(id).await?;",
              "if home.meta.placed_from().is_none() { return Err(missing()); }"),
         ):
             self.check_forbidden_replacements(shell, law, original, (f"{refusal}\n        {original}",))

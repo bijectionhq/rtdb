@@ -4059,7 +4059,7 @@ class ControlPlaneShellTests(ShellCase):
              "step::through_birth(target.0, self.birth_version().await?.map(|version| version.0))",
              "step::through_birth(target.0, Some(self.database.require_prefix()?.head.0))"),
             ("restore-scales", "unseated fork restore admits versions through the folded inherited frontier",
-             "let frontier = if let Some(inherited) = self.unwoken_version()? {", "let frontier = if let Some(inherited) = None {"),
+             "step::beyond_heads(target.0, head.0, self.restore_head()?.0)", "step::beyond_heads(target.0, head.0, head.0)"),
             ("restore-scales", "the unseated fork is recognized by its empty log and exposes the inherited version",
              "if step::unwoken_fork(meta.is_forked(), state.head.0) {", "if step::unwoken_fork(meta.is_forked(), 0) {"),
             ("restore-scales", "the unseated fork's no-op comparison uses the logical head",
@@ -4228,7 +4228,7 @@ class ControlPlaneShellTests(ShellCase):
         shell = "region-answer"
         self.check_forbidden_replacements(
             shell, "only a database's own handle says that it was opened at no head register",
-            "let (mut pool, mut left) = (through.clone(), MORE_LOOKS);",
+            "let admission = self.admit_replica_read(&head, at.required_basis().map(|basis| basis.position())).await?;",
             ("let region = rtdb_log::DatabaseLog::require_region(None)?;",),
         )
         for law, original, mutant in (
@@ -4239,7 +4239,7 @@ class ControlPlaneShellTests(ShellCase):
              "        read_capture::admit_local_write(head, self.writes.as_ref(), storage).await.map(Some)",
              "        crate::delivery::cleared::Cleared::checked(head, region)"),
             ("the region's evidence is asked for only beside a mask check",
-             "let (mut pool, mut left) = (through.clone(), MORE_LOOKS);",
+             "let admission = self.admit_replica_read(&head, at.required_basis().map(|basis| basis.position())).await?;",
              "let region = self.logs.of(through).await?.require_region()?;"),
         ):
             self.check_forbidden_replacements(shell, law, original, (mutant,))
@@ -5122,16 +5122,16 @@ class ControlPlaneShellTests(ShellCase):
              "    pub fn now() -> Self { Self(draw()) }\n}\n",
              "    pub fn now() -> Self { Self(draw()) }\n}\nfn unasked() -> Linked { Linked::no_loss() }"),
             ("production seals a decided head only through the seat, which takes the evidence of the link",
-             "    pub async fn readable_window(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Duration> {",
+             "    pub async fn readable_window(&self, database: Uuid, root: &DurableRoot) -> Result<Duration> {",
              "    pub async fn seal_unasked(&self, decided: &Versioned<Head>) -> WriteResult<Sealed> {\n"
              "        self.seal_hot_decided(decided).await\n"
              "    }\n"
              "\n"
-             "    pub async fn readable_window(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Duration> {"),
+             "    pub async fn readable_window(&self, database: Uuid, root: &DurableRoot) -> Result<Duration> {"),
             ("the pool heads seal a decided head only in their tests",
-             "#[cfg(test)]\nmod tests {",
+             "fn terminal_unsettled() -> Anomaly {",
              "async fn seal_unasked(log: &DatabaseLog, head: &Versioned<Head>) { let _ = log.seal_hot_decided(head).await; }\n\n"
-             "#[cfg(test)]\nmod tests {"),
+             "fn terminal_unsettled() -> Anomaly {"),
         ):
             self.check_forbidden_replacements("terminal-successor", law, original, (replacement,))
 
@@ -5376,7 +5376,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "scoped-delivery", "receipt release returns the original receipt on success and the attachment error on refusal",
-            "Err(reason) => Err(reason),", ("Err(_) => Ok(receipt),",),
+            "Ok(()) => Ok(receipt),\n        Err(reason) => Err(reason),", ("Ok(()) => Ok(receipt),\n        Err(_) => Ok(receipt),",),
         )
 
     def test_a_role_lease_samples_one_fresh_snapshot(self):

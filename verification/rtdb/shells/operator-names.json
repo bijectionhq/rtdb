@@ -20,7 +20,7 @@
       "paths": ["rust/crates/domain/src/cell_account.rs"],
       "require": {
         "account admission preserves leading zeroes or returns the account refusal": "pub fn parse\\(account: &str\\) -> Result<Self> \\{\\s*if !is_account_id\\(account\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_value::errors::ACCOUNT_ID, \"[^\"]*\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(account\\.to_owned\\(\\)\\)\\)\\s*\\}",
-        "account conversion forwards the entire input": "impl TryFrom<String> for AccountId \\{\\s*type Error = Anomaly;\\s*fn try_from\\(account: String\\) -> Result<Self> \\{ Self::parse\\(&account\\) \\}\\s*\\}"
+        "account conversion forwards the entire input": "impl TryFrom<String> for AccountId \\{\\s*type Error = Anomaly;\\s*#\\[cfg_attr\\(verus_keep_ghost, verus_spec\\(out => ensures\\s*out is Ok <==> account_id\\(encode_utf8\\(account@\\)\\),\\s*out matches Ok\\(id\\) ==> id\\.text\\(\\) == account@,\\s*out matches Err\\(refusal\\) ==> refusal\\.raised_by\\(rtdb_value::errors::ACCOUNT_ID\\) && refusal\\.message is Some,\\s*\\)\\)\\]\\s*fn try_from\\(account: String\\) -> Result<Self> \\{ Self::parse\\(account\\.as_str\\(\\)\\) \\}\\s*\\}"
       }
     },
     {

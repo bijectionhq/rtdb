@@ -570,7 +570,7 @@ class LogShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             "error-as-answer", "a refusal that finds nothing is not a yes or a no",
-            "Err(Cause::NotFound) => return Ok(OwnHead::Absent),",
+            "let standing = records.read_standing(cell, db).await?.map(|row| row.value.standing()).transpose()?;",
             ("Err(Cause::NotFound) => return Ok(false),", "Err(Cause::NotFound | Cause::Lapsed) => true,"),
         )
         # A read that failed or timed out, of a register whose absence settles a birth.
@@ -1419,26 +1419,26 @@ class LogShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             ("only a parked root builds the seal that parks a head",
-             "        let (next, stored) = parked.root.store(self.database.store.as_ref(), &seat.log, own, parked.image, parked.end).await?;",
+             "        let sealed = self.keep_receipt(db, epoch, through, parked.last.as_ref()).await?;",
              ("        let next = Next::Park { cut: SealedCut { through: end, chain: parked.end.chain(), opaque_root_digest: digest } };",)),
             ("only the writer's cut root makes a parked root", "        let (writer_epoch, cut) = self.restore_time(db, as_of_micros).await?",
              ("        let next = rtdb_log::ParkedRoot::cut(bytes, end.through(), floor, end);let (writer_epoch, cut) = self.restore_time(db, as_of_micros).await?",)),
             ("a seal to Open carries no checkpoint of its caller",
-             "            let Sealed::Hot { head, writer } = self.log.seal(self.working.version, Next::Open { checkpoint: None, last_allowed: None })",
+             "        let lease = self.lease_writer(writer).await?;",
              ("            let Sealed::Hot { head, writer } = self.log.seal(self.working.version, Next::Open { checkpoint: Some(checkpoint), last_allowed: None })",
               "            let Sealed::Hot { head, writer } = self.log.seal(self.working.version, Next::Open { checkpoint, last_allowed: None })")),
             ("only decide::lost builds the End of a declared loss", "        let cut = self.end_lost_log(db, through).await?;",
              ("                let ending = LogEnding::Lost { evidence, durable: Some(checkpoint), successor: None };",
               "                let ending = Ending::Lost { evidence, durable: Some(checkpoint) };")),
             ("only the declared loss asks for the End of a loss",
-             "        let (next, stored) = parked.root.store(self.database.store.as_ref(), &seat.log, own, parked.image, parked.end).await?;",
+             "        let sealed = self.keep_receipt(db, epoch, through, parked.last.as_ref()).await?;",
              ("        let next = decide::lost(&evidence, continued);",)),
-            ("a writer hands over no checkpoint but a published one", "log.reseal(writer, handover).await",
+            ("a writer hands over no checkpoint but a published one", "self.install_opening(lease, state, ledgers_preloaded, opening).await?",
              ("log.reseal(writer, Some(checkpoint)).await",)),
             ("a roll hands over no checkpoint but a published one",
-             "seat.writer.roll(from, handover).await", ("seat.writer.roll(from, Some(checkpoint)).await",)),
+             "self.first_record(lease).await?", ("seat.writer.roll(from, Some(checkpoint)).await",)),
             ("a roll hands over no checkpoint but a published one",
-             "seat.writer.roll_onward(segment.id, handover).await",
+             "self.database.flush_writer().give_up_parked(writer_epoch).await?",
              ("seat.writer.roll_onward(segment.id, certified).await",)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
@@ -1471,7 +1471,7 @@ class LogShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             shell, "only the listed functions judge by the anchors of kept evidence, because a fresh answer under them lets a retired CA act today",
-            ".verify(&SegmentRef::new(genesis.clone()), round, verifier.now())",
+            "lease.seat.require_current().await.map_err(StorageRefusal::anomaly)?;",
             (".verify_kept(&SegmentRef::new(genesis.clone()), round, verifier)",),
         )
         for original, mutant in (

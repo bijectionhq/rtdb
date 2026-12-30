@@ -1088,7 +1088,7 @@ class SystemShellTests(ShellCase):
             ("a stopped task is told by its kind, never by the text of its panic",
              'crate::errors::TRACING_TASK, rtdb_effects::task_stopped(&error)', 'crate::errors::TRACING_TASK, error.to_string()'),
             ("a stopped task is told by its kind, never by the text of its panic",
-             'stopped before it answered: {}", rtdb_effects::task_stopped(&stopped)', 'stopped before it answered: {stopped}"'),
+             'crate::errors::SERVER_TASK, rtdb_effects::task_stopped(&error)', 'crate::errors::SERVER_TASK, error.to_string()'),
             ("a stopped task is told by its kind, never by the text of its panic",
              'did not complete: {}", rtdb_effects::task_stopped(&error)', 'did not complete: {:?}", error'),
             ("every binary withholds panic text in the first statement of its main",
