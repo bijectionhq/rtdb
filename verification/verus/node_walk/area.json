@@ -42,6 +42,23 @@
     "proof::edges::mapped_child_step": "rust/crates/plan/src/rewrite/edges.rs"
   },
   "controls": {
+    "plan_rewrite_hides_child_refusal": {
+      "defect": "Reuse the parent when rewriting an input failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "find": "match change? {",
+          "replace": "let Ok(change) = change else { return Ok(reuse()); };\n    match change {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "function": "parent_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "inputs_not_yet_taken_are_forgotten": {
       "defect": "Forget the inputs that still lie beneath the taken ones.",
       "mutate": [{"file": "rust/crates/plan/src/node_walk.rs", "find": "waiting(after) =~= within_first(node, taken) + waiting(after.take(after.len() - taken)),", "replace": "waiting(after) =~= within_first(node, taken) + waiting(after.take(after.len() - taken)), waiting(after.take(after.len() - taken)) == waiting(before),"}],

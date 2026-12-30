@@ -121055,6 +121055,7 @@
         "rtdb_plan::physical::field_type_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::scan_name_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::set_name_step": "rust/crates/plan/src/physical.rs",
+        "rtdb_plan::physical::numbered_field_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::window_order_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::projection_step::layout_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::numeric_storage_step": "rust/crates/plan/src/physical/projection_step.rs",
@@ -121250,6 +121251,13 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_bounds_non_numbered_output": {
+          "function": "rtdb_plan::physical::numbered_field_step",
+          "file": "rust/crates/plan/src/physical.rs",
+          "find": "if numbered { Some(id) } else { None }",
+          "replace": "if !numbered { Some(id) } else { None }",
+          "defect": "Apply a row number bound to a different window function."
+        },
         "plan_ignores_window_order_direction": {
           "function": "rtdb_plan::physical::window_order_step",
           "file": "rust/crates/plan/src/physical.rs",
@@ -122909,6 +122917,13 @@
           "file": "rust/crates/plan/src/rewrite/edges.rs",
           "find": "Some(child) => Some(ChildInputs::One(child)),\n            None => None,",
           "replace": "Some(child) => Some(ChildInputs::One(child)),\n            None => Some(ChildInputs::Leaf),"
+        },
+        "plan_rewrite_hides_child_refusal": {
+          "function": "rtdb_plan::rewrite::edges::parent_step",
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "find": "match change? {",
+          "replace": "let Ok(change) = change else { return Ok(reuse()); };\n    match change {",
+          "defect": "Reuse the parent when rewriting an input failed."
         },
         "plan_rewrite_reuses_changed_parent": {
           "function": "rtdb_plan::rewrite::edges::parent_step",

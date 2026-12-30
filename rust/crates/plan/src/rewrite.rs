@@ -11,7 +11,7 @@ mod edges;
 
 /// The relation over the inputs that `f` gives, which have the columns of the old ones.
 pub fn with_children(relation: &Arc<Relation>, f: impl FnMut(&Arc<Relation>) -> Result<Arc<Relation>>) -> Result<Arc<Relation>> {
-    edges::parent_step(over_children(relation, f)?, || Arc::clone(relation), |node| {
+    edges::parent_step(over_children(relation, f), || Arc::clone(relation), |node| {
         Relation::new(relation.schema().clone(), node).map(Arc::new)
     })
 }

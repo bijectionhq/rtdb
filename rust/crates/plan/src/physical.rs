@@ -144,21 +144,39 @@ impl WindowNumericOrder {
     }
 }
 
+/// A bound on one result can prune the window only when ROW_NUMBER is its sole output.
+#[allow(clippy::indexing_slicing, reason = "The arity check requires exactly one output.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires expressions@.len() == 1 ==> call_requires(read, (&expressions@[0],)),
+    ensures
+        expressions@.len() != 1 ==> out is None,
+        expressions@.len() == 1 ==> match out {
+            Some(id) => call_ensures(read, (&expressions@[0],), (id, true)),
+            None => exists|id: u32| #[trigger] call_ensures(read, (&expressions@[0],), (id, false)),
+        },
+))]
+fn numbered_field_step<T, F: FnOnce(&T) -> (u32, bool)>(expressions: &[T], read: F) -> Option<u32> {
+    if expressions.len() != 1 { return None; }
+    let (id, numbered) = read(&expressions[0]);
+    if numbered { Some(id) } else { None }
+}
+
 impl WindowRowNumberLimit {
     pub fn plan(window: &PhysicalNode, predicate: &Expr) -> Option<Self> {
         let PhysicalOperator::Window { partition_by, order_by, expressions, .. } = window.operator() else {
             return None;
         };
-        let [WindowExpr { field, function: WindowFunction::RowNumber }] = expressions.as_slice() else {
-            return None;
-        };
+        let numbered = numbered_field_step(expressions, |expr| {
+            (expr.field.id.0, expr.function == WindowFunction::RowNumber)
+        })?;
         let Expr::Binary { op, left, right } = predicate else { return None; };
         let operand = |expr: &Expr| match expr {
             Expr::Column { id, .. } => Operand::Column(id.0),
             Expr::Literal(Value::I64(n)) => Operand::Bound(*n),
             _ => Operand::Other,
         };
-        let count = numbered_limit(*op, operand(left), operand(right), field.id.0, partition_by.len())?;
+        let count = numbered_limit(*op, operand(left), operand(right), numbered, partition_by.len())?;
         let input = window.children().first()?;
         let order = WindowNumericOrder::bind(input.schema(), order_by)?;
         physical_step::replayable_limit(count, order, replayable(input))
@@ -341,6 +359,14 @@ mod tests {
     use super::*;
     use crate::{BinaryOp, Field, QualifiedTable, RelationNode, Scan, ScanAccess, Schema, TableBinding, TemporalFilter, WindowFunction};
     use rtdb_storage_encoding::{id::TableRef, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
+
+    #[test]
+    fn a_row_number_bound_requires_one_numbered_output() {
+        assert_eq!(numbered_field_step(&[] as &[u32], |_| panic!()), None);
+        assert_eq!(numbered_field_step(&[3, 5], |_| panic!()), None);
+        assert_eq!(numbered_field_step(&[7], |id| (*id, false)), None);
+        assert_eq!(numbered_field_step(&[9], |id| (*id, true)), Some(9));
+    }
 
     #[test]
     fn traced_order_keeps_input_slots_and_checks_direction_only_after_the_partition() {
