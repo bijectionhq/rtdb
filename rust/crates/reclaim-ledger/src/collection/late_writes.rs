@@ -46,7 +46,8 @@ impl CollectionRecords<'_> {
     /// here is a claim that was refused, or an upload whose claim is older than that mark. An erase job has a mark of its own,
     /// and its refused claims are released here too.
     pub async fn destroy_late_writes(&self, database: Uuid, settled: &DisposalSettled, now: Observation) -> Result<LateWrites> {
-        if !settled.lease_deadline.after_late_writes().is_some_and(|end| end.judge(now) == crate::deadline::Verdict::Past) {
+        let verdict = settled.lease_deadline.after_late_writes().map(|end| end.judge(now));
+        if !crate::deadline_step::witnessed_past_step(verdict) {
             return Ok(LateWrites::Awaited);
         }
         let (mut damaged, mut failed) = self.destroy_late_payloads(database).await?;

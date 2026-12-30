@@ -9,6 +9,7 @@
   ],
   "caller_sources": [
     "rust/crates/reclaim-ledger/src/collection.rs",
+    "rust/crates/reclaim-ledger/src/collection/late_writes.rs",
     "rust/crates/reclaim-ledger/src/collection/log_retirement.rs",
     "rust/crates/reclaim-ledger/src/deadline.rs"
   ],
@@ -23,6 +24,7 @@
     "proof::laws::the_whole_log_advances_only_at_the_lower_bound": "verification/verus/log_retirement_row/laws.rs",
     "proof::log_retirement_step::observation_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::finish_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::deadline_step::witnessed_past_step": "rust/crates/reclaim-ledger/src/deadline_step.rs",
     "proof::deadline_step::judged": "rust/crates/reclaim-ledger/src/deadline_step.rs",
     "proof::log_retirement_step::retirement_owed_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::trim_due_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
@@ -281,6 +283,40 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
           "function": "finish_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_deadline_expires": {
+      "defect": "Treat an absent verdict as proof of expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+          "find": "Some(Verdict::Undetermined) | None => false,",
+          "replace": "Some(Verdict::Undetermined) => false, None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+          "function": "witnessed_past_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uncertain_deadline_expires": {
+      "defect": "Let a straddling clock reading end the hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+          "find": "Some(Verdict::NotYet) | Some(Verdict::Undetermined) | None => false,",
+          "replace": "Some(Verdict::NotYet) | None => false, Some(Verdict::Undetermined) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+          "function": "witnessed_past_step",
           "category": "postcondition not satisfied"
         }
       ]

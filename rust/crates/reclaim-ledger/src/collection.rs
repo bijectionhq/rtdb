@@ -1803,8 +1803,8 @@ const MAX_LEASE_CAS_ATTEMPTS: usize = 8;
 /// One key lease of a database, with the keeper's witnessed deadline.
 pub type RetiredKeyLease = key_leases::Lease<crate::deadline::Deadline>;
 
-fn is_past(now: crate::deadline::Observation) -> impl Fn(crate::deadline::Deadline) -> bool {
-    move |until| until.judge(now) == crate::deadline::Verdict::Past
+fn is_past(now: Option<crate::deadline::Observation>) -> impl Fn(crate::deadline::Deadline) -> bool {
+    move |until| crate::deadline_step::witnessed_past_step(now.map(|reading| until.judge(reading)))
 }
 
 /// Bounded monotone set of retired key-lease deadlines for one database (`collection/retired-key-leases/<db>`).
@@ -1835,7 +1835,7 @@ impl LeaseRow {
 impl RetiredKeyLeases {
     pub fn merge(&mut self, incoming: &[RetiredKeyLease], now: Option<crate::deadline::Observation>) {
         self.entries = key_leases::merged(
-            &self.entries, incoming, |until| now.is_some_and(|now| is_past(now)(until)), crate::deadline::Deadline::as_micros,
+            &self.entries, incoming, is_past(now), crate::deadline::Deadline::as_micros,
         );
     }
 
@@ -1846,11 +1846,11 @@ impl RetiredKeyLeases {
     fn last_micros(&self) -> Option<i64> { self.max_deadline().map(crate::deadline::Deadline::as_micros) }
 
     pub fn holds_erase(&self, reflected_at: u64, bound: u64, now: crate::deadline::Observation) -> bool {
-        key_leases::erase_waits(&self.entries, reflected_at, bound, is_past(now))
+        key_leases::erase_waits(&self.entries, reflected_at, bound, is_past(Some(now)))
     }
 
     pub fn holds_unbounded(&self, now: crate::deadline::Observation) -> bool {
-        key_leases::every_erase_waits(&self.entries, is_past(now))
+        key_leases::every_erase_waits(&self.entries, is_past(Some(now)))
     }
 }
 

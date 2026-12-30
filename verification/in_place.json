@@ -147181,6 +147181,7 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::search_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::search_in_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::deadline_step::witnessed_past_step": "rust/crates/reclaim-ledger/src/deadline_step.rs",
         "rtdb_reclaim_ledger::deadline_step::judged": "rust/crates/reclaim-ledger/src/deadline_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::retirement_owed_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::trim_due_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
@@ -149976,6 +149977,18 @@
           "find": "verus_spec(out => ensures *out == self.held())",
           "replace": "verus_spec(out => ensures *out != self.held())",
           "defect": "Promises a register other than the one that the edit made."
+        },
+        "missing_deadline_expires": {
+          "function": "rtdb_reclaim_ledger::deadline_step::witnessed_past_step",
+          "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+          "find": "Some(Verdict::Undetermined) | None => false,",
+          "replace": "Some(Verdict::Undetermined) => false, None => true,"
+        },
+        "uncertain_deadline_expires": {
+          "function": "rtdb_reclaim_ledger::deadline_step::witnessed_past_step",
+          "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+          "find": "Some(Verdict::NotYet) | Some(Verdict::Undetermined) | None => false,",
+          "replace": "Some(Verdict::NotYet) | None => false, Some(Verdict::Undetermined) => true,"
         },
         "deadline_past_at_the_upper_bound": {
           "function": "rtdb_reclaim_ledger::deadline_step::judged",

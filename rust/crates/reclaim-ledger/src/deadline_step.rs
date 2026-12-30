@@ -27,3 +27,25 @@ pub(crate) fn judged(at: i64, lower: i64, upper: i64) -> Verdict {
         Verdict::Undetermined
     }
 }
+
+/// Neither a missing clock observation nor an unrepresentable deadline witnesses expiry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> verdict == Some(Verdict::Past)))]
+pub(crate) fn witnessed_past_step(verdict: Option<Verdict>) -> bool {
+    match verdict {
+        Some(Verdict::Past) => true,
+        Some(Verdict::NotYet) | Some(Verdict::Undetermined) | None => false,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::{judged, witnessed_past_step};
+
+    #[test]
+    fn expiry_requires_a_reading_whose_lower_bound_reaches_the_deadline() {
+        assert!(!witnessed_past_step(None));
+        assert!(!witnessed_past_step(Some(judged(10, 8, 9))));
+        assert!(!witnessed_past_step(Some(judged(10, 9, 10))));
+        assert!(witnessed_past_step(Some(judged(10, 10, 11))));
+    }
+}
