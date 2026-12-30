@@ -35,9 +35,8 @@ pub(crate) fn preserves_metadata(roundtrip: Option<bool>) -> bool {
 }
 
 /// A dense union can be retained as it stands only after checking each leg's execution type.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LegReview {
     Refuse,
     Normalize,
@@ -55,9 +54,8 @@ pub(crate) fn review_leg(compatible: bool, normalize: bool) -> LegReview {
 }
 
 /// How to obtain nullability when a normalized array replaces a document child.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FieldAction {
     NewNull,
     Declared,
@@ -95,9 +93,8 @@ pub(crate) fn mask_evidence(masked: bool, source_union: bool) -> Option<bool> {
     if !masked && source_union { None } else { Some(masked) }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Presence {
     /// There is no cell, as in lists that are all empty.
     Unseen,

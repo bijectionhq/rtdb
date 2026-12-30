@@ -35,9 +35,8 @@ pub(super) open spec fn coefficient_width(bits: u16) -> int {
 }
 
 /// How a time of day lies in its column.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TimeCell { Narrow, Wide, Unstored }
 
 /// One accumulator further by one lane of a stripe.

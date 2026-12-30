@@ -11,9 +11,8 @@ use rtdb_storage_encoding::sequence::{rank, rank_of_prefix};
 use vstd::prelude::*;
 
 /// A real null leg takes precedence over padding a fixed-size float row.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FloatNull {
     Leg(i8),
     Pad32,

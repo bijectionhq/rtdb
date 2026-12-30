@@ -27,9 +27,8 @@ pub const MOST_CELLS: usize = 0x7fff_ffff;
 const IDS: usize = 128;
 
 /// How the names and nulls seen so far constrain the dense union layout.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: column_cell
 pub(crate) enum LegPlan {
     KeepPositions,
@@ -37,9 +36,8 @@ pub(crate) enum LegPlan {
     ConflictingLayouts,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: column_cell
 pub(crate) enum UnionAction {
     CheckOriginal,

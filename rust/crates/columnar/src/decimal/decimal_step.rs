@@ -22,9 +22,8 @@ pub open spec fn filled(held: Seq<u8>, start: int, at: int) -> u8 {
 }
 
 /// What the coefficients of a precision lie within.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Bound {
     /// No digit: a bound of zero, which no coefficient lies within.
     Zero,
