@@ -2016,7 +2016,7 @@ def main() -> int:
     parser.add_argument("--adaptive-rlimit", action=argparse.BooleanOptionalAction, default=None,
                         help="retry rlimit-only function failures with stepped --rlimit (default on, BIJECTION_VERUS_ADAPTIVE_RLIMIT=0 to disable)")
     parser.add_argument("--keep-passing-modules", action=argparse.BooleanOptionalAction, default=True,
-                        help="persist 100%-passing modules even when other modules fail (default on)")
+                        help="persist 100%%-passing modules even when other modules fail (default on)")
     args = parser.parse_args()
     if args.batch_size < 1:
         parser.error("--batch-size must be a positive integer")

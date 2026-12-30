@@ -35,8 +35,8 @@ enum Admission {
 }
 
 /// `K` names a shard, and `H` is what its last worker leaves for its next one.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Director<K, H> {
     reads: Passes,
     admission: Admission,
@@ -48,8 +48,8 @@ pub(super) struct Director<K, H> {
 }
 
 /// `S` is a node slot.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum DirectorNews<K, H, S> {
     /// It is time to read the directory.
     Review,
@@ -65,8 +65,8 @@ pub(super) enum DirectorNews<K, H, S> {
     Stop,
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum DirectorStart<K, H, S> {
     Read,
     Admit,

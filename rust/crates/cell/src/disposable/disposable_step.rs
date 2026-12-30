@@ -15,8 +15,8 @@ pub(super) enum Recorded {
     Lost,
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Over<D> {
     Dropped { end: u64, order: D },
     Unborn,

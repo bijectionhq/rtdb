@@ -564,8 +564,8 @@ pub(super) fn equality_pair_step<T>(equality: bool, types: &[T]) -> Option<(&T, 
     if equality && types.len() == 2 { Some((&types[0], &types[1])) } else { None }
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum CallRule<T> {
     Coalesce,
     Replacement(T),

@@ -7,8 +7,8 @@ use vstd::prelude::*;
 
 /// Result of firing one due item. Only `Failed` counts toward escalation (T34): an act whose precondition never comes
 /// and which must escalate as an incident (an admitted drop that never seals, Pass C §3.3) answers `Failed`.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FireOutcome {
     Done,
     Superseded,
