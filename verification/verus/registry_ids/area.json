@@ -14,6 +14,21 @@
     "proof::laws::a_given_id_is_free": "verification/verus/registry_ids/laws.rs"
   },
   "controls": {
+    "adopt_occupied_id": {
+      "defect": "Treat an occupied identifier as free during adoption.",
+      "mutate": [{"file": "verification/verus/registry_ids/laws.rs", "find": "adoption(mine, id, by, renews)", "replace": "adoption(mine, id, None, renews)"}],
+      "expect": [{"file": "verification/verus/registry_ids/laws.rs", "function": "an_id_never_changes_hands", "category": "postcondition not satisfied"}]
+    },
+    "adoption_forgets_current_id": {
+      "defect": "Allow an existing holder to adopt as a new holder.",
+      "mutate": [{"file": "verification/verus/registry_ids/laws.rs", "find": "adoption(Some(mine), id, by, renews)", "replace": "adoption(None, id, by, renews)"}],
+      "expect": [{"file": "verification/verus/registry_ids/laws.rs", "function": "an_id_changes_only_upward", "category": "postcondition not satisfied"}]
+    },
+    "allocate_without_highest_id": {
+      "defect": "Allocate from the lower bounds without consulting the highest occupied identifier.",
+      "mutate": [{"file": "verification/verus/registry_ids/laws.rs", "find": "next_id(first, mark, highest)", "replace": "next_id(first, mark, None)"}],
+      "expect": [{"file": "verification/verus/registry_ids/laws.rs", "function": "a_given_id_is_free", "category": "postcondition not satisfied"}]
+    },
     "a_held_id_is_taken": {
       "defect": "An id that another holds goes to a second holder.",
       "mutate": [

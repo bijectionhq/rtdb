@@ -14,6 +14,11 @@
     "proof::laws::a_passed_connective_has_a_truth_value": "verification/verus/failure_step/laws.rs"
   },
   "controls": {
+    "accepted_operand_fails_truth_read": {
+      "defect": "Classify the last accepted operand as a failed truth read.",
+      "mutate": [{"file": "verification/verus/failure_step/laws.rs", "find": "assert(operands.last() is Some);", "replace": "assert(operands.last() is None);"}],
+      "expect": [{"file": "verification/verus/failure_step/laws.rs", "function": "a_passed_connective_has_a_truth_value", "category": "assertion failed"}]
+    },
     "reject_checked_comparison": {
       "defect": "Rejects comparisons even when the operand check certifies them.",
       "mutate": [

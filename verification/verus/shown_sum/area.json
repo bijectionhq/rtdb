@@ -14,6 +14,16 @@
     "proof::laws::one_answer_has_one_sum": "verification/verus/shown_sum/laws.rs"
   },
   "controls": {
+    "null_requires_nonempty_sum": {
+      "defect": "Attribute a live null to a nonempty sum.",
+      "mutate": [{"file": "verification/verus/shown_sum/laws.rs", "find": "ensures sum == Exact::Empty,", "replace": "ensures sum != Exact::Empty,"}],
+      "expect": [{"file": "verification/verus/shown_sum/laws.rs", "function": "a_live_null_has_no_row", "category": "postcondition not satisfied"}]
+    },
+    "equal_answers_hide_different_sums": {
+      "defect": "Claim equal live answers come from distinct exact sums.",
+      "mutate": [{"file": "verification/verus/shown_sum/laws.rs", "find": "ensures left == right,", "replace": "ensures left != right,"}],
+      "expect": [{"file": "verification/verus/shown_sum/laws.rs", "function": "one_answer_has_one_sum", "category": "postcondition not satisfied"}]
+    },
     "an_infinite_sum_is_held": {
       "defect": "An infinite total counts as held by the type.",
       "mutate": [

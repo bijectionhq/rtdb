@@ -13,6 +13,11 @@
     "proof::laws::a_shown_restore_rests_on_nothing_missing": "verification/verus/show_run/laws.rs"
   },
   "controls": {
+    "shown_restore_leaves_timers_disarmed": {
+      "defect": "Report a completed restore with its timers still disarmed.",
+      "mutate": [{"file": "verification/verus/show_run/laws.rs", "find": "receipt_read(), stages_armed(),", "replace": "receipt_read(), !stages_armed(),"}],
+      "expect": [{"file": "verification/verus/show_run/laws.rs", "function": "a_shown_restore_rests_on_nothing_missing", "category": "postcondition not satisfied"}]
+    },
     "the_archive_is_not_asked": {
       "defect": "The run takes it that the archive names the pack.",
       "mutate": [

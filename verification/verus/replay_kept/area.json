@@ -11,6 +11,11 @@
     "proof::laws::a_writer_goes_on_only_over_one_history": "verification/verus/replay_kept/laws.rs"
   },
   "controls": {
+    "regression_keeps_prefix": {
+      "defect": "Continue from a retained prefix after the log regresses.",
+      "mutate": [{"file": "verification/verus/replay_kept/laws.rs", "find": "stopped is Regressed ==> keeps is Fault", "replace": "stopped is Regressed ==> keeps is Prefix"}],
+      "expect": [{"file": "verification/verus/replay_kept/laws.rs", "function": "a_writer_goes_on_only_over_one_history", "category": "assertion failed"}]
+    },
     "an_extension_drops_the_prefix": {
       "defect": "A record that this build does not read costs the records applied below it.",
       "mutate": [

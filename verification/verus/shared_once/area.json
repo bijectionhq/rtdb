@@ -14,6 +14,16 @@
     "proof::laws::the_owners_of_both_views_stay_held": "verification/verus/shared_once/laws.rs"
   },
   "controls": {
+    "duplicate_overlay_appends_slot": {
+      "defect": "Count an extra slot when the overlay contains only known owners.",
+      "mutate": [{"file": "verification/verus/shared_once/laws.rs", "find": "assert(out@ =~= before);", "replace": "assert(out@.len() == before.len() + 1);"}],
+      "expect": [{"file": "verification/verus/shared_once/laws.rs", "function": "joining_what_is_held_adds_nothing", "category": "assertion failed"}]
+    },
+    "nested_view_loses_owner": {
+      "defect": "Drop the selected inner owner from the joined view.",
+      "mutate": [{"file": "verification/verus/shared_once/laws.rs", "find": "assert(holds(out@, owner));", "replace": "assert(!holds(out@, owner));"}],
+      "expect": [{"file": "verification/verus/shared_once/laws.rs", "function": "the_owners_of_both_views_stay_held", "category": "assertion failed"}]
+    },
     "a_repeat_is_still_once": {
       "defect": "Add an item whose thing the list already holds and still count each once.",
       "mutate": [{"file": "rust/crates/blob/src/io_region/shared.rs", "find": "if once_each(list) && !holds(list, one.leads_to()) {", "replace": "if once_each(list) {"}],

@@ -19,6 +19,16 @@
     "proof::header::Misread::reason": "rust/crates/format/src/run_index/header.rs"
   },
   "controls": {
+    "prefix_reports_directory_length": {
+      "defect": "Read the directory length as the length of the entire written prefix.",
+      "mutate": [{"file": "verification/verus/run_header/laws.rs", "find": "stated == written@.len()", "replace": "stated == directory@.len()"}],
+      "expect": [{"file": "verification/verus/run_header/laws.rs", "function": "a_written_prefix_reads_back", "category": "assertion failed"}]
+    },
+    "prefix_omits_length_word": {
+      "defect": "Leave the four-byte length word out of the prefix size.",
+      "mutate": [{"file": "verification/verus/run_header/laws.rs", "find": "20 + header.directory@.len()", "replace": "16 + header.directory@.len()"}],
+      "expect": [{"file": "verification/verus/run_header/laws.rs", "function": "the_parts_fill_the_prefix", "category": "assertion failed"}]
+    },
     "prefix_starts_with_node_count": {
       "defect": "The writer fills the reserved length with the node count before padding.",
       "mutate": [

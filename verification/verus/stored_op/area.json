@@ -11,6 +11,11 @@
     "proof::laws::the_header_agrees_with_the_event": "verification/verus/stored_op/laws.rs"
   },
   "controls": {
+    "erase_carries_document": {
+      "defect": "Read a document from an erase header instead of a put.",
+      "mutate": [{"file": "verification/verus/stored_op/laws.rs", "find": "document is Some <==> op is Put", "replace": "document is Some <==> op is Erase"}],
+      "expect": [{"file": "verification/verus/stored_op/laws.rs", "function": "the_header_agrees_with_the_event", "category": "assertion failed"}]
+    },
     "an_erase_is_told_as_a_deletion": {
       "defect": "A reader of headers takes the erase of a history for the end of one version, and older versions show again.",
       "mutate": [

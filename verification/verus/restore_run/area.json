@@ -22,6 +22,21 @@
     "proof::laws::an_unchanged_order_was_admitted": "verification/verus/restore_run/laws.rs"
   },
   "controls": {
+    "repeat_returns_foreign_receipt": {
+      "defect": "Attribute a recorded restore receipt to another order.",
+      "mutate": [{"file": "verification/verus/restore_run/laws.rs", "find": "ensures own(receipt),", "replace": "ensures !own(receipt),"}],
+      "expect": [{"file": "verification/verus/restore_run/laws.rs", "function": "a_repeat_hears_of_its_own_restore", "category": "postcondition not satisfied"}]
+    },
+    "undo_requires_two_commits": {
+      "defect": "Exclude restores that undo exactly one commit.",
+      "mutate": [{"file": "verification/verus/restore_run/laws.rs", "find": "admitted(frontier) && order.target < frontier,", "replace": "admitted(frontier) && order.target + 1 < frontier,"}],
+      "expect": [{"file": "verification/verus/restore_run/laws.rs", "function": "only_an_admitted_order_undoes", "category": "postcondition not satisfied"}]
+    },
+    "unchanged_order_undoes_commits": {
+      "defect": "Require admission for undoing commits on an unchanged reply.",
+      "mutate": [{"file": "verification/verus/restore_run/laws.rs", "find": "ensures unrecorded(), goes(order, false),", "replace": "ensures unrecorded(), goes(order, true),"}],
+      "expect": [{"file": "verification/verus/restore_run/laws.rs", "function": "an_unchanged_order_was_admitted", "category": "postcondition not satisfied"}]
+    },
     "a_pending_restore_is_left": {
       "defect": "The order looks for its receipt before what is pending has ended.",
       "mutate": [

@@ -16,6 +16,16 @@
     "proof::laws::a_flush_hides_no_index": "verification/verus/w35_c02_steps/laws.rs"
   },
   "controls": {
+    "omit_trie_only_rows": {
+      "defect": "Discard the only source of rows when they all reside in tries.",
+      "mutate": [{"file": "verification/verus/w35_c02_steps/laws.rs", "find": "let tries = expiry_w35_step::holds_rows(false, false, true);", "replace": "let tries = expiry_w35_step::holds_rows(false, false, false);"}],
+      "expect": [{"file": "verification/verus/w35_c02_steps/laws.rs", "function": "any_single_source_keeps_the_index", "category": "assertion failed"}]
+    },
+    "flush_loses_disk_rows": {
+      "defect": "Clear both memory and disk indicators after flushing the index.",
+      "mutate": [{"file": "verification/verus/w35_c02_steps/laws.rs", "find": "ensures expiry_w35_step::stored(false, true, tries),", "replace": "ensures expiry_w35_step::stored(false, false, tries),"}],
+      "expect": [{"file": "verification/verus/w35_c02_steps/laws.rs", "function": "a_flush_hides_no_index", "category": "postcondition not satisfied"}]
+    },
     "expiry_ignores_live_segments": {
       "defect": "The contract and implementation both omit rows that exist only in memory.",
       "mutate": [

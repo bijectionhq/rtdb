@@ -18,6 +18,16 @@
     "proof::laws::the_number_only_rises": "verification/verus/numbered_edit/laws.rs"
   },
   "controls": {
+    "second_edit_uses_fresh_number": {
+      "defect": "Give the competing edit the winning number instead of the number both callers saw.",
+      "mutate": [{"file": "verification/verus/numbered_edit/laws.rs", "find": "let other = numbering(Some(next), false, seen);", "replace": "let other = numbering(Some(next), false, next);"}],
+      "expect": [{"file": "verification/verus/numbered_edit/laws.rs", "function": "one_edit_wins_over_a_number", "category": "assertion failed"}]
+    },
+    "edit_skips_a_number": {
+      "defect": "Require every successful edit to skip the next number.",
+      "mutate": [{"file": "verification/verus/numbered_edit/laws.rs", "find": "assert(number_of(held) < next);", "replace": "assert(number_of(held) + 1 < next);"}],
+      "expect": [{"file": "verification/verus/numbered_edit/laws.rs", "function": "the_number_only_rises", "category": "assertion failed"}]
+    },
     "an_edit_replaces_a_later_one": {
       "defect": "An edit is written over a number that its caller did not see.",
       "mutate": [

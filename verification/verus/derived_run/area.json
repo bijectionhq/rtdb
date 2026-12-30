@@ -20,6 +20,11 @@
     "proof::derived_run::derived_work": "rust/crates/writer/src/pipeline/flush/derived_run.rs"
   },
   "controls": {
+    "publication_with_expired_lease": {
+      "defect": "Claim the upload lease has lapsed at the publication position.",
+      "mutate": [{"file": "verification/verus/derived_run/laws.rs", "find": "claimed(at) && leased(at) && planned_under_all(at));", "replace": "claimed(at) && !leased(at) && planned_under_all(at));"}],
+      "expect": [{"file": "verification/verus/derived_run/laws.rs", "function": "a_published_job_was_publishable", "category": "assertion failed"}]
+    },
     "publishable_forgets_the_judgement": {
       "defect": "Report publication without the catalog judgement at the appended position.",
       "mutate": [{

@@ -17,6 +17,16 @@
     "proof::laws::two_seals_have_two_locators": "verification/verus/unit_locator/laws.rs"
   },
   "controls": {
+    "locator_changes_object": {
+      "defect": "Decode the stored locator as a different object.",
+      "mutate": [{"file": "verification/verus/unit_locator/laws.rs", "find": "read.object == sealed.object", "replace": "read.object != sealed.object"}],
+      "expect": [{"file": "verification/verus/unit_locator/laws.rs", "function": "a_unit_is_opened_under_its_own_seal", "category": "assertion failed"}]
+    },
+    "encode_first_seal_twice": {
+      "defect": "Reuse the first seal when encoding the second locator.",
+      "mutate": [{"file": "verification/verus/unit_locator/laws.rs", "find": "let second = encode(&other);", "replace": "let second = encode(&one);"}],
+      "expect": [{"file": "verification/verus/unit_locator/laws.rs", "function": "two_seals_have_two_locators", "category": "assertion failed"}]
+    },
     "the_high_byte_is_not_written": {
       "defect": "Two objects of one keyring share a locator.",
       "mutate": [

@@ -12,6 +12,16 @@
     "proof::laws::a_wait_ends": "verification/verus/lapsed_before_grant/laws.rs"
   },
   "controls": {
+    "grant_needs_spare_slot": {
+      "defect": "Demand a spare slot after recording the grant and all remaining ends.",
+      "mutate": [{"file": "verification/verus/lapsed_before_grant/laws.rs", "find": "(lapsed - out.ahead) + 1 <= out.group", "replace": "(lapsed - out.ahead) + 1 < out.group"}],
+      "expect": [{"file": "verification/verus/lapsed_before_grant/laws.rs", "function": "a_grant_leaves_no_end_unrecorded", "category": "assertion failed"}]
+    },
+    "wait_clears_all_ends": {
+      "defect": "Claim one waiting turn records every outstanding end.",
+      "mutate": [{"file": "verification/verus/lapsed_before_grant/laws.rs", "find": "assert(lapsed - out.ahead < lapsed);", "replace": "assert(lapsed - out.ahead == 0);"}],
+      "expect": [{"file": "verification/verus/lapsed_before_grant/laws.rs", "function": "a_wait_ends", "category": "assertion failed"}]
+    },
     "an_end_stays_unrecorded": {
       "defect": "A grant is made although the ends that its group has no room for go unrecorded, as the redemption did when it took only the first of them.",
       "mutate": [

@@ -15,6 +15,11 @@
     "proof::laws::a_raised_time_never_falls": "verification/verus/raised_time/laws.rs"
   },
   "controls": {
+    "equal_raise_must_write": {
+      "defect": "Require a second write when the requested time equals the first raise.",
+      "mutate": [{"file": "verification/verus/raised_time/laws.rs", "find": "!(later is Write) ==> second <= first", "replace": "!(later is Write) ==> second < first"}],
+      "expect": [{"file": "verification/verus/raised_time/laws.rs", "function": "a_raised_time_never_falls", "category": "assertion failed"}]
+    },
     "the_same_time_is_written_again": {
       "defect": "A time that stands already is written again.",
       "mutate": [{"file": "rust/crates/cell-registers/src/records/raise_step.rs", "find": "Some(held) if *held >= at => Ruling::Keep,", "replace": "Some(held) if *held > at => Ruling::Keep,"}],

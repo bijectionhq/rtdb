@@ -18,6 +18,11 @@
     "proof::backfill_span::may_lack_column": "rust/crates/plan/src/backfill_span.rs"
   },
   "controls": {
+    "backfill_includes_creation_version": {
+      "defect": "Apply the backfill to rows written at the version that added the column.",
+      "mutate": [{"file": "verification/verus/backfill_span/laws.rs", "find": "version < span.added", "replace": "version <= span.added"}],
+      "expect": [{"file": "verification/verus/backfill_span/laws.rs", "function": "a_written_basis_shows_the_backfill_of_its_version", "category": "assertion failed"}]
+    },
     "ignore_the_last_version_byte": {
       "defect": "The witness for the first differing byte stops one byte early when only the low byte distinguishes two versions.",
       "mutate": [{
