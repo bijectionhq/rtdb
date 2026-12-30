@@ -16,8 +16,7 @@ pub const SUBJECT_BYTES: u64 = 192;
 /// How full `subjects` make the ledgers of a chain that new erases may fill to `limit` bytes. The limit stops a new erase
 /// alone. Every read goes on above it, and so does an entry that resolves an ancestor's erase: a fork reads the ledgers of its
 /// ancestors, whose erases it can neither refuse nor foresee.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LedgerRoom {
     Free,

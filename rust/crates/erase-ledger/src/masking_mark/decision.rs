@@ -18,8 +18,7 @@ use vstd::prelude::*;
 /// owes no notice for those erases, so nothing after it could finish one. [`told_before`] reads it back from the log.
 ///
 /// It stays true, because the mark only rises and later erases lie above the position, so it is `Copy`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ToldThrough {
     database: DatabaseId,
@@ -33,8 +32,7 @@ pub struct ToldThrough {
 ///
 /// It stays true: each erase through it has its entry, and the mark only rises. So a register that takes it late says
 /// nothing false, whoever writes the database by then.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ProvedMark {
     database: DatabaseId,

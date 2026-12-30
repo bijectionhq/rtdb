@@ -19,7 +19,8 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
 pub struct Root {
     pub at: u64,
@@ -32,13 +33,14 @@ pub struct Root {
 /// That is what an erase with an archived receipt relies on where no root is owed to it any more. Only the review of the
 /// images makes this value, and without one a marker says nothing of later roots.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Debug)]
 pub struct NoOlderUploads(());
 
 /// What a marker says of the roots of one database. Only [`Kept::born`] and [`carried`] make one.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
 pub struct Kept {
     /// The roots that the review read and admitted.
@@ -52,8 +54,7 @@ pub struct Kept {
 /// A learned model that a fork trained itself from such a unit went with the erase of its own by which the fork resolved this
 /// one. The rows of that erase name the model, and an opening always reads the rows of models.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Copy, Debug)]
 pub struct RootPastErases {
     database: [u8; 16],
     root: Root,
