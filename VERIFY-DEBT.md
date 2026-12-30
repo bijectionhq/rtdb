@@ -14134,3 +14134,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
   Left open, since they only reveal a vstd definition: `numbers_are_keys` and `bytes_are_keys` of `chosen_rows`.
   - [ ] Run the Verus areas `chosen_rows`, `contributor_page`, `lineage_body`, `page_facts` and `root_cover` with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`.
+- **fix(preflight): fourteen shell laws follow the writer, the openers and the standing after the scoped log (2026-12-30, by reading).** They cover recovery timing, retained and forked roots, the lost mark and its owed erase, the serving, follower and analytical openers, the commands that end a writer, abandoned births and sealed bindings.
+  Two laws have a new name, because what they named is gone: the publication of a mask no longer asks a hot head for its tenure, and an abandoned birth is retired by a create-only record instead of a receipt of the log.
+  Nothing was compiled, tested or proved, and no gate ran. The script that made the edits checked that each fragment of a new pattern stands in its source, in order.
+  Left open, since a decision is needed: `answer-guard` on the clock bounds of a sealed read, which nothing checks there now, and `authz-read-release` on the scope batch of `verbs.rs`, which only tests build.
+  - [ ] Run `python3 -B verification/preflight.py --all`, and `python3 -B verification/rtdb/shell_gate.py --selftest`.

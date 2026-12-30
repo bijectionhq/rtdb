@@ -262,7 +262,7 @@
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "sealed reads check the same birth grant before observing terminal evidence": "pub\\s+async\\s+fn\\s+sealed_binding\\([\\s\\S]*?head_evidence::admitted_birth\\(\\&records,\\s+\\&self\\.cell,\\s+db,\\s+\\|access\\|\\s+access\\.admits\\(user\\),\\s+may_read\\)\\.await\\?\\s+\\{\\s+Ok\\(named\\) => named,\\s+Err\\(refusal\\) => return Ok\\(Err\\(refusal\\)\\),\\s+\\};\\s+let terminal = rtdb_log::terminal_register::TerminalRegisters::new\\(self\\.registers\\.directory\\(\\)\\.shared\\(\\)\\)\\.terminal\\(\\&self\\.cell,\\s+db\\)\\.await\\?"
+        "sealed reads check the same birth grant before observing terminal evidence": "pub\\s+async\\s+fn\\s+sealed_binding\\([\\s\\S]*?head_evidence::admitted_birth\\(&records,\\s+&self\\.cell,\\s+db,\\s+\\|access\\|\\s+access\\.admits\\(user\\),\\s+may_read\\)\\.await\\?\\s+\\{\\s+Ok\\(named\\)\\s+=>\\s+named,\\s+Err\\(refusal\\)\\s+=>\\s+return\\s+Ok\\(Err\\(refusal\\)\\),\\s+\\};\\s+let\\s+sealed\\s+=\\s+records\\.read_standing\\(&self\\.cell,\\s+db\\)\\.await\\?\\s+\\.is_some_and\\(\\|record\\|\\s+matches!\\(record\\.value\\.end_order\\(\\),\\s+Some\\(EndingOrder::Successor\\(_\\)\\)\\)\\);"
       }
     },
     {

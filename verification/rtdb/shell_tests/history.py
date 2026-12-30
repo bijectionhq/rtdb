@@ -1867,6 +1867,12 @@ class HistoryShellTests(ShellCase):
              "&& stands_as((root.root_publish.through.0, root.root_publish.root), root.through.0, (self.through.0, self.digest))",
              ""),
             ("the cold fork pins and rechecks its registered image before installing the catalog",
+             "registered.at_cut(&parent)?", "registered"),
+            ("flushed fork points register a publication that covers the observed frontier",
+             "step::published_here(record.at.0, at.0)", "true"),
+            ("flushed fork points register a publication that covers the observed frontier",
+             ".filter(|publish| step::retained_frontier(publish.covers_version(frontier),", ".filter(|publish| step::retained_frontier(true,"),
+            ("the cold fork pins and rechecks its registered image before installing the catalog",
              "let root = registered.bind(image)?;",
              "let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()); };"),
             ("a fork birth names the current exact recorded catalog and any foreign owner reference",
@@ -2744,7 +2750,7 @@ class HistoryShellTests(ShellCase):
              "OpenerInterpreters::aligned()",
              "unconfigured_interpreters()"),
             ("the opener installs the selected record facts on the database log",
-             "self.frame_facts(), self.interpreters.records);", "self.frame_facts(), &rtdb_format_keys::log_record::AlignedRecordFacts);"),
+             "self.frame_facts(), self.interpreters.records)", "self.frame_facts(), &rtdb_format_keys::log_record::AlignedRecordFacts)"),
             ("the retained record decoder uses the database's installed record facts",
              "codec.validate_retained_operation(&operation, header, at)?;", ""),
             ("aligned facts refuse before opening a critical operation",
@@ -4014,6 +4020,8 @@ class HistoryShellTests(ShellCase):
              ("let published = std::future::ready(Ok(true));",)),
             ("a reader decides what it leaves in the ledgers before it reads them",
              "if let Some(opening) = &database.seat.opening_root { database.leave_settled_rows(opening.root.root()).await?; }\n", ("",)),
+            ("a reader decides what it leaves in the ledgers before it reads them",
+             "super::erasure::leave_settled_rows(&erasure_reader, store.as_ref(), &chain, cold).await;", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_rejected_replacements(

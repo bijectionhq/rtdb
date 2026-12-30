@@ -3235,9 +3235,14 @@ class ControlPlaneShellTests(ShellCase):
              "&self.token == token, &self.key == key, &digest, self.published.size,"),
         )
         self.check_rejected_replacements(
-            shell, "the unborn fence is built from the receipt that the head register answers for this retirement",
-            'Ok(None) | Err(_) => Err(rtdb_log::write_error(error)),',
-            ('Ok(None) | Err(_) => Ok(super::acts::AbandonedUnborn::Retired),',),
+            shell, "an abandoned birth counts as retired only by its create-only record or its fenced slot",
+            "BirthSlot::Free => Err(seal_unsettled(db)),",
+            ("BirthSlot::Free => Ok(AbandonedUnborn::Retired),",),
+        )
+        self.check_rejected_replacements(
+            shell, "an abandoned birth counts as retired only by its create-only record or its fenced slot",
+            "BirthSlot::Held | BirthSlot::Dropped => Ok(AbandonedUnborn::Occupied),",
+            ("BirthSlot::Held | BirthSlot::Dropped => Ok(AbandonedUnborn::Retired),",),
         )
         self.check_rejected_replacements(
             shell, "disposal records retirement before writing the tombstone",

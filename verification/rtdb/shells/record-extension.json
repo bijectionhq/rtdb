@@ -25,7 +25,7 @@
         "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "the opener installs the selected record facts on the database log": "let db_log = SegmentLog::new\\(db_id, self\\.replication, self\\.frame_facts\\(\\), self\\.interpreters\\.records\\);\\s*WriterCore::open\\(options, db_log, protection\\)"
+        "the opener installs the selected record facts on the database log": "WriterCore::open\\(options,\\s+HomeLog::new\\(Arc::clone\\(&self\\.log\\),\\s+self\\.record_codec\\(db_id,\\s+founder\\),\\s+self\\.fence\\(\\)\\)\\)[\\s\\S]*?fn\\s+record_codec\\(&self,\\s+database:\\s+Uuid,\\s+founder:\\s+Uuid\\)[\\s\\S]*?rtdb_tx::record_codec::RecordCodec::new\\(database,\\s+self\\.frame_facts\\(\\),\\s+self\\.interpreters\\.records\\)\\s+\\.with_record_protection\\("
       }
     },
     {

@@ -1297,8 +1297,10 @@ class ReadShellTests(ShellCase):
             ("the installed writer takes its new log seat",
              "writer.database() != self.database.db_log.database_id()", "false"),
             ("serving and analytical openers use their seat and their own memory",
-             "let mut ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node,",
-             "let mut ports = runtime.pool_ports(seat.registers, &seat.cell, other, seat.node,"),
+             "seat.write_fence.clone());\n    let opener = DatabaseOpener::new(OpenerParts {\n        log: Arc::clone(&seat.log.log),",
+             "other_fence);\n    let opener = DatabaseOpener::new(OpenerParts {\n        log: Arc::clone(&seat.log.log),"),
+            ("serving and analytical openers use their seat and their own memory",
+             "opened.units = opened.units.with_recovery_history(history);", ""),
         ):
             self.check_rejected_replacements("view-cache", law, original, (mutant,))
         for law, memory in (
@@ -1307,11 +1309,12 @@ class ReadShellTests(ShellCase):
         ):
             original = (
                 f"keyrings, {memory}, cache, effects, Some(&incidents))?;\n    opened.units = seat.checking_statements(opened.units);\n"
-                "    let ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));"
+                "    let ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()), seat.write_fence.clone());"
             )
             self.check_rejected_replacements(
                 "view-cache", law, original,
-                (original.replace("seat.pool", "other"), original.replace("seat.checking_statements(opened.units)", "opened.units")),
+                (original.replace("seat.pool", "other"), original.replace("seat.checking_statements(opened.units)", "opened.units"),
+                 original.replace("seat.write_fence.clone()", "other_fence")),
             )
 
     def test_residence_rejects_sealing_outside_the_discovered_lineage(self):

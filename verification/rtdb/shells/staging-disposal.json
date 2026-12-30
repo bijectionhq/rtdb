@@ -67,7 +67,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "the unborn fence is built from the receipt that the head register answers for this retirement": "let feed_key = self\\.abandoned_birth_feed_key\\(db\\)\\.await\\?;\\s*let retirement = abandoned_birth_retirement\\(&log, db, feed_key\\);\\s*match log\\.retire_unborn\\(retirement\\)\\.await \\{\\s*Ok\\(RetireUnbornOutcome::RetiredUnborn\\(_\\)\\) => Ok\\(super::acts::AbandonedUnborn::Retired\\),\\s*Ok\\(RetireUnbornOutcome::Occupied\\(_\\)\\) => Ok\\(super::acts::AbandonedUnborn::Occupied\\),\\s*Err\\(error\\) => reconcile_unborn_retirement\\(&log, error\\)\\.await,[\\s\\S]*?match log\\.unborn_receipt\\(\\)\\.await \\{\\s*Ok\\(Some\\(_\\)\\) => Ok\\(super::acts::AbandonedUnborn::Retired\\),\\s*Ok\\(None\\) \\| Err\\(_\\) => Err\\(rtdb_log::write_error\\(error\\)\\),[\\s\\S]*?RetireUnborn \\{\\s*child: log\\.db\\.clone\\(\\),\\s*feed_key,\\s*reservation: hash\\(b\"rtdb/abandoned-birth-reservation\"\\),\\s*decision: hash\\(b\"rtdb/abandoned-birth-decision\"\\),"
+        "an abandoned birth counts as retired only by its create-only record or its fenced slot": "pub\\s+async\\s+fn\\s+retire_abandoned_unborn\\(&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<AbandonedUnborn>\\s+\\{\\s+if\\s+let\\s+CasOutcome::Applied\\(_\\)\\s+=\\s+self\\.records\\.retire_unborn\\(&self\\.cell,\\s+db\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(AbandonedUnborn::Retired\\);\\s+\\}\\s+match\\s+self\\.birth_slot\\(db\\)\\.await\\?\\s+\\{\\s+BirthSlot::Fenced\\s+=>\\s+Ok\\(AbandonedUnborn::Retired\\),\\s+BirthSlot::Held\\s+\\|\\s+BirthSlot::Dropped\\s+=>\\s+Ok\\(AbandonedUnborn::Occupied\\),\\s+BirthSlot::Free\\s+=>\\s+Err\\(seal_unsettled\\(db\\)\\),\\s+\\}\\s+\\}"
       }
     },
     {

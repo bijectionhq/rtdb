@@ -319,7 +319,7 @@ class TransactionShellTests(ShellCase):
             ("erasure requires a covered image at the physical catalog position",
              "if pass_step::reject_image(entry.object().is_some(), root.through.0, identity.0) { return None; }", ""),
             ("erasure requires a covered image at the physical catalog position",
-             "register.published_image(identity, &image.basis.own_checkpoint()?.opaque_root_digest)", "register.publication(identity)"),
+             "register.published_image(identity, &image.basis.own()?.digest)", "register.publication(identity)"),
             ("erasure requires a covered image at the physical catalog position",
              "inventory.damaged.push((key, error));", ""),
             ("a root object takes custody only as the covered image that its register selects",
