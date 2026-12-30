@@ -270,6 +270,106 @@
       "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "find": "    nap != 0\n", "replace": "    nap > 0\n"}],
       "expect": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "function": "until_wall_should_sleep", "category": "postcondition not satisfied"}]
     },
+    "pin_accepts_short_head": {
+      "defect": "Allow a pinned read beyond the applied head.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    head_pos < at_pos\n", "replace": "    false\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "pin_read_incomplete", "category": "postcondition not satisfied"}]
+    },
+    "floor_regresses_on_change": {
+      "defect": "Treat a lower observed floor as an advance.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    floor_pos > seen_pos\n", "replace": "    floor_pos != seen_pos\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "restorable_floor_advances", "category": "postcondition not satisfied"}]
+    },
+    "authority_accepts_stale_epoch": {
+      "defect": "Let an older operation use a newer writer epoch.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    has_writer && current_epoch == expected_epoch\n", "replace": "    has_writer && current_epoch >= expected_epoch\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "writer_authority_matches", "category": "postcondition not satisfied"}]
+    },
+    "duration_loses_precision": {
+      "defect": "Convert representable durations to milliseconds.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "        micros as u64\n", "replace": "        (micros / 1_000) as u64\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "saturating_duration_micros", "category": "postcondition not satisfied"}]
+    },
+    "interest_ignores_exhaustion": {
+      "defect": "Keep interest open after every item was taken.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    all_taken || ended\n", "replace": "    ended\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "interest_ended", "category": "postcondition not satisfied"}]
+    },
+    "interest_ignores_end": {
+      "defect": "Keep interest open after an explicit end.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    all_taken || ended\n", "replace": "    all_taken\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "interest_ended", "category": "postcondition not satisfied"}]
+    },
+    "birth_ignores_declared_loss": {
+      "defect": "Apply the ordinary birth checks even after declared loss.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    lost || (own && empty_basis)\n", "replace": "    own && empty_basis\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "loss_image_owned", "category": "postcondition not satisfied"}]
+    },
+    "drop_allows_overlap": {
+      "defect": "Treat an obligation ending inside the parked segment as a predecessor.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    end < base\n", "replace": "    end != base\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "drop_precedes", "category": "postcondition not satisfied"}]
+    },
+    "grant_ignores_census": {
+      "defect": "Ignore a census newer than both endpoints.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    census_bound(census_bound(census, upper), lower)\n", "replace": "    census_bound(upper, lower)\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "grant_floor", "category": "postcondition not satisfied"}]
+    },
+    "follower_replays_past_target": {
+      "defect": "Request catch-up even when the follower is ahead.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    applied < target\n", "replace": "    applied != target\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "follower_behind", "category": "postcondition not satisfied"}]
+    },
+    "birth_rejects_staged_opening": {
+      "defect": "Reject a staged filter even when its opening exists.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    has_opening || !has_staged\n", "replace": "    !has_staged\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "birth_filter_consistent", "category": "postcondition not satisfied"}]
+    },
+    "closing_root_ignores_gap": {
+      "defect": "Report a missing closing root when the retained root is already past the end.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    root < end && retained_only\n", "replace": "    retained_only && root != end\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "missing_closing_root", "category": "postcondition not satisfied"}]
+    },
+    "birth_wraps_at_last_position": {
+      "defect": "Restart birth at zero after the last position.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    through.saturating_add(1)\n", "replace": "    if through == u64::MAX { 0 } else { through.saturating_add(1) }\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "birth_position", "category": "postcondition not satisfied"}]
+    },
+    "local_head_accepts_nonwriter": {
+      "defect": "Use the local head without writer status.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "find": "    !input_closed && is_writer && !has_failure\n", "replace": "    !input_closed && !has_failure\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "function": "local_head_status_ok", "category": "postcondition not satisfied"}]
+    },
+    "local_head_accepts_closed_stand": {
+      "defect": "Use a closed stand for the local head.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "find": "    has_committed && !closed && !unsettled\n", "replace": "    has_committed && !unsettled\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "function": "local_head_stand_ok", "category": "postcondition not satisfied"}]
+    },
+    "local_head_rejects_exact_floor": {
+      "defect": "Reject a head exactly at the restorable floor.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "find": "    position >= restorable_floor && position >= ack_position\n", "replace": "    position > restorable_floor && position >= ack_position\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "function": "local_head_covers_floors", "category": "postcondition not satisfied"}]
+    },
+    "local_head_rejects_exact_ack": {
+      "defect": "Reject a head exactly at the acknowledged cut.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "find": "    position >= restorable_floor && position >= ack_position\n", "replace": "    position >= restorable_floor && position > ack_position\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "function": "local_head_covers_floors", "category": "postcondition not satisfied"}]
+    },
+    "exposure_counts_covered_versions": {
+      "defect": "Charge covered versions as exposed.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "find": "    if ack_version >= covered { ack_version - covered } else { 0 }\n", "replace": "    if ack_version >= covered { ack_version } else { 0 }\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "function": "region_exposure_versions", "category": "postcondition not satisfied"}]
+    },
+    "job_rejects_success": {
+      "defect": "Report a successful maintenance publication as failed.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "find": "        AcceptJobDisposition::Decided\n", "replace": "        AcceptJobDisposition::Err\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "function": "accept_job_disposition", "category": "postcondition not satisfied"}]
+    },
+    "job_accepts_overtaken": {
+      "defect": "Report an overtaken ledger as a successful publication.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "find": "        AcceptJobDisposition::Overtaken\n", "replace": "        AcceptJobDisposition::Decided\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "function": "accept_job_disposition", "category": "postcondition not satisfied"}]
+    },
     "tx_absent_row_skipped": {
       "defect": "Skip an absent row when no missing cells were recorded.",
       "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "    !in_rows || in_lacks\n", "replace": "    in_lacks\n"}],

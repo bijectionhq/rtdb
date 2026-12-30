@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- **test(bindings): challenge 20 writer admission and publication decisions in w10_wte_steps (2026-12-30, unverified).**
+  These controls cover writer authority, follower progress, floor and cut boundaries, fork birth and maintenance outcomes.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py w10_wte_steps --full-controls` centrally.
+
 - **test(bindings): challenge 40 transaction cache and entry decisions in w10_wte_steps (2026-12-30, unverified).**
   The new controls target predecessor reads, erasure evidence, metadata retention and transaction admission.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py w10_wte_steps --full-controls` centrally.
