@@ -146390,6 +146390,216 @@
           "replace": "SubmitReplyClass::Unknown => Heard::NotApplied,",
           "defect": "Keep an earlier decision visible after a write of unknown fate."
         },
+        "session_ignore_access_change": {
+          "function": "rtdb_session::session::state::session_state_step::characteristics_is_noop",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    !has_access && timezone_unchanged",
+          "replace": "    timezone_unchanged",
+          "defect": "Ignore a new access declaration when the timezone stays the same."
+        },
+        "session_open_read_only_key": {
+          "function": "rtdb_session::session::state::session_state_step::next_key_open",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    prev_key_open || (is_read_write && declares_key)",
+          "replace": "    prev_key_open || declares_key",
+          "defect": "Open a newly declared key in a read-only transaction."
+        },
+        "session_lose_pending_transaction": {
+          "function": "rtdb_session::session::state::session_state_step::characteristics_target",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if has_next_txn {",
+          "replace": "if has_next_txn && !has_open_scope {",
+          "defect": "Update the open scope instead of replacing the transaction when both exist."
+        },
+        "session_discard_async_request": {
+          "function": "rtdb_session::session::state::session_state_step::effective_async_flag",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some(v) => v,\n        None => false,",
+          "replace": "Some(_) => false,\n        None => false,",
+          "defect": "Discard an explicit request for asynchronous execution."
+        },
+        "session_lose_committed_key": {
+          "function": "rtdb_session::session::state::session_state_step::classify_key_lookup",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "            KeyLookupClass::Decided { committed }",
+          "replace": "            KeyLookupClass::Decided { committed: false }",
+          "defect": "Report a committed key as aborted after a successful lookup."
+        },
+        "session_attach_absent_record": {
+          "function": "rtdb_session::session::state::session_state_step::attach_recorded_tx_id",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    has_recorded && key_open",
+          "replace": "    key_open",
+          "defect": "Request a recorded transaction ID for an open key without a recorded decision."
+        },
+        "session_skip_option_clock": {
+          "function": "rtdb_session::session::state::session_state_step::pin_clock_source",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        PinClockSource::OptionClock",
+          "replace": "        PinClockSource::FreshQueryInstant",
+          "defect": "Use a fresh query instant despite an option clock and no session clock."
+        },
+        "session_lose_snapshot_default_clock": {
+          "function": "rtdb_session::session::state::session_state_step::pin_fetch_action",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "PinFetchAction::FreshSnapshot {\n            default_sql_clock: is_newest,",
+          "replace": "PinFetchAction::FreshSnapshot {\n            default_sql_clock: false,",
+          "defect": "Disable the default SQL clock when capturing the newest snapshot."
+        },
+        "session_repin_existing_basis": {
+          "function": "rtdb_session::session::state::session_state_step::read_basis_dispatch",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        ReadBasisDispatch::ReusePinned",
+          "replace": "        ReadBasisDispatch::PinFresh",
+          "defect": "Capture a new basis for a pinned read without staged writes."
+        },
+        "session_discard_reading_pin": {
+          "function": "rtdb_session::session::state::session_state_step::fixed_pin_target",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        FixedPinTarget::UpdateReadingPin",
+          "replace": "        FixedPinTarget::NoRetain",
+          "defect": "Discard a fixed pin when a reading transaction is already open."
+        },
+        "session_drop_returning_rows": {
+          "function": "rtdb_session::session::state::session_state_step::stage_apply_action",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "            StageApplyAction::ApplyReturning",
+          "replace": "            StageApplyAction::ApplyPlain",
+          "defect": "Apply a RETURNING operation as a plain write on an open snapshot."
+        },
+        "session_retry_confirmed_write": {
+          "function": "rtdb_session::session::state::session_state_step::should_retry_linearizable",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    !confirmed_first && apply_failed && !work_cancelled && confirm_reopen",
+          "replace": "    apply_failed && !work_cancelled && confirm_reopen",
+          "defect": "Retry a failed write even though its first basis was already confirmed."
+        },
+        "session_assume_unknown_not_applied": {
+          "function": "rtdb_session::session::state::session_state_step::classify_submit_reply",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        SubmitReplyClass::Unknown",
+          "replace": "        SubmitReplyClass::NotApplied",
+          "defect": "Treat an ambiguous submission failure as proof that the write was never applied."
+        },
+        "session_commit_read_as_write": {
+          "function": "rtdb_session::session::state::session_state_step::commit_action",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "CommitPhase::Reading => CommitAction::FinishRead,",
+          "replace": "CommitPhase::Reading => CommitAction::CommitWrite,",
+          "defect": "Dispatch a read transaction to the write commit path."
+        },
+        "session_ignore_async_option": {
+          "function": "rtdb_session::session::state::session_state_step::resolve_commit_async",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        None => option_async,",
+          "replace": "        None => false,",
+          "defect": "Force synchronous commit when the option requests asynchronous commit and no override exists."
+        },
+        "session_rebind_during_transaction": {
+          "function": "rtdb_session::session::state::session_state_step::database_change_gate",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "} else if txn_open || has_unit {",
+          "replace": "} else if has_unit {",
+          "defect": "Allow a database change during an open transaction without an implicit unit."
+        },
+        "session_autocommit_manual_session": {
+          "function": "rtdb_session::session::state::session_state_step::executes_as_autocommit",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    auto_commit && !txn_open",
+          "replace": "    !txn_open",
+          "defect": "Run an idle manual session in autocommit mode."
+        },
+        "session_return_without_schema": {
+          "function": "rtdb_session::session::state::session_state_step::returning_gate",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        ReturningGate::MissingSchema",
+          "replace": "        ReturningGate::Proceed",
+          "defect": "Allow RETURNING without a result schema."
+        },
+        "session_charge_one_byte_per_entry": {
+          "function": "rtdb_session::session::state::session_state_step::floor_bytes",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "entries.checked_mul(entry_bytes)",
+          "replace": "entries.checked_mul(1)",
+          "defect": "Charge one byte per floor entry regardless of its size."
+        },
+        "session_skip_buffer_header": {
+          "function": "rtdb_session::session::state::session_state_step::buffered_bytes",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    retained_bytes(bytes)",
+          "replace": "    Some(bytes)",
+          "defect": "Return the buffered payload and slots without the fixed reservation charge."
+        },
+        "session_admit_negative_position": {
+          "function": "rtdb_session::session::state::session_state_step::submitted_position",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if id < 0 { None }",
+          "replace": "if id < 0 { Some(0) }",
+          "defect": "Turn a negative submission ID into a valid zero position."
+        },
+        "session_commit_without_request": {
+          "function": "rtdb_session::session::state::session_state_step::commit_before_switch",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    requested && !current",
+          "replace": "    !current",
+          "defect": "Commit when autocommit stays disabled."
+        },
+        "session_missing_scope_has_key": {
+          "function": "rtdb_session::session::state::session_state_step::unresolved_key",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "matches!(scoped, Some(true))",
+          "replace": "!matches!(scoped, Some(false))",
+          "defect": "Treat an absent scope as carrying an unresolved key."
+        },
+        "session_start_inside_transaction": {
+          "function": "rtdb_session::session::state::session_state_step::start_unit",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    !txn_open && !has_baseline",
+          "replace": "    !has_baseline",
+          "defect": "Start an implicit unit inside a transaction when no baseline exists."
+        },
+        "session_skip_named_zone_check": {
+          "function": "rtdb_session::session::state::session_state_step::settings_change",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        SettingsChange::CheckZone",
+          "replace": "        SettingsChange::Apply",
+          "defect": "Apply a named timezone without validating it."
+        },
+        "session_refuse_missing_judgement": {
+          "function": "rtdb_session::session::state::session_state_step::snapshot_refused",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some(Ok(())) | None => false,",
+          "replace": "Some(Ok(())) => false,\n        None => true,",
+          "defect": "Treat an absent snapshot judgement as a refusal."
+        },
+        "session_accept_header_overflow": {
+          "function": "rtdb_session::session::state::session_state_step::basis_bytes",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "zone.checked_add(256) else { return None }",
+          "replace": "zone.checked_add(256) else { return Some(0) }",
+          "defect": "Report a zero charge when the timezone and basis header overflow."
+        },
+        "session_omit_schema_text": {
+          "function": "rtdb_session::session::state::session_state_step::schema_bytes",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "previous.checked_add(text)",
+          "replace": "previous.checked_add(0)",
+          "defect": "Charge the schema slot without its string contents."
+        },
+        "session_add_capacity_to_slot_size": {
+          "function": "rtdb_session::session::state::session_state_step::snapshot_bytes",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "capacity.checked_mul(slot)",
+          "replace": "capacity.checked_add(slot)",
+          "defect": "Add the slot count to the slot size instead of multiplying them."
+        },
+        "session_erase_begin_refusal": {
+          "function": "rtdb_session::session::state::session_state_step::begin_gate",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Err(error) => Err(Some(error)),",
+          "replace": "Err(_) => Err(None),",
+          "defect": "Replace an existing refusal with the nested BEGIN error."
+        },
         "session_unresolved_key_defect": {
           "function": "rtdb_session::session::state::session_state_step::unresolved_key",
           "file": "rust/crates/session/src/session/state/session_state_step.rs",
