@@ -21947,6 +21947,7 @@ rust/crates/plan/src/can_fail.rs	asked_by_test	shell	names what a membership, a 
 rust/crates/plan/src/can_fail.rs	asked_of_one	shell	names what each operator over one operand asks
 rust/crates/plan/src/can_fail.rs	asked_of_parts	shell	names what an expression over its parts asks of them
 rust/crates/plan/src/can_fail.rs	asked_of_two	shell	names what each operator over two operands asks
+rust/crates/plan/src/can_fail.rs	asked_of_two_kind	shell	Projects logical, distinct and relational operator tests into binary_demand.
 rust/crates/plan/src/can_fail.rs	condition	shell	in_order decides the order of the stages
 rust/crates/plan/src/can_fail.rs	decides	shell	never_fails decides over one operand
 rust/crates/plan/src/can_fail.rs	escapes_its_end	shell	folds escape_open over the characters of the pattern
@@ -22049,10 +22050,13 @@ rust/crates/plan/src/catalog.rs	unqualified	shell	thin planner catalog/schema/lo
 rust/crates/plan/src/catalog.rs	unquoted	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/constants.rs	constant	shell	folds row dependencies across nonvolatile expressions
 rust/crates/plan/src/constants.rs	exhausted	shell	constructs the typed parameter exhaustion refusal
+rust/crates/plan/src/constants.rs	expr_has_fallible_constant	shell	Uses inspect to skip parameters and completed searches, then folds reads_row over fallible nonvolatile expressions.
 rust/crates/plan/src/constants.rs	give_back	shell	restores held expressions after rewriting children
 rust/crates/plan/src/constants.rs	give_back_in	shell	restores expressions in the allocated parameter range
+rust/crates/plan/src/constants.rs	has_candidate_constant	shell	Walks relation children with candidate_scope for the two sides of a mark and checks local_candidate first.
 rust/crates/plan/src/constants.rs	hold	shell	walks mark candidates and maps eligible relation inputs
 rust/crates/plan/src/constants.rs	hold_in	shell	replaces eligible expressions and records allocation failures
+rust/crates/plan/src/constants.rs	local_candidate	shell	Visits mark, filter and join predicates and the values in candidate scope.
 rust/crates/plan/src/constants.rs	mapped	shell	maps expressions in input and predicate nodes
 rust/crates/plan/src/constants.rs	mapped_output	shell	maps projections and aggregate filters
 rust/crates/plan/src/constants.rs	named	shell	retains field metadata when mapping named expressions
@@ -22329,6 +22333,7 @@ rust/crates/plan/src/optimize.rs	projected_column	shell	resolves a projected col
 rust/crates/plan/src/optimize.rs	push	shell	Passes pushdown_barrier and outer_join_run decisions to the bottom-up traversal and dispatches each visited node through push_node.
 rust/crates/plan/src/optimize.rs	push_node	shell	dispatches each relational operator to its pushdown rule
 rust/crates/plan/src/optimize.rs	push_selection	shell	Provides stack space for recursive selection movement through select_at.
+rust/crates/plan/src/optimize.rs	relation_rewrite_flags	shell	Projects mark, apply and conditioned join nodes and folds merge_rewrite_flags over the children.
 rust/crates/plan/src/optimize.rs	reorder_by	shell	orders connected groups and restores the original column order
 rust/crates/plan/src/optimize.rs	rewrite_dependent	shell	dispatches apply and mark rewrites according to the enclosing selection
 rust/crates/plan/src/optimize.rs	scan_origin	shell	looks up the requested field on the scanned table
@@ -22516,6 +22521,7 @@ rust/crates/plan/src/rules/columns.rs	operator_of	shell	Maps each relation varia
 rust/crates/plan/src/rules/columns.rs	prune	shell	Runs prune_at within the planner stack reserve
 rust/crates/plan/src/rules/columns.rs	prune_at	shell	Walks the children with their requested columns and selects the rebuilt relation when changed
 rust/crates/plan/src/rules/columns.rs	reads	shell	Collects expression references and the partition and offset inputs of windows
+rust/crates/plan/src/rules/columns.rs	reuse_child_required	shell	Counts schema matches using asked and tries reusable_demand on required before read.
 rust/crates/plan/src/rules/columns.rs	schema_over	shell	Uses the child schema, join schema or the fields appended by the operator to build its result
 rust/crates/plan/src/rules/columns.rs	whole_row_operator	shell	Identifies the operators consuming every column and leaves terminal nodes unvisited
 rust/crates/plan/src/rules/columns.rs	without_unused_columns	shell	Checks the rewritten root schema through columns_step before returning the rewrite

@@ -1,5 +1,8 @@
 //! Which expressions can fail for a row, and predicates that keep one from failing for a row that another left out.
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::verus_spec;
+
 use rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType}, value::Value};
 use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp, failure_step::{Asks, Operand, never_fails}, test_stages::{Rising, Stage, held_before, in_order, rising}};
 
@@ -55,13 +58,25 @@ pub fn infallible(expression: &Expr) -> bool {
     })
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Truths) == logical,
+        (out is Comparison) == (!logical && (distinct || relational)),
+        (out is Unknown) == (!logical && !distinct && !relational),
+))]
+fn binary_demand(logical: bool, distinct: bool, relational: bool) -> Asks {
+    if logical { Asks::Truths }
+    else if distinct || relational { Asks::Comparison }
+    else { Asks::Unknown }
+}
+
 fn asked_of_two_kind(op: BinaryOp) -> Asks {
-    match op {
-        BinaryOp::And | BinaryOp::Or => Asks::Truths,
-        BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom => Asks::Comparison,
-        op if op.relation().is_some() => Asks::Comparison,
-        _ => Asks::Unknown,
-    }
+    binary_demand(
+        matches!(op, BinaryOp::And | BinaryOp::Or),
+        matches!(op, BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom),
+        op.relation().is_some(),
+    )
 }
 
 /// What `expression` asks of its operands. A CASE with an operand compares it, and then has one of its values.
@@ -88,11 +103,9 @@ fn asked_of_one(op: UnaryOp) -> Asks {
 }
 
 fn asked_of_two<'e>(op: BinaryOp, left: &'e Expr, right: &'e Expr) -> (Asks, Vec<&'e Expr>) {
-    match op {
-        BinaryOp::And | BinaryOp::Or => (Asks::Truths, vec![left, right]),
-        BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom => (Asks::Comparison, vec![left, right]),
-        op if op.relation().is_some() => (Asks::Comparison, vec![left, right]),
-        _ => (Asks::Unknown, Vec::new()),
+    match asked_of_two_kind(op) {
+        Asks::Unknown => (Asks::Unknown, Vec::new()),
+        asks => (asks, vec![left, right]),
     }
 }
 

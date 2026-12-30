@@ -5,6 +5,9 @@
 //! more columns than those. Lean `RTDB.Query.Columns` has the law of each (`shows_select`, `shows_project`, `shows_join` and
 //! so on).
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::verus_spec;
+
 use std::{collections::BTreeSet, sync::Arc};
 use rtdb_value::error::Result;
 use crate::{ColumnId, Field, NamedExpr, Relation, RelationNode, Schema, WindowFunction};
@@ -58,28 +61,42 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Ar
     Ok(columns_step::with_child(relation, rewritten))
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match matched {
+        None => false,
+        Some(count) => count != 0 || !(operator is Join),
+    }),
+))]
+fn reusable_demand(operator: Operator, matched: Option<usize>) -> bool {
+    match matched {
+        None => false,
+        Some(count) => !needs_witness(operator, count),
+    }
+}
+
 fn reuse_child_required<'a>(
     operator: Operator,
     required: &'a BTreeSet<ColumnId>,
     read: &'a BTreeSet<ColumnId>,
     input: &Relation,
 ) -> Option<&'a BTreeSet<ColumnId>> {
-    let matches_set = |candidate: &BTreeSet<ColumnId>| {
+    let matched_count = |candidate: &BTreeSet<ColumnId>| {
         let mut count = 0usize;
         for field in input.schema().fields() {
             let need = asked(operator, required.contains(&field.id), read.contains(&field.id));
             if need != candidate.contains(&field.id) {
-                return false;
+                return None;
             }
             if need {
                 count += 1;
             }
         }
-        !needs_witness(operator, count)
+        Some(count)
     };
-    if matches_set(required) {
+    if reusable_demand(operator, matched_count(required)) {
         Some(required)
-    } else if matches_set(read) {
+    } else if reusable_demand(operator, matched_count(read)) {
         Some(read)
     } else {
         None

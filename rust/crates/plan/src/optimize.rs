@@ -1,5 +1,8 @@
 //! Chooses the rewrites of a plan and the order of its joins. `rules` holds what may be rewritten.
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::verus_spec;
+
 use std::{collections::BTreeSet, sync::Arc};
 use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, QualifiedTable, Relation, RelationNode, Schema};
 use {rtdb_storage_encoding::{logical::LogicalType, value::Value}, rtdb_value::error::Result};
@@ -35,21 +38,29 @@ pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relati
     converge(rewrite)
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 == (seen.0 || child.0),
+        out.1 == (seen.1 || child.1),
+        out.2 == (seen.2 || child.2),
+))]
+fn merge_rewrite_flags(seen: (bool, bool, bool), child: (bool, bool, bool)) -> (bool, bool, bool) {
+    (seen.0 | child.0, seen.1 | child.1, seen.2 | child.2)
+}
+
 fn relation_rewrite_flags(relation: &Relation) -> (bool, bool, bool) {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
-        let (mut mark, mut apply, mut join_cond) = match relation.node() {
+        let mut flags = match relation.node() {
             RelationNode::Mark { .. } => (true, false, false),
             RelationNode::Apply { .. } => (false, true, false),
             RelationNode::Join { condition: Some(_), .. } => (false, false, true),
             _ => (false, false, false),
         };
         for child in relation.children() {
-            let (m, a, j) = relation_rewrite_flags(child);
-            mark |= m;
-            apply |= a;
-            join_cond |= j;
+            flags = merge_rewrite_flags(flags, relation_rewrite_flags(child));
         }
-        (mark, apply, join_cond)
+        flags
     })
 }
 

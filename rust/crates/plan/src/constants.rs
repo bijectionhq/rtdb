@@ -9,6 +9,9 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod constants_step;
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::verus_spec;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use crate::{Expr, NamedExpr, Relation, RelationNode, with_children};
 use crate::can_fail::infallible;
@@ -35,44 +38,63 @@ pub fn prepare_assuming_constants(relation: Arc<Relation>, decorrelates: bool) -
     Ok(Assuming { plan, constants: held.constants.into_values().collect() })
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (inherited || mark_dependent),
+))]
+fn candidate_scope(inherited: bool, mark_dependent: bool) -> bool {
+    if mark_dependent { true } else { inherited }
+}
+
+fn local_candidate(node: &RelationNode, candidates: bool) -> bool {
+    match node {
+        RelationNode::Mark { condition, comparison, .. } =>
+            condition.iter().chain([comparison]).any(expr_has_fallible_constant),
+        RelationNode::Filter { predicate, .. } => expr_has_fallible_constant(predicate),
+        RelationNode::Join { condition, .. } => condition.as_ref().is_some_and(expr_has_fallible_constant),
+        RelationNode::Values { rows } if candidates =>
+            rows.iter().flat_map(|row| row.iter()).any(expr_has_fallible_constant),
+        _ => false,
+    }
+}
+
 /// Zero-allocation pre-check: whether `relation` contains any expression where [`Held::hold`] could possibly hold a
 /// fallible row-independent constant. If `false`, [`prepare_assuming_constants`] skips cloning the relation tree.
 fn has_candidate_constant(relation: &Relation, candidates: bool) -> bool {
-    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
-        RelationNode::Mark { input, dependent, condition, comparison, .. } => {
-            condition.as_ref().is_some_and(expr_has_fallible_constant)
-                || expr_has_fallible_constant(comparison)
-                || has_candidate_constant(input, candidates)
-                || has_candidate_constant(dependent, true)
+    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
+        if local_candidate(relation.node(), candidates) { return true; }
+        match relation.node() {
+            RelationNode::Mark { input, dependent, .. } =>
+                has_candidate_constant(input, candidate_scope(candidates, false))
+                    || has_candidate_constant(dependent, candidate_scope(candidates, true)),
+            RelationNode::Filter { input, .. } => has_candidate_constant(input, candidates),
+            RelationNode::Join { left, right, .. } =>
+                has_candidate_constant(left, candidates) || has_candidate_constant(right, candidates),
+            _ => relation.children().into_iter().any(|child| has_candidate_constant(child, candidates)),
         }
-        RelationNode::Filter { input, predicate } => {
-            expr_has_fallible_constant(predicate) || has_candidate_constant(input, candidates)
-        }
-        RelationNode::Join { left, right, condition, .. } => {
-            condition.as_ref().is_some_and(expr_has_fallible_constant)
-                || has_candidate_constant(left, candidates)
-                || has_candidate_constant(right, candidates)
-        }
-        RelationNode::Values { rows } if candidates => {
-            rows.iter().any(|row| row.iter().any(expr_has_fallible_constant))
-        }
-        _ => relation.children().into_iter().any(|child| has_candidate_constant(child, candidates)),
     })
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (seen || column || correlated || row_copy),
+))]
+fn reads_row(seen: bool, column: bool, correlated: bool, row_copy: bool) -> bool {
+    seen || column || correlated || row_copy
 }
 
 fn expr_has_fallible_constant(expression: &Expr) -> bool {
     let mut found = false;
     expression.visit(&mut |sub| {
-        if found || matches!(sub, Expr::Parameter { .. }) || infallible(sub) || sub.is_volatile() {
+        if !constants_step::inspect(found, matches!(sub, Expr::Parameter { .. })) || infallible(sub) || sub.is_volatile() {
             return;
         }
-        let mut reads_row = false;
+        let mut dependent = false;
         sub.visit(&mut |inner| {
-            reads_row |= matches!(inner, Expr::Column { .. } | Expr::Correlated { .. } | Expr::RowCopy(_));
+            dependent = reads_row(dependent, matches!(inner, Expr::Column { .. }),
+                matches!(inner, Expr::Correlated { .. }), matches!(inner, Expr::RowCopy(_)));
         });
-        if !reads_row {
-            found = true;
-        }
+        found = !dependent;
     });
     found
 }
@@ -102,7 +124,8 @@ impl Held {
         if expression.is_volatile() { return false; }
         let mut constant = true;
         expression.visit(&mut |expression| {
-            let reads_row = matches!(expression, Expr::Column { .. } | Expr::Correlated { .. } | Expr::RowCopy(_));
+            let reads_row = reads_row(false, matches!(expression, Expr::Column { .. }),
+                matches!(expression, Expr::Correlated { .. }), matches!(expression, Expr::RowCopy(_)));
             let bound = matches!(expression, Expr::Parameter { index, .. } if self.bound.contains(index));
             constant = constants_step::row_independent(constant, reads_row, bound);
         });

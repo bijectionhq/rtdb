@@ -119045,6 +119045,7 @@
         "rtdb_plan::bound_reach::scan_rows": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::sort_limit_step": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::substitution_step": "rust/crates/plan/src/bound_reach.rs",
+        "rtdb_plan::can_fail::binary_demand": "rust/crates/plan/src/can_fail.rs",
         "rtdb_plan::can_fail::can_fail_step::aggregate_answers": "rust/crates/plan/src/can_fail_step.rs",
         "rtdb_plan::can_fail::can_fail_step::conjunct_stage": "rust/crates/plan/src/can_fail_step.rs",
         "rtdb_plan::can_fail::can_fail_step::escape_open": "rust/crates/plan/src/can_fail_step.rs",
@@ -119087,6 +119088,8 @@
         "rtdb_plan::column_need::needs_witness": "rust/crates/plan/src/column_need.rs",
         "rtdb_plan::column_need::order_source": "rust/crates/plan/src/column_need.rs",
         "rtdb_plan::column_need::stays": "rust/crates/plan/src/column_need.rs",
+        "rtdb_plan::constants::reads_row": "rust/crates/plan/src/constants.rs",
+        "rtdb_plan::constants::candidate_scope": "rust/crates/plan/src/constants.rs",
         "rtdb_plan::constants::constants_step::advance": "rust/crates/plan/src/constants_step.rs",
         "rtdb_plan::constants::constants_step::allocated": "rust/crates/plan/src/constants_step.rs",
         "rtdb_plan::constants::constants_step::escaped": "rust/crates/plan/src/constants_step.rs",
@@ -119207,6 +119210,7 @@
         "rtdb_plan::number_bound::numbered_limit": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::number_bound::partition_limit": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::one_page::one_page": "rust/crates/plan/src/one_page.rs",
+        "rtdb_plan::optimize::merge_rewrite_flags": "rust/crates/plan/src/optimize.rs",
         "rtdb_plan::optimize::optimize_step::build_left": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::build_reason": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::consume_condition": "rust/crates/plan/src/optimize_step.rs",
@@ -119358,6 +119362,7 @@
         "rtdb_plan::rule_shapes::split_selection": "rust/crates/plan/src/rule_shapes.rs",
         "rtdb_plan::rule_shapes::swap_selections": "rust/crates/plan/src/rule_shapes.rs",
         "rtdb_plan::rule_shapes::together_binds": "rust/crates/plan/src/rule_shapes.rs",
+        "rtdb_plan::rules::columns::reusable_demand": "rust/crates/plan/src/rules/columns.rs",
         "rtdb_plan::rules::columns::columns_step::checked_plan": "rust/crates/plan/src/rules/columns_step.rs",
         "rtdb_plan::rules::columns::columns_step::input_column": "rust/crates/plan/src/rules/columns_step.rs",
         "rtdb_plan::rules::columns::columns_step::projection_output": "rust/crates/plan/src/rules/columns_step.rs",
@@ -122892,10 +122897,44 @@
           "find": "written(held, count) <= count * count,",
           "replace": "written(held, count) < count * count,",
           "defect": "Keep the writes strictly below the square, also for no test."
+        },
+        "ignore_mark_dependent_scope": {
+          "function": "rtdb_plan::constants::candidate_scope",
+          "file": "rust/crates/plan/src/constants.rs",
+          "find": "if mark_dependent { true } else { inherited }",
+          "replace": "if mark_dependent { false } else { inherited }"
+        },
+        "ignore_correlated_row_dependency": {
+          "function": "rtdb_plan::constants::reads_row",
+          "file": "rust/crates/plan/src/constants.rs",
+          "find": "    seen || column || correlated || row_copy",
+          "replace": "    seen || column || row_copy"
+        },
+        "ignore_distinct_comparison": {
+          "function": "rtdb_plan::can_fail::binary_demand",
+          "file": "rust/crates/plan/src/can_fail.rs",
+          "find": "else if distinct || relational { Asks::Comparison }",
+          "replace": "else if relational { Asks::Comparison }"
+        },
+        "lose_child_apply": {
+          "function": "rtdb_plan::optimize::merge_rewrite_flags",
+          "file": "rust/crates/plan/src/optimize.rs",
+          "find": "seen.1 | child.1",
+          "replace": "seen.1 & child.1"
+        },
+        "reuse_unmatched_child_columns": {
+          "function": "rtdb_plan::rules::columns::reusable_demand",
+          "file": "rust/crates/plan/src/rules/columns.rs",
+          "find": "None => false,\n        Some(count) => !needs_witness(operator, count),",
+          "replace": "None => true,\n        Some(count) => !needs_witness(operator, count),"
         }
       },
       "in_part": [
-        "rust/crates/plan/src/rewrite.rs"
+        "rust/crates/plan/src/can_fail.rs",
+        "rust/crates/plan/src/constants.rs",
+        "rust/crates/plan/src/optimize.rs",
+        "rust/crates/plan/src/rewrite.rs",
+        "rust/crates/plan/src/rules/columns.rs"
       ]
     },
     "rust/crates/pool-feed": {
