@@ -38,8 +38,7 @@ impl Default for WindowFit {
 }
 
 /// The half-open window `[not_before, before)` of a submission; an absent bound is open.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct TimeWindow {
     pub not_before: Option<Timestamp>,
