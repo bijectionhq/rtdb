@@ -439,6 +439,15 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Adapter validation and recorded commitments
+
+After `b757ad66014`, adapter decisions call `validate_canonical` before choosing between retry and fresh judgment.
+`window-pending` and `anchored-receipts` follow the cell depth and counter actor checks through the same helper before native encoding.
+`staged-publication` follows the ordered digest through the helper that also returns the submission's commitments.
+`recorded-request` follows those parts from the judge's cache to the record and checks how the record computes missing parts when the judge never requested a digest.
+Both paths retain the primary commitment only when the record omits the arm.
+The native path requires canonical bytes and refuses their absence.
+
 ## Ledger refusals before writer takeover
 
 `terminal-successor` follows the observed standing through `Seats::read_seat`, the seat decision and takeover.

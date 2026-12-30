@@ -2672,6 +2672,44 @@ class TransactionShellTests(ShellCase):
             with self.subTest(law=law, original=original):
                 self.check_rejected_replacements("recorded-request", law, original, (mutant,))
 
+    def test_adapter_retries_and_native_encoding_require_canonical_validation(self):
+        for shell, law in (
+            ("window-pending", "ordered retries compare the retained body before key admission"),
+            ("native-decisions", "a retained adapter request bypasses fresh judgment"),
+            ("ordered-principal-revocations", "an adapter request is judged afresh only after the exact receipt comparison"),
+            ("tenure-fences", "every retained keyed Submit reaches exact receipt comparison before fresh admission (F1)"),
+        ):
+            with self.subTest(shell=shell):
+                self.check_rejected_replacements(shell, law, "request.validate_canonical()?;", ("",))
+        law = "a request is asked for by the fingerprint that its own retry compares"
+        for original, mutant in (
+            ("self.validate_canonical()?;", ""),
+            ("if !self.cells_open() {", "if false {"),
+            ("&& !crate::model::counter_actor_matches", "&& crate::model::counter_actor_matches"),
+        ):
+            with self.subTest(original=original):
+                self.check_rejected_replacements("anchored-receipts", law, original, (mutant,))
+
+    def test_recorded_requests_bind_the_judged_parts_and_outcome(self):
+        decision = "a decision's record is formed from its request and its own outcome"
+        parts = "every commitment of a request is taken under the blinding of its own part"
+        native = "an ordinary request leaves its commitment alone"
+        for law, original, mutant in (
+            (decision, ".map(|(digest, _)| *digest)", ".map(|_| [0; 32])"),
+            (decision, "return Ok((resolved, commitments));", "return Ok((resolved, None));"),
+            (decision, "batch, time, commitments.as_ref())", "batch, time, None)"),
+            (decision, "Answered::of(batch.outcome()), commitments", "Answered::Refused, commitments"),
+            (parts, "precomputed_fields(kept, parts.premises, parts.primary)", "precomputed_fields(kept, None, parts.primary)"),
+            (parts, "precomputed_fields(kept, parts.premises, parts.primary)", "precomputed_fields(kept, parts.premises, [0; 32])"),
+            (parts, "(!kept).then(|| arm_commitment", "kept.then(|| arm_commitment"),
+            (parts, "primary: arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(),",
+             "primary: arm_commitment(&submit.retry_key, None,"),
+            (native, "canonical.ok_or_else(invalid_record)?", "canonical.unwrap()"),
+            (native, "Recorded::of(request, Some(canonical), answered, None)", "Recorded::of(request, None, answered, None)"),
+        ):
+            with self.subTest(law=law, mutant=mutant):
+                self.check_rejected_replacements("recorded-request", law, original, (mutant,))
+
     def test_adapter_retries_use_the_recorded_receipt_anchor(self):
         for law, original, mutants in (
             ("receipt identity binds the namespace frame and length before the key",
@@ -2856,6 +2894,8 @@ class TransactionShellTests(ShellCase):
              "bind_publication(committed(submit, &parts), None, submission.publication_intent)"),
             ("Ok((bind_submit_premises(base, submission.expected_incarnation), parts))", "Ok((base, parts))"),
             ("ordered_fingerprint_and_commitments(submission, submit).map(|(digest, _)| digest)", "fingerprint(submit)"),
+            ("bind_publication(committed(submit, &parts), submission.publication_manifest, submission.publication_intent)",
+             "bind_publication(committed(submit, &parts), submission.publication_manifest, None)"),
         ):
             self.check_rejected_replacements(
                 "staged-publication", 'ordered fingerprints bind the manifest and the expected incarnation', original, (mutant,),
