@@ -42,6 +42,91 @@
     "proof::laws::a_refusal_decides_only_a_write_without_doubt": "verification/verus/register_answer/laws.rs"
   },
   "controls": {
+    "the_last_answer_is_told_without_the_doubt": {
+      "defect": "The caller is told the last answer as if no earlier send was in doubt.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_answer/laws.rs",
+          "find": "told(answer, doubt)",
+          "replace": "told(answer, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_answer/laws.rs",
+          "function": "a_refusal_is_told_only_where_nothing_was_written",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_later_answer_forgets_the_lost_one": {
+      "defect": "The later answer is told without the doubt that the lost answer left.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_answer/laws.rs",
+          "find": "told(later, doubt)",
+          "replace": "told(later, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_answer/laws.rs",
+          "function": "a_lost_answer_stays_unknown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "each_reading_proves_a_loss": {
+      "defect": "The reading is told as the proof that another write won.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_answer/laws.rs",
+          "find": "proved(proof, shown)",
+          "replace": "proved(Proof::Lost, shown)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_answer/laws.rs",
+          "function": "a_reading_tells_no_more_than_it_shows",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_tag_stands_for_the_identity": {
+      "defect": "The two readings are compared by their tag alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_answer/laws.rs",
+          "find": "same_record(same_tag, same_write_id(held, previous))",
+          "replace": "same_record(same_tag, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_answer/laws.rs",
+          "function": "an_equal_tag_is_not_the_same_record",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "each_landing_is_settled_as_landed": {
+      "defect": "The landing is settled as landed, whatever was proved.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_answer/laws.rs",
+          "find": "settled_landing(proof, shown)",
+          "replace": "settled_landing(Proof::Landed, shown)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_answer/laws.rs",
+          "function": "answer_helpers_preserve_doubt_and_identity",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_lost_answer_leaves_no_doubt": {
       "defect": "A send without an answer is forgotten, and the refusal of the next one says that nothing was written.",
       "mutate": [

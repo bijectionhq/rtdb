@@ -17,6 +17,91 @@
     "proof::laws::an_empty_database_cuts_no_root": "verification/verus/idle_root/laws.rs"
   },
   "controls": {
+    "a_lapsed_turn_is_left_out": {
+      "defect": "The root is judged without its lapsed turn.",
+      "mutate": [
+        {
+          "file": "verification/verus/idle_root/laws.rs",
+          "find": "let next = idle_root(root);",
+          "replace": "let next = idle_root(NewestRoot { lapsed_turn: false, ..root });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/idle_root/laws.rs",
+          "function": "a_lapsed_turn_requires_replacement",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_first_root_is_not_said_to_be_withheld": {
+      "defect": "The withheld first root is judged as one that is not withheld.",
+      "mutate": [
+        {
+          "file": "verification/verus/idle_root/laws.rs",
+          "find": "first_root_due(false, true, head, floor)",
+          "replace": "first_root_due(false, false, head, floor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/idle_root/laws.rs",
+          "function": "a_withheld_first_root_is_due",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_root_behind_is_called_complete": {
+      "defect": "The root is judged as if no table was flushed past it.",
+      "mutate": [
+        {
+          "file": "verification/verus/idle_root/laws.rs",
+          "find": "let judged = idle_root(root);",
+          "replace": "let judged = idle_root(NewestRoot { complete: true, ..root });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/idle_root/laws.rs",
+          "function": "a_root_behind_its_tables_waits",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "waiting_times_are_left_out": {
+      "defect": "The batch times that wait are not told.",
+      "mutate": [
+        {
+          "file": "verification/verus/idle_root/laws.rs",
+          "find": "may_cut_catalog(settled, cutting, rows_wait, times_wait)",
+          "replace": "may_cut_catalog(settled, cutting, rows_wait, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/idle_root/laws.rs",
+          "function": "waiting_rows_leave_the_root_to_a_flush",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_empty_database_claims_a_withheld_root": {
+      "defect": "A database without a record is judged as one with a withheld root.",
+      "mutate": [
+        {
+          "file": "verification/verus/idle_root/laws.rs",
+          "find": "first_root_due(false, false, head, floor)",
+          "replace": "first_root_due(false, true, head, floor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/idle_root/laws.rs",
+          "function": "an_empty_database_cuts_no_root",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_root_behind_its_tables_is_replaced": {
       "defect": "The catalog alone replaces a root that a table was flushed past.",
       "mutate": [

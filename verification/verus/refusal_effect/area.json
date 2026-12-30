@@ -77,6 +77,74 @@
     "proof::laws::an_open_order_says_so_in_its_detail": "verification/verus/refusal_effect/laws.rs"
   },
   "controls": {
+    "only_an_order_counts_as_a_change": {
+      "defect": "The verb is asked whether it is an order, not whether it changes state.",
+      "mutate": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "find": "let changes = is_mutating(verb);",
+          "replace": "let changes = is_order(verb);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_keyed_write_is_a_change",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "each_retry_is_called_final": {
+      "defect": "The session is told that no retry applies, whatever the reason says.",
+      "mutate": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "find": "ends_session(unbound, open, retry_is_final)",
+          "replace": "ends_session(unbound, open, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_session_goes_on_only_past_a_closed_request",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_settled_refusal_is_reported_open": {
+      "defect": "The settled refusal reaches the session as one that may have applied.",
+      "mutate": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "find": "ends_session(false, false, retry_is_final)",
+          "replace": "ends_session(false, true, retry_is_final)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_settled_refusal_keeps_the_session",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unknown_prior_use_is_not_told": {
+      "defect": "The error does not say that an earlier use of the key is unknown.",
+      "mutate": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "find": "behind_error(true, open)",
+          "replace": "behind_error(false, open)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "an_error_with_unknown_prior_use_may_have_applied",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "ended_basis_moves_to_status": {
       "defect": "The receipt lookup inherits the unresolved transaction basis in place of the submission.",
       "mutate": [

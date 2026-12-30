@@ -17,6 +17,91 @@
     "proof::laws::only_a_head_or_an_exact_read_is_certified": "verification/verus/peer_read_index/laws.rs"
   },
   "controls": {
+    "an_unscoped_read_takes_the_name_of_the_certificate": {
+      "defect": "The request is read as if it named the certified database.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_read_index/laws.rs",
+          "find": "named_database(requested, db)",
+          "replace": "named_database(Some(db), db)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_read_index/laws.rs",
+          "function": "an_exact_read_crosses_both_checks",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_read_is_served_under_no_tip": {
+      "defect": "The read is served under the highest position, not under the certified tip.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_read_index/laws.rs",
+          "find": "let out = serve(asked, named, at_epoch, tip);\n    assert(out matches Served::At(position) ==> position <= tip);",
+          "replace": "let out = serve(asked, named, at_epoch, u64::MAX);\n    assert(out matches Served::At(position) ==> position <= tip);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_read_index/laws.rs",
+          "function": "nothing_is_read_above_the_certificate",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_older_cut_is_served_without_its_names": {
+      "defect": "The read is served as if it named the epoch and the certified database.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_read_index/laws.rs",
+          "find": "let out = serve(asked, named, at_epoch, tip);\n    assert(out matches Served::At(position) ==> position < tip",
+          "replace": "let out = serve(asked, Named::Certified, true, tip);\n    assert(out matches Served::At(position) ==> position < tip"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_read_index/laws.rs",
+          "function": "an_older_cut_names_its_writer_and_database",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "another_database_is_read_as_no_name": {
+      "defect": "A request that names another database is served as one that names none.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_read_index/laws.rs",
+          "find": "serve(asked, Named::Another, at_epoch, tip)",
+          "replace": "serve(asked, Named::Nothing, at_epoch, tip)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_read_index/laws.rs",
+          "function": "a_certificate_serves_its_own_database",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_uncertified_read_asks_for_the_head": {
+      "defect": "The bounded read is served as a read of the head.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_read_index/laws.rs",
+          "find": "serve(Asked::Uncertified, named, at_epoch, tip)",
+          "replace": "serve(Asked::Head, named, at_epoch, tip)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_read_index/laws.rs",
+          "function": "only_a_head_or_an_exact_read_is_certified",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "unscoped_exact_read": {
       "defect": "An absent identity is treated as the certified database.",
       "mutate": [{"file":"rust/crates/adapter-services/src/data/service/index_step.rs","find":"None => Named::Nothing,","replace":"None => Named::Certified,"}],

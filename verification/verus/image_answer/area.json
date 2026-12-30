@@ -20,6 +20,91 @@
   "proof::laws::a_resolved_erase_needs_its_own_closure": "verification/verus/image_answer/laws.rs"
  },
  "controls": {
+  "an_image_names_an_erase_that_nobody_closed": {
+   "defect": "The image has an open erase of its own.",
+   "mutate": [
+    {
+     "file": "verification/verus/image_answer/laws.rs",
+     "find": "let own: [Named; 0] = [];\n    let out = first_unmasked(array_as_slice(&resolved), array_as_slice(&own), closures);",
+     "replace": "let own = [Named { at: At { issuer: 0, position: 0 }, t_e: 0, due: 0, units: [0u8; 32] }];\n    let out = first_unmasked(array_as_slice(&resolved), array_as_slice(&own), closures);"
+    }
+   ],
+   "expect": [
+    {
+     "file": "verification/verus/image_answer/laws.rs",
+     "function": "nothing_open_is_answered",
+     "category": "assertion failed"
+    }
+   ]
+  },
+  "a_closure_without_units_takes_those_of_the_erase": {
+   "defect": "The closure without a unit is given the units of the erase.",
+   "mutate": [
+    {
+     "file": "verification/verus/image_answer/laws.rs",
+     "find": "closure.units is None,\n{\n    refused_under(erase, closure);",
+     "replace": "closure.units is None,\n{\n    refused_under(erase, Closure { units: Some(erase.units), ..closure });"
+    }
+   ],
+   "expect": [
+    {
+     "file": "verification/verus/image_answer/laws.rs",
+     "function": "an_erase_of_whole_rows_is_refused",
+     "category": "precondition not satisfied"
+    }
+   ]
+  },
+  "a_closure_of_other_units_takes_those_of_the_erase": {
+   "defect": "The closure is given the units of the erase in the place of its own.",
+   "mutate": [
+    {
+     "file": "verification/verus/image_answer/laws.rs",
+     "find": "closure.units->0@ != erase.units@,\n{\n    refused_under(erase, closure);",
+     "replace": "closure.units->0@ != erase.units@,\n{\n    refused_under(erase, Closure { units: Some(erase.units), ..closure });"
+    }
+   ],
+   "expect": [
+    {
+     "file": "verification/verus/image_answer/laws.rs",
+     "function": "an_erase_masked_for_other_units_is_refused",
+     "category": "precondition not satisfied"
+    }
+   ]
+  },
+  "a_foreign_closure_takes_the_place_of_the_erase": {
+   "defect": "The closure of another database is given the place of the erase.",
+   "mutate": [
+    {
+     "file": "verification/verus/image_answer/laws.rs",
+     "find": "closure.at.issuer != erase.at.issuer,\n{\n    refused_under(erase, closure);",
+     "replace": "closure.at.issuer != erase.at.issuer,\n{\n    refused_under(erase, Closure { at: erase.at, ..closure });"
+    }
+   ],
+   "expect": [
+    {
+     "file": "verification/verus/image_answer/laws.rs",
+     "function": "a_closure_of_another_issuer_is_refused",
+     "category": "precondition not satisfied"
+    }
+   ]
+  },
+  "a_resolved_erase_is_read_at_the_place_of_the_closure": {
+   "defect": "The place of the closure is looked up, not the place of the erase that the source resolved.",
+   "mutate": [
+    {
+     "file": "verification/verus/image_answer/laws.rs",
+     "find": "first_unmasked(array_as_slice(&list), own,",
+     "replace": "first_unmasked(array_as_slice(&[closure.at]), own,"
+    }
+   ],
+   "expect": [
+    {
+     "file": "verification/verus/image_answer/laws.rs",
+     "function": "a_resolved_erase_needs_its_own_closure",
+     "category": "assertion failed"
+    }
+   ]
+  },
   "a_closure_without_units_holds": {
    "defect": "A closure that closes no unit holds the erase at its position, so an erase of whole rows of another database is answered for.",
    "mutate": [

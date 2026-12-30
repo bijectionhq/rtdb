@@ -46,6 +46,108 @@
     "proof::urn_step::put_once": "rust/crates/identity/src/urn/urn_step.rs"
   },
   "controls": {
+    "a_role_uri_is_passed_over": {
+      "defect": "The certificate is taken as one without a role, and its URIs are not read.",
+      "mutate": [
+        {
+          "file": "verification/verus/certificate_names/laws.rs",
+          "find": "if let Ok(read) = process_role(uris) {\n        assert(read is Some);\n        assert(uris@",
+          "replace": "if let Ok(read) = Ok::<Option<&[u8]>, Unread>(None) {\n        assert(read is Some);\n        assert(uris@"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/certificate_names/laws.rs",
+          "function": "a_role_is_read_or_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_client_with_an_unknown_uri_is_not_read": {
+      "defect": "The certificate of a client is taken without reading its URIs.",
+      "mutate": [
+        {
+          "file": "verification/verus/certificate_names/laws.rs",
+          "find": "if let Ok(_) = read_client(uris, cell) {\n        proof { assert(names_client(uris@[at as int]@, cell@)); }\n        assert(!leads",
+          "replace": "if let Ok(_) = Ok::<(), Unread>(()) {\n        proof { assert(names_client(uris@[at as int]@, cell@)); }\n        assert(!leads"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/certificate_names/laws.rs",
+          "function": "an_unknown_uri_refuses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_name_of_others_is_taken_for_a_pool": {
+      "defect": "The URI is taken for a pool without reading what it names.",
+      "mutate": [
+        {
+          "file": "verification/verus/certificate_names/laws.rs",
+          "find": "client_pool(uris[at])",
+          "replace": "Some(uris[at])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/certificate_names/laws.rs",
+          "function": "a_name_of_others_gives_a_client_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_pool_is_read_as_the_cell": {
+      "defect": "The certificate is read for a cell with the name of its pool URI.",
+      "mutate": [
+        {
+          "file": "verification/verus/certificate_names/laws.rs",
+          "find": "let read = read_client(uris, cell);",
+          "replace": "let read = read_client(uris, uris[of_pool]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/certificate_names/laws.rs",
+          "function": "names_of_others_lock_no_client_out",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_operator_is_not_read_as_a_client": {
+      "defect": "The certificate of an operator is taken for a client without reading its URIs.",
+      "mutate": [
+        {
+          "file": "verification/verus/certificate_names/laws.rs",
+          "find": "if let Ok(_) = read_client(uris, cell) {\n        proof { assert(names_client(uris@[at as int]@, cell@)); }\n        assert(false);",
+          "replace": "if let Ok(_) = Ok::<(), Unread>(()) {\n        proof { assert(names_client(uris@[at as int]@, cell@)); }\n        assert(false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/certificate_names/laws.rs",
+          "function": "an_operator_is_no_process_and_no_client",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_policy_takes_the_cell_of_the_peer": {
+      "defect": "The policy admits the cell that the peer names, not its own.",
+      "mutate": [
+        {
+          "file": "verification/verus/certificate_names/laws.rs",
+          "find": "admits(Admits::Cell(cell), longer, pool)",
+          "replace": "admits(Admits::Cell(longer), longer, pool)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/certificate_names/laws.rs",
+          "function": "a_beginning_is_not_the_whole",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "another_order_is_the_same_name": {
       "defect": "Two names of which one sorts before the other are the same.",
       "mutate": [

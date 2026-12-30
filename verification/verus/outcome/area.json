@@ -43,6 +43,91 @@
     "proof::laws::no_call_outlasts_a_limit": "verification/verus/outcome/laws.rs"
   },
   "controls": {
+    "a_possible_write_is_read_as_not_applied": {
+      "defect": "The effect that may have applied is classified as one that did not.",
+      "mutate": [
+        {
+          "file": "verification/verus/outcome/laws.rs",
+          "find": "classify(OutcomeEffect::MayHaveApplied, retry,",
+          "replace": "classify(OutcomeEffect::NotApplied, retry,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/outcome/laws.rs",
+          "function": "a_possible_effect_is_unknown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unknown_send_is_called_transient": {
+      "defect": "The unknown fate enters the combinators as a transient one.",
+      "mutate": [
+        {
+          "file": "verification/verus/outcome/laws.rs",
+          "find": "Outcome::undecided(Fate::Unknown { recourse }, evidence)",
+          "replace": "Outcome::undecided(Fate::Transient, evidence)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/outcome/laws.rs",
+          "function": "an_unknown_fate_never_collapses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "each_fate_is_sent_again": {
+      "defect": "The boundary is asked about a transient fate, whatever the fate was.",
+      "mutate": [
+        {
+          "file": "verification/verus/outcome/laws.rs",
+          "find": "Outcome::undecided(fate, cause)",
+          "replace": "Outcome::undecided(Fate::Transient, cause)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/outcome/laws.rs",
+          "function": "a_refusal_is_never_sent_again",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_later_write_changes_the_stop": {
+      "defect": "The later state of the write is told with another stop.",
+      "mutate": [
+        {
+          "file": "verification/verus/outcome/laws.rs",
+          "find": "ended(stop, later)",
+          "replace": "ended(other, later)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/outcome/laws.rs",
+          "function": "the_reason_and_the_effect_do_not_mix",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_two_limits_change_places": {
+      "defect": "The limit of the call is given as the limit of the statement.",
+      "mutate": [
+        {
+          "file": "verification/verus/outcome/laws.rs",
+          "find": "first_limit(statement_ns, call_ns)",
+          "replace": "first_limit(call_ns, statement_ns)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/outcome/laws.rs",
+          "function": "no_call_outlasts_a_limit",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "fault_read_as_refusal": {
       "defect": "A fault after a send, which may have applied, is read as a refusal.",
       "mutate": [

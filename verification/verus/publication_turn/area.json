@@ -23,6 +23,74 @@
     "proof::laws::a_waiting_erasure_stands_before_the_root": "verification/verus/publication_turn/laws.rs"
   },
   "controls": {
+    "an_erasure_waits_as_a_materialization": {
+      "defect": "The erasure takes the key of a materialization.",
+      "mutate": [
+        {
+          "file": "verification/verus/publication_turn/laws.rs",
+          "find": "let erasure = turn_key(Purpose::Erasure, due, arrival);",
+          "replace": "let erasure = turn_key(Purpose::Materialize, due, arrival);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_turn/laws.rs",
+          "function": "an_erasure_goes_first",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_later_erasure_takes_the_earlier_deadline": {
+      "defect": "The later erasure is filed under the deadline of the earlier one.",
+      "mutate": [
+        {
+          "file": "verification/verus/publication_turn/laws.rs",
+          "find": "turn_key(Purpose::Erasure, later, other_arrival)",
+          "replace": "turn_key(Purpose::Erasure, due, other_arrival)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_turn/laws.rs",
+          "function": "the_erasure_due_earlier_goes_first",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_turns_exchange_their_gates": {
+      "defect": "Each publication is given the answer of the other on whether it lets writes in.",
+      "mutate": [
+        {
+          "file": "verification/verus/publication_turn/laws.rs",
+          "find": "(lets_writes_in(a), lets_writes_in(b))",
+          "replace": "(lets_writes_in(b), lets_writes_in(a))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_turn/laws.rs",
+          "function": "the_catalog_root_parts_the_turns",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_erasure_is_offered_as_a_compaction": {
+      "defect": "The erasure is let in as a compaction, so it is not counted before the root.",
+      "mutate": [
+        {
+          "file": "verification/verus/publication_turn/laws.rs",
+          "find": "line.offer(Purpose::Erasure, deadline, capacity, held)",
+          "replace": "line.offer(Purpose::Compaction, deadline, capacity, held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_turn/laws.rs",
+          "function": "a_waiting_erasure_stands_before_the_root",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_compaction_overtakes_an_erasure": {
       "defect": "A compaction takes the place of an erasure.",
       "mutate": [
