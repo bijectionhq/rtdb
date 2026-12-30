@@ -16,15 +16,15 @@
   {
     "name": "a_stale_scan_drops_superseding_pages",
     "file": "rust/crates/format/src/trie/reach_step.rs",
-    "find": "    stale || oldest_match <= newest\n}\n\n/// The bounds",
-    "replace": "    oldest_match <= newest\n}\n\n/// The bounds",
+    "find": "spec fn supersedes(newest: int, oldest_match: int, stale: bool) -> bool {\n    stale || oldest_match <= newest\n}",
+    "replace": "spec fn supersedes(newest: int, oldest_match: int, stale: bool) -> bool {\n    oldest_match <= newest\n}",
     "theorem": "link_supersedes"
   },
   {
     "name": "an_undated_file_is_skipped",
     "file": "rust/crates/format-keys/src/dated_file.rs",
-    "find": "        None => true,\n    }\n}\n\n/// A file",
-    "replace": "        None => false,\n    }\n}\n\n/// A file",
+    "find": "spec fn holds(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor < end,\n        None => true,\n    }\n}",
+    "replace": "spec fn holds(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor < end,\n        None => false,\n    }\n}",
     "theorem": "link_holds"
   },
   {

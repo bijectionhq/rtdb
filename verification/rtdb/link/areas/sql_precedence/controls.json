@@ -2,8 +2,8 @@
   {
     "name": "pattern_flat",
     "file": "rust/crates/sql-syntax/src/precedence.rs",
-    "find": "        Level::Pattern => 45,\n        Level::Bitwise => 60,\n        Level::Additive => 70,\n        Level::Multiplicative => 80,\n        Level::Sign => 90,\n        Level::Json => 95,\n        Level::Zone => 110,\n    }\n}\n\n/// An operator of",
-    "replace": "        Level::Pattern => 40,\n        Level::Bitwise => 60,\n        Level::Additive => 70,\n        Level::Multiplicative => 80,\n        Level::Sign => 90,\n        Level::Json => 95,\n        Level::Zone => 110,\n    }\n}\n\n/// An operator of",
+    "find": "spec fn power(level: Level) -> u8 {\n    match level {\n        Level::Or => 10,\n        Level::And => 20,\n        Level::Not => 30,\n        Level::Comparison => 40,\n        Level::Pattern => 45,\n        Level::Bitwise => 60,\n        Level::Additive => 70,\n        Level::Multiplicative => 80,\n        Level::Sign => 90,\n        Level::Json => 95,\n        Level::Zone => 110,\n    }\n}",
+    "replace": "spec fn power(level: Level) -> u8 {\n    match level {\n        Level::Or => 10,\n        Level::And => 20,\n        Level::Not => 30,\n        Level::Comparison => 40,\n        Level::Pattern => 40,\n        Level::Bitwise => 60,\n        Level::Additive => 70,\n        Level::Multiplicative => 80,\n        Level::Sign => 90,\n        Level::Json => 95,\n        Level::Zone => 110,\n    }\n}",
     "theorem": "link_power",
     "also_fails": ["right_floor", "link_operand_floor_spec"]
   },

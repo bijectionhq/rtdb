@@ -2,8 +2,8 @@
   {
     "name": "unknown_bound_predates",
     "file": "rust/crates/fold-persisted/src/section_status.rs",
-    "find": "            Some(last) => if last < generation { SectionStatus::Predates } else { SectionStatus::Missing },\n            None => SectionStatus::Missing,\n        }\n    }\n}\n\n// lean-link: section_status = RTDB.Read.SectionHistory.Segment.covers",
-    "replace": "            Some(last) => if last < generation { SectionStatus::Predates } else { SectionStatus::Missing },\n            None => SectionStatus::Predates,\n        }\n    }\n}\n\n// lean-link: section_status = RTDB.Read.SectionHistory.Segment.covers",
+    "find": "spec fn section_status_spec(advertised: bool, last_written: Option<u64>, generation: u64) -> SectionStatus {\n    if advertised {\n        SectionStatus::Advertised\n    } else {\n        match last_written {\n            Some(last) => if last < generation { SectionStatus::Predates } else { SectionStatus::Missing },\n            None => SectionStatus::Missing,\n        }\n    }\n}",
+    "replace": "spec fn section_status_spec(advertised: bool, last_written: Option<u64>, generation: u64) -> SectionStatus {\n    if advertised {\n        SectionStatus::Advertised\n    } else {\n        match last_written {\n            Some(last) => if last < generation { SectionStatus::Predates } else { SectionStatus::Missing },\n            None => SectionStatus::Predates,\n        }\n    }\n}",
     "theorem": "link_section_status_spec"
   },
   {

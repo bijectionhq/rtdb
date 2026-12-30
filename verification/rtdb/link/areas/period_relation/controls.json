@@ -9,15 +9,15 @@
   {
     "name": "covers_ignores_upper",
     "file": "rust/crates/storage-encoding/src/period_relation.rs",
-    "find": "    outer_lower <= inner_lower && inner_upper <= outer_upper\n}\n\n/// The period `[lower, upper)` holds an instant.",
-    "replace": "    outer_lower <= inner_lower\n}\n\n/// The period `[lower, upper)` holds an instant.",
+    "find": "spec fn covers(outer_lower: int, outer_upper: int, inner_lower: int, inner_upper: int) -> bool {\n    outer_lower <= inner_lower && inner_upper <= outer_upper\n}",
+    "replace": "spec fn covers(outer_lower: int, outer_upper: int, inner_lower: int, inner_upper: int) -> bool {\n    outer_lower <= inner_lower\n}",
     "theorem": "link_covers"
   },
   {
     "name": "spans_inclusive",
     "file": "rust/crates/storage-encoding/src/period_relation.rs",
-    "find": "    lower < upper\n}\n\n}",
-    "replace": "    lower <= upper\n}\n\n}",
+    "find": "spec fn spans(lower: int, upper: int) -> bool {\n    lower < upper\n}",
+    "replace": "spec fn spans(lower: int, upper: int) -> bool {\n    lower <= upper\n}",
     "theorem": "link_spans"
   }
 ]

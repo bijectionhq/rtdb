@@ -23,8 +23,8 @@
   {
     "name": "client_reads_a_private_cause",
     "file": "rust/crates/value/src/outcome.rs",
-    "find": "        Audience::Client => private,\n    }\n}\n\npub open",
-    "replace": "        Audience::Client => false,\n    }\n}\n\npub open",
+    "find": "spec fn withholds_spec(audience: Audience, private: bool) -> bool {\n    match audience {\n        Audience::Operator => false,\n        Audience::Client => private,\n    }\n}",
+    "replace": "spec fn withholds_spec(audience: Audience, private: bool) -> bool {\n    match audience {\n        Audience::Operator => false,\n        Audience::Client => false,\n    }\n}",
     "theorem": "link_withholds_spec"
   }
 ]

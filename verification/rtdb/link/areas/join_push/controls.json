@@ -17,8 +17,8 @@
   {
     "name": "full_join_extends_nothing",
     "file": "rust/crates/plan/src/join_push.rs",
-    "find": "        Preserved::Right => left,\n        Preserved::Both => true,\n    }\n}\n\n// lean-link: join_push\npub open spec fn preserved_of(kind: JoinKind) -> Preserved {",
-    "replace": "        Preserved::Right => left,\n        Preserved::Both => false,\n    }\n}\n\n// lean-link: join_push\npub open spec fn preserved_of(kind: JoinKind) -> Preserved {",
+    "find": "spec fn null_extended(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => !left,\n        Preserved::Right => left,\n        Preserved::Both => true,\n    }\n}",
+    "replace": "spec fn null_extended(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => !left,\n        Preserved::Right => left,\n        Preserved::Both => false,\n    }\n}",
     "theorem": "link_null_extends",
     "also_fails": ["link_pushes_into", "link_condition_pushes_into", "link_extends_side", "link_selection_moves", "link_condition_moves"]
   },

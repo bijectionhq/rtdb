@@ -2,15 +2,15 @@
   {
     "name": "a_missing_value_places_by_id",
     "file": "rust/crates/storage-encoding/src/id/placing.rs",
-    "find": "            Some(value) => Locality::At(value),\n            None => Locality::Missing,\n        },\n    }\n}\n\n/// `cells`",
-    "replace": "            Some(value) => Locality::At(value),\n            None => Locality::At(id),\n        },\n    }\n}\n\n/// `cells`",
+    "find": "spec fn placing<I>(by: PlacedBy, id: I, held: Option<I>) -> Locality<I> {\n    match by {\n        PlacedBy::Home => Locality::Home,\n        PlacedBy::Id => Locality::At(id),\n        PlacedBy::Column => match held {\n            Some(value) => Locality::At(value),\n            None => Locality::Missing,\n        },\n    }\n}",
+    "replace": "spec fn placing<I>(by: PlacedBy, id: I, held: Option<I>) -> Locality<I> {\n    match by {\n        PlacedBy::Home => Locality::Home,\n        PlacedBy::Id => Locality::At(id),\n        PlacedBy::Column => match held {\n            Some(value) => Locality::At(value),\n            None => Locality::At(id),\n        },\n    }\n}",
     "theorem": "link_placing"
   },
   {
     "name": "a_delete_by_id_alone_is_keyed",
     "file": "rust/crates/storage-encoding/src/id/placing.rs",
-    "find": "-> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Row,\n        PlacedBy::Column => if cells { Keyed::Row } else { Keyed::Refused },\n    }\n}\n\n/// `named` is",
-    "replace": "-> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Row,\n        PlacedBy::Column => Keyed::Row,\n    }\n}\n\n/// `named` is",
+    "find": "spec fn keying(by: PlacedBy, cells: bool) -> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Row,\n        PlacedBy::Column => if cells { Keyed::Row } else { Keyed::Refused },\n    }\n}",
+    "replace": "spec fn keying(by: PlacedBy, cells: bool) -> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Row,\n        PlacedBy::Column => Keyed::Row,\n    }\n}",
     "theorem": "link_keying"
   },
   {

@@ -2,8 +2,8 @@
   {
     "name": "a_drop_at_the_erase_does_not_cover_it",
     "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
-    "find": "        Some(through) => through < erase,\n    }\n}\n\n/// How far",
-    "replace": "        Some(through) => through <= erase,\n    }\n}\n\n/// How far",
+    "find": "spec fn stale(dropped: Option<i64>, erase: i64) -> bool {\n    match dropped {\n        None => true,\n        Some(through) => through < erase,\n    }\n}",
+    "replace": "spec fn stale(dropped: Option<i64>, erase: i64) -> bool {\n    match dropped {\n        None => true,\n        Some(through) => through <= erase,\n    }\n}",
     "theorem": "link_stale"
   },
   {

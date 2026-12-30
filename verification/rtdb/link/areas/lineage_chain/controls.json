@@ -2,8 +2,8 @@
   {
     "name": "missing_when_nothing_needs_it",
     "file": "rust/crates/unit-store/src/lineage/chain.rs",
-    "find": "-> bool { needed && !present }\n\n/// A database that another",
-    "replace": "-> bool { !present }\n\n/// A database that another",
+    "find": "spec fn missing(needed: bool, present: bool) -> bool { needed && !present }",
+    "replace": "spec fn missing(needed: bool, present: bool) -> bool { !present }",
     "theorem": "link_missing"
   },
   {
@@ -23,8 +23,8 @@
   {
     "name": "asks_a_replacement",
     "file": "rust/crates/unit-store/src/lineage/chain.rs",
-    "find": "-> bool { ancestors || (succeeds && !abroad) }\n\n/// The register of a database",
-    "replace": "-> bool { ancestors || succeeds }\n\n/// The register of a database",
+    "find": "spec fn born_here(ancestors: bool, succeeds: bool, abroad: bool) -> bool { ancestors || (succeeds && !abroad) }",
+    "replace": "spec fn born_here(ancestors: bool, succeeds: bool, abroad: bool) -> bool { ancestors || succeeds }",
     "theorem": "link_born_here",
     "also_fails": ["link_born_above"]
   },

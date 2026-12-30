@@ -23,8 +23,8 @@
   {
     "name": "writer_rows_held_longer",
     "file": "rust/crates/domain/src/plaintext_hold.rs",
-    "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n/// Whether an owner",
-    "replace": "        PlaintextPlace::WriterRows => 86400,\n    }\n}\n\n/// Whether an owner",
+    "find": "spec fn hold_seconds(place: PlaintextPlace) -> nat {\n    match place {\n        PlaintextPlace::LeasedUnit => 36,\n        PlaintextPlace::SegmentKey => 36,\n        PlaintextPlace::HeldRead => 90,\n        PlaintextPlace::CatalogPage => 660,\n        PlaintextPlace::Follower => 660,\n        PlaintextPlace::WriterRows => 900,\n    }\n}",
+    "replace": "spec fn hold_seconds(place: PlaintextPlace) -> nat {\n    match place {\n        PlaintextPlace::LeasedUnit => 36,\n        PlaintextPlace::SegmentKey => 36,\n        PlaintextPlace::HeldRead => 90,\n        PlaintextPlace::CatalogPage => 660,\n        PlaintextPlace::Follower => 660,\n        PlaintextPlace::WriterRows => 86400,\n    }\n}",
     "theorem": "link_hold_seconds"
   },
   {

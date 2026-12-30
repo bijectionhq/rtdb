@@ -9,8 +9,8 @@
   {
     "name": "an_open_move_is_aborted",
     "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
-    "find": "        Settled::Other => None,\n    }\n}\n\n// lean-link",
-    "replace": "        Settled::Other => Some(Route::Aborting),\n    }\n}\n\n// lean-link",
+    "find": "spec fn route_first(settled: Settled) -> Option<Route> {\n    match settled {\n        Settled::Moved => Some(Route::Publishing),\n        Settled::Refused => Some(Route::Aborting),\n        Settled::Other => None,\n    }\n}",
+    "replace": "spec fn route_first(settled: Settled) -> Option<Route> {\n    match settled {\n        Settled::Moved => Some(Route::Publishing),\n        Settled::Refused => Some(Route::Aborting),\n        Settled::Other => Some(Route::Aborting),\n    }\n}",
     "theorem": "link_route_first"
   },
   {

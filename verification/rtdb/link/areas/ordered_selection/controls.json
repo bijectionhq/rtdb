@@ -16,8 +16,8 @@
   {
     "name": "another_variant_answers",
     "file": "rust/crates/storage-encoding/src/index_key/comparison.rs",
-    "find": "    } else {\n        false\n    }\n}\n\n/// Whether a stored value is",
-    "replace": "    } else {\n        equal\n    }\n}\n\n/// Whether a stored value is",
+    "find": "spec fn answers(op: Comparison, same_variant: bool, equal: bool, before: bool, after: bool) -> bool {\n    if same_variant {\n        match op {\n            Comparison::Eq => equal,\n            Comparison::Lt => before,\n            Comparison::LtEq => if equal { true } else { before },\n            Comparison::Gt => after,\n            Comparison::GtEq => if equal { true } else { after },\n        }\n    } else {\n        false\n    }\n}",
+    "replace": "spec fn answers(op: Comparison, same_variant: bool, equal: bool, before: bool, after: bool) -> bool {\n    if same_variant {\n        match op {\n            Comparison::Eq => equal,\n            Comparison::Lt => before,\n            Comparison::LtEq => if equal { true } else { before },\n            Comparison::Gt => after,\n            Comparison::GtEq => if equal { true } else { after },\n        }\n    } else {\n        equal\n    }\n}",
     "theorem": "link_answers"
   }
 ]

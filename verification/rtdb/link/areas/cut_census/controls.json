@@ -23,8 +23,8 @@
   {
     "name": "unwritten_image_is_current",
     "file": "rust/crates/fold-persisted/src/census/counted.rs",
-    "find": "    generation > 0 && match written { Some(at) => at < generation, None => true }\n}\n\n/// An erase counts",
-    "replace": "    generation > 0 && match written { Some(at) => at < generation, None => false }\n}\n\n/// An erase counts",
+    "find": "spec fn stale(generation: u64, written: Option<u64>) -> bool {\n    generation > 0 && match written { Some(at) => at < generation, None => true }\n}",
+    "replace": "spec fn stale(generation: u64, written: Option<u64>) -> bool {\n    generation > 0 && match written { Some(at) => at < generation, None => false }\n}",
     "theorem": "link_stale"
   },
   {

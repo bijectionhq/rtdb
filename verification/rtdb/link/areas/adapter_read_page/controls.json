@@ -65,8 +65,8 @@
   {
     "name": "exclude_cut",
     "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
-    "find": "position <= cut)\n}\n\n}",
-    "replace": "position < cut)\n}\n\n}",
+    "find": "spec fn stands(foreign: bool, position: u64, cut: u64) -> bool {\n    position > 0 && (foreign || position <= cut)\n}",
+    "replace": "spec fn stands(foreign: bool, position: u64, cut: u64) -> bool {\n    position > 0 && (foreign || position < cut)\n}",
     "theorem": "link_stands"
   },
   {

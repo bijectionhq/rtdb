@@ -33,8 +33,8 @@
   {
     "name": "a_lease_runs_at_its_end",
     "file": "rust/crates/keys/src/keyrings/lease_step.rs",
-    "find": "-> bool { now < until }\n\n} // verus!",
-    "replace": "-> bool { now <= until }\n\n} // verus!",
+    "find": "spec fn running(now: nat, until: nat) -> bool { now < until }",
+    "replace": "spec fn running(now: nat, until: nat) -> bool { now <= until }",
     "theorem": "link_running"
   }
 ]

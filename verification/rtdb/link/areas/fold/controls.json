@@ -112,15 +112,15 @@
   {
     "name": "publication_positioned_inside_a_cut_ignores_the_frontier",
     "file": "rust/crates/tx/src/replay/roots.rs",
-    "find": "        Some(at) => at == frontier,\n    }\n}\n\n/// Whether a publication of `through`",
-    "replace": "        Some(at) => true,\n    }\n}\n\n/// Whether a publication of `through`",
+    "find": "spec fn publication_positioned(applied: u64, through: u64, frontier: u64, cut: Option<u64>) -> bool {\n    match cut {\n        None => through + 1 == applied,\n        Some(at) => at == frontier,\n    }\n}",
+    "replace": "spec fn publication_positioned(applied: u64, through: u64, frontier: u64, cut: Option<u64>) -> bool {\n    match cut {\n        None => through + 1 == applied,\n        Some(at) => true,\n    }\n}",
     "theorem": "link_publication_positioned"
   },
   {
     "name": "publication_on_stream_ignores_the_frontier",
     "file": "rust/crates/tx/src/replay/roots.rs",
-    "find": "    through < applied && version == Some(frontier)\n}\n\n/// The held pair",
-    "replace": "    through < applied && version.is_some()\n}\n\n/// The held pair",
+    "find": "spec fn publication_on_stream(through: u64, applied: u64, frontier: u64, version: Option<u64>) -> bool {\n    through < applied && version == Some(frontier)\n}",
+    "replace": "spec fn publication_on_stream(through: u64, applied: u64, frontier: u64, version: Option<u64>) -> bool {\n    through < applied && version.is_some()\n}",
     "theorem": "link_publication_on_stream"
   },
   {
