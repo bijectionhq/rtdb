@@ -122,6 +122,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "retire_with_zero_length": {
+      "defect": "Retirement treats a nonempty copy as an existing tombstone instead of replacing its observed tag.",
+      "mutate": [
+        {
+          "file": "verification/verus/recovery_copy/laws.rs",
+          "find": "retirement(Some((length, tag)))",
+          "replace": "retirement(Some((0, tag)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_copy/laws.rs",
+          "function": "observed_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retry_with_stale_uncertainty": {
+      "defect": "A lost comparison uses the uncertainty from before the unanswered put, forgetting the put when the prior state was certain.",
+      "mutate": [
+        {
+          "file": "verification/verus/recovery_copy/laws.rs",
+          "find": "retirement_reply_step(first, RetirementReply::Lost)",
+          "replace": "retirement_reply_step(prior, RetirementReply::Lost)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_copy/laws.rs",
+          "function": "unanswered_then_lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
