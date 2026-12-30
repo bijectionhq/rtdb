@@ -14806,3 +14806,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   So each edit breaks another arm, argument or clause of the function's contract, and equals no single edit that a register held before.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `adapter-api` and `session`.
+- **fix(preflight): the statement timeout file has its inventory row in `session_values` (2026-12-30, by reading).** `2b1cdeef460` moved `report_timeout` into `statement_time/timeout.rs`, which the area mounts, and no row named that file.
+  Only reading, text searches and `git diff --check` ran. No gate, compiler, prover or test ran.
+  - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/check_inventory.py` and `python3 -B verification/rtdb/proof_index.py --write`.

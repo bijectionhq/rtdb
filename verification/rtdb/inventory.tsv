@@ -8145,6 +8145,7 @@ rust/crates/session/src/statement_settings/statement_settings_w35_step.rs	w35_c0
 rust/crates/session/src/statement_settings/token_step.rs	token_of_statement	verus	keep	r-w4-query	A write capture rejects replacement. At execution only NULL clears a token and a named token must already be held.	design	active
 rust/crates/session/src/statement_time.rs	session_values	verus	keep	r-w1-core	How statement deadlines and cancellation reports use the session time limit	design	active
 rust/crates/session/src/statement_time/limit.rs	session_values	verus	keep	r-w1-core	When the time of a statement has run out, and whether a held read records claims.	design	active
+rust/crates/session/src/statement_time/timeout.rs	session_values	verus	keep	r-w1-core	An elapsed statement time explains a cancellation only when the outcome of an earlier write is settled.	design	active
 rust/crates/session/src/txn.rs	key_doubt	verus	keep	r-w4-query	A transaction under a client key that ends before its commit leaves the key open (key_doubt)	design	active
 rust/crates/session/src/txn.rs	outcome	verus	keep	r-w1-core	RTDB.Core.Outcome: an unknown fate is never told as a refusal or as transient, a refusal is never sent again, and a client reads a private cause as a stand-in made from the fate alone	design	active
 rust/crates/session/src/txn.rs	retry_identity	verus	keep	r-w1-core	Call-local deadline and disjoint elapsed intervals for RTDB.Transaction.Retry.deliver_iff (call_at_key)	design	active
