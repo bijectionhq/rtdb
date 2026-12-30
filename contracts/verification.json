@@ -600,6 +600,10 @@
       "status": "unproved"
     },
     {
+      "id": "lean/RTDB.Log.Adapter",
+      "status": "pass"
+    },
+    {
       "id": "lean/RTDB.Log.CommitEvidence",
       "status": "unproved"
     },
@@ -3972,6 +3976,10 @@
       "status": "unproved"
     },
     {
+      "id": "link/log_adapter",
+      "status": "pass"
+    },
+    {
       "id": "link/log_headroom",
       "status": "unproved"
     },
@@ -6605,7 +6613,7 @@
     },
     {
       "id": "verus/log_adapter_steps",
-      "status": "unproved"
+      "status": "pass"
     },
     {
       "id": "verus/log_extent",
