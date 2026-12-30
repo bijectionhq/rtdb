@@ -35,6 +35,31 @@
     "proof::laws::map_entry_keeps_both_halves": "verification/verus/value_identity/laws.rs"
   },
   "controls": {
+    "tree_exhausts_head_stream": {
+      "defect": "Require a decoded tree to consume every head in the stream.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "find": "    ensures a == b, x == y,\n", "replace": "    ensures a == b, x == y, x.len() == 0,\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "function": "heads_name_a_tree", "category": "postcondition not satisfied"}]
+    },
+    "suffix_identifies_skipped_members": {
+      "defect": "Infer equality of skipped members from the matching suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "find": "        forall|i: int| at <= i < a.len() ==> #[trigger] a[i] == b[i],\n", "replace": "        forall|i: int| 0 <= i < a.len() ==> #[trigger] a[i] == b[i],\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "function": "heads_name_members", "category": "postcondition not satisfied"}]
+    },
+    "root_is_the_only_head": {
+      "defect": "Limit every well-formed tree to its root head.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "find": "    ensures forall|i: int| 0 <= i < heads(tree).len() ==> fits(#[trigger] heads(tree)[i]),\n", "replace": "    ensures heads(tree).len() == 1, forall|i: int| 0 <= i < heads(tree).len() ==> fits(#[trigger] heads(tree)[i]),\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "function": "all_heads_fit", "category": "postcondition not satisfied"}]
+    },
+    "member_suffix_always_has_a_head": {
+      "defect": "Require a head even when the member cursor has reached the end.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "find": "    ensures forall|i: int| 0 <= i < heads_from(members, at).len() ==> fits(#[trigger] heads_from(members, at)[i]),\n", "replace": "    ensures heads_from(members, at).len() > 0, forall|i: int| 0 <= i < heads_from(members, at).len() ==> fits(#[trigger] heads_from(members, at)[i]),\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "function": "member_heads_fit", "category": "postcondition not satisfied"}]
+    },
+    "joined_codes_drop_right": {
+      "defect": "Omit the second sequence from the concatenated encoding.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "find": "    ensures codes(a + b) == codes(a) + codes(b),\n", "replace": "    ensures codes(a + b) == codes(a),\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/same_value.rs", "function": "codes_join", "category": "postcondition not satisfied"}]
+    },
     "head_consumes_following_bytes": {
       "defect": "Require the first encoded head to exhaust the input.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/identity.rs", "find": "    ensures a == b, x == y,\n", "replace": "    ensures a == b, x == y, x.len() == 0,\n"}],

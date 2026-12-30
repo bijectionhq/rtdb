@@ -27,6 +27,21 @@
     "proof::laws::a_version_is_shown_until_the_next_newer_one": "verification/verus/row_events/laws.rs"
   },
   "controls": {
+    "cell_excludes_left_boundary": {
+      "defect": "Exclude a point equal to the lower bound of its cell.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/row_ceiling.rs", "find": "    ensures covers(bounds, cell, point),\n", "replace": "    ensures covers(bounds, cell, point), bounds[cell].0 < point,\n"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/row_ceiling.rs", "function": "a_cell_covers", "category": "postcondition not satisfied"}]
+    },
+    "cell_end_is_next_boundary": {
+      "defect": "Equate the system ceiling with the next valid-time boundary.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/row_ceiling.rs", "find": "    ensures covers(bounds, cell, point), ends_in(bounds, ceilings, point) == ceilings[cell].0,\n", "replace": "    ensures covers(bounds, cell, point), ends_in(bounds, ceilings, point) == bounds[cell + 1].0,\n"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/row_ceiling.rs", "function": "its_cell_tells", "category": "postcondition not satisfied"}]
+    },
+    "overlay_skips_lower_endpoint": {
+      "defect": "Leave the old ceiling at the first point of the overlay.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/row_ceiling.rs", "find": "        == if lower.0 <= point < upper.0 { from.0 } else { ends_in(old_bounds, old_ends, point) },\n", "replace": "        == if lower.0 < point < upper.0 { from.0 } else { ends_in(old_bounds, old_ends, point) },\n"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/row_ceiling.rs", "function": "laid_over", "category": "postcondition not satisfied"}]
+    },
     "an_erase_is_forgotten_by_the_next_event": {
       "defect": "The walk remembers an erase for one event only.",
       "mutate": [

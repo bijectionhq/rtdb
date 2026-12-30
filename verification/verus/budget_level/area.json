@@ -70,6 +70,26 @@
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "agreement_extends_to_all_holdings": {
+      "defect": "Extend agreement through the current level to holdings at deeper levels.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "    ensures stands(level, after) == stands(level, before), covered(level, after) == covered(level, before),\n", "replace": "    ensures stands(level, after) == stands(level, before), covered(level, after) == covered(level, before), after.held == before.held,\n"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "same_above", "category": "postcondition not satisfied"}]
+    },
+    "composed_watches_require_progress": {
+      "defect": "Require two consecutive watches to record at least one new sheet.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "    ensures watched(level, first, one, three, least),\n", "replace": "    ensures watched(level, first, one, three, least), one.len() < three.len(),\n"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "then_watched", "category": "postcondition not satisfied"}]
+    },
+    "child_inherits_parent_floor": {
+      "defect": "Give the child the entire parent floor even when other children hold part of it.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "    ensures watched(level, before, earlier, later, before.held[level.depth as int]),\n", "replace": "    ensures watched(level, before, earlier, later, before.held[level.depth as int]), watched(level, before, earlier, later, least),\n"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "seen_from_below", "category": "postcondition not satisfied"}]
+    },
+    "standing_freezes_sibling_totals": {
+      "defect": "Require sibling totals to stay fixed even at depths outside the ancestor chain.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "    ensures stands(level, after),\n", "replace": "    ensures stands(level, after), after.others == before.others,\n"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "others_below_do_not_matter", "category": "postcondition not satisfied"}]
+    },
     "a_level_at_rest_is_one_ahead": {
       "defect": "Promise that a level at rest has already taken one more from its parent.",
       "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "ensures covered(level, sheet), ahead(level, sheet, 0),", "replace": "ensures covered(level, sheet), ahead(level, sheet, 1),"}],

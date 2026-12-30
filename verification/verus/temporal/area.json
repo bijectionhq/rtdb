@@ -66,6 +66,36 @@
     "proof::valid_coverage::join_connected": "rust/crates/storage-encoding/src/valid_coverage.rs"
   },
   "controls": {
+    "insertion_replaces_in_place": {
+      "defect": "Claim insertion leaves the number of timestamps unchanged.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "        ensures inserted(before, after, index, value)\n", "replace": "        ensures inserted(before, after, index, value), after.len() == before.len()\n"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "function": "characterize_insert", "category": "postcondition not satisfied"}]
+    },
+    "ordered_split_requires_a_gap": {
+      "defect": "Require a spare tick between the new boundary and its predecessor.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "        ensures increasing(after_bounds)\n", "replace": "        ensures increasing(after_bounds), before_bounds[index - 1].0 + 1 < at.0\n"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "function": "split_keeps_order", "category": "postcondition not satisfied"}]
+    },
+    "split_preserves_ceiling_count": {
+      "defect": "Claim a split adds no ceiling entry for the new cell.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "            valid_ceiling(after_bounds, after_ceilings),\n", "replace": "            valid_ceiling(after_bounds, after_ceilings), after_ceilings.len() == before_ceilings.len(),\n"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "function": "split_preserves", "category": "postcondition not satisfied"}]
+    },
+    "search_always_returns_low": {
+      "defect": "Claim the first candidate cell covers every point in the search interval.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "        ensures covers(bounds, cell, point)\n", "replace": "        ensures covers(bounds, cell, point), cell == low\n"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "function": "point_cell", "category": "postcondition not satisfied"}]
+    },
+    "overwrite_includes_upper_endpoint": {
+      "defect": "Apply the new ceiling at the exclusive upper endpoint.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "            forall|point: i64, j: int| lower <= point < upper && #[trigger] covers(bounds, j, point)\n", "replace": "            forall|point: i64, j: int| lower <= point <= upper && #[trigger] covers(bounds, j, point)\n"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "function": "overwritten", "category": "postcondition not satisfied"}]
+    },
+    "overwrite_reaches_previous_cell": {
+      "defect": "Apply the new ceiling one tick before the first split boundary.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "                split_bounds[start].0 <= p < split_bounds[end].0 && #[trigger] covers(bounds, j, p)\n                ==> ceilings[j] == system_from,\n", "replace": "                split_bounds[start].0 - 1 <= p < split_bounds[end].0 && #[trigger] covers(bounds, j, p)\n                ==> ceilings[j] == system_from,\n"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "function": "overwrite_preserves", "category": "postcondition not satisfied"}]
+    },
     "a_span_starts_after_itself": {
       "defect": "Order a span strictly before itself.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/valid_coverage.rs", "find": "ensures spans[i].0 <= spans[j].0, spans[i].1 <= spans[j].1,", "replace": "ensures spans[i].0 < spans[j].0, spans[i].1 <= spans[j].1,"}],

@@ -83,6 +83,36 @@
     "proof::laws::each_tree_record_reads_back": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
+    "equal_images_require_bytes": {
+      "defect": "Exclude equal images of zero-width values.",
+      "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "    ensures a.same(b),\n", "replace": "    ensures a.same(b), image_spec(a).len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/value/src/codec.rs", "function": "image_exact", "category": "postcondition not satisfied"}]
+    },
+    "tag_needs_payload": {
+      "defect": "Require a payload byte even for a tag with an empty tail.",
+      "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "    ensures tagged(tag, rest).len() > 0, tagged(tag, rest)[0] == tag,\n", "replace": "    ensures tagged(tag, rest).len() > 1, tagged(tag, rest)[0] == tag,\n"}],
+      "expect": [{"file": "rust/crates/value/src/codec.rs", "function": "tagged_first", "category": "postcondition not satisfied"}]
+    },
+    "matching_tags_exhaust_input": {
+      "defect": "Require equal tagged sequences to end immediately after the tag.",
+      "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "    ensures tag == other, rest == tail,\n", "replace": "    ensures tag == other, rest == tail, rest.len() == 0,\n"}],
+      "expect": [{"file": "rust/crates/value/src/codec.rs", "function": "tagged_same", "category": "postcondition not satisfied"}]
+    },
+    "push_drops_suffix": {
+      "defect": "Discard the bytes following the appended item.",
+      "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "    ensures list_ahead(items.push(item), rest) == list_ahead(items, item.ahead(rest)),\n", "replace": "    ensures list_ahead(items.push(item), rest) == list_ahead(items, item.ahead(Seq::empty())),\n"}],
+      "expect": [{"file": "rust/crates/value/src/codec.rs", "function": "list_push", "category": "postcondition not satisfied"}]
+    },
+    "list_consumes_entire_input": {
+      "defect": "Require equal list encodings to leave no trailing bytes.",
+      "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "        rest == tail,\n    decreases a.len(),\n", "replace": "        rest == tail, tail.len() == 0,\n    decreases a.len(),\n"}],
+      "expect": [{"file": "rust/crates/value/src/codec.rs", "function": "list_exact", "category": "postcondition not satisfied"}]
+    },
+    "next_item_is_last": {
+      "defect": "Discard any remaining items between the next item and the final suffix.",
+      "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "    ensures rest == all[items.len() as int].ahead(after),\n", "replace": "    ensures rest == all[items.len() as int].ahead(after), after == tail,\n"}],
+      "expect": [{"file": "rust/crates/value/src/codec.rs", "function": "list_next", "category": "postcondition not satisfied"}]
+    },
     "tagged_image_requires_a_suffix": {
       "defect": "Require at least one byte after a tagged image.",
       "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "    ensures a.same(b), rest == tail,\n", "replace": "    ensures a.same(b), rest == tail, rest.len() > 0,\n"}],

@@ -37,6 +37,21 @@
     "proof::rule_shapes::select_membership": "rust/crates/plan/src/rule_shapes.rs"
   },
   "controls": {
+    "swap_preserves_order": {
+      "defect": "Claim that exchanging adjacent entries preserves their positions.",
+      "mutate": [{"file": "rust/crates/plan/src/plan_shape.rs", "find": "        after.to_multiset() == before.to_multiset(),\n", "replace": "        after.to_multiset() == before.to_multiset(), after == before,\n"}],
+      "expect": [{"file": "rust/crates/plan/src/plan_shape.rs", "function": "adjacent_swap_keeps_multiset", "category": "postcondition not satisfied"}]
+    },
+    "rejected_entries_survive": {
+      "defect": "Keep the input when every entry fails the predicate.",
+      "mutate": [{"file": "rust/crates/plan/src/plan_shape.rs", "find": "    ensures s.filter(p) == Seq::<E>::empty(),\n", "replace": "    ensures s.filter(p) == s,\n"}],
+      "expect": [{"file": "rust/crates/plan/src/plan_shape.rs", "function": "filter_all_false", "category": "postcondition not satisfied"}]
+    },
+    "filter_keeps_rejected_prefix": {
+      "defect": "Return the rejected prefix in place of the accepted suffix.",
+      "mutate": [{"file": "rust/crates/plan/src/plan_shape.rs", "find": "        (a + b).filter(p) == b,\n", "replace": "        (a + b).filter(p) == a,\n"}],
+      "expect": [{"file": "rust/crates/plan/src/plan_shape.rs", "function": "filter_concat_kept", "category": "postcondition not satisfied"}]
+    },
     "bind_a_stage_by_its_first_test": {
       "defect": "Only the first conjunct is checked for binding on the selected side, leaving later conjuncts free to read the other input.",
       "mutate": [{

@@ -25,6 +25,21 @@
     "proof::laws::no_run_serves_a_shard_twice_at_a_time": "verification/verus/due_director/laws.rs"
   },
   "controls": {
+    "empty_tally_starts_at_one": {
+      "defect": "Count one match in an empty sequence.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "find": "        ensures #[trigger] tally(Seq::<E>::empty().to_multiset(), f) == 0,\n", "replace": "        ensures #[trigger] tally(Seq::<E>::empty().to_multiset(), f) == 1,\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "function": "tally_of_none", "category": "postcondition not satisfied"}]
+    },
+    "sum_counts_left_twice": {
+      "defect": "Count the left multiset twice and omit matches on the right.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "find": "        ensures #[trigger] tally(a.add(b), f) == tally(a, f) + tally(b, f),\n", "replace": "        ensures #[trigger] tally(a.add(b), f) == tally(a, f) + tally(a, f),\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "function": "tally_of_sum", "category": "postcondition not satisfied"}]
+    },
+    "every_push_counts": {
+      "defect": "Count an appended entry even when the predicate rejects it.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "find": "        ensures #[trigger] tally(s.push(e).to_multiset(), f) == tally(s.to_multiset(), f) + one(f(e)),\n", "replace": "        ensures #[trigger] tally(s.push(e).to_multiset(), f) == tally(s.to_multiset(), f) + 1,\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "function": "tally_of_push", "category": "postcondition not satisfied"}]
+    },
     "every_removed_entry_was_counted": {
       "defect": "Take one off the tally for an entry that it did not count.",
       "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "find": "ensures tally(a.remove(e), f) == tally(a, f) - one(f(e)),", "replace": "ensures tally(a.remove(e), f) == tally(a, f) - 1,"}],
