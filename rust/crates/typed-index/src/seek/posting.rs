@@ -27,14 +27,14 @@ impl<Table> Entry<Table> {
     /// Dispatch the exact table and owned bytes to their operation constructor.
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
         requires match self {
-            Entry::Put { index, key, row, place } => put.requires((index, key, row, place)),
-            Entry::Erase { index, key, place } => erase.requires((index, key, place)),
-            Entry::End { index, key, place } => end.requires((index, key, place)),
+            Entry::Put { index, key, row, place } => call_requires(put, (index, key, row, place)),
+            Entry::Erase { index, key, place } => call_requires(erase, (index, key, place)),
+            Entry::End { index, key, place } => call_requires(end, (index, key, place)),
         },
         ensures match self {
-            Entry::Put { index, key, row, place } => put.ensures((index, key, row, place), out),
-            Entry::Erase { index, key, place } => out matches Ok(op) && erase.ensures((index, key, place), op),
-            Entry::End { index, key, place } => out matches Ok(op) && end.ensures((index, key, place), op),
+            Entry::Put { index, key, row, place } => call_ensures(put, (index, key, row, place), out),
+            Entry::Erase { index, key, place } => out matches Ok(op) && call_ensures(erase, (index, key, place), op),
+            Entry::End { index, key, place } => out matches Ok(op) && call_ensures(end, (index, key, place), op),
         },
     ))]
     pub fn lower<Op, Error>(
