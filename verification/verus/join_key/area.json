@@ -43,6 +43,41 @@
     "proof::join_key::key_order_under_is": "rust/crates/changes/src/interest/ordered_key.rs"
   },
   "controls": {
+    "same_kind_always_ties": {
+      "defect": "Tie all values of the same kind even when their payloads are ordered.",
+      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "rank_of(a) == rank_of(b) && !placed(a) ==> value_order(a, b) == Ordering::Equal", "replace": "rank_of(a) == rank_of(b) ==> value_order(a, b) == Ordering::Equal"}],
+      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "kinds_come_first", "category": "postcondition not satisfied"}]
+    },
+    "swap_preserves_value_order": {
+      "defect": "Keep the comparison direction when exchanging two values.",
+      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "ensures value_order(a, b) == reversed(value_order(b, a)),", "replace": "ensures value_order(a, b) == value_order(b, a),"}],
+      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "two_values", "category": "postcondition not satisfied"}]
+    },
+    "one_value_tie_suffices": {
+      "defect": "Tie the endpoints of a sorted triple when only one adjacent pair ties.",
+      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "value_order(a, b) == Ordering::Equal && value_order(b, c) == Ordering::Equal", "replace": "value_order(a, b) == Ordering::Equal || value_order(b, c) == Ordering::Equal"}],
+      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "three_values", "category": "postcondition not satisfied"}]
+    },
+    "boolean_true_first": {
+      "defect": "Place true before false in the ascending value order.",
+      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "ensures lawful(in_order().ord),", "replace": "ensures lawful(in_order().ord), value_order(Value::Bool(true), Value::Bool(false)) == Ordering::Less,"}],
+      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "values_are_ordered", "category": "postcondition not satisfied"}]
+    },
+    "short_key_always_first": {
+      "defect": "Give key width priority over the first unequal component.",
+      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "ensures key_order(a, b) == reversed(key_order(b, a)),", "replace": "ensures key_order(a, b) == reversed(key_order(b, a)), a.parts().len() < b.parts().len() ==> key_order(a, b) == Ordering::Less,"}],
+      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "two_keys", "category": "postcondition not satisfied"}]
+    },
+    "descending_keys_never_tie": {
+      "defect": "Demand strict descent even when all three keys tie.",
+      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "        key_order(a, c) != Ordering::Less,", "replace": "        key_order(a, c) == Ordering::Greater,"}],
+      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "three_keys", "category": "postcondition not satisfied"}]
+    },
+    "key_comparison_breaks_reflexivity": {
+      "defect": "Require each key to compare strictly below itself.",
+      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "ensures obeys_cmp::<OrderedKey>(), obeys_cmp::<&OrderedKey>(),", "replace": "ensures obeys_cmp::<OrderedKey>(), obeys_cmp::<&OrderedKey>(), forall|x: OrderedKey| #[trigger] key_order(x, x) == Ordering::Less,"}],
+      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "keys_are_ordered", "category": "postcondition not satisfied"}]
+    },
     "ordered_parts_have_one_length": {
       "defect": "Two lists of parts are compared only when they have one length.",
       "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "ensures parts_order(a, b) == between(in_order(), a, b),", "replace": "ensures parts_order(a, b) == between(in_order(), a, b), a.len() == b.len(),"}],

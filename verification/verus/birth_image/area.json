@@ -63,6 +63,41 @@
     "proof::submessage::unpack": "rust/crates/storage-encoding/src/submessage.rs"
   },
   "controls": {
+    "fork_point_requires_progress": {
+      "defect": "Exclude a fork point at version zero.",
+      "mutate": [{"file": "verification/verus/birth_image/laws.rs", "find": "requires point_said(one, fields), point_said(other, fields),\n    ensures one == other,", "replace": "requires point_said(one, fields), point_said(other, fields),\n    ensures one == other, fields.1 > 0,"}],
+      "expect": [{"file": "verification/verus/birth_image/laws.rs", "function": "one_point", "category": "postcondition not satisfied"}]
+    },
+    "origin_must_branch": {
+      "defect": "Treat a loss successor as an ordinary branch.",
+      "mutate": [{"file": "verification/verus/birth_image/laws.rs", "find": "requires origin_said(one, fields), origin_said(other, fields),\n    ensures one == other,", "replace": "requires origin_said(one, fields), origin_said(other, fields),\n    ensures one == other, one is Branch,"}],
+      "expect": [{"file": "verification/verus/birth_image/laws.rs", "function": "one_origin", "category": "postcondition not satisfied"}]
+    },
+    "shared_image_implies_creation": {
+      "defect": "Exclude matching forks from births with identical encodings.",
+      "mutate": [{"file": "verification/verus/birth_image/laws.rs", "find": "        alike(one, other),", "replace": "        alike(one, other), one is Created,"}],
+      "expect": [{"file": "verification/verus/birth_image/laws.rs", "function": "no_two_births_share_their_bytes", "category": "postcondition not satisfied"}]
+    },
+    "birth_is_digest_sized": {
+      "defect": "Give a complete birth image the width of a single digest.",
+      "mutate": [{"file": "verification/verus/birth_image/laws.rs", "find": "requires imaged(birth, one), imaged(birth, other),\n    ensures one == other,", "replace": "requires imaged(birth, one), imaged(birth, other),\n    ensures one == other, one.len() == 32,"}],
+      "expect": [{"file": "verification/verus/birth_image/laws.rs", "function": "a_birth_has_one_image", "category": "postcondition not satisfied"}]
+    },
+    "admit_self_continuation": {
+      "defect": "Allow the child to continue its own history when establishing admission.",
+      "mutate": [{"file": "verification/verus/birth_image/laws.rs", "find": "!origin.continues(child), !unset(fork.signs().statement.view()),", "replace": "!unset(fork.signs().statement.view()),"}],
+      "expect": [{"file": "verification/verus/birth_image/laws.rs", "function": "a_made_fork_is_admitted", "category": "postcondition not satisfied"}]
+    },
+    "signed_fork_reads_as_creation": {
+      "defect": "Decode a signed fork as a newly created database.",
+      "mutate": [{"file": "verification/verus/birth_image/laws.rs", "find": "assert(alike(Birth::Forked(fork), read->Ok_0));", "replace": "assert(read matches Ok(Birth::Created { .. }));"}],
+      "expect": [{"file": "verification/verus/birth_image/laws.rs", "function": "a_signed_fork_reads_back", "category": "assertion failed"}]
+    },
+    "creation_loses_database": {
+      "defect": "Read back a database identifier different from the one signed.",
+      "mutate": [{"file": "verification/verus/birth_image/laws.rs", "find": "assert(read matches Ok(Birth::Created { database: named, .. }) && named == database);", "replace": "assert(read matches Ok(Birth::Created { database: named, .. }) && named != database);"}],
+      "expect": [{"file": "verification/verus/birth_image/laws.rs", "function": "a_created_database_reads_back", "category": "assertion failed"}]
+    },
     "a_cut_loses_its_time": {
       "defect": "The encoded cut drops its system time.",
       "mutate": [
