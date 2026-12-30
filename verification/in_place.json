@@ -254,7 +254,7 @@
         "rtdb_adapter_api::status::refusal_step::evidence_feature": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::fallback": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::forbidden_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
-        "rtdb_adapter_api::status::refusal_step::incorrect_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::incorrect_step": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::limit_step": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::missing_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::pressure": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -1460,11 +1460,18 @@
           "replace": "Kind::NotFound(missing) => NonBusy::NotFound(NotFoundKind::Database),",
           "defect": "Report every missing item as an absent database."
         },
+        "adapter_query_ignores_row_bound": {
+          "function": "rtdb_adapter_api::status::refusal_step::incorrect_step",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "_ => IncorrectLeaf::Query(query_leaf(detail, kind)),",
+          "replace": "_ => IncorrectLeaf::Query(query_leaf(detail, IncorrectKind::Invalid)),",
+          "defect": "Discard row work and resource limits after checking admission diagnostics."
+        },
         "adapter_founder_as_query": {
-          "function": "rtdb_adapter_api::status::refusal_step::incorrect_leaf",
+          "function": "rtdb_adapter_api::status::refusal_step::incorrect_step",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
           "find": "Some(public::NOT_A_FOUNDER) => IncorrectLeaf::NotAFounder,",
-          "replace": "Some(public::NOT_A_FOUNDER) => IncorrectLeaf::Query,",
+          "replace": "Some(public::NOT_A_FOUNDER) => IncorrectLeaf::Query(query_leaf(detail, kind)),",
           "defect": "Let a founder refusal fall through to query handling."
         },
         "adapter_context_bound": {
@@ -4778,10 +4785,10 @@
           "defect": "Blames the caller's identity for a drifted configuration."
         },
         "a_publication_of_another_database_is_a_bad_query": {
-          "function": "rtdb_adapter_api::status::refusal_step::incorrect_leaf",
+          "function": "rtdb_adapter_api::status::refusal_step::incorrect_step",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
           "find": "Some(public::PUBLICATION_WRONG_DATABASE) => IncorrectLeaf::PublicationWrongDatabase,",
-          "replace": "Some(public::PUBLICATION_WRONG_DATABASE) => IncorrectLeaf::Query,",
+          "replace": "Some(public::PUBLICATION_WRONG_DATABASE) => IncorrectLeaf::Query(query_leaf(detail, kind)),",
           "defect": "Hides that a publication belongs to another database."
         },
         "a_fenced_erasure_is_only_behind": {

@@ -24,7 +24,7 @@
     "proof::refusal_step::conflict_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::pressure": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::forbidden_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
-    "proof::refusal_step::incorrect_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
+    "proof::refusal_step::incorrect_step": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::limit_step": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::fallback": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::evidence_feature": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -319,13 +319,13 @@
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
           "find": "Some(public::NOT_A_FOUNDER) => IncorrectLeaf::NotAFounder,",
-          "replace": "Some(public::NOT_A_FOUNDER) => IncorrectLeaf::Query,"
+          "replace": "Some(public::NOT_A_FOUNDER) => IncorrectLeaf::Query(query_leaf(detail, kind)),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "function": "incorrect_leaf",
+          "function": "incorrect_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -179,17 +179,17 @@ fn administration_conflict(error: &Anomaly, leaf: refusal_step::AdministrationCo
 
 fn incorrect_refusal(error: &Anomaly, kind: IncorrectKind) -> Reason {
     use refusal_step::IncorrectLeaf;
-    match refusal_step::incorrect_leaf(error.code.detail) {
+    match refusal_step::incorrect_step(error.code.detail, kind) {
         IncorrectLeaf::MemberIpv4 => Reason::MemberIpv4(Empty {}),
         IncorrectLeaf::PublicationWrongDatabase => Reason::PublicationWrongDatabase(Empty {}),
         IncorrectLeaf::FounderAuthorityIntegrity => Reason::FounderAuthorityIntegrity(Empty {}),
         IncorrectLeaf::NotAFounder => Reason::NotAFounder(Empty {}),
-        IncorrectLeaf::Query => query_refusal(error, kind),
+        IncorrectLeaf::Query(leaf) => query_refusal(error, leaf),
     }
 }
 
-fn query_refusal(error: &Anomaly, kind: IncorrectKind) -> Reason {
-    match refusal_step::query_leaf(error.code.detail, kind) {
+fn query_refusal(error: &Anomaly, leaf: QueryLeaf) -> Reason {
+    match leaf {
         QueryLeaf::Predicate => Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(error)),
         QueryLeaf::Unbounded => Reason::RowPageUnbounded(Empty {}),
         QueryLeaf::Witness => Reason::InvalidReadWitness(proto::refusal::InvalidReadWitness {

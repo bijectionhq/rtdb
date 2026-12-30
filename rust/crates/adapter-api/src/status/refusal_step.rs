@@ -344,8 +344,10 @@ pub(super) enum QueryLeaf {
     Predicate, Unbounded, Witness, Aggregate, Pin, Window, Limit(LimitKind), Invalid,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if detail == Some(public::Detail::of_wire(51)) { QueryLeaf::Predicate }
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn query_reason(detail: Option<public::Detail>, kind: IncorrectKind) -> QueryLeaf {
+    if detail == Some(public::Detail::of_wire(51)) { QueryLeaf::Predicate }
         else if kind is RowPageUnbounded { QueryLeaf::Unbounded }
         else if detail == Some(public::Detail::of_wire(126)) { QueryLeaf::Witness }
         else if detail == Some(public::Detail::of_wire(127)) { QueryLeaf::Aggregate }
@@ -354,8 +356,11 @@ pub(super) enum QueryLeaf {
         else { match kind {
             IncorrectKind::LimitExceeded(class) => QueryLeaf::Limit(class),
             _ => QueryLeaf::Invalid,
-        } },
-))]
+        } }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == query_reason(detail, kind)))]
 pub(super) fn query_leaf(detail: Option<public::Detail>, kind: IncorrectKind) -> QueryLeaf {
     match detail {
         Some(public::INVALID_PREDICATE) => QueryLeaf::Predicate,
@@ -432,23 +437,24 @@ pub(super) fn missing_leaf(missing: NotFoundKind, detail: Option<public::Detail>
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum IncorrectLeaf {
-    MemberIpv4, PublicationWrongDatabase, FounderAuthorityIntegrity, NotAFounder, Query,
+    MemberIpv4, PublicationWrongDatabase, FounderAuthorityIntegrity, NotAFounder, Query(QueryLeaf),
 }
 
 /// Admission diagnostics take precedence over query-specific errors.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is MemberIpv4 <==> detail == Some(public::Detail::of_wire(167)),
-    out is PublicationWrongDatabase <==> detail == Some(public::Detail::of_wire(174)),
-    out is FounderAuthorityIntegrity <==> detail == Some(public::Detail::of_wire(185)),
-    out is NotAFounder <==> detail == Some(public::Detail::of_wire(186)),
+    out == if detail == Some(public::Detail::of_wire(167)) { IncorrectLeaf::MemberIpv4 }
+        else if detail == Some(public::Detail::of_wire(174)) { IncorrectLeaf::PublicationWrongDatabase }
+        else if detail == Some(public::Detail::of_wire(185)) { IncorrectLeaf::FounderAuthorityIntegrity }
+        else if detail == Some(public::Detail::of_wire(186)) { IncorrectLeaf::NotAFounder }
+        else { IncorrectLeaf::Query(query_reason(detail, kind)) },
 ))]
-pub(super) fn incorrect_leaf(detail: Option<public::Detail>) -> IncorrectLeaf {
+pub(super) fn incorrect_step(detail: Option<public::Detail>, kind: IncorrectKind) -> IncorrectLeaf {
     match detail {
         Some(public::MEMBER_IPV4) => IncorrectLeaf::MemberIpv4,
         Some(public::PUBLICATION_WRONG_DATABASE) => IncorrectLeaf::PublicationWrongDatabase,
         Some(public::FOUNDER_AUTHORITY_INTEGRITY) => IncorrectLeaf::FounderAuthorityIntegrity,
         Some(public::NOT_A_FOUNDER) => IncorrectLeaf::NotAFounder,
-        _ => IncorrectLeaf::Query,
+        _ => IncorrectLeaf::Query(query_leaf(detail, kind)),
     }
 }
 
@@ -532,8 +538,12 @@ mod tests {
 
     #[test]
     fn specific_diagnostics_leave_other_requests_to_their_family() {
-        assert!(matches!(incorrect_leaf(Some(public::NOT_A_FOUNDER)), IncorrectLeaf::NotAFounder));
-        assert!(matches!(incorrect_leaf(Some(public::INVALID_PREDICATE)), IncorrectLeaf::Query));
+        let kind = IncorrectKind::RowPageUnbounded;
+        assert!(matches!(incorrect_step(Some(public::NOT_A_FOUNDER), kind), IncorrectLeaf::NotAFounder));
+        assert!(matches!(incorrect_step(Some(public::INVALID_PREDICATE), kind), IncorrectLeaf::Query(QueryLeaf::Predicate)));
+        assert!(matches!(incorrect_step(Some(public::INVALID_READ_WITNESS), kind), IncorrectLeaf::Query(QueryLeaf::Unbounded)));
+        assert!(matches!(incorrect_step(None, IncorrectKind::LimitExceeded(LimitKind::SeriesBytes)),
+            IncorrectLeaf::Query(QueryLeaf::Limit(LimitKind::SeriesBytes))));
         assert!(matches!(service_leaf(&Kind::Unavailable(UnavailableKind::VectorUncalibrated)), Some(ServiceLeaf::VectorUncalibrated)));
         assert!(service_leaf(&Kind::Unavailable(UnavailableKind::Stopping)).is_none());
         assert!(service_leaf(&Kind::Busy(BusyKind::Busy)).is_none());
