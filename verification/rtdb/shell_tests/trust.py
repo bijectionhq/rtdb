@@ -277,6 +277,8 @@ class TrustShellTests(ShellCase):
             ("native wire preselection permits scoped admission to enforce labels",
              "admission_step::request_result(result, read_only, catalog_not_admitted)",
              ("admission_step::request_result(result, true, catalog_not_admitted)",)),
+            ("a capability decides preselection alone and configured grants answer only without one",
+             "Some(permit) => check(permit),", ("Some(_) => configured(),",)),
             ("configured preselection discards only a successful scope and preserves refusal",
              "Err(reason) => Err(Some(reason)),", ("Err(_) => Ok(()),", "Err(_) => Err(None),")),
             ("role preselection requires a current capability and all requested rights",

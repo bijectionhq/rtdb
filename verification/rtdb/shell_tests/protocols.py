@@ -2104,8 +2104,16 @@ class ProtocolsShellTests(ShellCase):
         law = "the change feed re-checks the reader's authority and attachment after the ordered read, before delivery"
         self.check_rejected_replacements(
             "change-feed", law,
-            "self.check_delivery_after_read(ports.node.monotonic().now()).await?;",
-            ("",),
+            "let delivery = self.check_delivery_after_read(ports.node.monotonic().now()).await;",
+            ("let delivery = Ok(());",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law, "admission_step::release_delivery(answer, delivery)", ("Ok(answer)",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "a feed answer leaves only when the check after its read passed, and a refusal keeps its reason",
+            "match delivery {\n        Ok(()) => Ok(answer),\n        Err(denied) => Err(denied),",
+            ("match delivery {\n        Ok(()) => Ok(answer),\n        Err(_) => Ok(answer),",),
         )
         self.check_rejected_replacements(
             "change-feed", law,

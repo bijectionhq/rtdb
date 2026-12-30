@@ -14829,3 +14829,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   So each edit breaks an arm, argument or bound of a decision that no edit in a register broke in that way, and equals no single edit that a register held before.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `writer` and `gc`.
+- **fix(preflight): two shell laws follow preselection and feed delivery into their named steps (2026-12-30, by reading).** `29782485999` moved the choice of an authority into `request_source` and the release of a feed answer into `release_delivery`, so a law of `authz-deny-by-default` and one of `change-feed` matched nothing. Both follow, and each new function has a law of its own with a planted error.
+  The patterns were compared with their source by reading, and a text search found the text of each new planted error once. No gate, compiler, prover or test ran.
+  Still red, because the source and not the law may have to change: `log-progress-coordinates` (the writer publishes the applied LSN), `tenure-fences` (a takeover reports a contradicted fence) and `inherited-restore` (the durable birth copy). The decisions noted above are still owed.
+  - [ ] Run `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.

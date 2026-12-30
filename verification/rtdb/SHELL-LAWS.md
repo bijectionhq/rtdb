@@ -40,7 +40,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-copy-export-actor`](shells/authz-copy-export-actor.json) | 4 | 0 | - | `trust` |
 | [`authz-copy-export-authority`](shells/authz-copy-export-authority.json) | 4 | 0 | - | `trust` |
 | [`authz-copy-publication`](shells/authz-copy-publication.json) | 2 | 0 | - | `cell`, `trust` |
-| [`authz-deny-by-default`](shells/authz-deny-by-default.json) | 77 | 4 | - | `adapter-services`, `auth`, `cell-records`, `cell-registers`, `cell`, `crypto`, `database`, `domain`, `ffi-core`, `flight-sql`, `history`, `host-config`, `host`, `observe`, `query`, `session`, `sql`, `trust` |
+| [`authz-deny-by-default`](shells/authz-deny-by-default.json) | 78 | 4 | - | `adapter-services`, `auth`, `cell-records`, `cell-registers`, `cell`, `crypto`, `database`, `domain`, `ffi-core`, `flight-sql`, `history`, `host-config`, `host`, `observe`, `query`, `session`, `sql`, `trust` |
 | [`authz-embedded-work-classes`](shells/authz-embedded-work-classes.json) | 9 | 0 | - | `ffi-core`, `session` |
 | [`authz-erasure`](shells/authz-erasure.json) | 19 | 0 | - | `adapter-services`, `cell`, `session`, `sql`, `trust` |
 | [`authz-event-custody`](shells/authz-event-custody.json) | 9 | 0 | - | `fold-persisted`, `format`, `maintenance` |
@@ -78,7 +78,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`cell-published-audience`](shells/cell-published-audience.json) | 4 | 0 | - | `adapter-services`, `cell` |
 | [`certificate-role`](shells/certificate-role.json) | 9 | 0 | - | `cell-registers`, `host`, `identity` |
 | [`certified-read-index`](shells/certified-read-index.json) | 25 | 0 | - | `adapter-services`, `cell-membership`, `cell`, `database`, `host`, `writer` |
-| [`change-feed`](shells/change-feed.json) | 101 | 0 | - | `adapter-api`, `adapter-feeds`, `adapter-services`, `changes`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `writer` |
+| [`change-feed`](shells/change-feed.json) | 102 | 0 | - | `adapter-api`, `adapter-feeds`, `adapter-services`, `changes`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `writer` |
 | [`change-scan`](shells/change-scan.json) | 2 | 2 | - | `query` |
 | [`checkpoint-made`](shells/checkpoint-made.json) | 19 | 7 | - | `cell`, `fold-persisted`, `log`, `writer`, every crate |
 | [`child-floor-is-birth`](shells/child-floor-is-birth.json) | 2 | 0 | - | `fold-persisted` |
@@ -4338,3 +4338,7 @@ So a writer owes no record at a roll, and no fork compares two seals of one term
 
 `request_result` and `context_result` choose the refusal that a caller hears, and the two laws on their callers follow them.
 Each function has a rule of its own: `authz-deny-by-default` holds that only a read-only refusal is told as it is, and `change-feed` that a refused read context keeps its reason.
+
+`request_source` chooses between a capability and the configured grants, and `release_delivery` withholds a feed answer whose last check failed.
+The laws on their callers follow them, and each function has a rule of its own.
+`authz-deny-by-default` holds that a refused capability never falls through to a configured grant, and `change-feed` that an answer leaves only when the check after its read passed.
