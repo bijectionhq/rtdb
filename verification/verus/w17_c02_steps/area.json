@@ -68,6 +68,8 @@
     "proof::client_step::client_identity": "rust/crates/session/src/txn/client_step.rs",
     "proof::client_step::send_result": "rust/crates/session/src/txn/client_step.rs",
     "proof::client_step::wait_completed": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::remember_hint": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::terminal_details": "rust/crates/session/src/txn/client_step.rs",
     "proof::laws::events_have_one_order": "verification/verus/w17_c02_steps/laws.rs",
     "proof::laws::a_split_scan_finds_the_same_first_output": "verification/verus/w17_c02_steps/laws.rs",
     "proof::laws::a_split_scan_finds_the_same_last_output": "verification/verus/w17_c02_steps/laws.rs",
@@ -78,6 +80,41 @@
     "proof::section_step::entry_output": "rust/crates/maintenance/src/key_tables/section_step.rs"
   },
   "controls": {
+    "remember_hint_keeps_an_older_wait": {
+      "defect": "Keep an earlier wait when the newest reply carries none.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "*last = match hint { Some((_, wait)) => Some(wait), None => None };", "replace": "if let Some((_, wait)) = hint { *last = Some(wait); }"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "remember_hint", "category": "postcondition not satisfied"}]
+    },
+    "remember_hint_forgets_the_wait": {
+      "defect": "Forget the wait of the newest reply.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "*last = match hint { Some((_, wait)) => Some(wait), None => None };", "replace": "*last = None;"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "remember_hint", "category": "postcondition not satisfied"}]
+    },
+    "remember_hint_answers_nothing": {
+      "defect": "Record the hint but return none to the caller.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "*last = match hint { Some((_, wait)) => Some(wait), None => None };\n    hint", "replace": "*last = match hint { Some((_, wait)) => Some(wait), None => None };\n    None"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "remember_hint", "category": "postcondition not satisfied"}]
+    },
+    "terminal_details_exchanges_codes": {
+      "defect": "Exchange the codes of a cancellation and a lapse.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "ending_code(end, codes.0, codes.1, codes.2)", "replace": "ending_code(end, codes.1, codes.0, codes.2)"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "terminal_details", "category": "postcondition not satisfied"}]
+    },
+    "terminal_details_exchanges_doubtful_messages": {
+      "defect": "Exchange the messages of a cancellation and a lapse in doubt.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "ending_message(end, messages.0, messages.1, messages.2, messages.3)", "replace": "ending_message(end, messages.0, messages.1, messages.3, messages.2)"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "terminal_details", "category": "postcondition not satisfied"}]
+    },
+    "terminal_details_drops_the_delay": {
+      "defect": "Drop the delay that the writer asked for.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "(code, message, delay)", "replace": "(code, message, None)"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "terminal_details", "category": "postcondition not satisfied"}]
+    },
+    "terminal_details_hides_a_lapse": {
+      "defect": "Classify a lapse by the doubt alone.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "let (end, delay) = terminal_reply(in_doubt, lapsed, hint);", "replace": "let (end, delay) = terminal_reply(in_doubt, in_doubt, hint);"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "terminal_details", "category": "postcondition not satisfied"}]
+    },
     "session_terminal_reply_a": {
       "defect": "Reports a retry hint after clean cancellation.",
       "mutate": [

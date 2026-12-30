@@ -31,6 +31,9 @@
     "proof::basis::moves_zone": "rust/crates/session/src/txn/basis.rs",
     "proof::basis::rows": "rust/crates/session/src/txn/basis.rs",
     "proof::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs",
+    "proof::undecided::begin_lookup": "rust/crates/session/src/txn/undecided.rs",
+    "proof::undecided::lookup_missed": "rust/crates/session/src/txn/undecided.rs",
+    "proof::undecided::answered_send": "rust/crates/session/src/txn/undecided.rs",
     "proof::settle_step::at_home": "rust/crates/session/src/key_births/settle_step.rs",
     "proof::settle_step::history_read": "rust/crates/session/src/key_births/settle_step.rs",
     "proof::settle_step::local_receipt": "rust/crates/session/src/key_births/settle_step.rs",
@@ -58,6 +61,31 @@
     "proof::laws::a_commit_that_draws_opens_confirmed": "verification/verus/transaction_basis/laws.rs"
   },
   "controls": {
+    "lookup_leaves_the_key_clean": {
+      "defect": "Suspend in a lookup without marking the key in doubt.",
+      "mutate": [{"file": "rust/crates/session/src/txn/undecided.rs", "find": "standing.mark_uncertain()", "replace": "*standing"}],
+      "expect": [{"file": "rust/crates/session/src/txn/undecided.rs", "function": "begin_lookup", "category": "postcondition not satisfied"}]
+    },
+    "lookup_saves_its_own_doubt": {
+      "defect": "Save the doubt of the lookup in place of the standing before it.",
+      "mutate": [{"file": "rust/crates/session/src/txn/undecided.rs", "find": "standing.mark_uncertain()", "replace": "standing.mark_uncertain();\n    *standing"}],
+      "expect": [{"file": "rust/crates/session/src/txn/undecided.rs", "function": "begin_lookup", "category": "postcondition not satisfied"}]
+    },
+    "a_miss_keeps_the_lookup_doubt": {
+      "defect": "Keep the doubt of a lookup that found no decision.",
+      "mutate": [{"file": "rust/crates/session/src/txn/undecided.rs", "find": "*standing = before;", "replace": "*standing = Standing::InDoubt;"}],
+      "expect": [{"file": "rust/crates/session/src/txn/undecided.rs", "function": "lookup_missed", "category": "postcondition not satisfied"}]
+    },
+    "an_answer_keeps_the_send_doubt": {
+      "defect": "Apply an answer to the temporary doubt of the send.",
+      "mutate": [{"file": "rust/crates/session/src/txn/undecided.rs", "find": "*standing = before.after(answer);", "replace": "*standing = standing.after(answer);"}],
+      "expect": [{"file": "rust/crates/session/src/txn/undecided.rs", "function": "answered_send", "category": "postcondition not satisfied"}]
+    },
+    "an_unknown_fate_restores_the_standing": {
+      "defect": "Discharge the doubt of a send whose fate is unknown.",
+      "mutate": [{"file": "rust/crates/session/src/txn/undecided.rs", "find": "*standing = before.after(answer);", "replace": "*standing = before;"}],
+      "expect": [{"file": "rust/crates/session/src/txn/undecided.rs", "function": "answered_send", "category": "postcondition not satisfied"}]
+    },
     "advance_shown_basis": {
       "defect": "Advance the observed basis by one after a successful statement.",
       "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "next.shown && next.at == txn.at", "replace": "next.shown && next.at == txn.at + 1"}],

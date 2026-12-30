@@ -62,6 +62,7 @@
     "proof::admission_step::erasure_target": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::configured_answer": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::catalog_answer": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::attachment_check": "rust/crates/session/src/admission/admission_step.rs",
     "proof::family_step::named_once": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i8_of": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i16_of": "rust/crates/tx-derive/src/family/family_step.rs",
@@ -98,6 +99,11 @@
     "proof::subscription_step::holds_records": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs"
   },
   "controls": {
+    "attachment_check_ignores_a_refusal": {
+      "defect": "Admit an attachment whose capability was refused.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Some(result) => result,", "replace": "Some(_) => Ok(()),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "attachment_check", "category": "postcondition not satisfied"}]
+    },
     "session_request_verdict_a": {
       "defect": "Reveals a concealed grant refusal.",
       "mutate": [

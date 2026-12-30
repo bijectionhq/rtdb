@@ -115,6 +115,9 @@
     "proof::session_state_step::floor_update": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::parameter_override": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::statement_clock": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::replacement": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::pin_floor": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::pinned_times": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::laws::sealer_precheck_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
     "proof::laws::verify_read_outcome_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
     "proof::laws::family_edges_limit_bounded": "verification/verus/infra_engine_steps/laws.rs",
@@ -123,6 +126,56 @@
     "proof::laws::commit_failed_states_partition": "verification/verus/infra_engine_steps/laws.rs"
   },
   "controls": {
+    "replacement_replaces_unchanged_settings": {
+      "defect": "Replace a settings object that did not change.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if unchanged { None } else { Some(database_change_gate(same_database, txn_open, unit)) }", "replace": "Some(database_change_gate(same_database, txn_open, unit))"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "replacement", "category": "postcondition not satisfied"}]
+    },
+    "replacement_rebinds_the_same_database": {
+      "defect": "Treat every replacement as a change of database.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if unchanged { None } else { Some(database_change_gate(same_database, txn_open, unit)) }", "replace": "if unchanged { None } else { Some(database_change_gate(false, txn_open, unit)) }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "replacement", "category": "postcondition not satisfied"}]
+    },
+    "replacement_ignores_an_open_transaction": {
+      "defect": "Change the database inside an open transaction.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if unchanged { None } else { Some(database_change_gate(same_database, txn_open, unit)) }", "replace": "if unchanged { None } else { Some(database_change_gate(same_database, false, unit)) }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "replacement", "category": "postcondition not satisfied"}]
+    },
+    "replacement_ignores_an_open_unit": {
+      "defect": "Change the database inside an open unit.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if unchanged { None } else { Some(database_change_gate(same_database, txn_open, unit)) }", "replace": "if unchanged { None } else { Some(database_change_gate(same_database, txn_open, false)) }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "replacement", "category": "postcondition not satisfied"}]
+    },
+    "pin_floor_drops_the_cut": {
+      "defect": "Drop the cut of a floor in this placement.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "        Some(answer) => answer,\n        None => Ok(None),", "replace": "        Some(Ok(_)) => Ok(None),\n        Some(Err(refusal)) => Err(refusal),\n        None => Ok(None),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "pin_floor", "category": "postcondition not satisfied"}]
+    },
+    "pin_floor_hides_a_refusal": {
+      "defect": "Read without a floor after its placement was refused.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "        Some(answer) => answer,\n        None => Ok(None),", "replace": "        Some(Ok(cut)) => Ok(cut),\n        Some(Err(_)) => Ok(None),\n        None => Ok(None),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "pin_floor", "category": "postcondition not satisfied"}]
+    },
+    "pinned_times_prefers_the_option": {
+      "defect": "Read at the option clock while the session clock is set.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "        SessionClock => session,", "replace": "        SessionClock => option,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "pinned_times", "category": "postcondition not satisfied"}]
+    },
+    "pinned_times_drops_the_option": {
+      "defect": "Ignore an option clock.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "        OptionClock => option,", "replace": "        OptionClock => None,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "pinned_times", "category": "postcondition not satisfied"}]
+    },
+    "pinned_times_exchanges_the_sources": {
+      "defect": "Exchange the presence of the session and option clocks.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "pin_clock_source(session.is_some(), option.is_some())", "replace": "pin_clock_source(option.is_some(), session.is_some())"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "pinned_times", "category": "postcondition not satisfied"}]
+    },
+    "pinned_times_loses_the_explicit_clock": {
+      "defect": "Pin the query time without the explicit clock.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(time) => Some((Some(time), time)),", "replace": "Some(time) => Some((None, time)),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "pinned_times", "category": "postcondition not satisfied"}]
+    },
     "refuse_live_connection": {
       "defect": "Refuse placement on a connection that is still live.",
       "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if cancelled { Err(()) } else { Ok(()) }", "replace": "Err(())"}],
