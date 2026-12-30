@@ -17,9 +17,8 @@ pub(super) enum AdvanceError {
 }
 
 /// One staged predecessor and its successor. Only staging can form this pair.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct BatchOrder {
     previous: Option<TransactionKey>,
     key: TransactionKey,
@@ -78,9 +77,8 @@ verus! {
 
 /// The two ends of the live batch interval. Applying a write changes the
 /// completed end only. Publishing a cut changes the absorbed end only.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct BatchClock {
     flushed: Option<TransactionKey>,
     latest: Option<TransactionKey>,

@@ -7,9 +7,8 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 /// The versions seen of one `places` entry.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct PlaceVersions {
     /// The oldest put that the fork selected at the place.
     pub(super) selected_from: Option<Timestamp>,
