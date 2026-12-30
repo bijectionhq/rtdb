@@ -730,8 +730,8 @@
       "mutate": [
         {
           "file": "rust/crates/bounds/src/owner_counter/address.rs",
-          "find": "impl PartialOrd for Address {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
-          "replace": "impl PartialOrd for Address {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }"
         }
       ],
       "expect": [
@@ -798,8 +798,8 @@
       "mutate": [
         {
           "file": "rust/crates/bounds/src/owner_counter/address.rs",
-          "find": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
-          "replace": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }"
         }
       ],
       "expect": [
@@ -832,8 +832,8 @@
       "mutate": [
         {
           "file": "rust/crates/bounds/src/owner_counter/address.rs",
-          "find": "impl PartialOrd for Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
-          "replace": "impl PartialOrd for Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }"
         }
       ],
       "expect": [

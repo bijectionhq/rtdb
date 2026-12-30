@@ -234,8 +234,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/database/order.rs",
-          "find": "impl Ord for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<16>(); }\n        self.0.cmp(&other.0)",
-          "replace": "impl Ord for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<16>(); }\n        other.0.cmp(&self.0)"
+          "find": "self.0.cmp(&other.0)",
+          "replace": "other.0.cmp(&self.0)"
         }
       ],
       "expect": [
@@ -251,8 +251,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/lawful_keys.rs",
-          "find": "impl Ord for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<32>(); }\n        self.0.cmp(&other.0)",
-          "replace": "impl Ord for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<32>(); }\n        other.0.cmp(&self.0)"
+          "find": "self.0.cmp(&other.0)",
+          "replace": "other.0.cmp(&self.0)"
         }
       ],
       "expect": [
@@ -268,8 +268,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/identity_order.rs",
-          "find": "impl Ord for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<16>(); }\n        self.0.cmp(&other.0)",
-          "replace": "impl Ord for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<16>(); }\n        other.0.cmp(&self.0)"
+          "find": "self.0.cmp(&other.0)",
+          "replace": "other.0.cmp(&self.0)"
         }
       ],
       "expect": [
@@ -302,8 +302,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/database/order.rs",
-          "find": "impl PartialEq for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
-          "replace": "impl PartialEq for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
+          "find": "        same\n    }",
+          "replace": "        !same\n    }"
         }
       ],
       "expect": [
@@ -319,8 +319,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/database/order.rs",
-          "find": "impl PartialOrd for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
-          "replace": "impl PartialOrd for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
         }
       ],
       "expect": [
@@ -336,8 +336,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/lawful_keys.rs",
-          "find": "impl PartialEq for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
-          "replace": "impl PartialEq for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
+          "find": "        same\n    }",
+          "replace": "        !same\n    }"
         }
       ],
       "expect": [
@@ -353,8 +353,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/lawful_keys.rs",
-          "find": "impl PartialOrd for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
-          "replace": "impl PartialOrd for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
         }
       ],
       "expect": [
@@ -370,8 +370,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/identity_order.rs",
-          "find": "impl PartialEq for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
-          "replace": "impl PartialEq for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
+          "find": "        same\n    }",
+          "replace": "        !same\n    }"
         }
       ],
       "expect": [
@@ -387,8 +387,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/identity_order.rs",
-          "find": "impl PartialOrd for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
-          "replace": "impl PartialOrd for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
         }
       ],
       "expect": [

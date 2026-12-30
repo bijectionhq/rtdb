@@ -15125,8 +15125,8 @@
         "address_partial_cmp_answers_none": {
           "function": "rtdb_bounds::owner_counter::address::Address::partial_cmp",
           "file": "rust/crates/bounds/src/owner_counter/address.rs",
-          "find": "impl PartialOrd for Address {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
-          "replace": "impl PartialOrd for Address {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }"
         },
         "counters_of_two_actors_are_one": {
           "function": "rtdb_bounds::owner_counter::address::Address::eq",
@@ -15149,8 +15149,8 @@
         "key_partial_cmp_answers_none": {
           "function": "rtdb_bounds::owner_counter::address::Key::partial_cmp",
           "file": "rust/crates/bounds/src/owner_counter/address.rs",
-          "find": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
-          "replace": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }"
         },
         "one_change_nets_to_nothing": {
           "function": "rtdb_bounds::bound::timeline::span::Span::one",
@@ -15191,8 +15191,8 @@
         "tenure_partial_cmp_answers_none": {
           "function": "rtdb_bounds::owner_counter::address::Tenure::partial_cmp",
           "file": "rust/crates/bounds/src/owner_counter/address.rs",
-          "find": "impl PartialOrd for Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
-          "replace": "impl PartialOrd for Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }"
         },
         "the_epoch_of_a_tenure_does_not_count": {
           "function": "rtdb_bounds::owner_counter::address::Tenure::cmp",
@@ -172001,8 +172001,8 @@
         "two_UnitDigest_compare_backwards": {
           "function": "rtdb_storage_encoding::key_id::stored::KeyId::partial_cmp",
           "file": "rust/crates/storage-encoding/src/lawful_keys.rs",
-          "find": "impl PartialOrd for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
-          "replace": "impl PartialOrd for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
         },
         "two_iids_compare_backwards": {
           "function": "rtdb_storage_encoding::id::iid::Iid::partial_cmp",
@@ -172019,8 +172019,8 @@
         "two_other_UnitDigest_are_equal": {
           "function": "rtdb_storage_encoding::key_id::stored::KeyId::eq",
           "file": "rust/crates/storage-encoding/src/lawful_keys.rs",
-          "find": "impl PartialEq for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
-          "replace": "impl PartialEq for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
+          "find": "        same\n    }",
+          "replace": "        !same\n    }"
         },
         "two_other_iids_are_equal": {
           "function": "rtdb_storage_encoding::id::iid::Iid::eq",
@@ -174185,8 +174185,8 @@
         "two_UuidKey_compare_backwards": {
           "function": "rtdb_storage_encoding::identity_order::UuidKey::partial_cmp",
           "file": "rust/crates/storage-encoding/src/identity_order.rs",
-          "find": "impl PartialOrd for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
-          "replace": "impl PartialOrd for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
         },
         "two_heads_are_the_same_whatever_their_last_number": {
           "function": "rtdb_storage_encoding::identity::same",
@@ -174203,8 +174203,8 @@
         "two_other_UuidKey_are_equal": {
           "function": "rtdb_storage_encoding::identity_order::UuidKey::eq",
           "file": "rust/crates/storage-encoding/src/identity_order.rs",
-          "find": "impl PartialEq for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
-          "replace": "impl PartialEq for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
+          "find": "        same\n    }",
+          "replace": "        !same\n    }"
         },
         "two_skipped_readings_have_two_changes": {
           "function": "rtdb_storage_encoding::zone::offsets::a_later_reading_never_resolves_earlier",
@@ -198175,14 +198175,14 @@
         "two_DatabaseId_compare_backwards": {
           "function": "rtdb_value::database::identity::DatabaseId::partial_cmp",
           "file": "rust/crates/value/src/database/order.rs",
-          "find": "impl PartialOrd for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
-          "replace": "impl PartialOrd for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
         },
         "two_other_DatabaseId_are_equal": {
           "function": "rtdb_value::database::identity::DatabaseId::eq",
           "file": "rust/crates/value/src/database/order.rs",
-          "find": "impl PartialEq for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
-          "replace": "impl PartialEq for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
+          "find": "        same\n    }",
+          "replace": "        !same\n    }"
         },
         "a_new_version_reaches_over_the_last_one": {
           "function": "rtdb_value::valid_time::gap_at",
