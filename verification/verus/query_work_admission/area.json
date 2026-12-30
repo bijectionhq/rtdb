@@ -12,6 +12,7 @@
     "proof::work_step::requirement_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::supports_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::plan_matches": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::checked_plan_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::spatial_vector_evidence": "verification/verus/query_work_admission/proof.rs",
     "proof::grouped_read_has_no_row_plan": "verification/verus/query_work_admission/proof.rs",
     "proof::work_step::read_tags": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -124,6 +125,21 @@
       "defect": "Use a spatial distance plan as proof of a joined vector leg even without a join.",
       "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"exact, fallback, join, matches!(choice, Choice::Distance)","replace":"exact, fallback, true, matches!(choice, Choice::Distance)"}],
       "expect": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","function":"plan_matches","category":"postcondition not satisfied"}]
+    },
+    "query_work_admits_malformed_standalone": {
+      "defect": "Check receipt structure only when an enclosing read supplies work, admitting a malformed standalone plan.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"if !formed {\n        return Err(PlanFault::Malformed);","replace":"if !formed && work.is_some() {\n        return Err(PlanFault::Malformed);"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","function":"checked_plan_step","category":"postcondition not satisfied"}]
+    },
+    "query_work_requires_enclosing_read": {
+      "defect": "Reject a well-formed standalone receipt because it has no enclosing read.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"if !formed {\n        return Err(PlanFault::Malformed);","replace":"if !formed || work.is_none() {\n        return Err(PlanFault::Malformed);"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","function":"checked_plan_step","category":"postcondition not satisfied"}]
+    },
+    "query_work_forgets_exact_fallback": {
+      "defect": "Discard the read's fallback claim so an approximate vector plan can pass as an exact fallback.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"plan_matches(formed, w.path, strategy, w.executor, w.exact, w.fallback, w.join)","replace":"plan_matches(formed, w.path, strategy, w.executor, w.exact, false, w.join)"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","function":"checked_plan_step","category":"postcondition not satisfied"}]
     },
     "query_work_crossed_tags": {
       "defect": "Use the executor tag as a read access path.",
