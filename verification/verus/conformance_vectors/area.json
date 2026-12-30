@@ -91,8 +91,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "        nullable,",
-          "replace": "        nullable: !nullable,"
+          "find": "    ColumnDef {\n        name: name.to_owned(),\n        ty,\n        nullable,\n        backfill,",
+          "replace": "    ColumnDef {\n        name: name.to_owned(),\n        ty,\n        nullable: !nullable,\n        backfill,"
         }
       ],
       "expect": [
@@ -108,8 +108,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "Mutation::Define(def.clone())",
-          "replace": "Mutation::Define(TableDef { indexes: vec![], ..def.clone() })"
+          "find": "fn define(def: &TableDef) -> Mutation {\n    Mutation::Define(def.clone())\n}",
+          "replace": "fn define(def: &TableDef) -> Mutation {\n    Mutation::Define(TableDef { indexes: vec![], ..def.clone() })\n}"
         }
       ],
       "expect": [
@@ -125,8 +125,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "column: \"body\".to_owned()",
-          "replace": "column: \"title\".to_owned()"
+          "find": "kind: IndexKind::Text {\n            column: \"body\".to_owned(),",
+          "replace": "kind: IndexKind::Text {\n            column: \"title\".to_owned(),"
         }
       ],
       "expect": [
@@ -142,8 +142,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "def.indexes.push(text_index());",
-          "replace": "def.indexes.push(total_index(OnExpire::Drop));"
+          "find": "    proof_decl! { let ghost before = def; }\n    def.indexes.push(text_index());\n",
+          "replace": "    proof_decl! { let ghost before = def; }\n    def.indexes.push(total_index(OnExpire::Drop));\n"
         }
       ],
       "expect": [
@@ -159,8 +159,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "matches!(on_expire, OnExpire::Fold)",
-          "replace": "matches!(on_expire, OnExpire::Drop)"
+          "find": "            keeps_erased: matches!(on_expire, OnExpire::Fold),",
+          "replace": "            keeps_erased: matches!(on_expire, OnExpire::Drop),"
         }
       ],
       "expect": [
@@ -176,8 +176,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "        partition_in: places,",
-          "replace": "        partition_in: BTreeSet::new(),"
+          "find": "    Predicate {\n        table: def.table.clone(),\n        partition_in: places,\n        partition_prefixes: BTreeSet::new(),",
+          "replace": "    Predicate {\n        table: def.table.clone(),\n        partition_in: BTreeSet::new(),\n        partition_prefixes: BTreeSet::new(),"
         }
       ],
       "expect": [
@@ -193,8 +193,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "predicate: predicate(def, HERE)",
-          "replace": "predicate: predicate(def, &[])"
+          "find": "    Query {\n        predicate: predicate(def, HERE),\n        shape: requested,",
+          "replace": "    Query {\n        predicate: predicate(def, &[]),\n        shape: requested,"
         }
       ],
       "expect": [
@@ -210,8 +210,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "order: vec![],\n            limit: 32",
-          "replace": "order: vec![],\n            limit: 31"
+          "find": "        Shape::Rows {\n            project: Projection::All,\n            order: vec![],\n            limit: 32,",
+          "replace": "        Shape::Rows {\n            project: Projection::All,\n            order: vec![],\n            limit: 31,"
         }
       ],
       "expect": [
@@ -227,8 +227,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "query: \"fox\".to_owned()",
-          "replace": "query: \"cat\".to_owned()"
+          "find": "        Shape::Text {\n            index: \"by_body\".to_owned(),\n            query: \"fox\".to_owned(),",
+          "replace": "        Shape::Text {\n            index: \"by_body\".to_owned(),\n            query: \"cat\".to_owned(),"
         }
       ],
       "expect": [
@@ -244,8 +244,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "            index: \"total\".to_owned(),",
-          "replace": "            index: \"text\".to_owned(),"
+          "find": "        Shape::Total {\n            index: \"total\".to_owned(),\n            group: vec![],",
+          "replace": "        Shape::Total {\n            index: \"text\".to_owned(),\n            group: vec![],"
         }
       ],
       "expect": [
@@ -261,8 +261,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "            database: Database::Parent,",
-          "replace": "            database: Database::Fork,"
+          "find": "        operation: Operation::Read {\n            database: Database::Parent,\n            at,",
+          "replace": "        operation: Operation::Read {\n            database: Database::Fork,\n            at,"
         }
       ],
       "expect": [
@@ -278,8 +278,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "        stage,",
-          "replace": "        stage: None,"
+          "find": "    Expected::Described {\n        def: def.clone(),\n        added: BTreeMap::new(),\n        stage,\n    }",
+          "replace": "    Expected::Described {\n        def: def.clone(),\n        added: BTreeMap::new(),\n        stage: None,\n    }"
         }
       ],
       "expect": [
@@ -295,8 +295,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "operation: Operation::Submit(batch),\n        expected,",
-          "replace": "operation: Operation::Submit(batch),\n        expected: count(0),"
+          "find": "fn submit(batch: Batch, expected: Expected) -> Check {\n    Check {\n        operation: Operation::Submit(batch),\n        expected,\n    }",
+          "replace": "fn submit(batch: Batch, expected: Expected) -> Check {\n    Check {\n        operation: Operation::Submit(batch),\n        expected: count(0),\n    }"
         }
       ],
       "expect": [
@@ -312,8 +312,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "mark, adds: vec![]",
-          "replace": "mark, adds: vec![1]"
+          "find": "    submit(batch, Expected::Applied { mark, adds: vec![] })",
+          "replace": "    submit(batch, Expected::Applied { mark, adds: vec![1] })"
         }
       ],
       "expect": [
@@ -329,8 +329,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "count: number,",
-          "replace": "count: 0,"
+          "find": "    Expected::Read(ReadAnswer::Total {\n        count: number,\n        sums: vec![],",
+          "replace": "    Expected::Read(ReadAnswer::Total {\n        count: 0,\n        sums: vec![],"
         }
       ],
       "expect": [
@@ -346,8 +346,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "    copy.extend_from_slice(bytes);",
-          "replace": "    copy.clear();"
+          "find": "fn copy_bytes(bytes: &[u8]) -> Vec<u8> {\n    let mut copy = Vec::with_capacity(bytes.len());\n    copy.extend_from_slice(bytes);\n    copy",
+          "replace": "fn copy_bytes(bytes: &[u8]) -> Vec<u8> {\n    let mut copy = Vec::with_capacity(bytes.len());\n    copy.clear();\n    copy"
         }
       ],
       "expect": [
@@ -363,8 +363,8 @@
       "mutate": [
         {
           "file": "verification/verus/conformance_vectors/proof.rs",
-          "find": "{ Self::Simple }",
-          "replace": "{ Self::Other }"
+          "find": "        impl Default for Analyzer {\n            fn default() -> (out: Self)\n                ensures out.is_simple()\n            { Self::Simple }",
+          "replace": "        impl Default for Analyzer {\n            fn default() -> (out: Self)\n                ensures out.is_simple()\n            { Self::Other }"
         }
       ],
       "expect": [
@@ -380,8 +380,8 @@
       "mutate": [
         {
           "file": "verification/verus/conformance_vectors/proof.rs",
-          "find": "{ Self(Vec::new()) }",
-          "replace": "{ let mut bytes = Vec::new(); bytes.push(1u8); Self(bytes) }"
+          "find": "        impl Default for Staged {\n            fn default() -> (out: Self)\n                ensures out.is_empty()\n            { Self(Vec::new()) }",
+          "replace": "        impl Default for Staged {\n            fn default() -> (out: Self)\n                ensures out.is_empty()\n            { let mut bytes = Vec::new(); bytes.push(1u8); Self(bytes) }"
         }
       ],
       "expect": [
@@ -397,8 +397,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "name: \"by_body\".to_owned(),",
-          "replace": "name: \"by_title\".to_owned(),"
+          "find": "fn text_index() -> IndexDef {\n    IndexDef {\n        name: \"by_body\".to_owned(),\n",
+          "replace": "fn text_index() -> IndexDef {\n    IndexDef {\n        name: \"by_title\".to_owned(),\n"
         }
       ],
       "expect": [
@@ -414,8 +414,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "epoch.checked_add(delta)",
-          "replace": "epoch.checked_sub(delta)"
+          "find": "    match seconds.checked_mul(1_000_000) {\n        Some(delta) => epoch.checked_add(delta),",
+          "replace": "    match seconds.checked_mul(1_000_000) {\n        Some(delta) => epoch.checked_sub(delta),"
         }
       ],
       "expect": [
@@ -431,8 +431,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "    if moving { ValidSelect::At(live_at) }",
-          "replace": "    if !moving { ValidSelect::At(live_at) }"
+          "find": "fn frame_selector(moving: bool, live_at: i64) -> ValidSelect {\n    if moving { ValidSelect::At(live_at) } else { ValidSelect::All }",
+          "replace": "fn frame_selector(moving: bool, live_at: i64) -> ValidSelect {\n    if !moving { ValidSelect::At(live_at) } else { ValidSelect::All }"
         }
       ],
       "expect": [
@@ -448,8 +448,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "    headroom == 0",
-          "replace": "    headroom <= 1"
+          "find": "fn bound_full(headroom: u64) -> bool {\n    headroom == 0\n}",
+          "replace": "fn bound_full(headroom: u64) -> bool {\n    headroom <= 1\n}"
         }
       ],
       "expect": [
@@ -465,8 +465,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "if first > 0 { vec![0, 1] }",
-          "replace": "if first >= 0 { vec![0, 1] }"
+          "find": "fn debit_contributors(first: i64) -> Vec<u32> {\n    if first > 0 { vec![0, 1] } else { vec![1] }",
+          "replace": "fn debit_contributors(first: i64) -> Vec<u32> {\n    if first >= 0 { vec![0, 1] } else { vec![1] }"
         }
       ],
       "expect": [
@@ -482,8 +482,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "        1 => Some(1),",
-          "replace": "        1 => Some(0),"
+          "find": "    match images {\n        0 => Some(0),\n        1 => Some(1),\n        _ => None,",
+          "replace": "    match images {\n        0 => Some(0),\n        1 => Some(0),\n        _ => None,"
         }
       ],
       "expect": [
@@ -499,8 +499,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "query.predicate.valid = frame_selector(moving, live_at.0);",
-          "replace": "query.predicate.valid = frame_selector(false, live_at.0);"
+          "find": "    let mut query = shape(def, requested);\n    query.predicate.valid = frame_selector(moving, live_at.0);\n    query",
+          "replace": "    let mut query = shape(def, requested);\n    query.predicate.valid = frame_selector(false, live_at.0);\n    query"
         }
       ],
       "expect": [
@@ -516,8 +516,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "|| offset < 0 { 1 } else { 0 }",
-          "replace": "|| offset <= 0 { 1 } else { 0 }"
+          "find": "    if matches!(policy, OnExpire::Fold) || offset < 0 { 1 } else { 0 }\n}",
+          "replace": "    if matches!(policy, OnExpire::Fold) || offset <= 0 { 1 } else { 0 }\n}"
         }
       ],
       "expect": [
@@ -533,8 +533,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "min: Some(0), max: Some(10)",
-          "replace": "min: Some(0), max: Some(11)"
+          "find": "        column: column.to_owned(),\n        delta,\n        min: Some(0), max: Some(10),",
+          "replace": "        column: column.to_owned(),\n        delta,\n        min: Some(0), max: Some(11),"
         }
       ],
       "expect": [
@@ -550,8 +550,8 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "0, 0, 0, 0, 0, 0, 0, sign,",
-          "replace": "0, 0, 0, 0, 0, 0, 0, 0,"
+          "find": "    Value::Geometry(vec![1, 1, 0, 0, 0,\n        0, 0, 0, 0, 0, 0, 0, sign,\n",
+          "replace": "    Value::Geometry(vec![1, 1, 0, 0, 0,\n        0, 0, 0, 0, 0, 0, 0, 0,\n"
         }
       ],
       "expect": [
