@@ -890,6 +890,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require the source of a request answer and the release of a page (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w14_c09_steps`.
+  Confirm solver evidence for `request_source` and `release_delivery`, and that their three new controls compile and fail only the postcondition of the function that each names.
+
 - [ ] **test(bindings): challenge 43 unreached arms of the session state steps (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `infra_engine_steps`.
   Confirm that each of the 43 new controls compiles and fails only the postcondition of the function that it names.
   `session_state_step_read_floor_defect` and `drop_inherited_write_key` are gone, because `lose_session_floor` and `lose_previous_key` plant the same defects.
