@@ -17,7 +17,7 @@ use rtdb_read::read::{AccessPath, ExactFallback, Executor};
 use rtdb_wire::status::Status;
 
 use super::{invalid, proto};
-use work_step::TagFault;
+use work_step::{PlanFault, PlanWork, TagFault};
 
 const _: () = {
     assert!(proto::query_work::AccessPath::Spatial as i32 == work_step::SPATIAL);
@@ -40,6 +40,10 @@ pub fn plan_receipt_to_wire(receipt: &PlanReceipt) -> proto::PlanReceipt {
 }
 
 pub fn plan_receipt_from_wire(wire: &proto::PlanReceipt) -> Result<PlanReceipt, Status> {
+    decode_plan(wire, None)
+}
+
+fn decode_plan(wire: &proto::PlanReceipt, work: Option<PlanWork>) -> Result<PlanReceipt, Status> {
     let alternatives = work_step::alternatives_step(&wire.rejected, MAX_REJECTED_ALTERNATIVES)
         .ok_or_else(|| invalid("plan receipt exceeds bounded rejected alternatives"))?;
     let domain = plan_domain_from_wire(wire.domain)?;
@@ -53,10 +57,12 @@ pub fn plan_receipt_from_wire(wire: &proto::PlanReceipt) -> Result<PlanReceipt, 
         ));
     }
     let receipt = PlanReceipt { domain, chosen, basis, rejected };
-    if !receipt.is_well_formed() {
-        return Err(invalid("plan receipt is inconsistent or contains duplicate alternatives"));
-    }
-    Ok(receipt)
+    let formed = receipt.is_well_formed();
+    let strategy = work_step::strategy_class(physical_strategy_to_wire(receipt.chosen) as i32);
+    work_step::checked_plan_step(receipt, formed, strategy, work).map_err(|fault| invalid(match fault {
+        PlanFault::Malformed => "plan receipt is inconsistent or contains duplicate alternatives",
+        PlanFault::Contradiction => "plan receipt contradicts query work fields",
+    }))
 }
 
 fn requirement(executor: Executor) -> work_step::Requirement {
@@ -85,12 +91,16 @@ pub fn validate_plan_for_query_work(
     exact_fallback: Option<ExactFallback>,
     has_join: bool,
 ) -> bool {
+    let work = plan_work(access, executor, exact, exact_fallback, has_join);
+    let strategy = work_step::strategy_class(physical_strategy_to_wire(plan.chosen) as i32);
+    work_step::checked_plan_step(plan, plan.is_well_formed(), strategy, Some(work)).is_ok()
+}
+
+fn plan_work(
+    access: AccessPath, executor: Option<Executor>, exact: bool, exact_fallback: Option<ExactFallback>, has_join: bool,
+) -> PlanWork {
     let path = work_step::access_class(access_to_wire(access) as i32);
-    let choice = work_step::strategy_class(physical_strategy_to_wire(plan.chosen) as i32);
-    work_step::plan_matches(
-        plan.is_well_formed(), path, choice, executor.map(requirement),
-        exact, exact_fallback.is_some(), has_join,
-    )
+    PlanWork { path, executor: executor.map(requirement), exact, fallback: exact_fallback.is_some(), join: has_join }
 }
 
 fn read_execution(work: &proto::QueryWork) -> Result<(AccessPath, Option<Executor>, Option<ExactFallback>), Status> {
@@ -125,11 +135,8 @@ pub fn validate_wire_read_query_work(
             ReceiptFault::Missing => "completed read query work is missing its plan receipt",
         }))?;
     receipt.map(|wire_plan| {
-        let plan = plan_receipt_from_wire(wire_plan)?;
-        if !validate_plan_for_query_work(&plan, access, executor, work.exact, exact_fallback, work.join.is_some()) {
-            return Err(invalid("plan receipt contradicts query work fields"));
-        }
-        Ok(plan)
+        let stated = plan_work(access, executor, work.exact, exact_fallback, work.join.is_some());
+        decode_plan(wire_plan, Some(stated))
     }).transpose()
 }
 
@@ -536,6 +543,22 @@ mod tests {
         assert_eq!(refusal(&work).message(), "query work join breakdown is inconsistent");
         work.join = None;
         assert_eq!(refusal(&work).message(), "completed read query work is missing its plan receipt");
+    }
+
+    #[test]
+    fn malformed_plan_precedes_disagreement_with_the_completed_read() {
+        let mut plan = PlanReceipt::new(PlanDomain::Group, PhysicalStrategy::PartitionScan, SelectionBasis::OnlyLegalCandidate);
+        let mut work = proto::QueryWork {
+            access: proto::query_work::AccessPath::WholeTable as i32,
+            exact: true, plan: Some(plan_receipt_to_wire(&plan)), ..Default::default()
+        };
+        let refusal = |work: &proto::QueryWork| validate_wire_read_query_work(work, true).unwrap_err();
+        assert_eq!(refusal(&work).message(), "plan receipt is inconsistent or contains duplicate alternatives");
+        plan.domain = PlanDomain::Scan;
+        work.plan = Some(plan_receipt_to_wire(&plan));
+        assert_eq!(refusal(&work).message(), "plan receipt contradicts query work fields");
+        work.access = proto::query_work::AccessPath::PartitionSeek as i32;
+        assert_eq!(validate_wire_read_query_work(&work, true).unwrap(), Some(plan));
     }
 
     #[test]

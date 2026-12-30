@@ -264,9 +264,9 @@ class ProtocolsShellTests(ShellCase):
             (access, "VectorExact => VectorExact = 7,", "VectorExact => VectorApproximate = 8,"),
             (strategy, "RankSpatialRegion => RankSpatialRegion = 27,", "RankSpatialRegion => RankSpatialDistance = 28,"),
             (strategy, "RankFused => RankFused = 30,", "WindowMaterializedSort => GroupIndexOnly = 20,"),
-            (strategy, "plan.is_well_formed(), path, choice,", "true, path, choice,"),
-            (strategy, "choice, executor.map(requirement),", "choice, None,"),
-            (strategy, "exact, exact_fallback.is_some(), has_join,", "exact, false, true,"),
+            (strategy, "plan.is_well_formed(), strategy, Some(work)", "true, strategy, Some(work)"),
+            (strategy, "path, executor: executor.map(requirement),", "path, executor: None,"),
+            (strategy, "exact, fallback: exact_fallback.is_some(), join: has_join", "exact, fallback: false, join: true"),
             (requirement, "Executor::IndexOnlyCount => Method::IndexOnlyCount", "Executor::IndexOnlyCount => Method::IndexOnlyRows"),
             (requirement, "Executor::StrictScan => Method::StrictScan", "Executor::StrictScan => Method::TypedPages"),
             (tags, "read_tags(work.submit.is_some(),", "read_tags(false,"),
@@ -281,7 +281,9 @@ class ProtocolsShellTests(ShellCase):
             (plan, 'ReceiptFault::Missing => "completed read query work is missing its plan receipt"',
              'ReceiptFault::Missing => "Describe query work must not carry a plan receipt"'),
             (plan, "exact_fallback, work.join.is_some())", "exact_fallback, true)"),
-            (plan, "plan_receipt_from_wire(wire_plan)?", "plan_receipt_from_wire(&Default::default())?"),
+            (plan, "decode_plan(wire_plan, Some(stated))", "decode_plan(wire_plan, None)"),
+            (plan, "decode_plan(wire_plan, Some(stated))", "decode_plan(&Default::default(), Some(stated))"),
+            (plan, "plan_work(access, executor, work.exact,", "plan_work(access, None, true,"),
         ):
             self.check_rejected_replacements("read-consistency", law, original, (mutant,))
 
@@ -2432,7 +2434,9 @@ class ProtocolsShellTests(ShellCase):
             (bounds, "reported(&receipt.rejected, MAX_REJECTED_ALTERNATIVES)", "reported(&receipt.rejected, usize::MAX)"),
             (bounds, "alternatives_step(&wire.rejected,", "alternatives_step(&[],"),
             (bounds, "for candidate in alternatives {", "for candidate in &wire.rejected {"),
-            (bounds, "if !receipt.is_well_formed()", "if false"),
+            (bounds, "let formed = receipt.is_well_formed();", "let formed = true;"),
+            (bounds, "strategy_class(physical_strategy_to_wire(receipt.chosen) as i32)", "strategy_class(1)"),
+            (bounds, "checked_plan_step(receipt, formed, strategy, work)", "checked_plan_step(receipt, formed, strategy, None)"),
             (absent, 'work_step::optional_tag_step(decoded).map_err(|_| invalid("unknown query work executor"))', 'Ok(decoded.unwrap_or(None))'),
             (absent, 'work_step::optional_tag_step(decoded).map_err(|_| invalid("unknown query work exact fallback"))', 'Ok(decoded.unwrap_or(None))'),
         ):

@@ -455,6 +455,7 @@
         "rtdb_adapter_api::typed::work::work_step::fallback_tag_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::checked_plan_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::plan_matches": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::read_tags": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -2011,6 +2012,27 @@
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "exact, fallback, join, matches!(choice, Choice::Distance)",
           "replace": "exact, fallback, true, matches!(choice, Choice::Distance)"
+        },
+        "query_work_malformed_as_mismatch": {
+          "function": "rtdb_adapter_api::typed::work::work_step::checked_plan_step",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "return Err(PlanFault::Malformed);",
+          "replace": "return Err(PlanFault::Contradiction);",
+          "defect": "Blame the enclosing read for a structurally inconsistent receipt."
+        },
+        "query_work_ignores_plan_contradiction": {
+          "function": "rtdb_adapter_api::typed::work::work_step::checked_plan_step",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "return Err(PlanFault::Contradiction);",
+          "replace": "return Ok(plan);",
+          "defect": "Return a well-formed plan that contradicts its read."
+        },
+        "query_work_drops_plan_executor": {
+          "function": "rtdb_adapter_api::typed::work::work_step::checked_plan_step",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "plan_matches(formed, w.path, strategy, w.executor,",
+          "replace": "plan_matches(formed, w.path, strategy, None,",
+          "defect": "Ignore an executor that requires a different strategy."
         },
         "query_work_unknown_optional_tag": {
           "function": "rtdb_adapter_api::typed::work::work_step::optional_tag_step",

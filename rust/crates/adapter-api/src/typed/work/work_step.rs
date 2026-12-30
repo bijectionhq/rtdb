@@ -456,9 +456,13 @@ pub(super) fn supports_access(access: Access, choice: Choice) -> bool {
     }
 }
 
-/// A missing class rejects the plan. Only the executor can be absent, leaving the strategy unconstrained by it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (formed && match (path, strategy) {
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn agrees_with_work(
+    path: Option<Access>, strategy: Option<Choice>, executor: Option<Requirement>,
+    exact: bool, fallback: bool, join: bool,
+) -> bool {
+    match (path, strategy) {
         (Some(access), Some(choice)) => {
             &&& supports(access, choice)
             &&& match executor {
@@ -472,7 +476,13 @@ pub(super) fn supports_access(access: Access, choice: Choice) -> bool {
             &&& (!fallback || (exact && (choice is ExactVector || choice is Fusion || (join && choice is Distance))))
         },
         _ => false,
-    }),
+    }
+}
+}
+
+/// A missing class rejects the plan. Only the executor can be absent, leaving the strategy unconstrained by it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (formed && agrees_with_work(path, strategy, executor, exact, fallback, join)),
 ))]
 pub(super) fn plan_matches(
     formed: bool, path: Option<Access>, strategy: Option<Choice>, executor: Option<Requirement>,
@@ -493,4 +503,46 @@ pub(super) fn plan_matches(
             exact, fallback, join, matches!(choice, Choice::Distance), matches!(choice, Choice::Fusion),
             matches!(choice, Choice::ApproximateVector), matches!(choice, Choice::ExactVector),
         )
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct PlanWork {
+    pub path: Option<Access>,
+    pub executor: Option<Requirement>,
+    pub exact: bool,
+    pub fallback: bool,
+    pub join: bool,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PlanFault {
+    Malformed,
+    Contradiction,
+}
+
+/// Structural faults take precedence over a contradiction with the enclosing read.
+/// A standalone receipt has no enclosing execution to constrain its strategy.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !formed {
+        Err(PlanFault::Malformed)
+    } else {
+        match work {
+            Some(w) if !agrees_with_work(w.path, strategy, w.executor, w.exact, w.fallback, w.join) =>
+                Err(PlanFault::Contradiction),
+            _ => Ok(plan),
+        }
+    },
+))]
+pub(super) fn checked_plan_step<T>(
+    plan: T, formed: bool, strategy: Option<Choice>, work: Option<PlanWork>,
+) -> Result<T, PlanFault> {
+    if !formed {
+        return Err(PlanFault::Malformed);
+    }
+    if let Some(w) = work {
+        if !plan_matches(formed, w.path, strategy, w.executor, w.exact, w.fallback, w.join) {
+            return Err(PlanFault::Contradiction);
+        }
+    }
+    Ok(plan)
 }
