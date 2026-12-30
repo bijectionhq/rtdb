@@ -8,8 +8,7 @@ use {rtdb_value::codec::{Image, image_spec}, vstd::prelude::*};
 
 /// How an approximate index selects candidates.
 /// IVF is the only SQL vector declaration method.
-#[derive(Clone, Copy, CanonicalCodec)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[derive(Clone, Copy, CanonicalCodec, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Method {
     #[codec(tag = 1)]

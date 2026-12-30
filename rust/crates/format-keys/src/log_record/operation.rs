@@ -13,8 +13,7 @@ use rtdb_scalar::varint::{bytes, parse, prepend};
 use vstd::prelude::*;
 
 /// Why bytes are no operation.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Misread {
     /// The key is cut, too large or padded.

@@ -52,8 +52,7 @@ pub(super) fn whole_places(start: u64, end: Option<u64>) -> Option<(u32, Option<
 }
 
 /// Why a record is refused.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Refusal {
     /// A Beacon has no operation to write.
