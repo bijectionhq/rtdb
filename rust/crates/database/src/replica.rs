@@ -1088,20 +1088,39 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_change_page_rechecks_coalesced_progress_during_a_read_and_stops_on_cancellation() {
+    async fn cancelling_one_change_page_preserves_coalesced_progress_and_the_other_deadline() {
         use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, ChangePage, Changes};
         use rtdb_query::changes::Interval;
         use tokio_util::sync::CancellationToken;
 
         let (head, watch) = watch::channel(applied(1, false));
         let clock = rtdb_effects::system::monotonic();
+        let peer = AppliedProgress::follow(clock.clone(), watch.clone());
         let progress = AppliedProgress::follow(clock.clone(), watch);
         let after = Basis::new([1; 16], 1);
         let request = Changes {
             tables: Default::default(), after: Some(after), until: None,
             order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 1, wait: READ_CUT_WAIT,
         };
-        let cancel = CancellationToken::new();
+        let empty = |position| ready(Ok(ChangePage {
+            restored: None, groups: Vec::new(), through: Basis::new([1; 16], position),
+            coverage: Interval::new(1, None, position, position, false).unwrap().page(None),
+        }));
+        let parent = CancellationToken::new();
+        let peer_reads = Cell::new(0_usize);
+        let mut other = Box::pin(request.poll_attachment(ready(peer), || clock.now(), &parent, crate::delivery::interrupted, || {
+            let position = head.borrow().position.0;
+            assert_eq!([1, 3, 3].get(peer_reads.get()), Some(&position));
+            peer_reads.set(peer_reads.get() + 1);
+            empty(position)
+        }));
+        let started = clock.now();
+        assert!(futures::poll!(&mut other).is_pending());
+        assert_eq!(peer_reads.get(), 1);
+        let last_second = Duration::from_secs(1);
+        tokio::time::advance(READ_CUT_WAIT - last_second).await;
+
+        let cancel = parent.child_token();
         let reads = Cell::new(0_usize);
         let mut waiting = Box::pin(request.poll_attachment(ready(progress), || clock.now(), &cancel, crate::delivery::interrupted, || {
             let position = head.borrow().position.0;
@@ -1111,20 +1130,26 @@ mod tests {
                 head.send_replace(applied(2, false));
                 head.send_replace(applied(3, false));
             }
-            ready(Ok(ChangePage {
-                restored: None, groups: Vec::new(), through: Basis::new([1; 16], position),
-                coverage: Interval::new(1, None, position, position, false).unwrap().page(None),
-            }))
+            empty(position)
         }));
         assert!(futures::poll!(&mut waiting).is_pending());
         assert_eq!(reads.get(), 2);
-        assert!(!head.is_closed());
+        assert_eq!(head.receiver_count(), 2);
 
         cancel.cancel();
         let error = waiting.as_mut().now_or_never().expect("cancellation must end the wait immediately")
             .err().expect("the page was cancelled");
         assert_eq!(error.code, crate::errors::REQUEST_CANCELLED);
         assert_eq!(reads.get(), 2);
+        assert_eq!(head.receiver_count(), 1);
+
+        assert!(futures::poll!(&mut other).is_pending());
+        assert_eq!(peer_reads.get(), 2);
+        let page = tokio::time::timeout(last_second * 2, other).await
+            .expect("progress must not restart the original wait").unwrap();
+        assert!(clock.now().saturating_duration_since(started) >= READ_CUT_WAIT);
+        assert_eq!(page.through, Basis::new([1; 16], 3));
+        assert_eq!(peer_reads.get(), 3);
         assert!(head.is_closed());
     }
 

@@ -30,6 +30,36 @@ vars == <<replicaState, replicaCut, refreshActive, sessState, waitTarget, placed
 ReplicaStates == {"serving", "closing", "closed"}
 SessStates == {"idle", "placed", "waiting_cut", "executing", "closing", "closed"}
 
+\* changes_with_storage gives each poll_attachment its own applied watch.
+\* An empty unbounded page waits until progress or the original deadline.
+\* The final read at expiry also sees any publication tied with the timer.
+PollEmptyPage(pages, reader, cut, tick) ==
+  LET page == pages[reader]
+  IN IF ~page.waiting \/ (cut = page.seen /\ tick < page.due) THEN pages
+     ELSE [pages EXCEPT ![reader].seen = cut, ![reader].reads = @ + 1,
+                        ![reader].waiting = tick < page.due]
+
+\* Both readers marked cut zero before their first read.
+\* Between zero and two advances coalesce while the younger reader reads.
+\* Cancel it before or after it rechecks the head, then poll the older reader.
+ChangePageIsolation ==
+  \A cut \in 0..2, recheck \in BOOLEAN :
+    LET start == [r \in 1..2 |-> [seen |-> 0, due |-> r + 1, reads |-> 1, waiting |-> TRUE]]
+        first == IF recheck THEN PollEmptyPage(start, 2, cut, 1) ELSE start
+        cancelled == [first EXCEPT ![2].waiting = FALSE]
+        awake == PollEmptyPage(cancelled, 1, cut, 1)
+        expectedReads == IF cut = 0 THEN 1 ELSE 2
+    IN /\ first[2].reads = (IF recheck THEN expectedReads ELSE 1)
+       /\ ~cancelled[2].waiting
+       /\ cancelled[1] = start[1]
+       /\ awake[1] = [seen |-> cut, due |-> 2, reads |-> expectedReads, waiting |-> TRUE]
+       /\ PollEmptyPage(awake, 1, cut, 1) = awake
+       /\ \A last \in cut..2 :
+            LET done == PollEmptyPage(awake, 1, last, 2)
+            IN /\ done[1] = [seen |-> last, due |-> 2, reads |-> expectedReads + 1, waiting |-> FALSE]
+               /\ done[2] = cancelled[2]
+               /\ PollEmptyPage(done, 2, last, 3) = done
+
 \* Two followers share a registered selection and a single queued page.
 \* Hub::drive services a simultaneous order for another selection first,
 \* with credit available, leaving the page for the next stream poll.

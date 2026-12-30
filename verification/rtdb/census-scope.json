@@ -790,7 +790,7 @@
     },
     "rust/crates/adapter-feeds/src/feeds/feed.rs::poll_attachment": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/database/src/replica.rs::a_change_page_rechecks_coalesced_progress_during_a_read_and_stops_on_cancellation"
+      "test": "rust/crates/database/src/replica.rs::cancelling_one_change_page_preserves_coalesced_progress_and_the_other_deadline"
     },
     "rust/crates/database/src/lib.rs::spawn_followed": {
       "model": "DatabaseAndSessionConcurrency",
