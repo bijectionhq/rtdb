@@ -1864,7 +1864,10 @@ def control_batches(targets, size):
 
 def failed_functions(output: str) -> set[str]:
     report = report_of(output)
-    if not report or report["verification-results"].get("success") is not False:
+    if not report:
+        return set()
+    results = report["verification-results"]
+    if results.get("encountered-vir-error") or results.get("success") is True or not results.get("errors"):
         return set()
     outcomes = defaultdict(list)
     for key in ("times-ms", "smt", "smt-run-module-times"):

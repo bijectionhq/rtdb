@@ -150367,8 +150367,8 @@
         "an_address_has_an_empty_word": {
           "function": "rtdb_register_schema::register::key_step::is_address",
           "file": "rust/crates/register-schema/src/register/key_step.rs",
-          "find": "raw[i - 1] == b'/') && matches!(byte, b'.' | b'/'))",
-          "replace": "raw[i - 1] == b'/') && matches!(byte, b'.'))",
+          "find": "if raw.len() == 0 || raw[raw.len() - 1] == b'/' { return false; }",
+          "replace": "if raw.len() == 0 { return false; }",
           "defect": "A key with two slashes in a row is taken for an address."
         },
         "a_failed_check_is_admitted": {
@@ -166971,8 +166971,8 @@
         "quoting_drops_doubled_quote": {
           "function": "rtdb_sql_ident::quoting::quote",
           "file": "rust/crates/sql-ident/src/quoting.rs",
-          "find": "        if byte == QUOTE {\n            out.push(QUOTE);\n        }\n        out.push(byte);",
-          "replace": "        out.push(byte);"
+          "find": "    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert(ident@.subrange(0, i as int) =~= ident@);\n        assert(out@ =~= quoted(ident@));\n    }\n    out\n}",
+          "replace": "    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert(ident@.subrange(0, i as int) =~= ident@);\n        assert(out@ =~= quoted(ident@));\n    }\n    Vec::new()\n}"
         },
         "unquoted_lower_past_z": {
           "function": "rtdb_sql_ident::unquoted::lower_byte",
@@ -166983,8 +166983,8 @@
         "words_of_two_lengths_are_spelled_alike": {
           "function": "rtdb_sql_ident::lexicon::same_spelling",
           "file": "rust/crates/sql-ident/src/lexicon.rs",
-          "find": "if a.len() != b.len() {\n        return false;",
-          "replace": "if a.len() != b.len() {\n        return true;",
+          "find": "    ensures out <==> a@ == b@,",
+          "replace": "    ensures out <==> a@.len() == b@.len(),",
           "defect": "Takes two words of different lengths for one."
         },
         "a_keyword_stops_at_its_first_right_letter": {
