@@ -38,8 +38,8 @@ pub(super) enum Refused {
 }
 
 /// The slots in use, by database.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub(super) struct RequestSlots {
     held: BTreeMap<DatabaseId, u64>,
     taken: u64,

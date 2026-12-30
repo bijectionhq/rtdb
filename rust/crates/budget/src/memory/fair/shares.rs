@@ -37,8 +37,8 @@ fn returned(has: u64, bytes: u64) -> u64 {
 }
 
 /// What each open database holds, and how many handles keep it open.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub(super) struct MemoryShares {
     used: BTreeMap<DatabaseId, u64>,
     taken: u64,

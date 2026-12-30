@@ -87,8 +87,8 @@ pub(super) fn next_ticket(ticket: u64) -> u64 {
     if ticket == u64::MAX { 0 } else { ticket + 1 }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub(super) struct ReadMinute {
     pub(super) minute: u64,
     pub(super) count: u64,
