@@ -1428,7 +1428,7 @@ The table says what is registered. A run record says what passed.
 | [`quarantine_bound`](../verus/quarantine_bound/area.json) | 6 | 9 | `rust/crates/cell/src/lifecycle/seats/quarantine_step.rs` |
 | [`quarantine_record`](../verus/quarantine_record/area.json) | 4 | 4 | `rust/crates/cell-registers/src/records/quarantine/step.rs` |
 | [`query_names`](../verus/query_names/area.json) | 4 | 5 | `rust/crates/read/src/query/names.rs` |
-| [`query_work_admission`](../verus/query_work_admission/area.json) | 22 | 29 | `rust/crates/adapter-api/src/typed/work/work_step.rs` |
+| [`query_work_admission`](../verus/query_work_admission/area.json) | 23 | 30 | `rust/crates/adapter-api/src/typed/work/work_step.rs` |
 | [`quiet_values`](../verus/quiet_values/area.json) | 2 | 3 | `rust/crates/read/src/summary_witness/quiet.rs` |
 | [`raised_time`](../verus/raised_time/area.json) | 2 | 3 | `rust/crates/cell-registers/src/records/raise_step.rs` |
 | [`range_change`](../verus/range_change/area.json) | 17 | 17 | `rust/crates/adapter-feeds/src/feeds/range_change.rs`, `rust/crates/domain/src/birth.rs`, `rust/crates/domain/src/feed_key/selection.rs` |
