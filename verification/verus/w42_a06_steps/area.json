@@ -12,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::witness_step::disposes": "rust/crates/cell-registers/src/standing/witness_step.rs",
     "proof::authority_cut_w42_step::scan_for": "rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs",
     "proof::read_w42_step::access_flags": "rust/crates/query/src/sections/read/read_w42_step.rs",
     "proof::read_w42_step::empty_replay": "rust/crates/query/src/sections/read/read_w42_step.rs",
@@ -21,6 +22,61 @@
     "proof::laws::carried_terminals_use_their_own_scans": "verification/verus/w42_a06_steps/laws.rs"
   },
   "controls": {
+    "retire_revocation_fold": {
+      "defect": "Allow retirement of a revocation fold while preserving the original revocation.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/standing/witness_step.rs", "find": "Family::Revocations | Family::RevocationFolds => (false, true),", "replace": "Family::Revocations => (false, true),\n        Family::RevocationFolds => (false, false),"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/standing/witness_step.rs", "function": "disposes", "category": "postcondition not satisfied"}]
+    },
+    "fence_terminal_records": {
+      "defect": "Accept fencing as sufficient evidence for terminal revocations and folds.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/standing/witness_step.rs", "find": "Disposed::Fenced => holder,", "replace": "Disposed::Fenced => holder || terminal,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/standing/witness_step.rs", "function": "disposes", "category": "postcondition not satisfied"}]
+    },
+    "reject_terminal_carry": {
+      "defect": "Reject the only permitted disposition of a proved terminal record.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/standing/witness_step.rs", "find": "Disposed::CarriedOn => !holder,", "replace": "Disposed::CarriedOn => !holder && !terminal,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/standing/witness_step.rs", "function": "disposes", "category": "postcondition not satisfied"}]
+    },
+    "retire_holder": {
+      "defect": "Retire a holder without fencing it.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/standing/witness_step.rs", "find": "Disposed::Retired => !holder && !terminal,", "replace": "Disposed::Retired => !terminal,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/standing/witness_step.rs", "function": "disposes", "category": "postcondition not satisfied"}]
+    },
+    "scan_fold_as_revocation": {
+      "defect": "Look for a fold at the terminal principal register instead of the routed birth.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs", "find": "Family::Receipts => scans.receipts,\n        Family::RevocationFolds | Family::Staging", "replace": "Family::Receipts => scans.receipts,\n        Family::RevocationFolds => scans.revocations,\n        Family::Staging"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs", "function": "scan_for", "category": "postcondition not satisfied"}]
+    },
+    "scan_writers_as_issuance": {
+      "defect": "Omit the host scan for writers.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs", "find": "Family::Backups => scans.born,\n        Family::Writers | Family::Homes => scans.hosts,", "replace": "Family::Backups => scans.born,\n        Family::Writers => scans.issuance,\n        Family::Homes => scans.hosts,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs", "function": "scan_for", "category": "postcondition not satisfied"}]
+    },
+    "scan_lifecycle_as_host": {
+      "defect": "Treat the host scan as evidence of lifecycle emptiness.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs", "find": "Family::Lifecycle => scans.lifecycle,\n    }", "replace": "Family::Lifecycle => scans.hosts,\n    }"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs", "function": "scan_for", "category": "postcondition not satisfied"}]
+    },
+    "filter_unrestricted_reader": {
+      "defect": "Require row filtering even when every row is visible.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/read_w42_step.rs", "find": "ScopeReach::Every => (false, true),", "replace": "ScopeReach::Every => (true, true),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/read_w42_step.rs", "function": "access_flags", "category": "postcondition not satisfied"}]
+    },
+    "finish_visible_replay": {
+      "defect": "Return the recorded cut before reading visible rows.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/read_w42_step.rs", "find": "ScopeReach::Every => None,", "replace": "ScopeReach::Every => recorded,"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/read_w42_step.rs", "function": "empty_replay", "category": "postcondition not satisfied"}]
+    },
+    "skip_single_spatial_span": {
+      "defect": "Skip traversal when exactly one span is available.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/read_w42_step.rs", "find": "if spans == 0 {", "replace": "if spans <= 1 {"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/read_w42_step.rs", "function": "spatial_scan", "category": "postcondition not satisfied"}]
+    },
+    "distance_in_region_order": {
+      "defect": "Walk a distance query in region order.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/read_w42_step.rs", "find": "        Some(Scan::Distance)\n    }", "replace": "        Some(Scan::Region)\n    }"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/read_w42_step.rs", "function": "spatial_scan", "category": "postcondition not satisfied"}]
+    },
     "early_readable_replay": {
       "defect": "Finish replay early when fields are readable.",
       "mutate": [{"file": "verification/verus/w42_a06_steps/laws.rs", "find": "finishes_early(true, reach) <==> !clear_fields(reach)", "replace": "finishes_early(true, reach) <==> clear_fields(reach)"}],

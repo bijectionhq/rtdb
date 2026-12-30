@@ -906,6 +906,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Eight new controls change production bodies, one swaps the calls of a harness law and one strengthens a law to a false claim.
   Confirm that each control fails only the function it names.
 
+- [ ] **test(bindings) Bind authority disposal to recorded-cut evidence (2026-12-30, unverified).**
+  Run the bindings gate and full controls for `w42_a06_steps` centrally.
+  Confirm solver evidence for `witness_step::disposes` and the 11 new postcondition failures covering disposal, scan selection, visibility and replay.
+
 - [ ] **test(bindings) Bind writer cursor checks and witnessed expiry (2026-12-30, unverified).**
   Run the bindings gate and full controls for `w33_c03_steps` and `log_retirement_row` centrally.
   Confirm the two new required functions, six cursor postcondition failures and four expiry assertion failures.

@@ -2178,7 +2178,7 @@ The table says what is registered. A run record says what passed.
 | [`w42_a01_steps`](../verus/w42_a01_steps/area.json) | 4 | 4 | `rust/crates/codec-derive/src/lib_w42_step.rs` |
 | [`w42_a03_steps`](../verus/w42_a03_steps/area.json) | 12 | 12 | `rust/crates/cell-registers/src/registers/registers_w42_step.rs`, `rust/crates/history/src/attachment/due/due_step.rs`, `rust/crates/host/src/meters/key_home/key_home_w42_step.rs` |
 | [`w42_a04_steps`](../verus/w42_a04_steps/area.json) | 5 | 5 | `rust/crates/cell-registers/src/records/ended/ended_w42_step.rs`, `rust/crates/fold-persisted/src/history/address_history/address_history_w42_step.rs` |
-| [`w42_a06_steps`](../verus/w42_a06_steps/area.json) | 7 | 7 | `rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs`, `rust/crates/query/src/sections/read/read_w42_step.rs` |
+| [`w42_a06_steps`](../verus/w42_a06_steps/area.json) | 8 | 18 | `rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs`, `rust/crates/cell-registers/src/standing/witness_step.rs`, `rust/crates/query/src/sections/read/read_w42_step.rs` |
 | [`w42_a07_steps`](../verus/w42_a07_steps/area.json) | 7 | 7 | `rust/crates/cell/src/control/partner_node/partner_node_w42_step.rs`, `rust/crates/fold-persisted/src/timeseries_store/values/values_w42_step.rs`, `rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs` |
 | [`w42_a10_steps`](../verus/w42_a10_steps/area.json) | 7 | 7 | `rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs` |
 | [`w42_a11_steps`](../verus/w42_a11_steps/area.json) | 2 | 3 | `rust/crates/ipc/src/lib_w42_step.rs` |
