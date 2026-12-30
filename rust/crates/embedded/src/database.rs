@@ -311,7 +311,7 @@ impl Standalone {
         if !database_w33_step::image_admitted(image_limit, MAX_IMAGE_LIMIT) {
             return Err(OpenError::ImageLimit { asked: image_limit });
         }
-        if when_absent == WhenAbsent::Refuse {
+        if let Opening::Absent = database_w33_step::opening(false, when_absent == WhenAbsent::Create) {
             return Err(OpenError::Absent);
         }
         let installation = installation.map_or_else(|| own_installation(&id), Ok)?;

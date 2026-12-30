@@ -10295,6 +10295,7 @@ rust/crates/embedded/src/database.rs	draw	shell	fills an array from the entropy 
 rust/crates/embedded/src/database.rs	erase_through	shell	reclaims the history up to the erase, then runs a checkpoint that is due
 rust/crates/embedded/src/database.rs	excludes	shell	Asks the log about an uncertain claim, projects the settlement for database_w40_step::excludes_append and wraps declared loss.
 rust/crates/embedded/src/database.rs	fmt	shell	writes one fixed text or the text of the held error for each variant
+rust/crates/embedded/src/database.rs	fork_volatile	shell	Forks the running local database with the supplied effects and copies the recipe into a volatile branch with its own clock client.
 rust/crates/embedded/src/database.rs	from	shell	turns the failure of a lower layer into its own variant; database_w33_step::is_in_use tells an error of a database in use
 rust/crates/embedded/src/database.rs	guard_cut	shell	one call of the local database
 rust/crates/embedded/src/database.rs	is_erase_pending	shell	Queries the guarded engine snapshot for the erase obligation against its checkpoint floor.
@@ -10305,6 +10306,7 @@ rust/crates/embedded/src/database.rs	open	shell	Opens the selected site and inst
 rust/crates/embedded/src/database.rs	open_at	shell	database_w33_step::image_admitted and opening decide; the recipe opens or creates
 rust/crates/embedded/src/database.rs	open_local	shell	names the directory to open_at
 rust/crates/embedded/src/database.rs	open_memory	shell	names the simulation to open_at
+rust/crates/embedded/src/database.rs	open_volatile	shell	Uses database_w33_step::image_admitted and opening for an absent site, resolves the installation and creates the volatile database and clock client.
 rust/crates/embedded/src/database.rs	owes	shell	asks for the status of each erase until database_w33_step::still_owed finds one that is pending
 rust/crates/embedded/src/database.rs	pin_feed	shell	reads the clock of the client once and forwards it with the request to the local database
 rust/crates/embedded/src/database.rs	present	shell	one call of the site or of the simulation
