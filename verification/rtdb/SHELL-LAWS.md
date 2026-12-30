@@ -207,7 +207,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`kept-settlement`](shells/kept-settlement.json) | 22 | 0 | - | `fold-persisted`, `tx` |
 | [`kept-total-erasure`](shells/kept-total-erasure.json) | 7 | 2 | - | `adapter-api`, `fold-persisted`, `index`, `query`, `tx`, `typed-index` |
 | [`key-range`](shells/key-range.json) | 3 | 0 | - | `storage-encoding` |
-| [`keyed-adapters`](shells/keyed-adapters.json) | 16 | 0 | - | `storage-encoding` |
+| [`keyed-adapters`](shells/keyed-adapters.json) | 19 | 0 | - | `storage-encoding` |
 | [`keyed-changes`](shells/keyed-changes.json) | 4 | 0 | - | `adapter-feeds`, `history` |
 | [`keyed-merge-carriage`](shells/keyed-merge-carriage.json) | 1 | 0 | - | `fold-persisted` |
 | [`keyed-placed-erasure`](shells/keyed-placed-erasure.json) | 2 | 0 | - | `fold-persisted`, `tx` |

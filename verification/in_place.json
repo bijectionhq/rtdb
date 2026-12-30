@@ -174589,6 +174589,41 @@
           "find": "{ T::clone(key) }",
           "replace": "{ T::clone(&T::clone(key)) }"
         },
+        "keyed_borrowed_probe_unrelated_name": {
+          "function": "rtdb_storage_encoding::keyed::probe_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "<Self as Lent<S>>::lent(*self, name) && #[trigger] call_ensures(f, (&name,), out)",
+          "replace": "#[trigger] call_ensures(f, (&name,), out)",
+          "defect": "Allows a membership probe or removal to use a name unrelated to the requested item."
+        },
+        "keyed_lookup_unrelated_result": {
+          "function": "rtdb_storage_encoding::keyed::lookup_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "<Self as Lent<S>>::lent(*self, name) && #[trigger] call_ensures(f, (&name,), out)",
+          "replace": "#[trigger] <Self as Lent<S>>::lent(*self, name)",
+          "defect": "Allows a persistent lookup to ignore the result returned for the borrowed key."
+        },
+        "keyed_insert_unrelated_name": {
+          "function": "rtdb_storage_encoding::keyed::replace_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "ensures <Self as Lent<S>>::lent(self, out)",
+          "replace": "ensures exists|name: S| #[trigger] <Self as Lent<S>>::lent(self, name)",
+          "defect": "Allows an insertion to use a different key even when the caller can lend its own name."
+        },
+        "keyed_scan_accepts_rejected_entry": {
+          "function": "rtdb_storage_encoding::keyed::first_passing",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "if passes { return Some(entry); }",
+          "replace": "if !passes { return Some(entry); }",
+          "defect": "Returns the first rejected entry in a filtered range."
+        },
+        "keyed_take_invents_absent_value": {
+          "function": "rtdb_storage_encoding::keyed::alter",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "out == old(self).held(*key)",
+          "replace": "old(self).held(*key) is Some ==> out == old(self).held(*key)",
+          "defect": "Allows removal of an absent key to supply a fabricated value to the callback."
+        },
         "keyed_contract_get_misses_live_key": {
           "function": "rtdb_storage_encoding::keyed::oracle::read_value",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
