@@ -14588,3 +14588,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The crates are `bounds`, `crypto`, `domain`, `fold-core`, `fold-persisted`, `format`, `lang`, `plan`, `query-operators`, `query-scan`, `read`, `reclaim-ledger`, `scalar`, `schema`, `trust`, `tx`, `tx-derive`, `unit-store`, `value`.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 19 crates.
+- **fix(preflight): the bounded withdrawal law of `RTDB.Cell.Membership` leaves two names that Lean 4.35 deprecates (2026-12-30, by reading).** `if_pos` and `if_neg` are `ite_eq_left` and `ite_eq_right`, and a warning is an error here. The statement is unchanged.
+  In the pinned Lean source each old name is defined as the new one. A text search for the names of `preflight_deprecated.tsv` found no other use in the Lean files of `verification/`. Nothing was compiled or proved, and no gate ran.
+  - [ ] Run `python3 -B verification/preflight.py --all`, and check the Lean module `RTDB.Cell.Membership`.

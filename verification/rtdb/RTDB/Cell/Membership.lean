@@ -458,8 +458,8 @@ theorem cancellation_awaits_one_bounded_withdrawal_then_exits (ttl : Nat) (compl
   | none => exact Or.inl rfl
   | some elapsed =>
     by_cases h : elapsed ≤ cancelBudget ttl
-    · exact Or.inr ⟨elapsed, rfl, if_pos h, h⟩
-    · exact Or.inl (if_neg h)
+    · exact Or.inr ⟨elapsed, rfl, ite_eq_left h, h⟩
+    · exact Or.inl (ite_eq_right h)
 
 theorem a_missing_withdrawal_reply_spends_only_the_cancel_budget (ttl : Nat) :
     cancelTrace ttl none = [.beginWithdraw (min ttl 2000000000), .timedOut, .exited] := rfl
