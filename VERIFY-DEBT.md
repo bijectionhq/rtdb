@@ -14920,3 +14920,5 @@ Verify directory create and restart, independent wall and monotonic clock overri
   All edit a body, and none gives the same source as a single edit of a register or a Verus area.
   A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `read`, `adapter-api`, `lang`, `catalog`, `flight-sql`, `query-scan`, `reclaim`, `cell` and `deploy-config`.
+- **fix(preflight): inventory the database order inputs of five mark areas (2026-12-30, by reading).** `7da24baba05` mounted `scalar/src/lex.rs`, `scalar/src/byte_order_keys.rs` and `value/src/database/order.rs` in `closed_mark_gate`, `closed_units`, `erase_mark`, `ledger_marks` and `mark_register` without their 15 rows. No gate, compiler, prover or test ran.
+  - [ ] Run `python3 -B verification/preflight.py --all`.

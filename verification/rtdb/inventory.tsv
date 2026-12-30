@@ -7327,11 +7327,14 @@ rust/crates/scalar/src/byte_order_keys.rs	byte_keys	verus	keep	r-w1-core	The ord
 rust/crates/scalar/src/byte_order_keys.rs	capability_narrowing	verus	keep	r-w1-core	Shared input of capability_narrowing: the one trusted sentence on the order of byte strings	design	active
 rust/crates/scalar/src/byte_order_keys.rs	change_reach	verus	keep	r-w4-query	RTDB.Read.IndexPostings CHANGE-REACH-2..3: a put posts its unit and expiry entries where the seeks look, and a sweep ends no needed entry	design	active
 rust/crates/scalar/src/byte_order_keys.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/scalar/src/byte_order_keys.rs	closed_mark_gate	verus	keep	r-w1-core	Comparison laws for keys ordered by their byte sequences.	design	active
+rust/crates/scalar/src/byte_order_keys.rs	closed_units	verus	keep	r-w1-core	Comparison laws for keys ordered by their byte sequences.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	commit_walk	verus	keep	r-w4-query	COMMIT-WALK-1: an answer that the judge leaves standing has none of the written keys in its ranges	design	active
 rust/crates/scalar/src/byte_order_keys.rs	conformance_vectors	verus	keep	r-w11-adapter	Vector builders preserve schema and lease inputs, select the exact fixture place and query shape, and retain each operation's expected answer. [rtdb-conformance]	design	active
 rust/crates/scalar/src/byte_order_keys.rs	cow_range	verus	keep	r-w1-core	RTDB.Read.FileReach for the page tree: a range read of a page leaves out no row of a leaf and no child that can hold a key of the range	design	active
 rust/crates/scalar/src/byte_order_keys.rs	entity_handle	verus	keep	r-w1-core	Borrowed and owned entity handles carry the same tag and payload.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
+rust/crates/scalar/src/byte_order_keys.rs	erase_mark	verus	keep	r-w1-core	Comparison laws for keys ordered by their byte sequences.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	error_codes	verus	keep	r-w1-core	Key range admission preserves both endpoints and reports the declared invalid range code.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	every_value_order	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
@@ -7355,7 +7358,9 @@ rust/crates/scalar/src/byte_order_keys.rs	keyed_index	verus	keep	r-w2-fold	KEYED
 rust/crates/scalar/src/byte_order_keys.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	label_slots	verus	keep	r-w1-core	Shared input of label_slots: the one trusted sentence on the order of byte strings	inferred	active
 rust/crates/scalar/src/byte_order_keys.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/scalar/src/byte_order_keys.rs	ledger_marks	verus	keep	r-w1-core	Comparison laws for keys ordered by their byte sequences.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/scalar/src/byte_order_keys.rs	mark_register	verus	keep	r-w1-core	Comparison laws for keys ordered by their byte sequences.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
 rust/crates/scalar/src/byte_order_keys.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
 rust/crates/scalar/src/byte_order_keys.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
@@ -7541,6 +7546,8 @@ rust/crates/scalar/src/lex.rs	capability_narrowing	verus	keep	r-w1-core	Shared i
 rust/crates/scalar/src/lex.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
 rust/crates/scalar/src/lex.rs	change_reach	verus	keep	r-w4-query	RTDB.Core.ChangePosting CHANGE-REACH-1: the ranges a guard seeks hold the change entry of every later batch at its places and families	design	active
 rust/crates/scalar/src/lex.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/scalar/src/lex.rs	closed_mark_gate	verus	keep	r-w1-core	First differences and transitivity of the lexicographic order on database identity bytes.	design	active
+rust/crates/scalar/src/lex.rs	closed_units	verus	keep	r-w1-core	First differences and transitivity of the lexicographic order on database identity bytes.	design	active
 rust/crates/scalar/src/lex.rs	commit_walk	verus	keep	r-w4-query	COMMIT-WALK-1: an answer that the judge leaves standing has none of the written keys in its ranges	design	active
 rust/crates/scalar/src/lex.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
 rust/crates/scalar/src/lex.rs	conformance_vectors	verus	keep	r-w11-adapter	Vector builders preserve schema and lease inputs, select the exact fixture place and query shape, and retain each operation's expected answer. [rtdb-conformance]	design	active
@@ -7551,6 +7558,7 @@ rust/crates/scalar/src/lex.rs	directory_reach	verus	keep	r-w1-core	A directory r
 rust/crates/scalar/src/lex.rs	entity_handle	verus	keep	r-w1-core	Borrowed and owned entity handles carry the same tag and payload.	design	active
 rust/crates/scalar/src/lex.rs	entry	verus	keep	r-w1-core	Shared input of entry: byte order	inferred	active
 rust/crates/scalar/src/lex.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
+rust/crates/scalar/src/lex.rs	erase_mark	verus	keep	r-w1-core	First differences and transitivity of the lexicographic order on database identity bytes.	design	active
 rust/crates/scalar/src/lex.rs	error_codes	verus	keep	r-w1-core	Key range admission preserves both endpoints and reports the declared invalid range code.	design	active
 rust/crates/scalar/src/lex.rs	every_value_order	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
 rust/crates/scalar/src/lex.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
@@ -7582,8 +7590,10 @@ rust/crates/scalar/src/lex.rs	label_lattice	verus	keep	r-w1-core	Stored labels o
 rust/crates/scalar/src/lex.rs	label_slots	verus	keep	r-w1-core	Shared input of label_slots: the lexicographic order of bytes	inferred	active
 rust/crates/scalar/src/lex.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
 rust/crates/scalar/src/lex.rs	leaf_walk	verus	keep	r-w4-query	LEAF-WALK-1: a region meets its entries by leaf cell, id and place, and the replay of its page meets them in the same order	design	active
+rust/crates/scalar/src/lex.rs	ledger_marks	verus	keep	r-w1-core	First differences and transitivity of the lexicographic order on database identity bytes.	design	active
 rust/crates/scalar/src/lex.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
 rust/crates/scalar/src/lex.rs	login_rules	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
+rust/crates/scalar/src/lex.rs	mark_register	verus	keep	r-w1-core	First differences and transitivity of the lexicographic order on database identity bytes.	design	active
 rust/crates/scalar/src/lex.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
 rust/crates/scalar/src/lex.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
 rust/crates/scalar/src/lex.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
@@ -8368,6 +8378,11 @@ rust/crates/value/src/database/identity.rs	w35_c04_steps	verus	keep	r-w1-core	Da
 rust/crates/scalar/src/lex.rs	w37_c07_steps	verus	keep	r-w1-core	First differences and transitivity of the lexicographic order on database identity bytes.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	w37_c07_steps	verus	keep	r-w1-core	Comparison laws for keys ordered by their byte sequences.	design	active
 rust/crates/value/src/database/identity.rs	w37_c07_steps	verus	keep	r-w1-core	Database identities used by served records.	design	active
+rust/crates/value/src/database/order.rs	closed_mark_gate	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
+rust/crates/value/src/database/order.rs	closed_units	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
+rust/crates/value/src/database/order.rs	erase_mark	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
+rust/crates/value/src/database/order.rs	ledger_marks	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
+rust/crates/value/src/database/order.rs	mark_register	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
 rust/crates/value/src/database/order.rs	w37_c07_steps	verus	keep	r-w1-core	DatabaseId comparison and databases_are_ordered for the served ledger index.	design	active
 rust/crates/value/src/database/identity.rs	w42_a13_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	witness_line	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
