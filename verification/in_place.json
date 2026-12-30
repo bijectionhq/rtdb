@@ -157880,6 +157880,13 @@
           "replace": "Ok(Some(_)) => Some(false),\n        Ok(None) => Some(false),",
           "defect": "Report a miss for a lookup that found a receipt."
         },
+        "session_requires_rebind_on_settings_refusal": {
+          "function": "rtdb_session::session::state::install_step::charged_settings",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Err(reason) => out == Err(reason) && *final(current) == *old(current)",
+          "replace": "Err(reason) => placement.is_some() && out == Err(reason) && *final(current) == *old(current)",
+          "defect": "Exclude reservation failures for settings changes on the current placement."
+        },
         "session_charged_settings_defect": {
           "function": "rtdb_session::session::state::install_step::charged_settings",
           "file": "rust/crates/session/src/session/state.rs",
@@ -157921,6 +157928,13 @@
           "find": "Err(reason) => Err(reason),",
           "replace": "Err(_reason) => Ok(()),",
           "defect": "Report a refused settings reservation as a successful update."
+        },
+        "session_requires_previous_floor_on_refusal": {
+          "function": "rtdb_session::session::state::install_step::charged_floor",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Some(Err(reason)) => out == Err(reason) && *final(current) == *old(current),",
+          "replace": "Some(Err(reason)) => old(current).is_some() && out == Err(reason) && *final(current) == *old(current),",
+          "defect": "Exclude a refused first reservation when no read floor is installed."
         },
         "session_charged_floor_defect": {
           "function": "rtdb_session::session::state::install_step::charged_floor",
@@ -157964,6 +157978,13 @@
           "replace": "None => {},",
           "defect": "Retain the previous read floor after an explicit clear."
         },
+        "session_requires_returning_rows": {
+          "function": "rtdb_session::session::state::install_step::staged_result",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Ok(rows) => out == Ok(rows),",
+          "replace": "Ok(rows) => rows.is_some() && out == Ok(rows),",
+          "defect": "Require RETURNING rows even for a successful staged write without RETURNING."
+        },
         "session_staged_result_defect": {
           "function": "rtdb_session::session::state::install_step::staged_result",
           "file": "rust/crates/session/src/session/state.rs",
@@ -157977,6 +157998,13 @@
           "find": "match staged {\n            Ok(rows) => Ok(rows),",
           "replace": "match staged {\n            Ok(_rows) => Ok(None),",
           "defect": "Drop RETURNING rows after successfully staging a write."
+        },
+        "session_rejects_empty_submission_floor": {
+          "function": "rtdb_session::session::state::install_step::submission_floor",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "None => out.0 == empty,",
+          "replace": "None => out.0 != empty,",
+          "defect": "Reject the supplied empty floor on the first submission while keeping the reservation count correct."
         },
         "session_submission_floor_defect": {
           "function": "rtdb_session::session::state::install_step::submission_floor",
@@ -158006,6 +158034,13 @@
           "replace": "let floor = match current {\n            Some(_floor) => empty,",
           "defect": "Reserve the new position against an empty floor and lose prior database positions."
         },
+        "session_requires_observer_on_refusal": {
+          "function": "rtdb_session::session::state::install_step::submission_report",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Err(reason) => out == Err((reason, observer)),",
+          "replace": "Err(reason) => observer.is_some() && out == Err((reason, observer)),",
+          "defect": "Exclude submission failures when no execution observer is installed."
+        },
         "session_submission_report_defect": {
           "function": "rtdb_session::session::state::install_step::submission_report",
           "file": "rust/crates/session/src/session/state.rs",
@@ -158019,6 +158054,13 @@
           "find": "Ok(submitted) => out == Ok(submitted),",
           "replace": "Ok(_) => out.is_err(),",
           "defect": "Require an observer error report even when submission succeeded."
+        },
+        "session_requires_distinct_read_options": {
+          "function": "rtdb_session::session::state::install_step::read_options",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Some(options) => out == options,",
+          "replace": "Some(options) => out == options && out != defaults,",
+          "defect": "Reject an explicit declaration that agrees with the default read options."
         },
         "session_read_options_defect": {
           "function": "rtdb_session::session::state::install_step::read_options",
