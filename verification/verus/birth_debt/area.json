@@ -14,6 +14,21 @@
     "proof::laws::a_later_root_owes_no_more": "verification/verus/birth_debt/laws.rs"
   },
   "controls": {
+    "singleton_debt_needs_two_entries": {
+      "defect": "Require two entries even for a single unresolved erase.",
+      "mutate": [{"file": "verification/verus/birth_debt/laws.rs", "find": "ensures owed.len() > 0,", "replace": "ensures owed.len() > 1,"}],
+      "expect": [{"file": "verification/verus/birth_debt/laws.rs", "function": "one_that_stands_is_told", "category": "postcondition not satisfied"}]
+    },
+    "retain_last_resolution": {
+      "defect": "Keep one debt after every erase has resolved.",
+      "mutate": [{"file": "verification/verus/birth_debt/laws.rs", "find": "ensures owed.len() == 0,", "replace": "ensures owed.len() == 1,"}],
+      "expect": [{"file": "verification/verus/birth_debt/laws.rs", "function": "nothing_is_owed_above_the_last_resolution", "category": "postcondition not satisfied"}]
+    },
+    "debt_must_strictly_shrink": {
+      "defect": "Require fewer debts even when no erase resolves between cuts.",
+      "mutate": [{"file": "verification/verus/birth_debt/laws.rs", "find": "ensures earlier.contains(at),", "replace": "ensures earlier.contains(at), earlier.len() > later.len(),"}],
+      "expect": [{"file": "verification/verus/birth_debt/laws.rs", "function": "a_later_root_owes_no_more", "category": "postcondition not satisfied"}]
+    },
     "a_resolution_above_the_cut_pays": {
       "defect": "A boundary root, which lies below the resolution, says that nothing is owed.",
       "mutate": [

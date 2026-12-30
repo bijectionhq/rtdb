@@ -99,6 +99,26 @@
     "proof::erasure_step::history_behind": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs"
   },
   "controls": {
+    "runs_yield_to_row_failure": {
+      "defect": "Make runs yield to a row failure that already yields to runs.",
+      "mutate": [{"file": "verification/verus/coord_engine_steps/laws.rs", "find": "|| (a is TransientFailure && b is RowFailure)", "replace": "|| (a is Runs && b is RowFailure)"}],
+      "expect": [{"file": "verification/verus/coord_engine_steps/laws.rs", "function": "backfill_yields_is_strict_order", "category": "postcondition not satisfied"}]
+    },
+    "replacement_ignores_successor": {
+      "defect": "Allow a replacement alone to select both cold modes.",
+      "mutate": [{"file": "verification/verus/coord_engine_steps/laws.rs", "find": "!((has_replacement && !has_successor) && (has_replacement && has_successor))", "replace": "!((has_replacement && !has_successor) && has_replacement)"}],
+      "expect": [{"file": "verification/verus/coord_engine_steps/laws.rs", "function": "cold_modes_partition", "category": "postcondition not satisfied"}]
+    },
+    "clear_reuses_count": {
+      "defect": "Reuse the previous change count on clear.",
+      "mutate": [{"file": "verification/verus/coord_engine_steps/laws.rs", "find": "changes + 1 > changes,", "replace": "changes + 0 > changes,"}],
+      "expect": [{"file": "verification/verus/coord_engine_steps/laws.rs", "function": "sketch_clear_dominates_prior_changes", "category": "postcondition not satisfied"}]
+    },
+    "parent_skips_two_slots": {
+      "defect": "Require a gap of two slots even for the first child of slot zero.",
+      "mutate": [{"file": "verification/verus/coord_engine_steps/laws.rs", "find": "((slot - refreshers) as int) / (fanout as int) < slot,", "replace": "((slot - refreshers) as int) / (fanout as int) + 1 < slot,"}],
+      "expect": [{"file": "verification/verus/coord_engine_steps/laws.rs", "function": "gossip_parent_strictly_descends", "category": "postcondition not satisfied"}]
+    },
     "placement_before_assignment": {
       "defect": "Apply the placement lock before the first assignment.",
       "mutate": [{"file": "verification/verus/coord_engine_steps/laws.rs", "find": "!same_as_held,\n        already_placed,", "replace": "!same_as_held,"}],

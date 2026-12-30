@@ -42,6 +42,21 @@
     "proof::burst_step::has_room": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs"
   },
   "controls": {
+    "ignore_roll_on_retry": {
+      "defect": "Count a prior resend against a rolled retry.",
+      "mutate": [{"file": "verification/verus/burst_step/laws.rs", "find": "goes_again(ends, resent && !rolled, stopped)", "replace": "goes_again(ends, resent, stopped)"}],
+      "expect": [{"file": "verification/verus/burst_step/laws.rs", "function": "a_row_that_goes_again_is_held_nowhere", "category": "postcondition not satisfied"}]
+    },
+    "roll_over_possible_hold": {
+      "defect": "Allow a roll to retry a possibly held group.",
+      "mutate": [{"file": "verification/verus/burst_step/laws.rs", "find": "!retry_allowed(ends, true, false, false)", "replace": "retry_allowed(ends, true, false, false)"}],
+      "expect": [{"file": "verification/verus/burst_step/laws.rs", "function": "one_group_that_may_be_held_ends_the_burst", "category": "postcondition not satisfied"}]
+    },
+    "stopped_burst_must_send": {
+      "defect": "Require a stopped burst to send when nothing is in flight.",
+      "mutate": [{"file": "verification/verus/burst_step/laws.rs", "find": "stage.sends(0, depth) || stage is Preparing || stage is Stopped", "replace": "stage.sends(0, depth) || stage is Preparing"}],
+      "expect": [{"file": "verification/verus/burst_step/laws.rs", "function": "a_burst_with_nothing_in_flight_can_go_on", "category": "postcondition not satisfied"}]
+    },
     "uncertain_group_reported_absent": {
       "defect": "Report a possibly held group as unwritten.",
       "mutate": [

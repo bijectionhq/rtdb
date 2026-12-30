@@ -130,6 +130,21 @@
     "proof::auth_step::sole_actor": "rust/crates/auth/src/auth_step.rs"
   },
   "controls": {
+    "busy_is_integrity": {
+      "defect": "Classify Busy as both transient and an integrity failure.",
+      "mutate": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "find": "&& (tag is Integrity)),", "replace": "&& (tag is Integrity || tag is Busy)),"}],
+      "expect": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "function": "home_error_classes_are_disjoint", "category": "postcondition not satisfied"}]
+    },
+    "empty_outcome_ignores_masks": {
+      "defect": "Permit an empty erasure outcome despite unit masks.",
+      "mutate": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "find": "&& (!names_rows && !inherits_erase && !has_unit_masks && !has_closed_units)", "replace": "&& (!names_rows && !inherits_erase && !has_closed_units)"}],
+      "expect": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "function": "active_erasure_outcomes_partition", "category": "postcondition not satisfied"}]
+    },
+    "zero_selectivity_floor": {
+      "defect": "Round a positive sub-basis-point estimate down to zero.",
+      "mutate": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "find": "if 10_000u64 / ndv < 1 { 1u16 }", "replace": "if 10_000u64 / ndv < 1 { 0u16 }"}],
+      "expect": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "function": "selectivity_bps_floors_at_one", "category": "postcondition not satisfied"}]
+    },
     "ipv4_accepts_ipv6_ceiling": {
       "defect": "Admit the IPv6 ceiling into the IPv4 prefix range.",
       "mutate": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "find": "v <= 32u8,", "replace": "v <= 128u8,"}],

@@ -103,6 +103,41 @@
     "proof::service_step::stream_witness": "rust/crates/adapter-services/src/data/service/service_step.rs"
   },
   "controls": {
+    "plus_sets_prefix_bit": {
+      "defect": "Encode the plus flag in the first prefix bit.",
+      "mutate": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "find": "((0int) * 2 + if is_plus { 1int } else { 0int }) < 2", "replace": "((0int) * 2 + if is_plus { 2int } else { 0int }) < 2"}],
+      "expect": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "function": "restart_header_has_zero_prefix", "category": "postcondition not satisfied"}]
+    },
+    "omit_first_high_tag": {
+      "defect": "Leave tag 128 outside all payload classes.",
+      "mutate": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "find": "|| tag >= 128u8,", "replace": "|| tag > 128u8,"}],
+      "expect": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "function": "payload_tag_variants_partition", "category": "postcondition not satisfied"}]
+    },
+    "previous_wins_equal_size": {
+      "defect": "Select Previous when its size ties Anchor on a continuing block.",
+      "mutate": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "find": "!(sz < sz),", "replace": "!(continuing && sz <= sz),"}],
+      "expect": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "function": "delta_base_tie_prefers_anchor", "category": "postcondition not satisfied"}]
+    },
+    "generation_overlaps_split": {
+      "defect": "Consider a generation eligible during a pending split.",
+      "mutate": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "find": "!((has_split && !split_merging) && (!has_split && has_generation))", "replace": "!((has_split && !split_merging) && has_generation)"}],
+      "expect": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "function": "split_precheck_states_disjoint", "category": "postcondition not satisfied"}]
+    },
+    "lose_first_positive_instant": {
+      "defect": "Clamp timestamp one to zero on the second pass.",
+      "mutate": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "find": ") > 0 { if at > 0 { at } else { 0 } } else { 0 }", "replace": ") > 1 { if at > 0 { at } else { 0 } } else { 0 }"}],
+      "expect": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "function": "due_time_clamp_is_idempotent", "category": "postcondition not satisfied"}]
+    },
+    "exclude_last_dispatch_code": {
+      "defect": "Reject the last valid dispatch code.",
+      "mutate": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "find": "!(code == 0u8 || code > 3u8)", "replace": "!(code == 0u8 || code >= 3u8)"}],
+      "expect": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "function": "dispatch_group_codes_partition", "category": "postcondition not satisfied"}]
+    },
+    "wrap_saturated_route": {
+      "defect": "Reset a saturated route generation to zero.",
+      "mutate": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "find": "else { u64::MAX as int }) >= current,", "replace": "else { 0int }) >= current,"}],
+      "expect": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "function": "route_generation_is_monotone", "category": "postcondition not satisfied"}]
+    },
     "routed_peer_counts_as_direct": {
       "defect": "Treat a relayed read with installed routing as a direct call.",
       "mutate": [{"file": "verification/verus/cell_idx_engine_steps/laws.rs", "find": "!relayed,", "replace": "!relayed || has_routing,"}],
