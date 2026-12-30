@@ -79,8 +79,8 @@ pub(crate) use change_feed::FeedPort;
 use change_port::Lifecycle;
 use change_feed::AttachedChanges;
 
-/// A pool member's ingress: the replica of a database another node may write, for a bounded read, and the writer's
-/// node for a writer call, a change feed and a linearizable read.
+/// A pool member routes reads to a fixed parked view, a replica or the writer.
+/// The writer alone serves writes and change feeds.
 #[async_trait::async_trait]
 pub trait AdapterIngress: Debug + Send + Sync {
     fn pool(&self) -> &str;
@@ -95,6 +95,14 @@ pub trait AdapterIngress: Debug + Send + Sync {
     ) -> rtdb_value::error::Result<ReaderTarget>;
 
     async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin, purpose: WriterPurpose) -> rtdb_value::error::Result<WriterTarget>;
+
+    /// A fixed view of a cleanly parked database covering at least `minimum`.
+    /// A miss leaves the usual writer or follower placement in charge.
+    async fn parked_reader(
+        &self, _name: &str, _principal: &Principal, _database: Option<DatabaseId>, _minimum: u64,
+    ) -> rtdb_value::error::Result<Option<ParkedReader>> {
+        Ok(None)
+    }
 
     /// A replica here of a suspended database, and the read of its confirmed head. The caller is admitted as for
     /// [`Self::reader`]. `None` on a process that is no pool node.
@@ -140,6 +148,13 @@ pub enum ReaderTarget {
     Replica { attachment: Arc<HostedDatabase>, hold: Option<Box<dyn Send + Sync>> },
     /// On the follower the pool placed the database's reads on, over the peer relay.
     Peer(rtdb_identity::network_caps::CellChannel),
+}
+
+/// A live, parked database with the exact head confirmed for this request.
+pub struct ParkedReader {
+    pub attachment: Arc<HostedDatabase>,
+    pub basis: rtdb_storage_encoding::coord::Cut,
+    pub hold: Box<dyn Send + Sync>,
 }
 
 /// The parked head of a suspended database, which no writer certifies.

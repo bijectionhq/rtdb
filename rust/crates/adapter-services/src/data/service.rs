@@ -953,9 +953,38 @@ impl RtdbService {
         Ok((CertifiedCut { basis: cut, signed_cut: certificate.signed_cut }, FollowerFanout { width, ticket: certificate.ticket }))
     }
 
+    async fn place_parked_read(&self, admitted: &Admitted, route: &ReadRoute<'_>) -> Result<Option<ReadPlaced>, Status> {
+        if route.seat == ReadSeat::Writer || route.writer_epoch.is_some() || route.want_signed_cut || route.index.is_some() {
+            return Ok(None);
+        }
+        let Some(ingress) = self.ingress() else { return Ok(None) };
+        self.admit_needs(admitted, route.name, read_needs(false))?;
+        let (exact, minimum) = reader_bounds(route.at);
+        let bound = ReadConsistency::of(None, exact, minimum);
+        let required = match bound {
+            ReadConsistency::Linearizable => 0,
+            ReadConsistency::Bounded(read) => read.applied_through(),
+        };
+        let snapshot = ingress.parked_reader(route.name, admitted.principal(), route.database, required).await.map_err(pre)?;
+        let Some(snapshot) = snapshot else { return Ok(None) };
+        if let Some(expected) = route.database {
+            crate::protocol::database::admit(snapshot.basis.database, &expected.0).map_err(read_index_refusal)?;
+        }
+        let read = match bound {
+            ReadConsistency::Linearizable => rtdb_history::attachment::read_bound::ReplicaRead::from_read_index(snapshot.basis),
+            ReadConsistency::Bounded(read) => read,
+        };
+        let reading = Reading::Replica {
+            attachment: snapshot.attachment, read, name: route.name.to_owned(), signed_cut: None,
+        };
+        let call = self.unbound(admitted, None).bind_read(reading).map_err(pre)?;
+        Ok(Some(ReadPlaced::Here(call, Held { _ingress: Some(snapshot.hold) })))
+    }
+
     /// Opens a read where [`read_path`] sends it. The writer of a suspended database refuses to certify a head, and then a
     /// head read that names no writer epoch is answered from the parked head.
     async fn place_read(&self, admitted: &Admitted, metadata: &MetadataMap, route: ReadRoute<'_>) -> Result<ReadPlaced, Status> {
+        if let Some(placed) = self.place_parked_read(admitted, &route).await? { return Ok(placed); }
         let name = route.name;
         let (head, certified, at_epoch) = (matches!(route.at, ReadCut::Head), route.seat == ReadSeat::Certified, route.writer_epoch.is_some());
         let refused = match self.place_serving_read(admitted, metadata, route).await {

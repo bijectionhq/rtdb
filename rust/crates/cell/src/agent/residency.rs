@@ -370,6 +370,15 @@ impl NodeServing {
     /// This node's pool reads of databases it may not write.
     pub fn reads(&self) -> &Arc<crate::pool_reads::PoolReads> { &self.reads }
 
+    /// A snapshot belongs to the read, never to the writer holdings.
+    /// Demand and erasure therefore still have to acquire their own fenced seat.
+    pub async fn parked_snapshot(
+        &self, db_id: DatabaseId, minimum: u64,
+    ) -> Result<Option<(crate::cut_views::CutView, rtdb_storage_encoding::coord::Cut)>> {
+        if self.residency.holdings.lock().get(&db_id).is_some() { return Ok(None); }
+        self.reads.parked_snapshot(db_id, minimum).await
+    }
+
     /// Wakes `db_id` here for `kind`: node admission, then the seat (`LifecycleActs::wake`, whose seat report lands
     /// before it answers), then the serving region over the seated writer. The `Standing` the seat commits decides
     /// what it admits: a quarantined or ended database seats no writer, a suspended one only a transient erase-only

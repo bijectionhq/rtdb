@@ -278,6 +278,64 @@ async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it
     second.kill().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cold_snapshot_does_not_hold_the_writer_seat_or_block_a_demand_upgrade() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
+    let id = rtdb_storage_encoding::coord::DatabaseId::from(db.0);
+    let (first, _) = node.put_recorded(db, &[(1, "parked")]).await.unwrap();
+    node.park(db).await.unwrap();
+    let parked = observed(&node, db).await;
+    let serving = node.agent().residency();
+    let (view, basis) = serving.parked_snapshot(id, 0).await.unwrap().unwrap();
+    assert!(basis.position() >= first);
+    assert_eq!(observed(&node, db).await.log, parked.log);
+    assert!(serving.held_databases().is_empty());
+
+    let (read, write) = tokio::join!(
+        serving.parked_snapshot(id, 0),
+        node.put_recorded(db, &[(2, "woken")]),
+    );
+    let (second, _) = write.unwrap();
+    if let Some((overlap, cut)) = read.unwrap() {
+        assert_eq!(cut, basis);
+        assert_eq!(overlap.handle().applied_head().await.unwrap().cut().basis, basis);
+    }
+    assert!(second > basis.position());
+    assert_eq!(view.handle().applied_head().await.unwrap().cut().basis, basis);
+    assert!(serving.parked_snapshot(id, 0).await.unwrap().is_none());
+    assert!(observed(&node, db).await.writer_epoch() > parked.writer_epoch());
+    assert_eq!(node.session(db).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "parked"), (2, "woken")]));
+    drop(view);
+    node.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_erasure_wake_fences_a_new_generation_while_a_cold_snapshot_is_held() {
+    use rtdb_cell::agent::residency::WakeKind;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
+    let id = rtdb_storage_encoding::coord::DatabaseId::from(db.0);
+    node.put(db, &[(1, "private")]).await.unwrap();
+    node.park(db).await.unwrap();
+    let serving = node.agent().residency();
+    let (snapshot, _) = serving.parked_snapshot(id, 0).await.unwrap().unwrap();
+    let parked = observed(&node, db).await;
+    let (verdict, hold) = serving.wake(id, WakeKind::Erasure).await.unwrap();
+    assert!(matches!(verdict, Verdict::Accept { .. }));
+    assert!(hold.is_some());
+    let opened = observed(&node, db).await;
+    assert!(matches!(opened.log, LogPlace::Writing(_)));
+    assert!(opened.writer_epoch() > parked.writer_epoch());
+    assert!(serving.parked_snapshot(id, 0).await.unwrap().is_none());
+    assert_eq!(snapshot.handle().local_writer_epoch().await, None);
+    drop((snapshot, hold));
+    node.kill().await;
+}
+
 // Park and wake.
 // Setup: one cell, nodes A and B.
 // Actions and assertions:

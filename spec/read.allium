@@ -2087,9 +2087,16 @@ entity PoolRead {
     -- A read bound to a writer epoch, or naming neither a min cut nor an exact position (a head read, whatever kind of
     -- evidence it asks: an optimistic base, a writer's opening head read, a sealed head), is linearizable.
     -- Otherwise a read naming a min cut is bounded at least by it, and else one naming an exact position by that.
-    -- A head read through node pool ingress obtains one certificate from the database writer after the call began.
+    -- A head read through node pool ingress obtains one certificate after the call began, from the serving writer or the clean park of the live database.
+    -- A clean park has no seat, a serving standing and a recorded end matching the sealed log position.
+    -- A fixed cut view must observe the same standing revision, log position and root digest on both sides of replay.
+    -- Its database and applied version must agree with the recorded end, including when a restore shifted the version above the log position.
+    -- The view may answer an unscoped head at exactly that version or a bounded request it covers under the usual floor and erasure checks.
+    -- A change during capture returns the request to ordinary placement.
+    -- The view holds no writer seat, so the first write and every erasure wake still need a fenced writer.
+    -- A writer epoch, a signed cut request, a writer-only operation or an incoming certificate retains its own placement.
     -- A writer-only Describe read refuses a peer certificate because it cannot serve through the certified follower path.
-    -- An eligible head or scoped exact read contributes demand once at the writer, including when no follower is visible.
+    -- An eligible head or scoped exact read that reaches the writer contributes demand there once, including when no follower is visible.
     -- Only the originating node chooses placement, so a writer with a different membership view can certify without relaying again.
     -- The demand-sized placement selects the primary.
     -- Before dispatch the ingress may dial one alternate live follower, including the next rank for a width of one.
@@ -2126,6 +2133,7 @@ entity PoolRead {
     certified_cut: Integer?
     -- An indexed Read binds the decoded database to the certifying writer and to any explicitly named database in a relayed reply.
     certified_by_writer: Boolean
+    certified_by_clean_park: Boolean
 
     invariant ConsistencyDecidedOnce {
         ((writer_epoch_bound or (not names_min_cut and not names_exact)) implies consistency == linearizable)
@@ -2135,7 +2143,12 @@ entity PoolRead {
 
     invariant PoolHeadAnsweredAtCertifiedFollower {
         (pool_ingress_head and answered_cut != null) implies
-            (certified_by_writer and served_by_replica and answered_cut == certified_cut)
+            ((certified_by_writer or certified_by_clean_park) and served_by_replica and answered_cut == certified_cut)
+    }
+
+    invariant ParkedHeadHasNoWriterScope {
+        certified_by_clean_park implies
+            (not writer_epoch_bound and not certified_by_writer and certified_cut != null and not served_by_writer)
     }
 
     invariant UncertifiedLinearizableReadsStayAtWriter {

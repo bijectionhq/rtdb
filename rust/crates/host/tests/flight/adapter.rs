@@ -894,6 +894,71 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     writer.stop().await;
 }
 
+struct ParkedRoute(Arc<crate::fixtures::hosted_cell::HostedCell>);
+
+impl std::fmt::Debug for ParkedRoute {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ParkedRoute")
+    }
+}
+
+#[async_trait::async_trait]
+impl AdapterIngress for ParkedRoute {
+    fn pool(&self) -> &str { "pool" }
+
+    async fn parked_reader(
+        &self, name: &str, _: &Principal, _: Option<DatabaseId>, minimum: u64,
+    ) -> rtdb_value::error::Result<Option<rtdb_adapter_services::data::adapter::ParkedReader>> {
+        let id = uuid::Uuid::from_bytes(super::support::database_id(name));
+        let handle = rtdb_database::DatabaseHandle::view(Arc::new(self.0.reader(id).await), None).await?;
+        let basis = handle.applied_head().await?.cut().basis;
+        assert!(basis.position() >= minimum);
+        let attachment = rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(&self.0.memory))
+            .with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open);
+        Ok(Some(rtdb_adapter_services::data::adapter::ParkedReader {
+            attachment: Arc::new(attachment), basis, hold: Box::new(()),
+        }))
+    }
+
+    async fn reader(
+        &self, _: &str, _: &Principal, _: RequestOrigin, _: rtdb_history::attachment::read_bound::ReplicaRead,
+    ) -> rtdb_value::error::Result<ReaderTarget> {
+        panic!("a covered read needs no followed replica")
+    }
+
+    async fn writer(&self, _: &str, _: &Principal, _: RequestOrigin, _: WriterPurpose) -> rtdb_value::error::Result<WriterTarget> {
+        panic!("a covered read needs no writer")
+    }
+
+    async fn recheck_certified_read(&self, name: &str, database: DatabaseId, _: &Principal) -> rtdb_value::error::Result<()> {
+        assert_eq!(database.0, super::support::database_id(name));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn head_exact_and_minimum_queries_reach_the_parked_view_before_writer_placement() {
+    use rtdb_adapter_api::typed::ReadAt;
+
+    let cell = Arc::new(crate::fixtures::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(10))));
+    let id = uuid::Uuid::from_bytes(super::support::database_id("tenant"));
+    cell.create(id).await;
+    cell.take_over_and_park(id, 1).await;
+    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_services::data::service::PoolData {
+        ingress: Arc::new(ParkedRoute(cell)), heads: unread_heads(None),
+    }), &[]).await;
+    let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
+    for at in [ReadAt::Head, ReadAt::Exact(0), ReadAt::AtLeast(0)] {
+        let request = rtdb_adapter_api::v1::QueryRequest { selector: at.to_wire(), ..tenant_read() };
+        let rtdb_adapter_api::v1::query_frame::Outcome::Page(page) = client.read_outcome(request).await else {
+            panic!("the parked view answers the query")
+        };
+        assert_eq!(page.cut.unwrap().position, Some(0));
+    }
+    drop(client);
+    node.stop().await;
+}
+
 /// The ingress of a pool whose one database is suspended: no writer opens, and the parked head is read from a replica.
 struct SuspendedRoute {
     readers: Arc<crate::fixtures::hosted_cell::HostedCell>,

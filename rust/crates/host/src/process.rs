@@ -552,8 +552,8 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
 
     /// A client's bounded read counts as its pool's read demand ([`PoolReadDemand::place`]), then goes to the follower
     /// the pool places its database's reads on; a relayed one, uncounted, or one whose pool has no follower that accepts
-    /// it, is served here from this node's followed replica once it has applied the read's cut. A linearizable read
-    /// never comes here: the data service sends it to the writer ([`rtdb_adapter_services::data::adapter::AdapterIngress::writer`]).
+    /// it, is served here from this node's followed replica once it has applied the read's cut.
+    /// A clean park that covers the read is handled before this placement.
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         read: rtdb_history::attachment::read_bound::ReplicaRead,
@@ -575,6 +575,27 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
             attachment,
             hold: Some(Box::new(qos_lease)),
         })
+    }
+
+    async fn parked_reader(
+        &self, name: &str, principal: &rtdb_auth::Principal,
+        database: Option<rtdb_storage_encoding::coord::DatabaseId>, minimum: u64,
+    ) -> Result<Option<rtdb_adapter_services::data::adapter::ParkedReader>> {
+        let agent = self.agent()?;
+        // The requested id can skip a probe, never authorize one.
+        if database.is_some_and(|id| agent.seats().held(rtdb_store::register::Db(id.uuid())).is_some()) {
+            return Ok(None);
+        }
+        let reads = agent.residency().reads();
+        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.role_session()).await?;
+        let qos_lease = self.qos.admit_request(db_id)?;
+        let Some((view, basis)) = agent.residency().parked_snapshot(db_id, minimum).await? else { return Ok(None) };
+        let (attachment, permit) = view.into_hosted(Arc::clone(&self.memory));
+        let attachment = attachment.with_attachment_access(access)
+            .with_capability_scope(self.pool.clone(), reads.feed_key(db_id).await?);
+        Ok(Some(rtdb_adapter_services::data::adapter::ParkedReader {
+            attachment: Arc::new(attachment), basis, hold: Box::new((permit, qos_lease)),
+        }))
     }
 
     async fn suspended_reader(

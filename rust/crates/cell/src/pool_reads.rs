@@ -177,6 +177,45 @@ impl PoolReads {
         Ok(rtdb_domain::feed_key::at_birth(&named.value.feed_key, db_id.uuid()))
     }
 
+    /// Open a fixed view only while the same clean park covers its replay.
+    /// The log observation includes the installed digest and physical LSN.
+    /// Compare the client cut separately because restored versions can differ from LSNs.
+    pub(crate) async fn parked_snapshot(
+        &self, db_id: DatabaseId, minimum: u64,
+    ) -> Result<Option<(crate::cut_views::CutView, rtdb_storage_encoding::coord::Cut)>> {
+        let db = Db(db_id.uuid());
+        let Some(before) = Observed::read(&self.records, &self.cell, &self.log, db).await? else { return Ok(None) };
+        self.open_parked_snapshot(before, minimum).await
+    }
+
+    async fn open_parked_snapshot(
+        &self, before: Observed, minimum: u64,
+    ) -> Result<Option<(crate::cut_views::CutView, rtdb_storage_encoding::coord::Cut)>> {
+        use rtdb_cell_registers::standing::{Service, Standing};
+
+        let db = before.db;
+        let db_id = DatabaseId::from(db.0);
+        let Some(end) = before.parked_end() else { return Ok(None) };
+        if end.version.0 < minimum || before.record.value.seat().is_some() || before.record.value.loss().is_some()
+            || !matches!(&before.standing, Standing::Live { service: Service::Serving { .. }, .. })
+        {
+            return Ok(None);
+        }
+        let version = end.version;
+        let revision = before.version();
+        let parked = before.log.clone();
+        let view = self.views.open_cut_view(db_id, crate::cut_views::HeadSelector::Observed(before)).await?;
+        let basis = view.handle().applied_head().await?.cut().basis;
+        // A writer that opens during replay changes the log, and taking the seat
+        // changes the revision even if it parks again without appending.
+        let Some(after) = Observed::read(&self.records, &self.cell, &self.log, db).await? else { return Ok(None) };
+        if revision != after.version() || parked != after.log { return Ok(None); }
+        if basis.version != version || basis.database != db_id {
+            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_DAMAGED, "The read-only view disagrees with the parked head"));
+        }
+        Ok(Some((view, basis)))
+    }
+
     /// The followed handle a bounded pool read of `db_id` (`_read`) is served from: one replica per database, shared
     /// by every read of it here, which follows the database's log for as long as reads keep it among this member's
     /// followed databases.
@@ -386,6 +425,92 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_clean_park_serves_a_fixed_head_and_retained_cut_without_a_writer_or_follower() {
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(35);
+        let db = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        let first = writer.transact(put(1, "first")).await.unwrap();
+        writer.transact(put(2, "second")).await.unwrap();
+        cell.park(id, &writer).await;
+        let reads = pool_reads(&cell);
+        let before = standing(&cell, id).await.value;
+        let sealed = cell.observer_log().state(db).await.unwrap();
+        assert!(matches!(sealed, Some(rtdb_log::State::Parked { .. })));
+
+        let (view, basis) = reads.parked_snapshot(db, first.basis.position()).await.unwrap().unwrap();
+        assert_eq!(view.handle().local_writer_epoch().await, None);
+        assert!(!view.handle().follows() && !view.handle().is_seat());
+        let fixed = view.handle().applied_head().await.unwrap();
+        assert_eq!(fixed.cut().basis, basis);
+        let head = view.admission().mask(&fixed);
+        let table = TableRef::new("public", "first");
+        let at = rtdb_storage_encoding::coord::TimedCut { basis: first.basis, system_time: first.system_time };
+        assert!(head.read(at, std::slice::from_ref(&table)).await.unwrap().contains_table(&table));
+        assert!(fixed.contains_table(&TableRef::new("public", "second")));
+        assert!(reads.parked_snapshot(db, basis.position() + 1).await.unwrap().is_none());
+        assert_eq!(reads.active_followers(), 0);
+        assert_eq!(standing(&cell, id).await.value, before);
+        assert_eq!(cell.observer_log().state(db).await.unwrap(), sealed);
+    }
+
+    #[tokio::test]
+    async fn an_upgrade_between_observation_and_capture_invalidates_even_a_reparked_head() {
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(36);
+        let db = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        writer.transact(put(1, "initial")).await.unwrap();
+        cell.park(id, &writer).await;
+        let reads = pool_reads(&cell);
+        let before = Observed::read(&reads.records, &reads.cell, &reads.log, Db(id)).await.unwrap().unwrap();
+        let (fixed, prior) = reads.parked_snapshot(db, 0).await.unwrap().unwrap();
+
+        let next = cell.writer(id, 2).await;
+        let commit = next.transact(put(2, "later")).await.unwrap();
+        assert!(commit.basis.position() > prior.position());
+        assert!(reads.parked_snapshot(db, 0).await.unwrap().is_none());
+        assert_eq!(fixed.handle().applied_head().await.unwrap().cut().basis, prior);
+        cell.park(id, &next).await;
+        assert!(reads.open_parked_snapshot(before, 0).await.unwrap().is_none());
+        let (latest, current) = reads.parked_snapshot(db, 0).await.unwrap().unwrap();
+        assert!(current.position() >= commit.basis.position());
+        assert!(latest.handle().applied_head().await.unwrap().contains_table(&TableRef::new("public", "later")));
+    }
+
+    #[tokio::test]
+    async fn a_delivery_from_a_parked_view_checks_erases_by_the_next_writer() {
+        use rtdb_database::read_progress::InflightBasis;
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(37);
+        let db = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        writer.transact(put(1, "private")).await.unwrap();
+        cell.park(id, &writer).await;
+        let reads = pool_reads(&cell);
+        let (view, _) = reads.parked_snapshot(db, 0).await.unwrap().unwrap();
+        let inflight = InflightBasis::of(&view.admission().mask(&view.handle().applied_head().await.unwrap()));
+        view.handle().check_erased_since(&inflight).await.unwrap();
+
+        let next = cell.writer(id, 2).await;
+        cell.pass_writes();
+        let erased = next.transact(GuardedWrite {
+            then: RowEffect::Erase {
+                table: TableRef::new("public", "private"), ids: vec![EntityId::Integer(1)],
+            }.into(),
+            ..put(2, "private")
+        }).await.unwrap();
+        cell.past_lease();
+        cell.set_time(erased.system_time.0 + 86_400_000_000);
+        let refused = view.handle().check_erased_since(&inflight).await.expect_err("the captured row was erased");
+        assert_eq!(refused.code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+    }
+
+    #[tokio::test]
     async fn fresh_pool_capture_sees_a_later_commit_after_the_writer_shuts_down() {
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(31);
@@ -439,6 +564,7 @@ mod tests {
         }, cut, None).unwrap();
         cell.records().replace_standing(&Cell::new(CellLogs::scope().cell.as_str()), &before, &suspended).await.unwrap();
 
+        assert!(reads.parked_snapshot(db, 0).await.unwrap().is_none());
         let current = epoch(&cell, id).await;
         assert!(reads.fresh_head(db, current, reads.pool().as_str()).await.is_err(), "a scoped read stays refused");
         let (_, head) = reads.suspended_read(db).await.unwrap();
