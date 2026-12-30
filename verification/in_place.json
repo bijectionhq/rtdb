@@ -204646,6 +204646,27 @@
           "find": "if !check_admission() { return false; }",
           "replace": "if !check_admission() { return true; }"
         },
+        "w14_c08_outcome_router_retirement_wrong_namespace": {
+          "function": "rtdb_tx::transact::outcome::outcome_step::router_retirement",
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "if !router { return false; }",
+          "replace": "if !router { return true; }",
+          "defect": "Count a record outside the router namespace as a retirement."
+        },
+        "w14_c08_outcome_router_retirement_live_generation": {
+          "function": "rtdb_tx::transact::outcome::outcome_step::router_retirement",
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "    retired()\n}",
+          "replace": "    let _ = retired();\n    true\n}",
+          "defect": "Accept an admitted router record even when the generation is still live."
+        },
+        "w14_c08_outcome_router_retirement_lost_retirement": {
+          "function": "rtdb_tx::transact::outcome::outcome_step::router_retirement",
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "    retired()\n}",
+          "replace": "    let _ = retired();\n    false\n}",
+          "defect": "Reject an admitted router record even when the generation is retired."
+        },
         "w15_c06_router_activation_lost": {
           "function": "rtdb_tx::typed::router_maintenance::router_maintenance_step::activation_lost",
           "file": "rust/crates/tx/src/typed/router_maintenance_step.rs",

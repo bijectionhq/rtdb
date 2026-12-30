@@ -955,6 +955,57 @@
         }
       ]
     },
+    "w14_c08_outcome_router_retirement_wrong_namespace": {
+      "defect": "Count a record outside the router namespace as a retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "if !router { return false; }",
+          "replace": "if !router { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "function": "router_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_outcome_router_retirement_live_generation": {
+      "defect": "Accept an admitted router record even when the generation is still live.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "    retired()\n}",
+          "replace": "    let _ = retired();\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "function": "router_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_outcome_router_retirement_lost_retirement": {
+      "defect": "Reject an admitted router record even when the generation is retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "    retired()\n}",
+          "replace": "    let _ = retired();\n    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "function": "router_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c08_outcome_declared_count": {
       "defect": "Declares every list empty.",
       "mutate": [
