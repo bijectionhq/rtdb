@@ -701,6 +701,15 @@ mod tests {
     impl Ordered for u32 {}
     impl Ordered for i64 {}
 
+    fn reverse_pair<T>(mut rows: impl DoubleEndedIterator<Item = T>, size: usize, rank: usize) -> (Option<T>, Option<T>) {
+        let upper = rows.nth_back(oracle::adjacent_back_skip(size, rank));
+        let lower = rows.next_back();
+        let mut prefix = rows.rev().peekable();
+        let has_prior = prefix.peek().is_some();
+        assert!(oracle::adjacent_back_residue(rank, prefix.count(), has_prior));
+        (upper, lower)
+    }
+
     fn check_prefix_scans(tree: &BTreeMap<(u32, u32), u32>, rows: oracle::PrefixRows) {
         for after in oracle::slot_keys() {
             for through in oracle::slot_keys() {
@@ -1049,6 +1058,8 @@ mod tests {
                 let mut ascending = map.into_iter();
                 let pair = (oracle::copy_hit(ascending.nth(forward)), oracle::copy_hit(ascending.next()));
                 assert!(oracle::adjacency_residue(plain.len(), forward, ascending.count()));
+                let backward = reverse_pair(map.into_iter().map(oracle::copy_row), plain.len(), forward);
+                assert!(oracle::mirrored_row_pair(pair, backward));
                 assert!(oracle::row_adjacency(minimum, floor, current, pair));
                 assert!(oracle::floor_reverse_step(
                     &mut minimum, floor, current, key, oracle::get(plain, current.0),
@@ -1208,6 +1219,12 @@ mod tests {
         let next = Some((2, 8));
         let pair = (Some(row), next);
         let keys = (Some(1), Some(2));
+        assert!(oracle::mirrored_row_pair(pair, (next, Some(row))));
+        assert!(!oracle::mirrored_row_pair(pair, (next, Some((1, 6)))));
+        assert!(!oracle::mirrored_member_pair(keys, keys));
+        assert!(!oracle::mirrored_threshold_pair((None, None), (None, None)));
+        assert!(!oracle::mirrored_instant_pair((Some(1), Some(1)), (Some(1), Some(1))));
+        assert!(!oracle::adjacent_back_residue(0, 0, true));
         assert!(!oracle::adjacency_residue(1, 0, 0));
         assert!(!oracle::adjacency_residue(3, 0, 0));
         assert!(oracle::row_adjacency(next, Some((3, 9)), row, pair));
@@ -1513,6 +1530,8 @@ mod tests {
                     let mut ascending = span.clone();
                     let pair = (ascending.nth(forward), ascending.next());
                     assert!(oracle::adjacency_residue(rejected.get(), forward, ascending.count()));
+                    let backward = reverse_pair(span.clone(), rejected.get(), forward);
+                    assert!(oracle::mirrored_threshold_pair(pair, backward));
                     assert!(oracle::threshold_adjacency(minimum, prior, current, pair, target));
                     assert!(oracle::threshold_reverse_step(
                         &mut minimum, prior, current, lo, hi, target,
@@ -1673,6 +1692,8 @@ mod tests {
                             let mut ascending = eligible_rows.clone();
                             let pair = (oracle::copy_hit(ascending.nth(forward)), oracle::copy_hit(ascending.next()));
                             assert!(oracle::adjacency_residue(count, forward, ascending.count()));
+                            let backward = reverse_pair(eligible_rows.clone().map(oracle::copy_row), count, forward);
+                            assert!(oracle::mirrored_row_pair(pair, backward));
                             assert!(oracle::page_adjacency(minimum, observed, current, pair, odd));
                             assert!(oracle::page_reverse_step(
                                 &mut minimum, observed, current, after, through, odd,
@@ -1781,6 +1802,8 @@ mod tests {
                             let mut ascending = tree.iter().filter(|(_, v)| oracle::index_member(**v));
                             let pair = (oracle::copy_hit(ascending.nth(forward)), oracle::copy_hit(ascending.next()));
                             assert!(oracle::adjacency_residue(local.len(), forward, ascending.count()));
+                            let backward = reverse_pair(tree.iter().filter(|(_, v)| oracle::index_member(**v)).map(oracle::copy_row), local.len(), forward);
+                            assert!(oracle::mirrored_row_pair(pair, backward));
                             assert!(oracle::odd_adjacency(minimum, observed, current, pair));
                             assert!(oracle::odd_reverse_step(
                                 &mut minimum, observed, current, tree.get(&current).copied(),
@@ -1889,6 +1912,8 @@ mod tests {
                         let mut ascending = source.iter();
                         let pair = (oracle::hit_key(ascending.nth(forward)), oracle::hit_key(ascending.next()));
                         assert!(oracle::adjacency_residue(source.len(), forward, ascending.count()));
+                        let backward = reverse_pair(source.iter().map(|(key, _)| *key), source.len(), forward);
+                        assert!(oracle::mirrored_member_pair(pair, backward));
                         assert!(oracle::drain_adjacency(minimum, observed, current, pair, key));
                         assert!(oracle::drain_reverse_step(
                             &mut minimum, observed, current, key, oracle::slot_present(remaining, current),
@@ -2008,6 +2033,8 @@ mod tests {
                             let mut ascending = tree.iter();
                             let pair = (oracle::hit_key(ascending.nth(forward)), oracle::hit_key(ascending.next()));
                             assert!(oracle::adjacency_residue(tree.len(), forward, ascending.count()));
+                            let backward = reverse_pair(tree.iter().map(|(key, _)| *key), tree.len(), forward);
+                            assert!(oracle::mirrored_member_pair(pair, backward));
                             assert!(oracle::transfer_adjacency(minimum, floor, current, pair, members));
                             assert!(oracle::transfer_reverse_step(
                                 &mut minimum, floor, current, tree.contains_key(&current), standard.contains(&current),
@@ -2136,6 +2163,8 @@ mod tests {
                     let mut ascending = written.iter();
                     let pair = (oracle::copy_hit(ascending.nth(forward)), oracle::copy_hit(ascending.next()));
                     assert!(oracle::adjacency_residue(written.len(), forward, ascending.count()));
+                    let backward = reverse_pair(written.iter().map(oracle::copy_row), written.len(), forward);
+                    assert!(oracle::mirrored_row_pair(pair, backward));
                     assert!(oracle::fork_adjacency(minimum, observed, current, pair, oracle::copy_hit(branch.next())));
                     assert!(oracle::fork_reverse_step(
                         &mut minimum, observed, current, saved.get(&current.0).copied(), taken.get(&current.0).copied(),
@@ -2273,6 +2302,8 @@ mod tests {
                         let mut ascending = standard.iter();
                         let pair = (ascending.nth(forward).copied(), ascending.next().copied());
                         assert!(oracle::adjacency_residue(standard.len(), forward, ascending.count()));
+                        let backward = reverse_pair(standard.iter().copied(), standard.len(), forward);
+                        assert!(oracle::mirrored_member_pair(pair, backward));
                         assert!(oracle::edit_adjacency(minimum, floor, current, pair, key, removing));
                         assert!(oracle::edit_reverse_step(
                             &mut minimum, floor, current, key, tree.contains(&current), standard.contains(&current),
@@ -2392,6 +2423,8 @@ mod tests {
                                 let mut ascending = tree.iter().filter(|(_, v)| oracle::index_member(**v));
                                 let pair = (oracle::copy_hit(ascending.nth(forward)), oracle::copy_hit(ascending.next()));
                                 assert!(oracle::adjacency_residue(standard.len(), forward, ascending.count()));
+                                let backward = reverse_pair(tree.iter().filter(|(_, v)| oracle::index_member(**v)).map(oracle::copy_row), standard.len(), forward);
+                                assert!(oracle::mirrored_row_pair(pair, backward));
                                 assert!(oracle::odd_adjacency(minimum, observed, current, pair));
                                 assert!(oracle::odd_reverse_step(
                                     &mut minimum, observed, current, tree.get(&current).copied(),
@@ -2502,6 +2535,8 @@ mod tests {
                 let mut ascending = tree.iter();
                 let pair = (oracle::copy_hit(ascending.nth(forward)), oracle::copy_hit(ascending.next()));
                 assert!(oracle::adjacency_residue(tree.len(), forward, ascending.count()));
+                let backward = reverse_pair(tree.iter().map(oracle::copy_row), tree.len(), forward);
+                assert!(oracle::mirrored_row_pair(pair, backward));
                 assert!(oracle::write_adjacency(minimum, observed, current, pair, (key, value)));
                 assert!(oracle::write_reverse_step(
                     &mut minimum, observed, current, key, tree.get(&current.0).copied(),
@@ -2616,6 +2651,8 @@ mod tests {
                 let mut ascending = map.iter();
                 let pair = (oracle::copy_hit(ascending.nth(forward)), oracle::copy_hit(ascending.next()));
                 assert!(oracle::adjacency_residue(map.len(), forward, ascending.count()));
+                let backward = reverse_pair(map.iter().map(oracle::copy_row), map.len(), forward);
+                assert!(oracle::mirrored_row_pair(pair, backward));
                 assert!(oracle::detached_adjacency(minimum, oracle::copy_hit(prior), current, pair, key));
                 assert!(oracle::detached_reverse_step(
                     &mut minimum, oracle::copy_hit(prior), current, map.get(&current.0).copied(), oracle::get(&plain, current.0),
@@ -2865,6 +2902,8 @@ mod tests {
                 let mut ascending = bounded.clone();
                 let pair = (oracle::hit_time(ascending.nth(forward)), oracle::hit_time(ascending.next()));
                 assert!(oracle::adjacency_residue(hits, forward, ascending.count()));
+                let backward = reverse_pair(bounded.clone().map(|(time, _)| *time), hits, forward);
+                assert!(oracle::mirrored_instant_pair(pair, backward));
                 assert!(oracle::instant_adjacency(minimum, observed, current, pair, through));
                 assert!(oracle::instant_reverse_step(
                     &mut minimum, observed, current, after, through,

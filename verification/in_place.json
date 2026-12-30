@@ -156905,6 +156905,19 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::adjacent_back_skip": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::adjacent_back_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::mirrored_row_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::mirrored_member_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::mirrored_threshold_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::mirrored_instant_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::integer_rank": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::network_octet": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::text_decodable": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::handle_decodable": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::iid_slice_result": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::iid_row_result": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::iid_cell_matches": "rust/crates/storage-encoding/src/id/oracle.rs",
         "rtdb_storage_encoding::id::oracle::entity_tag": "rust/crates/storage-encoding/src/id/oracle.rs",
         "rtdb_storage_encoding::id::oracle::payload_width": "rust/crates/storage-encoding/src/id/oracle.rs",
         "rtdb_storage_encoding::id::oracle::biased_sign": "rust/crates/storage-encoding/src/id/oracle.rs",
@@ -165395,6 +165408,97 @@
           "find": "Some(v) => if passes_filter(v, odd) { Some(((1, suffix), v)) } else { None },",
           "replace": "Some(v) => Some(((1, suffix), v)),",
           "defect": "Returns an even right-hand fallback in an odd-only search."
+        },
+        "keyed_oracle_adjacent_back_skip_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::adjacent_back_skip",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(size - rank) - 2",
+          "replace": "(size - rank) - 1",
+          "defect": "Starts the reverse pair at the lower key."
+        },
+        "keyed_oracle_adjacent_back_residue_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::adjacent_back_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "has_prior == (left != 0)",
+          "replace": "has_prior == (left == 0)",
+          "defect": "Requires a predecessor at rank zero."
+        },
+        "keyed_oracle_mirrored_row_pair_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::mirrored_row_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "forward.1 == Some(row_hi)",
+          "replace": "forward.1 == Some(row_lo)",
+          "defect": "Compares the upper row with the lower reverse hit."
+        },
+        "keyed_oracle_mirrored_member_pair_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::mirrored_member_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "forward.1 == Some(member_hi)",
+          "replace": "forward.1 == Some(member_lo)",
+          "defect": "Compares the upper member with the lower reverse hit."
+        },
+        "keyed_oracle_mirrored_threshold_pair_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::mirrored_threshold_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "forward.1 == Some(threshold_hi)",
+          "replace": "forward.1 == Some(threshold_lo)",
+          "defect": "Compares the upper threshold with the lower reverse hit."
+        },
+        "keyed_oracle_mirrored_instant_pair_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::mirrored_instant_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "forward.1 == Some(instant_hi)",
+          "replace": "forward.1 == Some(instant_lo)",
+          "defect": "Compares the upper instant with the lower reverse hit."
+        },
+        "id_oracle_integer_rank_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::integer_rank",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "number as i128 - i64::MIN as i128",
+          "replace": "number as i128 + i64::MAX as i128",
+          "defect": "Biases the signed rank by one too little."
+        },
+        "id_oracle_network_octet_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::network_octet",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(7 - index) * 8",
+          "replace": "index * 8",
+          "defect": "Reads the word in little endian order."
+        },
+        "id_oracle_text_decodable_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::text_decodable",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "tag > 1 || utf8",
+          "replace": "tag > 0 || utf8",
+          "defect": "Accepts malformed UTF-8 keywords."
+        },
+        "id_oracle_handle_decodable_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::handle_decodable",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "payload_width(tag, width) && text_decodable(tag, utf8)",
+          "replace": "payload_width(tag, width) || text_decodable(tag, utf8)",
+          "defect": "Accepts a valid text encoding in place of a valid handle width."
+        },
+        "id_oracle_iid_slice_result_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_slice_result",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if length == 16 { decoded",
+          "replace": "if length == 15 { decoded",
+          "defect": "Accepts a truncated IID."
+        },
+        "id_oracle_iid_row_result_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_row_result",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(row as usize) < count",
+          "replace": "(row as usize) <= count",
+          "defect": "Treats the first absent row as present."
+        },
+        "id_oracle_iid_cell_matches_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::iid_cell_matches",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "network_octet(cell, index) == bytes[index]",
+          "replace": "network_octet(cell, index) == bytes[index + 8]",
+          "defect": "Checks the tail instead of the routing cell."
         },
         "id_oracle_entity_tag_fault": {
           "function": "rtdb_storage_encoding::id::oracle::entity_tag",

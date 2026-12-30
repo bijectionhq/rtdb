@@ -11250,3 +11250,70 @@ pub(super) fn prefix_partition(left: PrefixHit, right: PrefixHit, whole: PrefixH
     let upper = match right { None => true, Some((key, _)) => key.0 == 1 };
     lower && upper && prefix_join(left, right) == whole
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires rank + 2 <= size,
+    ensures out + rank + 2 == size,
+))]
+pub(super) fn adjacent_back_skip(size: usize, rank: usize) -> usize {
+    (size - rank) - 2
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (left == rank && has_prior == (rank > 0)),
+))]
+pub(super) fn adjacent_back_residue(rank: usize, left: usize, has_prior: bool) -> bool {
+    left == rank && has_prior == (left != 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (forward.0 is Some && forward.1 is Some
+        && forward.0->Some_0.0 < forward.1->Some_0.0
+        && backward == (forward.1, forward.0)),
+))]
+pub(super) fn mirrored_row_pair(forward: (SlotHit, SlotHit), backward: (SlotHit, SlotHit)) -> bool {
+    match backward {
+        (Some(row_hi), Some(row_lo)) => row_lo.0 < row_hi.0
+            && forward.0 == Some(row_lo) && forward.1 == Some(row_hi),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (forward.0 is Some && forward.1 is Some
+        && forward.0->Some_0 < forward.1->Some_0
+        && backward == (forward.1, forward.0)),
+))]
+pub(super) fn mirrored_member_pair(forward: (Option<u32>, Option<u32>), backward: (Option<u32>, Option<u32>)) -> bool {
+    match backward {
+        (Some(member_hi), Some(member_lo)) => member_lo < member_hi
+            && forward.0 == Some(member_lo) && forward.1 == Some(member_hi),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (forward.0 is Some && forward.1 is Some
+        && forward.0->Some_0 < forward.1->Some_0
+        && backward == (forward.1, forward.0)),
+))]
+pub(super) fn mirrored_threshold_pair(forward: (Option<i32>, Option<i32>), backward: (Option<i32>, Option<i32>)) -> bool {
+    match backward {
+        (Some(threshold_hi), Some(threshold_lo)) => threshold_lo < threshold_hi
+            && forward.0 == Some(threshold_lo) && forward.1 == Some(threshold_hi),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (forward.0 is Some && forward.1 is Some
+        && forward.0->Some_0 < forward.1->Some_0
+        && backward == (forward.1, forward.0)),
+))]
+pub(super) fn mirrored_instant_pair(forward: (Option<i64>, Option<i64>), backward: (Option<i64>, Option<i64>)) -> bool {
+    match backward {
+        (Some(instant_hi), Some(instant_lo)) => instant_lo < instant_hi
+            && forward.0 == Some(instant_lo) && forward.1 == Some(instant_hi),
+        _ => false,
+    }
+}

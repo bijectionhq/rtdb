@@ -544,6 +544,51 @@ mod typed_range_tests {
     fn corpus() -> Vec<EntityId> { boundaries().into_iter().chain(drawn(400)).collect() }
 
     #[test]
+    fn iid_width_and_row_refusals_preserve_the_valid_bytes() {
+        let bytes = std::array::from_fn::<_, 17, _>(|index| index as u8);
+        for length in 0..=bytes.len() {
+            let input = &bytes[..length];
+            let decoded = Iid::from_slice(input);
+            assert!(oracle::iid_slice_result(length, decoded.is_ok(),
+                decoded.as_ref().is_err_and(|e| e.code == rtdb_value::errors::INVALID_IID)));
+            if let Ok(iid) = decoded {
+                assert_eq!(iid.as_bytes().as_slice(), input);
+                for index in 0..8 {
+                    assert!(oracle::iid_cell_matches(iid.cell(), iid.as_bytes(), index));
+                }
+            }
+        }
+        let rows = vec![Iid::MAX, Iid::MIN];
+        for row in [0, 1, 2, u32::MAX] {
+            for result in [rows.iid(row), rows.as_slice().iid(row)] {
+                assert!(oracle::iid_row_result(rows.len(), row, result.is_ok(),
+                    result.as_ref().is_err_and(|e| e.code == rtdb_value::errors::TRIE_ROW)));
+                assert_eq!(result.ok().as_ref(), rows.get(row as usize));
+            }
+        }
+    }
+
+    #[test]
+    fn complete_handles_require_known_tags_and_well_formed_payloads() {
+        assert_eq!(EntityId::from_handle_bytes(&[]).unwrap_err().code, rtdb_value::errors::INVALID_HANDLE);
+        for tag in [0, 1, 2, 3, 4, 5, 255] {
+            for width in [0, 1, 7, 8, 9, 15, 16, 17] {
+                for byte in [b'a', 0xff] {
+                    let mut handle = vec![tag];
+                    handle.resize(width + 1, byte);
+                    let utf8 = std::str::from_utf8(&handle[1..]).is_ok();
+                    let decoded = EntityId::from_handle_bytes(&handle);
+                    assert_eq!(decoded.is_ok(), oracle::handle_decodable(tag, width, utf8), "{handle:?}");
+                    match decoded {
+                        Ok(id) => assert_eq!(id.handle_bytes(), handle),
+                        Err(error) => assert_eq!(error.code, rtdb_value::errors::INVALID_HANDLE),
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn borrowed_handle_parts_match_the_complete_encoding() {
         for id in boundaries() {
             let mut word = [0xff; 8];
@@ -552,6 +597,10 @@ mod typed_range_tests {
             assert!(oracle::payload_width(tag, payload.len()));
             if let EntityId::Integer(value) = &id {
                 assert!(oracle::biased_sign(*value, payload));
+                let rank = oracle::integer_rank(*value);
+                for (index, byte) in payload.iter().enumerate() {
+                    assert_eq!(*byte, oracle::network_octet(rank, index));
+                }
             }
             assert_eq!(id.handle_bytes().split_first(), Some((&tag, payload)));
         }

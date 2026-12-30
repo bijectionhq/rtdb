@@ -198,3 +198,55 @@ pub(super) fn tag_member(actual: u8, requested: u8) -> bool {
 pub(super) fn range_membership(above: bool, below: bool, bounded: bool, open: bool) -> bool {
     open == in_range(above, None) && bounded == in_range(above, Some(below))
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == number as int + 9223372036854775808,
+))]
+pub(super) fn integer_rank(number: i64) -> u64 {
+    (number as i128 - i64::MIN as i128) as u64
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 8,
+    ensures out == ((word >> ((56 - 8 * index) as usize)) as u8),
+))]
+pub(super) fn network_octet(word: u64, index: usize) -> u8 {
+    (word >> ((7 - index) * 8)) as u8
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (tag <= 1 ==> utf8),
+))]
+pub(super) fn text_decodable(tag: u8, utf8: bool) -> bool {
+    tag > 1 || utf8
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (tag <= 4 && (tag <= 1 ==> utf8)
+        && (tag == 2 ==> width == 8) && (tag == 3 ==> width == 16)),
+))]
+pub(super) fn handle_decodable(tag: u8, width: usize, utf8: bool) -> bool {
+    payload_width(tag, width) && text_decodable(tag, utf8)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (decoded == (length == 16) && invalid_iid == (length != 16)),
+))]
+pub(super) fn iid_slice_result(length: usize, decoded: bool, invalid_iid: bool) -> bool {
+    if length == 16 { decoded && !invalid_iid } else { !decoded && invalid_iid }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (found == (row < count) && past_end == (row >= count)),
+))]
+pub(super) fn iid_row_result(count: usize, row: u32, found: bool, past_end: bool) -> bool {
+    if (row as usize) < count { found && !past_end } else { !found && past_end }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 8,
+    ensures out == (bytes@[index as int] == ((cell >> ((56 - 8 * index) as usize)) as u8)),
+))]
+pub(super) fn iid_cell_matches(cell: u64, bytes: &[u8; 16], index: usize) -> bool {
+    network_octet(cell, index) == bytes[index]
+}
