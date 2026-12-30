@@ -11350,6 +11350,10 @@ rust/crates/scalar/src/lawful_keys.rs	left_entries	verus	keep	r-w2-fold	No entry
 rust/crates/scalar/src/lawful_keys.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
 rust/crates/scalar/src/lawful_keys.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
 rust/crates/scalar/src/lawful_keys.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/scalar/src/lawful_keys.rs	page_bounds	verus	keep	r-w2-fold	Lift signed microsecond order to timestamps for page time bounds	inferred	active
+rust/crates/scalar/src/lawful_keys.rs	page_choice	verus	keep	r-w2-fold	Lift signed microsecond order to timestamps for page time bounds	inferred	active
+rust/crates/scalar/src/lawful_keys.rs	page_instants	verus	keep	r-w2-fold	Lift signed microsecond order to timestamps for page time bounds	inferred	active
+rust/crates/scalar/src/lawful_keys.rs	page_times	verus	keep	r-w2-fold	Lift signed microsecond order to timestamps for page time bounds	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	pin_charge	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for pin lifetimes and settlement fences	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	read_caps	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps for snapshot read caps	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	receipt_lifetime	verus	keep	r-w1-log-link	Lift the order of signed microseconds to timestamps for checkpoint receipt lifetimes	inferred	active
@@ -11897,6 +11901,10 @@ rust/crates/scalar/src/timestamp_order.rs	left_entries	verus	keep	r-w2-fold	No e
 rust/crates/scalar/src/timestamp_order.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
 rust/crates/scalar/src/timestamp_order.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
 rust/crates/scalar/src/timestamp_order.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/scalar/src/timestamp_order.rs	page_bounds	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for page time bounds	inferred	active
+rust/crates/scalar/src/timestamp_order.rs	page_choice	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for page time bounds	inferred	active
+rust/crates/scalar/src/timestamp_order.rs	page_instants	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for page time bounds	inferred	active
+rust/crates/scalar/src/timestamp_order.rs	page_times	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for page time bounds	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	pin_charge	verus	keep	r-w1-core	Compare timestamps by signed microseconds for pin lifetimes and settlement fences	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	read_caps	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for snapshot read caps	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	receipt_lifetime	verus	keep	r-w1-log-link	Compare timestamps by signed microseconds for checkpoint receipt lifetimes	inferred	active
