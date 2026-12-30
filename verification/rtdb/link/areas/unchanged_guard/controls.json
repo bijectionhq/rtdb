@@ -1,5 +1,96 @@
 [
   {
+    "name": "every_row_must_be_picked",
+    "file": "rust/crates/query/src/judge/unchanged.rs",
+    "find": "forall|row: R| #[trigger] rows(row) ==> !picked(row)",
+    "replace": "forall|row: R| #[trigger] rows(row) ==> picked(row)",
+    "theorem": "link_none_picked"
+  },
+  {
+    "name": "a_version_ending_at_the_window_start_overlaps",
+    "file": "rust/crates/value/src/valid_time.rs",
+    "find": "&&& to matches Some(end) ==> since < end",
+    "replace": "&&& to matches Some(end) ==> since <= end",
+    "theorem": "link_meets"
+  },
+  {
+    "name": "an_untimed_question_ignores_admission",
+    "file": "rust/crates/query/src/judge/unchanged.rs",
+    "find": "match present { Some(instant) => meets(from, to, instant, until), None => admitted }",
+    "replace": "match present { Some(instant) => meets(from, to, instant, until), None => true }",
+    "theorem": "link_asked"
+  },
+  {
+    "name": "a_version_defines_its_exclusive_end",
+    "file": "rust/crates/index/src/derive/row_changes.rs",
+    "find": "{ past.erases || (past.lo <= at && at < past.hi) }",
+    "replace": "{ past.erases || (past.lo <= at && at <= past.hi) }",
+    "theorem": "link_defines"
+  },
+  {
+    "name": "only_a_pair_of_total_erases_removes_the_version",
+    "file": "rust/crates/index/src/derive/row_changes.rs",
+    "find": "if first == Left::Nothing || second == Left::Nothing { Left::Nothing }",
+    "replace": "if first == Left::Nothing && second == Left::Nothing { Left::Nothing }",
+    "theorem": "link_joined"
+  },
+  {
+    "name": "a_showing_erase_counts_as_a_put",
+    "file": "rust/crates/index/src/derive/row_changes.rs",
+    "find": "{ past.shows && !past.erases }",
+    "replace": "{ past.shows }",
+    "theorem": "link_puts"
+  },
+  {
+    "name": "the_full_history_is_not_a_valid_prefix",
+    "file": "rust/crates/index/src/derive/row_changes.rs",
+    "find": "&&& 0 <= version && version < count && count <= history.len()",
+    "replace": "&&& 0 <= version && version < count && count < history.len()",
+    "theorem": "link_on_top"
+  },
+  {
+    "name": "a_head_slice_can_end_before_the_version_stops_standing",
+    "file": "rust/crates/index/src/derive/row_changes.rs",
+    "find": "&&& !stands(history, slice.version as int, slice.hi as int)",
+    "replace": "&&& !stands(history, slice.version as int, slice.lo - 1)",
+    "theorem": "link_at_head"
+  },
+  {
+    "name": "a_later_erase_leaves_the_basis_mask",
+    "file": "rust/crates/query/src/judge/row_history.rs",
+    "find": "Some(hidden) => hidden.left,",
+    "replace": "Some(hidden) => masks.basis,",
+    "theorem": "link_left_later"
+  },
+  {
+    "name": "a_version_absent_at_either_end_is_gone",
+    "file": "rust/crates/query/src/judge/row_history.rs",
+    "find": "!ends_row(kind) && masks.basis == Left::Nothing && masks.now == Left::Nothing",
+    "replace": "!ends_row(kind) && (masks.basis == Left::Nothing || masks.now == Left::Nothing)",
+    "theorem": "link_gone"
+  },
+  {
+    "name": "a_version_is_live_at_its_expiry",
+    "file": "rust/crates/domain/src/liveness.rs",
+    "find": "Some(end) => at < end,",
+    "replace": "Some(end) => at <= end,",
+    "theorem": "link_live"
+  },
+  {
+    "name": "the_current_mask_decides_what_the_basis_shows",
+    "file": "rust/crates/query/src/judge/row_history.rs",
+    "find": "shows: masks.basis == Left::Whole && match kind {",
+    "replace": "shows: masks.now == Left::Whole && match kind {",
+    "theorem": "link_past_of"
+  },
+  {
+    "name": "only_gone_versions_enter_the_comparison",
+    "file": "rust/crates/query/src/judge/row_history.rs",
+    "find": "} else if gone(stored[0].kind, stored[0].masks) {\n        pasts(stored.drop_first(), clock)",
+    "replace": "} else if !gone(stored[0].kind, stored[0].masks) {\n        pasts(stored.drop_first(), clock)",
+    "theorem": "link_pasts"
+  },
+  {
     "name": "the_read_at_expiry_still_sees_the_row",
     "file": "rust/crates/domain/src/liveness.rs",
     "find": "Some(clock) => clock < expiry,",
