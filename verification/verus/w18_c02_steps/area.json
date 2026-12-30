@@ -71,11 +71,13 @@
     "proof::password_step::kind_byte": "rust/crates/auth/src/password/password_step.rs",
     "proof::spatial_step::is_posted": "rust/crates/index/src/spatial/spatial_step.rs",
     "proof::spatial_step::posting_of": "rust/crates/index/src/spatial/spatial_step.rs",
+    "proof::spatial_step::all_faces": "rust/crates/index/src/spatial/spatial_step.rs",
     "proof::spatial_step::keeps_cover": "rust/crates/index/src/spatial/spatial_step.rs",
     "proof::spatial_step::payload_room": "rust/crates/index/src/spatial/spatial_step.rs",
     "proof::spatial_step::payload_of": "rust/crates/index/src/spatial/spatial_step.rs",
     "proof::spatial_step::end_behind": "rust/crates/index/src/spatial/spatial_step.rs",
     "proof::spatial_step::face_start": "rust/crates/index/src/spatial/spatial_step.rs",
+    "proof::spatial_step::face_bounds": "rust/crates/index/src/spatial/spatial_step.rs",
     "proof::spatial_step::holds_sides": "rust/crates/index/src/spatial/spatial_step.rs",
     "proof::spatial_step::touch_of": "rust/crates/index/src/spatial/spatial_step.rs",
     "proof::spatial_step::touch_across": "rust/crates/index/src/spatial/spatial_step.rs",
@@ -1216,6 +1218,111 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w18_c02_spatial_all_faces_loses_last": {
+      "defect": "Leave the sixth face out of the cover of an unread shape.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "    cover.push(faces[5]);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "all_faces", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_all_faces_repeats_second": {
+      "defect": "Post the second face twice and miss the first.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "cover.push(faces[0]);", "replace": "cover.push(faces[1]);"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "all_faces", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_all_faces_out_of_order": {
+      "defect": "Post two faces out of leaf order.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "    cover.push(faces[2]);\n    cover.push(faces[3]);", "replace": "    cover.push(faces[3]);\n    cover.push(faces[2]);"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "all_faces", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_face_bounds_ignores_face": {
+      "defect": "Begin at the leaf of the range although its face begins earlier.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "(face_start(face, first), last)", "replace": "(first, last)"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "face_bounds", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_face_bounds_loses_end": {
+      "defect": "End the widened range at its first leaf.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "(face_start(face, first), last)", "replace": "(face_start(face, first), first)"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "face_bounds", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_face_bounds_starts_at_end": {
+      "defect": "Begin at the last leaf where the first is no cell.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "(face_start(face, first), last)", "replace": "(face_start(face, last), last)"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "face_bounds", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_keeps_missing_cover": {
+      "defect": "Keep a cover whose work passed its bound.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "None => false,", "replace": "None => true,"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "keeps_cover", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_face_start_drops_leaf": {
+      "defect": "Begin at leaf zero where the leaf is no cell.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "None => leaf,", "replace": "None => 0,"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "face_start", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_end_behind_wraps": {
+      "defect": "End a range that holds the greatest leaf at leaf zero.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "else { last }", "replace": "else { 0 }"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "end_behind", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_payload_room_overflow_counts": {
+      "defect": "Give a size to a payload that memory cannot address.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "else { 0 }", "replace": "else { 8 }"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "payload_room", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_payload_room_short_limit": {
+      "defect": "Refuse the largest payload that memory can address.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "cells <= (usize::MAX - 8) / 8", "replace": "cells < (usize::MAX - 8) / 8"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "payload_room", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_payload_unmarked_shape": {
+      "defect": "Read an unmarked payload as a shape.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "if words >= 2 && marked", "replace": "if words >= 2"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "payload_of", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_payload_long_point": {
+      "defect": "Read a longer unmarked payload as a point.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "else if words == 2", "replace": "else if words >= 2"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "payload_of", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_posting_empty_point": {
+      "defect": "Post nothing for a point that is reported empty.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "if point {", "replace": "if point && !empty {"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "posting_of", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_is_posted_ignores_latitude": {
+      "defect": "Post a position whose latitude is no number.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "longitude && latitude\n}", "replace": "longitude\n}"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "is_posted", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_holds_sides_ignores_west": {
+      "defect": "Take a box that crosses the west side as held.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "west && south && east && north\n}", "replace": "south && east && north\n}"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "holds_sides", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_holds_sides_ignores_south": {
+      "defect": "Take a box that crosses the south side as held.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "west && south && east && north\n}", "replace": "west && east && north\n}"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "holds_sides", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_holds_sides_ignores_east": {
+      "defect": "Take a box that crosses the east side as held.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "west && south && east && north\n}", "replace": "west && south && north\n}"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "holds_sides", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_touch_of_inside_needs_meeting": {
+      "defect": "Miss a cell that lies inside when no meeting is reported.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "if inside {", "replace": "if inside && meets {"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "touch_of", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_touch_across_first_misses": {
+      "defect": "Miss a cell when only its first piece is outside.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "(Touch::Misses, Touch::Misses) =>", "replace": "(Touch::Misses, _) =>"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "touch_across", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_spatial_touch_across_first_inside": {
+      "defect": "Place a cell inside when only its first piece is.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "find": "(Touch::Inside, Touch::Inside) =>", "replace": "(Touch::Inside, _) =>"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/spatial_step.rs", "function": "touch_across", "category": "postcondition not satisfied"}]
     }
   }
 }
