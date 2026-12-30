@@ -899,6 +899,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 -B verification/rtdb/run_area.py <area> --full-controls` for the six areas.
 
+- [ ] **test(bindings): require 13 keyed index comparisons, range and edit functions (2026-12-30)** Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py keyed_index --full-controls` centrally.
+  Confirm evidence for the 13 functions already required across `one_table`, `w19_c03_steps` and `write_touch` in the separate `keyed_index` harness.
+  Confirm that each of the 23 new controls fails only the named postcondition.
+
 - [ ] **test(bindings): require named probes and lookups in keyed_index and challenge 44 guidance and lookup decisions (2026-12-30)** Central verification remains pending for `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `keyed_index` and `w9_we_steps`.
   Confirm the baseline proves `probe_named` and `lookup_named`, and each new control fails only the named function's postcondition.
 

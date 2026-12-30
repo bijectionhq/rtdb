@@ -999,11 +999,22 @@
     "proof::laws::persistent_empty": "verification/verus/keyed_index/laws.rs",
     "proof::laws::persistent_enter": "verification/verus/keyed_index/laws.rs",
     "proof::laws::persistent_leave": "verification/verus/keyed_index/laws.rs",
+    "proof::keyed_step::leaves_room": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed_step::lower_edge": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed_step::upper_edge": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed_step::search_edges": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed_step::bound": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed_step::bounds": "rust/crates/storage-encoding/src/keyed_step.rs",
     "proof::keyed_step::is_new": "rust/crates/storage-encoding/src/keyed_step.rs",
     "proof::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
     "proof::laws::database_numbers_are_ordered": "verification/verus/keyed_index/laws.rs",
     "alloc::collections::btree::set::BTreeSet::none": "rust/crates/storage-encoding/src/keyed.rs",
     "alloc::collections::btree::set::BTreeSet::is_none": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::accept_entry": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::first_in_window": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::first_in_bounds": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::first_passing": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::change_one": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::alter": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::conversion::impl&%0::T::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
     "proof::keyed::conversion::impl&%0::T::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
@@ -1042,6 +1053,8 @@
     "proof::laws::adding_events_never_shortens_history": "verification/verus/keyed_index/laws.rs",
     "proof::laws::repeated_events_ask_for_the_same_history": "verification/verus/keyed_index/laws.rs",
     "proof::iid_order::iids_are_ordered": "rust/crates/storage-encoding/src/iid_order.rs",
+    "proof::iid::Iid::eq": "rust/crates/storage-encoding/src/iid_order.rs",
+    "proof::iid::Iid::partial_cmp": "rust/crates/storage-encoding/src/iid_order.rs",
     "proof::iid::Iid::cmp": "rust/crates/storage-encoding/src/iid_order.rs",
     "proof::laws::a_change_of_one_entry_keeps_the_index": "verification/verus/keyed_index/laws.rs",
     "proof::laws::two_memberships": "verification/verus/keyed_index/laws.rs",
@@ -1303,6 +1316,121 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "iid_equality_always_agrees": {
+      "defect": "Report equality even when the row IDs differ.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/iid_order.rs", "find": "assert(self.0@ =~= other.0@); } }\n        same\n", "replace": "assert(self.0@ =~= other.0@); } }\n        true\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/iid_order.rs", "function": "eq", "category": "postcondition not satisfied"}]
+    },
+    "iid_partial_order_reverses_operands": {
+      "defect": "Compare the second row ID to the first.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/iid_order.rs", "find": "fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }", "replace": "fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/iid_order.rs", "function": "partial_cmp", "category": "postcondition not satisfied"}]
+    },
+    "coincident_cuts_leave_room": {
+      "defect": "Allow a scan even when the lower cut reaches or passes the upper cut.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "Some(crossed) => !crossed,", "replace": "Some(crossed) => true,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "leaves_room", "category": "postcondition not satisfied"}]
+    },
+    "ordered_cuts_leave_no_room": {
+      "defect": "Reject every interval with two finite cuts.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "Some(crossed) => !crossed,", "replace": "Some(crossed) => false,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "leaves_room", "category": "postcondition not satisfied"}]
+    },
+    "forget_lower_cut": {
+      "defect": "Include keys before the lower cut by dropping that cut.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "Some(after) => Edge::Past(after),", "replace": "Some(after) => Edge::Open,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "lower_edge", "category": "postcondition not satisfied"}]
+    },
+    "forget_upper_cut": {
+      "defect": "Allow keys beyond the requested last key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "Some(through) => Edge::Upto(through),", "replace": "Some(through) => Edge::Open,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "upper_edge", "category": "postcondition not satisfied"}]
+    },
+    "reverse_crossing_test": {
+      "defect": "Decide whether the cuts cross by comparing them in reverse order.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "Some(PartialOrd::ge(lo, hi))", "replace": "Some(PartialOrd::ge(hi, lo))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "search_edges", "category": "postcondition not satisfied"}]
+    },
+    "reject_one_sided_search": {
+      "defect": "Treat an absent endpoint as a crossed interval.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "_ => None,\n    };\n    if !leaves_room(crossed)", "replace": "_ => Some(true),\n    };\n    if !leaves_room(crossed)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "search_edges", "category": "postcondition not satisfied"}]
+    },
+    "use_upper_key_twice": {
+      "defect": "Start the scan after its own last key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "Some((lower_edge(after), upper_edge(through)))", "replace": "Some((lower_edge(through), upper_edge(through)))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "search_edges", "category": "postcondition not satisfied"}]
+    },
+    "drop_inclusive_endpoint": {
+      "defect": "Exclude the last eligible key when converting the upper edge.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "Edge::Upto(key) => Bound::Included(key),", "replace": "Edge::Upto(key) => Bound::Excluded(key),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "bound", "category": "postcondition not satisfied"}]
+    },
+    "erase_exclusive_endpoint": {
+      "defect": "Convert a finite lower edge to an unbounded search.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "Edge::Past(key) => Bound::Excluded(key),", "replace": "Edge::Past(key) => Bound::Unbounded,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "bound", "category": "postcondition not satisfied"}]
+    },
+    "repeat_lower_bound": {
+      "defect": "Use the lower bound for both ends of the library range.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "Some((bound(lower), bound(upper)))", "replace": "Some((bound(lower), bound(lower)))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "bounds", "category": "postcondition not satisfied"}]
+    },
+    "open_rejected_range": {
+      "defect": "Turn a rejected pair of cuts into a full scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "find": "let (lower, upper) = search_edges(after, through)?;", "replace": "let Some((lower, upper)) = search_edges(after, through) else { return Some((Bound::Unbounded, Bound::Unbounded)) };"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed_step.rs", "function": "bounds", "category": "postcondition not satisfied"}]
+    },
+    "unfiltered_predicate_rejects": {
+      "defect": "Reject every candidate of an unfiltered scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "fn accept_entry<K, V>(_key: &K, _value: &V) -> bool { true }", "replace": "fn accept_entry<K, V>(_key: &K, _value: &V) -> bool { false }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "accept_entry", "category": "postcondition not satisfied"}]
+    },
+    "window_ignores_start": {
+      "defect": "Permit a hit at or before the exclusive lower cut.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "map.first_where(after, through, accept_entry::<K, V>)", "replace": "map.first_where(None, through, accept_entry::<K, V>)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "first_in_window", "category": "postcondition not satisfied"}]
+    },
+    "window_ignores_end": {
+      "defect": "Permit a hit beyond the inclusive upper cut.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "map.first_where(after, through, accept_entry::<K, V>)", "replace": "map.first_where(after, None, accept_entry::<K, V>)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "first_in_window", "category": "postcondition not satisfied"}]
+    },
+    "window_reverses_cuts": {
+      "defect": "Request the interval with the endpoints exchanged.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "map.first_where(after, through, accept_entry::<K, V>)", "replace": "map.first_where(through, after, accept_entry::<K, V>)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "first_in_window", "category": "postcondition not satisfied"}]
+    },
+    "range_discards_matching_pair": {
+      "defect": "Discard the first matching pair after a valid range was scanned.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "assert(picked(test, entries.remaining(), found));\n    }\n    found\n}", "replace": "assert(picked(test, entries.remaining(), found));\n    }\n    None\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "first_in_bounds", "category": "postcondition not satisfied"}]
+    },
+    "scan_takes_rejected_entry": {
+      "defect": "Return an entry even when the predicate rejected it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "if passes { return Some(entry); }", "replace": "if !passes { return Some(entry); }\n        if passes { return Some(entry); }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "first_passing", "category": "postcondition not satisfied"}]
+    },
+    "scan_stops_at_first_rejection": {
+      "defect": "Stop at the first rejection even if a later entry could pass.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "if passes { return Some(entry); }", "replace": "if !passes { return None; }\n        if passes { return Some(entry); }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "first_passing", "category": "postcondition not satisfied"}]
+    },
+    "edit_skips_occupied_table": {
+      "defect": "Report success without consulting the callback for an existing table.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "let held = tables.get(&table);", "replace": "let held = tables.get(&table);\n    if held.is_some() { return Ok(()); }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "change_one", "category": "postcondition not satisfied"}]
+    },
+    "edit_skips_install": {
+      "defect": "Report success before installing the replacement.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    tables.set(table, made);\n    Ok(())", "replace": "    Ok(())"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "change_one", "category": "postcondition not satisfied"}]
+    },
+    "edit_hides_refusal": {
+      "defect": "Return success when the callback refused the edit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "            return out;\n        }\n    };", "replace": "            return Ok(());\n        }\n    };"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "change_one", "category": "postcondition not satisfied"}]
+    },
     "a_named_probe_is_inverted": {
       "defect": "A question or removal under a lent name reports the opposite of the library's answer.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    item.with_ref(operation)", "replace": "    !item.with_ref(operation)"}],
