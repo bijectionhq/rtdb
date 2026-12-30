@@ -15169,6 +15169,12 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A text search found each edit once, inside the function. Nothing was compiled, tested or proved, so each expected failure is a claim.
   The generated area counts in `verification/rtdb/TRACE.md` are stale until they are rendered again.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py query_work_admission --full-controls`, then refresh the counts with `python3 -B verification/rtdb/proof_index.py --write`.
+- **test(controls): plant 44 errors in decisions of eight crates (2026-12-30, by reading).**
+  Every required function already had a control, so these change decisions of 37 functions that no control changed.
+  The edits are in the in-place registers of `pgwire` (24), `query-operators` (9), `cell` (3), `adapter-api` (2), `plan` (2), `tx-derive` (2), `sql` (1) and `writer` (1).
+  Each edits the body, never the contract.
+  A text search found each edit once, inside its function. Nothing was compiled, tested or proved, so each expected failure is a claim.
+  - [ ] Run the 44 new controls of these eight crates centrally and confirm that each breaks the postcondition of its function.
 - **test(controls): plant 60 errors in decisions of tx, session and read (2026-12-30, by reading).**
   Every required function already had a control, so these change decisions that no control changed, one for each function.
   The edits are in the in-place registers of `tx` (30), `session` (14) and `read` (16).
