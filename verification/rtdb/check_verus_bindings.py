@@ -6,6 +6,7 @@ count; every source file the harness includes through `#[path]` or `mod` exists;
 and every control's `expect` entry names a staged file that still defines that function; and every control's
 `find` string occurs exactly once in its staged file, as `run.py`'s `replace_once` requires.
 Each control must mutate at least one source and name at least one expected failure.
+Caller sources must resolve for the runner's input hashes but do not stage files for proof or mutation.
 """
 
 import argparse
@@ -69,9 +70,19 @@ def harness_problems(root, area):
 
 
 def area_problems(root, manifest):
+    root = root.resolve()
     area = manifest.parent
     config = json.loads(manifest.read_text())
     sources, problems = harness_sources(root, area)
+
+    for caller in config.get("caller_sources", []):
+        if Path(caller).is_absolute() or not (root / caller).resolve().is_relative_to(root):
+            problems.append(f"{area.name}: caller source {caller} must be relative to the repository")
+            continue
+        try:
+            datum_sources.read_bytes(root, caller)
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+            problems.append(f"{area.name}: caller source {caller} is not a file")
 
     def read(relative, context):
         if relative not in sources:
@@ -204,6 +215,11 @@ class BindingTests(unittest.TestCase):
             self.assertEqual(problems, [])
             self.assertEqual(sources[f"{prefix}/step.rs"], source.read_text())
             self.assertEqual(sources[self.SOURCE], source.read_text())
+            self.rewrite_manifest(area, lambda manifest: manifest.update(caller_sources=[f"{prefix}/step.rs"]))
+            self.assertEqual(check(root), [])
+            module.with_name("untracked.rs").write_text(source.read_text())
+            self.rewrite_manifest(area, lambda manifest: manifest.update(caller_sources=[f"{prefix}/untracked.rs"]))
+            self.assertEqual(check(root), [f"sample: caller source {prefix}/untracked.rs is not a file"])
 
     def test_renamed_required_function_fails(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -229,9 +245,21 @@ class BindingTests(unittest.TestCase):
             self.assertTrue(any("includes missing" in p for p in problems), problems)
             self.assertTrue(any("step.rs does not exist" in p for p in problems), problems)
 
+    def test_moved_caller_source_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, source = self.fixture(directory)
+            caller = source.with_name("caller.rs")
+            caller.write_text("fn invoke() {}")
+            relative = caller.relative_to(root).as_posix()
+            self.rewrite_manifest(area, lambda manifest: manifest.update(caller_sources=[relative]))
+            self.assertEqual(check(root), [])
+            caller.rename(caller.with_name("moved.rs"))
+            self.assertEqual(check(root), [f"sample: caller source {relative} is not a file"])
+
     def test_existing_unmounted_source_cannot_supply_evidence_or_controls(self):
         with tempfile.TemporaryDirectory() as directory:
             root, area, _ = self.fixture(directory)
+            self.rewrite_manifest(area, lambda manifest: manifest.update(caller_sources=[self.SOURCE]))
             (area / "proof.rs").write_text("mod laws;\n")
             problems = check(root)
             for context in ("required proof::step::decide", "control flip", "control flip expect"):
@@ -241,6 +269,8 @@ class BindingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root, area, _ = self.fixture(Path(directory) / "repo")
             (Path(directory) / "outside.rs").write_text("fn decide() {}\n")
+            self.rewrite_manifest(area, lambda manifest: manifest.update(caller_sources=["../outside.rs"]))
+            self.assertEqual(check(root), ["sample: caller source ../outside.rs must be relative to the repository"])
             (area / "proof.rs").write_text('#[path = "../../../../outside.rs"]\nmod step;\n')
             self.assertTrue(any("outside the repository" in p for p in check(root)))
 
