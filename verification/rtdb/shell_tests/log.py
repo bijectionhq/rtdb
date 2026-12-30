@@ -586,6 +586,10 @@ class LogShellTests(ShellCase):
             ("    database: Uuid,\n    #[serde(default)]\n    erase: u64,",
              "    database: Uuid,\n    #[serde(default = \"no_erase\")]\n    erase: u64,"),
         )
+        self.check_forbidden_replacements(
+            "error-as-answer", "a stored field that is missing is not read as a value",
+            "    pub recorded: Recorded,", ("    #[serde(default)]\n    pub recorded: Recorded,",),
+        )
 
     def test_a_failed_read_proves_nothing_unless_the_error_is_listed(self):
         for original, mutants in (

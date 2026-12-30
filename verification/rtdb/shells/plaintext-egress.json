@@ -33,6 +33,7 @@
         "rust/crates/tx/src/**/*.rs",
         "rust/crates/query/src/**/*.rs",
         "rust/crates/read/src/**/*.rs",
+        "rust/crates/unit-contract/src/**/*.rs",
         "rust/crates/unit-store/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/telemetry/src/**/*.rs"
@@ -73,6 +74,7 @@
         "rust/crates/scratch/src/**/*.rs",
         "rust/crates/session/src/**/*.rs",
         "rust/crates/tx/src/**/*.rs",
+        "rust/crates/unit-contract/src/**/*.rs",
         "rust/crates/unit-store/src/**/*.rs",
         "rust/crates/token-issuer/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
