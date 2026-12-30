@@ -166644,6 +166644,8 @@
     },
     "rust/crates/sql": {
       "required": {
+        "rtdb_sql::expression::scalar_argument_step": "rust/crates/sql/src/expression.rs",
+        "rtdb_sql::expression::range_bounds_step": "rust/crates/sql/src/expression.rs",
         "rtdb_sql::expression::nullif_arguments_step": "rust/crates/sql/src/expression.rs",
         "rtdb_sql::expression::date_trunc_step": "rust/crates/sql/src/expression.rs",
         "rtdb_sql::expression::text_argument_step": "rust/crates/sql/src/expression.rs",
@@ -166878,6 +166880,20 @@
         "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs"
       },
       "controls": {
+        "sql_date_trunc_binds_field_as_expression": {
+          "function": "rtdb_sql::expression::scalar_argument_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "BindArgument::TruncationField => field(arg),",
+          "replace": "BindArgument::TruncationField => bind(arg),",
+          "defect": "Bind a DATE_TRUNC field as an ordinary expression instead of decoding its literal syntax."
+        },
+        "sql_range_bins_reverses_bounds": {
+          "function": "rtdb_sql::expression::range_bounds_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "Ok((stride, lo, hi))",
+          "replace": "Ok((stride, hi, lo))",
+          "defect": "Reverse the lower and upper period endpoints supplied to RANGE_BINS."
+        },
         "sql_nullif_reverses_operands": {
           "function": "rtdb_sql::expression::nullif_arguments_step",
           "file": "rust/crates/sql/src/expression.rs",

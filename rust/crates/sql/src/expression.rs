@@ -125,14 +125,55 @@ fn concat_value(id: B, args: Vec<Expr>) -> Result<Expr> {
     call_step::concat_step(parts, |parts| call(id, parts))
 }
 
+/// Both endpoints come from the same period. A missing operand precedes either accessor.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        (stride is None || period is None) ==> call_requires(missing, ()),
+        (stride, period) matches (Some(_), Some(p)) ==> call_requires(lower, (&p,)) && call_requires(upper, (p,)),
+    ensures match (stride, period) {
+        (Some(s), Some(p)) => match out {
+            Ok((kept, lo, hi)) => kept == s && call_ensures(lower, (&p,), Ok::<T, E>(lo))
+                && call_ensures(upper, (p,), Ok::<T, E>(hi)),
+            Err(error) => call_ensures(lower, (&p,), Err::<T, E>(error))
+                || ((exists|lo: T| #[trigger] call_ensures(lower, (&p,), Ok::<T, E>(lo)))
+                    && call_ensures(upper, (p,), Err::<T, E>(error))),
+        },
+        _ => out matches Err(error) && call_ensures(missing, (), error),
+    },
+))]
+fn range_bounds_step<T, E, L, U, M>(
+    stride: Option<T>, period: Option<T>, lower: L, upper: U, missing: M,
+) -> std::result::Result<(T, T, T), E>
+where
+    L: FnOnce(&T) -> std::result::Result<T, E>,
+    U: FnOnce(T) -> std::result::Result<T, E>,
+    M: FnOnce() -> E,
+{
+    let (Some(stride), Some(period)) = (stride, period) else { return Err(missing()); };
+    let lo = lower(&period)?;
+    let hi = upper(period)?;
+    Ok((stride, lo, hi))
+}
+
 fn range_bins_value(id: B, args: Vec<Expr>) -> Result<Expr> {
     let mut args = args.into_iter();
-    let (Some(stride), Some(period)) = (args.next(), args.next()) else {
-        return Err(error("RANGE_BINS requires a stride and a period"));
-    };
-    let lower = call(B::Lower, vec![period.clone()])?;
-    let upper = call(B::Upper, vec![period])?;
+    let (stride, lower, upper) = range_bounds_step(
+        args.next(), args.next(), |period| call(B::Lower, vec![period.clone()]), |period| call(B::Upper, vec![period]),
+        || error("RANGE_BINS requires a stride and a period"),
+    )?;
     call(id, call_step::range_arguments(stride, lower, upper, args.next()))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn range_bounds_preserve_stride_and_stop_at_the_first_refusal() {
+    for operands in [(None, None), (Some(3), None), (None, Some(7))] {
+        assert_eq!(range_bounds_step(operands.0, operands.1, |_| panic!(), |_| panic!(), || 1), Err(1));
+    }
+    assert_eq!(range_bounds_step(Some(3), Some(7), |p| Err(*p), |_| panic!(), || panic!()), Err(7));
+    assert_eq!(range_bounds_step(Some(3), Some(7), |p| Ok(*p - 1), Err, || panic!()), Err(7));
+    assert_eq!(range_bounds_step(Some(3), Some(7), |p| Ok(*p - 1), |p| Ok(p + 1), || 1), Ok((3, 6, 8)));
 }
 
 fn mod_value(id: B, args: Vec<Expr>) -> Result<Expr> {
@@ -207,6 +248,38 @@ fn literal_guard(candidate: &Expr) -> Option<bool> {
         Expr::Literal(Value::Null) => Some(false),
         _ => None,
     }
+}
+
+/// A literal slot must never run the ordinary expression binder, which may attach effects.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        call_requires(regexp, (arg,)),
+        call_requires(field, (arg,)),
+        call_requires(bind, (arg,)),
+    ensures match slot {
+        BindArgument::RegexpLiteral => call_ensures(regexp, (arg,), out),
+        BindArgument::TruncationField => call_ensures(field, (arg,), out),
+        BindArgument::Expression => call_ensures(bind, (arg,), out),
+    },
+))]
+fn scalar_argument_step<A, T, R: FnOnce(A) -> T, F: FnOnce(A) -> T, D: FnOnce(A) -> T>(
+    slot: BindArgument, arg: A, regexp: R, field: F, bind: D,
+) -> T {
+    match slot {
+        BindArgument::RegexpLiteral => regexp(arg),
+        BindArgument::TruncationField => field(arg),
+        BindArgument::Expression => bind(arg),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn literal_slots_skip_ordinary_binding_and_preserve_decoder_errors() {
+    use BindArgument::{Expression, RegexpLiteral, TruncationField};
+    assert_eq!(scalar_argument_step(RegexpLiteral, 3, Err::<u8, _>, |_| panic!(), |_| panic!()), Err(3));
+    assert_eq!(scalar_argument_step(TruncationField, 5, |_| panic!(), Err::<u8, _>, |_| panic!()), Err(5));
+    assert_eq!(scalar_argument_step(Expression, 7, |_| panic!(), |_| panic!(), Ok::<_, u8>), Ok(7));
 }
 
 fn argument_usage(scalar: &ScalarName, args: &[ast::CallArg], units: bool) -> Result<step::ArgumentUse> {
@@ -925,10 +998,11 @@ impl ExpressionBinder<'_, '_> {
             .iter()
             .enumerate()
             .map(|(index, arg)| match arg {
-                ast::CallArg::Expr(expr) => match call_step::bind_argument(scalar.builtin(), index) {
-                    BindArgument::RegexpLiteral => regexp_replace_literal(expr, index, args.len()),
-                    BindArgument::TruncationField => Ok(Expr::Literal(Value::Utf8(trunc_field(expr)?))),
-                    BindArgument::Expression => {
+                ast::CallArg::Expr(expr) => scalar_argument_step(
+                    call_step::bind_argument(scalar.builtin(), index), expr,
+                    |expr| regexp_replace_literal(expr, index, args.len()),
+                    |expr| Ok(Expr::Literal(Value::Utf8(trunc_field(expr)?))),
+                    |expr| {
                         let demand = step::argument_demand(demand, step::argument_rule(usage, index, can_reach));
                         let value = self.expr_with_demand(expr, input, replacements, demand)?;
                         let known_value = matches!(&value,
@@ -936,8 +1010,8 @@ impl ExpressionBinder<'_, '_> {
                         );
                         can_reach = step::argument_suffix(usage, can_reach, known_value);
                         Ok(value)
-                    }
-                },
+                    },
+                ),
                 ast::CallArg::Wildcard => Err(grammar_rejected("A named or wildcard scalar function argument")),
             })
             .collect()

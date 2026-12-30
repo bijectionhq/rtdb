@@ -27891,7 +27891,7 @@ rust/crates/sql/src/expression.rs	percentile_kind	shell	Folds case and delegates
 rust/crates/sql/src/expression.rs	predicate_value	shell	Uses truth_step, distinct_operator and quantified_test before binding the corresponding operands
 rust/crates/sql/src/expression.rs	projected_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	query_or_scalar	shell	Binds query results through query_value and quantified_subquery before scalar syntax
-rust/crates/sql/src/expression.rs	range_bins_value	shell	Extracts both period endpoints before range_arguments inserts the optional origin
+rust/crates/sql/src/expression.rs	range_bins_value	shell	Supplies the stride and period to range_bounds_step before range_arguments appends the optional origin.
 rust/crates/sql/src/expression.rs	range_predicate	shell	Uses bound_target_step for BETWEEN target precedence and binds IN needles under null-only demand before predicate negation.
 rust/crates/sql/src/expression.rs	references_unqualified_names	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	regexp_replace_literal	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
@@ -27899,7 +27899,7 @@ rust/crates/sql/src/expression.rs	reject_ambiguous_columns	shell	thin SQL planne
 rust/crates/sql/src/expression.rs	reject_array_concat	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	relational_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	relational_sort_expr	shell	Uses bound_or_step to retain the selected column or bind the expression, then applies sort_flags.
-rust/crates/sql/src/expression.rs	scalar_arguments	shell	Binds the slots chosen by scalar_inputs and bind_argument in source order. The scalar-trace law checks that argument_rule and argument_demand feed the actual expression before argument_suffix updates reachability.
+rust/crates/sql/src/expression.rs	scalar_arguments	shell	Supplies the literal decoders and expression binder to scalar_argument_step for each slot chosen by bind_argument. The scalar-trace law checks that argument_rule and argument_demand feed the actual expression before argument_suffix updates reachability.
 rust/crates/sql/src/expression.rs	scalar_literal	shell	Calls UUID cast, URI, keyword and duration decoders for typed literals
 rust/crates/sql/src/expression.rs	scalar_name	shell	Normalizes identifiers, passes the catalog lookup to call_name, renders the unknown-function error and invokes temporal and arity validation.
 rust/crates/sql/src/expression.rs	scalar_unit	shell	Projects aggregate and modifier facts into scalar_syntax and renders the selected diagnostic
