@@ -63970,7 +63970,6 @@
         "rtdb_fold_persisted::catalog_image::pages::root_step::cold_index": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root_step::publication_bounds_step": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root_step::publication_candidate_step": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
-        "rtdb_fold_persisted::catalog_image::pages::root_step::publication_candidate_step": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root_step::delta_base_valid": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root_step::head_child_count_matches": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root_step::head_sections_state": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
