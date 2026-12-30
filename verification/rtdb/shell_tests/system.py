@@ -454,6 +454,17 @@ class SystemShellTests(ShellCase):
 
     def test_keyed_adapter_forwarding(self):
         for law, original, mutant in (
+            ("the adapters import the reviewed collection traits and range constructor",
+             '/// alone and not of the maps that share its nodes.',
+             '/// alone and not of the maps that share its nodes.\n#[cfg(test)]'),
+            ("the collection adapters share one module gate and only the views are ghost gated",
+             'vstd::prelude::verus! {', '#[cfg(test)]\n    vstd::prelude::verus! {'),
+            ("the collection adapters share one module gate and only the views are ghost gated",
+             'impl<K: Ord, V> Tables<K, V> for BTreeMap<K, V> {',
+             '#[cfg(verus_keep_ghost)]\n    impl<K: Ord, V> Tables<K, V> for BTreeMap<K, V> {'),
+            ("the collection adapters share one module gate and only the views are ghost gated",
+             'fn is_none(&self) -> bool { self.is_empty() }',
+             '#[cfg(not(verus_keep_ghost))]\n        fn is_none(&self) -> bool { self.is_empty() }'),
             ("map lookup returns the held value at the requested key",
              "owned(out) == self.held(*key)", "true"),
             ("replacement frames every other key",
